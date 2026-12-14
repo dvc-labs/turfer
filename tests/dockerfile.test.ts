@@ -1,0 +1,67 @@
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+
+const instructions = (file: string) =>
+  readFileSync(new URL(`../${file}`, import.meta.url), "utf8")
+    .replace(/\\\n/g, " ")
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((line) => line !== "" && !line.startsWith("#"));
+
+const argumentsOf = (lines: string[], instruction: string) =>
+  lines
+    .filter((line) => line.startsWith(`${instruction} `))
+    .map((line) => line.slice(instruction.length).trim());
+
+const baseImages = (file: string) =>
+  argumentsOf(instructions(file), "FROM").map((from) => from.split(/\s+/)[0]);
+
+// The final stage is what ends up in the image.
+const finalStage = () => {
+  const lines = instructions("Dockerfile");
+  return lines.slice(lines.findLastIndex((line) => line.startsWith("FROM ")));
+};
+
+describe("Dockerfile", () => {
+  it("builds in more than one stage", () => {
+    expect(baseImages("Dockerfile").length).toBeGreaterThan(1);
+  });
+
+  it("builds and runs on one version of Node", () => {
+    expect(new Set(baseImages("Dockerfile")).size).toBe(1);
+    expect(baseImages("Dockerfile")[0]).toMatch(/^node:26\.\d+\.\d+-alpine@/);
+  });
+
+  // A tag can be moved to another image later, a digest cannot.
+  it.each(["Dockerfile", ".github/tools.Dockerfile"])("pins every image in %s", (file) => {
+    const images = baseImages(file);
+
+    expect(images).not.toHaveLength(0);
+    for (const image of images) {
+      expect(image).toMatch(/:v?\d+\.\d+\.\d+[\w.-]*@sha256:[0-9a-f]{64}$/);
+    }
+  });
+
+  it("runs as an ordinary user", () => {
+    const user = argumentsOf(finalStage(), "USER").at(-1);
+
+    expect(user).toMatch(/^[1-9]\d*:[1-9]\d*$/);
+  });
+
+  // Build arguments and ENV lines stay readable in the layers of an image.
+  it("bakes no setting into a layer", () => {
+    const lines = instructions("Dockerfile");
+
+    expect(argumentsOf(lines, "ARG")).toEqual([]);
+    expect(argumentsOf(lines, "ENV")).toEqual(["NODE_ENV=production"]);
+  });
+
+  it("copies named paths, never the whole folder", () => {
+    for (const copy of argumentsOf(instructions("Dockerfile"), "COPY")) {
+      const sources = copy.split(/\s+/).filter((part) => !part.startsWith("--"));
+
+      expect(sources.slice(0, -1), copy).not.toContain(".");
+      expect(sources.slice(0, -1), copy).not.toContain("./");
+    }
+  });
+});

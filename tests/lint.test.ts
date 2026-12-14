@@ -27,8 +27,22 @@ describe("lint: HTML injection sinks", () => {
     ["Object.assign", "Object.assign(document.body, { innerHTML: location.hash });"],
     ["replacing outerHTML", "document.body.outerHTML = location.hash;"],
     ["calling insertAdjacentHTML", 'document.body.insertAdjacentHTML("beforeend", location.hash);'],
+    ["calling setHTMLUnsafe", "document.body.setHTMLUnsafe(location.hash);"],
+    ["calling parseHTMLUnsafe", "export const page = Document.parseHTMLUnsafe(location.hash);"],
+    ["calling createContextualFragment", "new Range().createContextualFragment(location.hash);"],
+    ["calling document.write", "document.write(location.hash);"],
+    ["calling document.writeln", "document.writeln(location.hash);"],
+    ["write on window.document", "window.document.write(location.hash);"],
+    ["write with bracket access", 'document["write"](location.hash);'],
+    ["taking write off the document", "export const { write } = document;"],
   ])("rejects %s", async (_name, code) => {
     expect(await brokenRules(code)).toContain("no-restricted-syntax");
+  });
+
+  it("accepts a write that has nothing to do with a page", async () => {
+    expect(await brokenRules('process.stdout.write("done");', "apps/server/src/probe.ts")).toEqual(
+      [],
+    );
   });
 
   it("rejects it in plain JavaScript too", async () => {
