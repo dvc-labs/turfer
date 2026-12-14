@@ -7,6 +7,10 @@ import tseslint from "typescript-eslint";
 const sinks = "/^(innerHTML|outerHTML|insertAdjacentHTML)$/";
 const message = "Do not turn strings into HTML. Use textContent and DOM methods instead.";
 
+// Every environment variable is read, and validated, in one place.
+const envMessage = "Only the configuration module reads the environment.";
+const envImport = { importNames: ["env"], message: envMessage };
+
 export default defineConfig(
   globalIgnores(["**/dist/**", "**/coverage/**", "reference/**"]),
   // A comment must not be able to switch a rule off.
@@ -19,6 +23,20 @@ export default defineConfig(
         { selector: `Identifier[name=${sinks}]`, message },
         { selector: `Literal[value=${sinks}]`, message },
         { selector: `TemplateElement[value.cooked=${sinks}]`, message },
+      ],
+    },
+  },
+  {
+    files: ["apps/**", "packages/**"],
+    ignores: ["apps/server/src/config.ts"],
+    rules: {
+      "no-restricted-properties": [
+        "error",
+        { object: "process", property: "env", message: envMessage },
+      ],
+      "no-restricted-imports": [
+        "error",
+        { paths: ["process", "node:process"].map((name) => ({ name, ...envImport })) },
       ],
     },
   },
