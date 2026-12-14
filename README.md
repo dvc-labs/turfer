@@ -1,8 +1,12 @@
 # Turfer
 
-*Turf je rit.* Turfer is a web app for keeping a tally of your bus rides, with statistics and records. It is not a journey planner.
+**Turf je ritten.** Keep a tally of your bus rides.
 
-It will run at turfer.be and is still being built.
+There is the line you always take, the detour you did not see coming and the stop you know by heart. Turfer is a friendly place to keep it all: note a ride in a moment, and watch your statistics and records grow.
+
+It looks back at the rides you made. It is not a journey planner, so you will find no departure times or travel advice here.
+
+Turfer is still being built, with care, and will find its home at turfer.be.
 
 Turfer is not made by or affiliated with De Lijn.
 
@@ -10,4 +14,6 @@ Turfer is not made by or affiliated with De Lijn.
 
 [GNU Affero General Public License v3.0](LICENSE). The name Turfer is not covered by the license.
 
-See also [Contributing](CONTRIBUTING.md) and [Security](SECURITY.md).
+## Get in touch
+
+Spotted a bug? [Here is how to report it](CONTRIBUTING.md). Found a security problem? Please [tell us privately](SECURITY.md).
