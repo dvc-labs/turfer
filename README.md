@@ -8,8 +8,6 @@ It looks back at the rides you made. It is not a journey planner, so you will fi
 
 Turfer is still being built, with care, and will find its home at turfer.be.
 
-Turfer is not made by or affiliated with De Lijn.
-
 ## License
 
 [GNU Affero General Public License v3.0](LICENSE). The name Turfer is not covered by the license.
@@ -17,3 +15,7 @@ Turfer is not made by or affiliated with De Lijn.
 ## Get in touch
 
 Spotted a bug? [Here is how to report it](CONTRIBUTING.md). Found a security problem? Please [tell us privately](SECURITY.md).
+
+---
+
+<sub>Turfer is not made by or affiliated with De Lijn.</sub>
