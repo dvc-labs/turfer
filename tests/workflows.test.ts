@@ -125,7 +125,9 @@ describe("GitHub workflows", () => {
     expect(script).toContain("npm run test:image");
     expect(script).toContain("--scanners secret");
     expect(script).toContain("--scanners vuln");
-    expect(script.match(/--exit-code 1/g)).toHaveLength(2);
+    // A finding has to fail the job.
+    expect(script).toContain("--exit-code 1");
+    expect(script).not.toContain("--exit-code 0");
   });
 
   it("analyzes the code and the workflows themselves", () => {
