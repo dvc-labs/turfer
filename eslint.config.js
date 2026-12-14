@@ -4,8 +4,14 @@ import tseslint from "typescript-eslint";
 
 // Turfer builds its pages with DOM methods and textContent. Anything that parses
 // a string as HTML is a way in for cross-site scripting.
-const sinks = "/^(innerHTML|outerHTML|insertAdjacentHTML)$/";
+const sinks =
+  "/^(innerHTML|outerHTML|insertAdjacentHTML|setHTMLUnsafe|parseHTMLUnsafe|createContextualFragment)$/";
 const message = "Do not turn strings into HTML. Use textContent and DOM methods instead.";
+
+// write and writeln parse HTML too, but only on a document are they a risk.
+const writes = "/^write(ln)?$/";
+const documentWrite = `MemberExpression:matches([object.name='document'], [object.property.name='document']):matches([property.name=${writes}], [property.value=${writes}])`;
+const takenOffDocument = `VariableDeclarator[init.name='document'] > ObjectPattern > Property[key.name=${writes}]`;
 
 // Every environment variable is read, and validated, in one place.
 const envMessage = "Only the configuration module reads the environment.";
@@ -23,6 +29,8 @@ export default defineConfig(
         { selector: `Identifier[name=${sinks}]`, message },
         { selector: `Literal[value=${sinks}]`, message },
         { selector: `TemplateElement[value.cooked=${sinks}]`, message },
+        { selector: documentWrite, message },
+        { selector: takenOffDocument, message },
       ],
     },
   },
