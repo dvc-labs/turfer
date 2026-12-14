@@ -26,8 +26,20 @@ const skippedFiles = new Set([
 ]);
 
 // An address with a scheme, or one that starts with two slashes right after a
-// quote or a bracket, as in HTML and CSS.
-const addresses = /[a-z][a-z0-9+.-]*:\/\/[^\s"'`<>]*|(?<=["'(=])\/\/[\w-]+(\.[\w-]+)+/gi;
+// quote or a bracket, as in HTML and CSS. Without a scheme the host needs a dot
+// or has to be an IP address written as one number.
+const addresses =
+  /[a-z][a-z0-9+.-]*:\/\/[^\s"'`<>]*|(?<=["'(=])\/\/(?:[\w-]+(?:\.[\w-]+)+|0x[\da-f]+|\d{7,})/gi;
+
+// The host as Node reads it: it turns 0x7f000001 into 127.0.0.1, decodes %xx
+// and maps look-alike dots. A name it refuses is judged as it is written.
+function normalized(host: string) {
+  try {
+    return new URL(`http://${host}`).hostname;
+  } catch {
+    return host.toLowerCase();
+  }
+}
 
 function isAllowed(address: string) {
   // Without the punctuation of the sentence or markup around it.
@@ -39,14 +51,15 @@ function isAllowed(address: string) {
   const authority = afterScheme.split(/[/?#]/)[0] ?? "";
   const hostAndPort = authority.slice(authority.lastIndexOf("@") + 1);
   // An IPv6 address between brackets, or a name that may hold ${placeholders}.
-  const host = (/^(\[[^\]]*\]|(\$\{[^}]*\}|[\p{L}\p{N}_.-])*)/u.exec(hostAndPort)?.[0] ?? "")
-    .replace(/\.+$/, "")
-    .toLowerCase();
+  const written = (
+    /^(\[[^\]]*\]|(\$\{[^}]*\}|[\p{L}\p{M}\p{N}_.%。．｡-])*)/u.exec(hostAndPort)?.[0] ?? ""
+  ).replace(/\.+$/, "");
 
   // A host that is filled in at runtime is not a fixed address.
-  if (/^\$\{[^}]*\}$/.test(host)) {
+  if (/^\$\{[^}]*\}$/.test(written)) {
     return true;
   }
+  const host = normalized(written);
   if (host.startsWith("[") || /^[\d.]+$/.test(host)) {
     return loopback.has(host);
   }
