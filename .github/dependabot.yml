@@ -17,6 +17,28 @@ updates:
         update-types:
           - version-update:semver-major
 
+  # The image of the app, and in .github the images of the tools that CI runs.
+  - package-ecosystem: docker
+    directories:
+      - /
+      - /.github
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    ignore:
+      # A new major version of Node is a step of its own.
+      - dependency-name: node
+        update-types:
+          - version-update:semver-major
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+
   - package-ecosystem: docker-compose
     directory: /
     schedule:

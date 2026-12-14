@@ -1,0 +1,95 @@
+# The job names are required checks in the ruleset on main.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    services:
+      # Gone after the job and only reachable from it, so it needs no password.
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_USER: turfer
+          POSTGRES_DB: turfer
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 127.0.0.1:5432:5432
+        options: >-
+          --health-cmd "pg_isready -U turfer -d turfer"
+          --health-interval 5s --health-timeout 3s --health-retries 10
+    env:
+      DATABASE_URL: postgres://turfer@127.0.0.1:5432/turfer
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          cache: npm
+      # The tests of the pre-commit hook run the real scanner.
+      - name: Install gitleaks
+        run: |
+          image=$(awk '$4 == "gitleaks" { print $2 }' .github/tools.Dockerfile)
+          container=$(docker create "$image")
+          mkdir "$RUNNER_TEMP/bin"
+          docker cp "$container:/usr/bin/gitleaks" "$RUNNER_TEMP/bin/gitleaks"
+          docker rm "$container"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - name: Ask the database for an answer
+        run: psql "$DATABASE_URL" --set ON_ERROR_STOP=1 --command "select 1"
+      - run: npm ci
+      - run: npm run check
+
+  secrets:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Scan the whole history
+        run: |
+          image=$(awk '$4 == "gitleaks" { print $2 }' .github/tools.Dockerfile)
+          docker run --rm --user "$(id -u):$(id -g)" --volume "$PWD:/repo:ro" "$image" \
+            git --redact --no-banner /repo
+
+  image:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          cache: npm
+      - run: npm ci
+      - name: Build and try the image
+        run: npm run test:image
+      # The scanner reads a saved copy, so it never gets the Docker socket.
+      - name: Scan the image
+        run: |
+          scanner=$(awk '$4 == "trivy" { print $2 }' .github/tools.Dockerfile)
+          docker save turfer-image-test-app --output "$RUNNER_TEMP/image.tar"
+          scan() {
+            docker run --rm --volume "$RUNNER_TEMP/image.tar:/image.tar:ro" "$scanner" \
+              image --input /image.tar --no-progress --exit-code 1 "$@"
+          }
+          scan --scanners secret --image-config-scanners secret
+          scan --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed

@@ -12,7 +12,8 @@
     "packages/*"
   ],
   "scripts": {
-    "test": "vitest run",
+    "test": "vitest run --project unit",
+    "test:image": "vitest run --project image",
     "prepare": "if [ -e .git ]; then git config core.hooksPath .githooks; fi",
     "lint": "eslint --max-warnings 0 .",
     "typecheck": "tsc -p tsconfig.json && npm run typecheck --workspaces",
