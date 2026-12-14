@@ -12,7 +12,7 @@
     "packages/*"
   ],
   "scripts": {
-    "test": "vitest run --project unit",
+    "test": "vitest run --project unit --project database",
     "test:image": "vitest run --project image",
     "prepare": "if [ -e .git ]; then git config core.hooksPath .githooks; fi",
     "lint": "eslint --max-warnings 0 .",

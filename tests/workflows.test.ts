@@ -14,6 +14,7 @@ interface Job {
   "timeout-minutes"?: number;
   permissions?: Record<string, string>;
   services?: Record<string, { image: string }>;
+  env?: Record<string, string>;
   steps: Step[];
 }
 
@@ -109,6 +110,8 @@ describe("GitHub workflows", () => {
 
     expect(check?.services?.["postgres"]?.image).toBe(services?.["postgres"]?.image);
     expect(check?.steps.map((step) => step.run)).toContain("npm run check");
+    // The database tests refuse any Postgres that is not on the runner itself.
+    expect(new URL(check?.env?.["TEST_DATABASE_URL"] ?? "").hostname).toBe("127.0.0.1");
   });
 
   it("looks for secrets in the whole history", () => {

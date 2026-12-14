@@ -18,6 +18,27 @@ services:
       timeout: 3s
       retries: 10
 
+  # Only for the database tests. They create and drop databases and give the
+  # roles new passwords, so they get a Postgres of their own that keeps
+  # nothing. Like the one in CI it asks no password, and only this machine
+  # reaches it. Run the tests with
+  # TEST_DATABASE_URL=postgres://turfer@127.0.0.1:5433/turfer npm test
+  postgres-test:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: turfer
+      POSTGRES_DB: turfer
+      POSTGRES_HOST_AUTH_METHOD: trust
+    ports:
+      - "127.0.0.1:5433:5432"
+    tmpfs:
+      - /var/lib/postgresql
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "turfer", "-d", "turfer"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
   mailpit:
     image: axllent/mailpit:v1.35
     ports:

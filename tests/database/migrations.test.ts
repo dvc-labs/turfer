@@ -1,0 +1,90 @@
+// Done when: the migrations run up and back down on an empty database.
+import { readdir } from "node:fs/promises";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { migrateDownAll, migrateDownOne, migrateUp, sqlFileProvider } from "../../apps/server/src/db/migrate.ts";
+import { type Env, freshDatabase } from "./harness.ts";
+
+const ours = ["app", "auth", "ext"];
+
+// Everything a migration can create or grant in Turfer's schemas, as text.
+async function snapshot(env: Env) {
+  const q = async (text: string) =>
+    (await env.owner.query(text, [ours])).rows.map((r) => JSON.stringify(r)).sort();
+  return {
+    schemas: await q(`select nspname, nspacl::text from pg_namespace where nspname = any($1)`),
+    columns: await q(`select table_schema, table_name, column_name, data_type, is_nullable, column_default
+      from information_schema.columns where table_schema = any($1)`),
+    constraints: await q(`select conrelid::regclass::text, conname, pg_get_constraintdef(oid) from pg_constraint
+      where connamespace = any (select oid from pg_namespace where nspname = any($1))`),
+    indexes: await q(`select schemaname, indexname, indexdef from pg_indexes where schemaname = any($1)`),
+    policies: await q(`select schemaname, tablename, policyname, cmd, roles::text, qual, with_check from pg_policies
+      where schemaname = any($1)`),
+    security: await q(`select c.oid::regclass::text, relrowsecurity, relforcerowsecurity, relacl::text from pg_class c
+      join pg_namespace n on n.oid = c.relnamespace where nspname = any($1) and relkind in ('r', 'p', 'v')`),
+    functions: await q(`select p.oid::regprocedure::text, prosecdef, proacl::text, md5(prosrc) from pg_proc p
+      join pg_namespace n on n.oid = p.pronamespace where nspname = any($1) and nspname <> 'ext'`),
+    triggers: await q(`select tgrelid::regclass::text, tgname, pg_get_triggerdef(oid) from pg_trigger
+      where not tgisinternal and tgrelid in (select c.oid from pg_class c join pg_namespace n on n.oid = c.relnamespace
+      where nspname = any($1))`),
+    extensions: await q(`select extname, extnamespace::regnamespace::text from pg_extension
+      where extname <> 'plpgsql' and $1::text[] is not null`),
+    defaultPrivileges: await q(`select defaclrole::regrole::text, defaclnamespace::regnamespace::text, defaclacl::text
+      from pg_default_acl where $1::text[] is not null`),
+  };
+}
+
+describe("migrations", () => {
+  let env: Env;
+  beforeAll(async () => {
+    env = await freshDatabase({ migrate: false });
+  });
+  afterAll(() => env.drop());
+
+  it("come in pairs: every step up has its way back, and nothing else is in the folder", async () => {
+    const files = await readdir(new URL("../../apps/server/src/db/migrations/", import.meta.url));
+    const ups = files.filter((f) => f.endsWith(".up.sql")).map((f) => f.slice(0, -".up.sql".length));
+    expect(ups.length).toBeGreaterThanOrEqual(6);
+    expect(files.sort()).toEqual(ups.flatMap((name) => [`${name}.down.sql`, `${name}.up.sql`]).sort());
+    for (const name of ups) expect(name).toMatch(/^\d{4}_[a-z_]+$/);
+    expect(Object.keys(await sqlFileProvider.getMigrations())).toEqual(ups.sort());
+  });
+
+  it("run up, all the way down and up again on an empty database, ending in the same schema", async () => {
+    const before = await snapshot(env);
+    await migrateUp(env.db("turfer_migrate"));
+    const first = await snapshot(env);
+    expect(first.columns.length).toBeGreaterThan(100);
+
+    await migrateDownAll(env.db("turfer_migrate"));
+    expect(await snapshot(env)).toEqual(before);
+
+    await migrateUp(env.db("turfer_migrate"));
+    expect(await snapshot(env)).toEqual(first);
+  });
+
+  it("go down one step at a time, each step leaving a schema to go up from", async () => {
+    const steps = Object.keys(await sqlFileProvider.getMigrations()).length;
+    for (let i = 0; i < steps; i++) await migrateDownOne(env.db("turfer_migrate"));
+    const left = await env.owner.query<{ n: number }>(
+      `select count(*)::int as n from pg_namespace where nspname = any($1)`,
+      [ours],
+    );
+    expect(left.rows[0]?.n).toBe(0);
+    await migrateUp(env.db("turfer_migrate"));
+  });
+
+  it("stop with an error and change nothing when one step fails", async () => {
+    await migrateDownOne(env.db("turfer_migrate"));
+    const before = await snapshot(env);
+    // The last step finds its table already there, so it fails halfway.
+    await env.owner.query("create table app.turf_transaction (id int)");
+    try {
+      await expect(migrateUp(env.db("turfer_migrate"))).rejects.toThrow();
+      await env.owner.query("drop table app.turf_transaction");
+      expect(await snapshot(env)).toEqual(before);
+    } finally {
+      await env.owner.query("drop table if exists app.turf_transaction");
+    }
+    await migrateUp(env.db("turfer_migrate"));
+  });
+});
