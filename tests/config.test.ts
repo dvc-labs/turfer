@@ -1,0 +1,169 @@
+import { spawnSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { describe, expect, it } from "vitest";
+import { parse } from "yaml";
+import { ConfigError, loadConfig, variableNames } from "../apps/server/src/config.ts";
+
+const root = fileURLToPath(new URL("..", import.meta.url));
+const read = (file: string) => readFileSync(new URL(`../${file}`, import.meta.url), "utf8");
+
+// Made-up settings. Nothing here reaches a real service.
+const local = {
+  DATABASE_URL: "postgres://turfer:invented@127.0.0.1:5432/turfer",
+  APP_URL: "http://127.0.0.1:8080",
+  ADMIN_URL: "http://127.0.0.1:8081",
+  SMTP_HOST: "127.0.0.1",
+  SMTP_PORT: "1025",
+  MAIL_FROM: "noreply@example.com",
+  GOOGLE_CLIENT_ID: "invented-client-id",
+  GOOGLE_CLIENT_SECRET: "invented-client-secret",
+};
+
+const production = {
+  ...local,
+  NODE_ENV: "production",
+  APP_URL: "https://turfer.example",
+  ADMIN_URL: "https://admin.turfer.example",
+  SMTP_USER: "invented-user",
+  SMTP_PASSWORD: "invented-password",
+};
+
+const without = (env: Record<string, string>, ...names: string[]) =>
+  Object.fromEntries(Object.entries(env).filter(([name]) => !names.includes(name)));
+
+function failureOf(env: Record<string, string>) {
+  try {
+    loadConfig(env);
+  } catch (error) {
+    if (error instanceof ConfigError) {
+      return error;
+    }
+    throw error;
+  }
+  throw new Error("The configuration was accepted");
+}
+
+describe("configuration", () => {
+  it("accepts a local setup without a mail login", () => {
+    expect(loadConfig(local)).toMatchObject({
+      NODE_ENV: "development",
+      APP_URL: "http://127.0.0.1:8080",
+      SMTP_PORT: 1025,
+    });
+  });
+
+  it("accepts a production setup", () => {
+    expect(loadConfig(production)).toMatchObject({ NODE_ENV: "production" });
+  });
+
+  it.each(Object.keys(local))("names %s when it is missing", (name) => {
+    const failure = failureOf(without(local, name));
+
+    expect(failure.missing).toEqual([name]);
+    expect(failure.message).toContain(name);
+  });
+
+  it("counts an empty or blank value as missing", () => {
+    const failure = failureOf({ ...local, MAIL_FROM: "", GOOGLE_CLIENT_ID: "  " });
+
+    expect(failure.missing).toEqual(["MAIL_FROM", "GOOGLE_CLIENT_ID"]);
+  });
+
+  it("names every problem at once", () => {
+    const failure = failureOf({ SMTP_PORT: "mail" });
+
+    expect(failure.missing).toContain("DATABASE_URL");
+    expect(failure.missing).toContain("GOOGLE_CLIENT_SECRET");
+    expect(failure.invalid).toEqual(["SMTP_PORT"]);
+  });
+
+  it("wants the mail login in production", () => {
+    const failure = failureOf(without(production, "SMTP_USER", "SMTP_PASSWORD"));
+
+    expect(failure.missing).toEqual(["SMTP_USER", "SMTP_PASSWORD"]);
+  });
+
+  it.each(["APP_URL", "ADMIN_URL"])("wants https for %s in production", (name) => {
+    const failure = failureOf({ ...production, [name]: "http://turfer.example" });
+
+    expect(failure.invalid).toEqual([name]);
+  });
+
+  it.each([
+    ["NODE_ENV", "prod"],
+    ["DATABASE_URL", "127.0.0.1:5432"],
+    ["DATABASE_URL", "http://127.0.0.1:5432"],
+    ["APP_URL", "turfer.example"],
+    ["SMTP_PORT", "0"],
+    ["SMTP_PORT", "70000"],
+    ["SMTP_PORT", "25.5"],
+  ])("rejects %s=%s", (name, value) => {
+    expect(failureOf({ ...local, [name]: value }).invalid).toEqual([name]);
+  });
+
+  it("never repeats a value in the error", () => {
+    const values = {
+      NODE_ENV: "shipping-it",
+      DATABASE_URL: "not-a-database-address",
+      APP_URL: "not-a-web-address",
+      SMTP_PORT: "not-a-port",
+      GOOGLE_CLIENT_SECRET: "invented-client-secret",
+    };
+    const { message } = failureOf(values);
+
+    for (const value of Object.values(values)) {
+      expect(message).not.toContain(value);
+    }
+  });
+});
+
+describe("starting the server", () => {
+  const start = (env: Record<string, string>) => {
+    const result = spawnSync(process.execPath, ["apps/server/src/index.ts"], {
+      cwd: root,
+      env,
+      encoding: "utf8",
+    });
+    return { status: result.status, output: result.stdout + result.stderr };
+  };
+
+  it("works with a complete setup", () => {
+    expect(start(local).status).toBe(0);
+  });
+
+  it("fails with the name of a missing variable, and no values", () => {
+    const env = without(local, "DATABASE_URL");
+    const { status, output } = start(env);
+
+    expect(status).toBe(1);
+    expect(output).toContain("DATABASE_URL");
+    for (const value of Object.values(env).filter((value) => value.length > 8)) {
+      expect(output).not.toContain(value);
+    }
+  });
+});
+
+describe("variable names", () => {
+  // These two are read by the Compose files only, never by the app.
+  const composeOnly = ["HOST_PORT", "POSTGRES_PASSWORD"];
+
+  it("matches .env.example", () => {
+    const listed = read(".env.example")
+      .split("\n")
+      .filter((line) => line !== "" && !line.startsWith("#"))
+      .map((line) => line.split("=")[0] ?? "")
+      .filter((name) => !composeOnly.includes(name));
+
+    // NODE_ENV is set by compose.yaml itself, so nobody has to fill it in.
+    expect(listed.sort()).toEqual(variableNames.filter((name) => name !== "NODE_ENV").sort());
+  });
+
+  it("matches what compose.yaml hands to the app", () => {
+    const { services } = parse(read("compose.yaml")) as {
+      services: { app: { environment: Record<string, string> } };
+    };
+
+    expect(Object.keys(services.app.environment).sort()).toEqual([...variableNames].sort());
+  });
+});

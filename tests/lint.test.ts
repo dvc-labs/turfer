@@ -55,3 +55,26 @@ describe("lint: HTML injection sinks", () => {
     expect(await eslint.isPathIgnored("reference/probe.js")).toBe(true);
   });
 });
+
+describe("lint: the environment", () => {
+  const read = "export const port = process.env.PORT;";
+
+  it.each([
+    ["reading a variable", read, "no-restricted-properties"],
+    ["bracket access", 'export const all = process["env"];', "no-restricted-properties"],
+    ["destructuring", "export const { env } = process;", "no-restricted-properties"],
+    ["importing it", 'export { env } from "node:process";', "no-restricted-imports"],
+  ])("rejects %s outside the configuration module", async (_name, code, rule) => {
+    expect(await brokenRules(code, "apps/server/src/probe.ts")).toContain(rule);
+  });
+
+  it("rejects it in a shared package too", async () => {
+    expect(await brokenRules(read, "packages/core/src/probe.ts")).toContain(
+      "no-restricted-properties",
+    );
+  });
+
+  it("allows it in the configuration module", async () => {
+    expect(await brokenRules(read, "apps/server/src/config.ts")).toEqual([]);
+  });
+});
