@@ -1,4 +1,50 @@
-reference
-**/*.p8
-**/.DS_Store
+# Only what the image needs goes into the build context.
+
+# Version control and repository tooling
+**/.git
+.github
+.githooks
+
+# Private notes and assistant settings
 **/CLAUDE.md
+**/CLAUDE.local.md
+**/.claude
+**/.mcp.json
+
+# Secrets and keys
+**/.env
+**/.env.*
+**/*.p8
+**/*.pem
+**/*.key
+**/*.p12
+**/*.pfx
+
+# Local reference material
+reference
+
+# Data that must never end up in an image
+**/*.dump
+**/*.sql.gz
+
+# Dependencies and build output
+**/node_modules
+**/dist
+**/coverage
+**/*.tsbuildinfo
+**/.eslintcache
+
+# Tests and local development
+tests
+e2e
+**/test-results
+**/playwright-report
+**/blob-report
+compose.yaml
+compose.dev.yml
+
+# Logs, editors and the operating system
+**/*.log
+**/.idea
+**/.vscode
+**/.DS_Store

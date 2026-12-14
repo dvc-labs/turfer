@@ -1,0 +1,57 @@
+import { fileURLToPath } from "node:url";
+import { ESLint } from "eslint";
+import tseslint from "typescript-eslint";
+import { describe, expect, it } from "vitest";
+
+const root = fileURLToPath(new URL("..", import.meta.url));
+
+// Type information is switched off so that code can be linted without a file
+// on disk. Every other rule comes from the real eslint.config.js.
+const eslint = new ESLint({
+  cwd: root,
+  overrideConfig: [tseslint.configs.disableTypeChecked],
+});
+
+async function brokenRules(code: string, filePath = "apps/web/src/probe.ts") {
+  const [result] = await eslint.lintText(code, { filePath });
+  return result?.messages.map((message) => message.ruleId);
+}
+
+describe("lint: HTML injection sinks", () => {
+  it.each([
+    ["writing innerHTML", "document.body.innerHTML = location.hash;"],
+    ["reading innerHTML", "export const html = document.body.innerHTML;"],
+    ["bracket access", 'document.body["innerHTML"] = location.hash;'],
+    ["a template key", "document.body[`innerHTML`] = location.hash;"],
+    ["destructuring", "export const { innerHTML } = document.body;"],
+    ["Object.assign", "Object.assign(document.body, { innerHTML: location.hash });"],
+    ["replacing outerHTML", "document.body.outerHTML = location.hash;"],
+    ["calling insertAdjacentHTML", 'document.body.insertAdjacentHTML("beforeend", location.hash);'],
+  ])("rejects %s", async (_name, code) => {
+    expect(await brokenRules(code)).toContain("no-restricted-syntax");
+  });
+
+  it("rejects it in plain JavaScript too", async () => {
+    const code = "document.body.innerHTML = location.hash;";
+
+    expect(await brokenRules(code, "apps/server/src/probe.js")).toContain("no-restricted-syntax");
+  });
+
+  it("cannot be switched off with a comment", async () => {
+    const code = [
+      "/* eslint-disable */",
+      "// eslint-disable-next-line no-restricted-syntax",
+      "document.body.innerHTML = location.hash;",
+    ].join("\n");
+
+    expect(await brokenRules(code)).toContain("no-restricted-syntax");
+  });
+
+  it("accepts textContent", async () => {
+    expect(await brokenRules("document.body.textContent = location.hash;")).toEqual([]);
+  });
+
+  it("skips local reference material", async () => {
+    expect(await eslint.isPathIgnored("reference/probe.js")).toBe(true);
+  });
+});

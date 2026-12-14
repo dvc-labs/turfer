@@ -1,4 +1,40 @@
-/reference/
-*.p8
-.DS_Store
+# Private notes and assistant settings
 CLAUDE.md
+CLAUDE.local.md
+.claude/
+.mcp.json
+
+# Secrets and keys
+.env
+.env.*
+!.env.example
+*.p8
+*.pem
+*.key
+*.p12
+*.pfx
+
+# Local reference material
+/reference/
+
+# Data that must never be committed
+*.dump
+*.sql.gz
+
+# Dependencies and build output
+node_modules/
+dist/
+coverage/
+*.tsbuildinfo
+.eslintcache
+
+# Test output
+test-results/
+playwright-report/
+blob-report/
+
+# Logs, editors and the operating system
+*.log
+.idea/
+.vscode/
+.DS_Store

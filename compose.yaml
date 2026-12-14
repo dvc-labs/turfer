@@ -1,0 +1,31 @@
+# Production and staging, for Coolify's Docker Compose build pack.
+# Every key and address comes from the environment, and nothing has a default.
+services:
+  app:
+    build: .
+    restart: unless-stopped
+    init: true
+    # Loopback only: the web server on the host proxies to this port.
+    ports:
+      - "127.0.0.1:${HOST_PORT}:8080"
+    environment:
+      NODE_ENV: production
+      APP_URL: ${APP_URL}
+      ADMIN_URL: ${ADMIN_URL}
+      DATABASE_URL: ${DATABASE_URL}
+      SMTP_HOST: ${SMTP_HOST}
+      SMTP_PORT: ${SMTP_PORT}
+      SMTP_USER: ${SMTP_USER}
+      SMTP_PASSWORD: ${SMTP_PASSWORD}
+      MAIL_FROM: ${MAIL_FROM}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET}
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 384m
+    cpus: 1.0
