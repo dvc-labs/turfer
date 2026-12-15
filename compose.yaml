@@ -7,7 +7,7 @@ services:
     init: true
     # Loopback only: the web server on the host proxies to this port.
     ports:
-      - "127.0.0.1:${HOST_PORT}:8080"
+      - "127.0.0.1:${HOST_PORT:?HOST_PORT is missing}:8080"
     environment:
       NODE_ENV: production
       APP_URL: ${APP_URL}
@@ -20,6 +20,21 @@ services:
       MAIL_FROM: ${MAIL_FROM}
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID}
       GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET}
+    # Node itself asks the app, so the image needs no other tool for it.
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - --eval
+        - >-
+          process.getBuiltinModule("node:http")
+          .get({ host: "127.0.0.1", port: 8080, path: "/healthz", timeout: 2000 },
+          (r) => process.exit(r.statusCode === 200 ? 0 : 1))
+          .on("error", () => process.exit(1))
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 10s
     read_only: true
     tmpfs:
       - /tmp

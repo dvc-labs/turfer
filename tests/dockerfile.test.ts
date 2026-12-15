@@ -56,6 +56,13 @@ describe("Dockerfile", () => {
     expect(argumentsOf(lines, "ENV")).toEqual(["NODE_ENV=production"]);
   });
 
+  it("carries the server and the fonts it serves", () => {
+    const copies = argumentsOf(finalStage(), "COPY");
+
+    expect(copies).toContain("apps/server/src apps/server/src");
+    expect(copies).toContain("apps/web/src/assets/fonts apps/web/src/assets/fonts");
+  });
+
   it("copies named paths, never the whole folder", () => {
     for (const copy of argumentsOf(instructions("Dockerfile"), "COPY")) {
       const sources = copy.split(/\s+/).filter((part) => !part.startsWith("--"));

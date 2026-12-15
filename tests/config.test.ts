@@ -1,4 +1,4 @@
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
@@ -128,8 +128,27 @@ describe("starting the server", () => {
     return { status: result.status, output: result.stdout + result.stderr };
   };
 
-  it("works with a complete setup", () => {
-    expect(start(local).status).toBe(0);
+  // Listens on port 8080, as in the container, and stops cleanly on the signal
+  // Coolify sends.
+  it("listens with a complete setup, and stops on SIGTERM", async () => {
+    const server = spawn(process.execPath, ["apps/server/src/index.ts"], { cwd: root, env: local });
+    let output = "";
+    const exited = new Promise<number | null>((resolve) => server.on("exit", resolve));
+    const listening = new Promise<boolean>((resolve) => {
+      const seen = (chunk: Buffer) => {
+        output += chunk.toString();
+        if (output.includes("Server listening at")) {
+          resolve(true);
+        }
+      };
+      server.stdout.on("data", seen);
+      server.stderr.on("data", seen);
+      void exited.then(() => resolve(false));
+    });
+
+    expect(await listening, output).toBe(true);
+    server.kill("SIGTERM");
+    expect(await exited).toBe(0);
   });
 
   it("fails with the name of a missing variable, and no values", () => {

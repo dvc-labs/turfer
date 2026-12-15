@@ -94,3 +94,28 @@ jobs:
           }
           scan --scanners secret --image-config-scanners secret
           scan --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed
+
+  # Not a required check: it only runs after a merge. Production stays a
+  # deliberate click in Coolify.
+  deploy-staging:
+    needs: [check, secrets, image]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    # The environment holds the secrets and lets only main use them.
+    environment: staging
+    concurrency:
+      group: deploy-staging
+      cancel-in-progress: false
+    steps:
+      # The token goes to curl on standard input, not on its command line.
+      - name: Ask Coolify to deploy main to staging
+        env:
+          COOLIFY_STAGING_WEBHOOK: ${{ secrets.COOLIFY_STAGING_WEBHOOK }}
+          COOLIFY_TOKEN: ${{ secrets.COOLIFY_TOKEN }}
+        run: |
+          : "${COOLIFY_STAGING_WEBHOOK:?The staging environment has no COOLIFY_STAGING_WEBHOOK}"
+          : "${COOLIFY_TOKEN:?The staging environment has no COOLIFY_TOKEN}"
+          printf 'Authorization: Bearer %s\n' "$COOLIFY_TOKEN" |
+            curl --fail --silent --show-error --max-time 60 --user-agent turferdvc \
+              --header @- --output /dev/null "$COOLIFY_STAGING_WEBHOOK"

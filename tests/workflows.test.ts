@@ -5,11 +5,16 @@ import { parse } from "yaml";
 interface Step {
   uses?: string;
   run?: string;
+  env?: Record<string, string>;
   with?: Record<string, unknown>;
 }
 
 interface Job {
   name?: string;
+  needs?: string[];
+  if?: string;
+  environment?: string;
+  concurrency?: { group: string; "cancel-in-progress": boolean };
   strategy?: unknown;
   "timeout-minutes"?: number;
   permissions?: Record<string, string>;
@@ -37,7 +42,13 @@ describe("GitHub workflows", () => {
   // leave a pull request waiting for a check that never comes.
   it("has the jobs that the ruleset requires", () => {
     expect(files.sort()).toEqual(["ci.yml", "codeql.yml"]);
-    expect(Object.keys(workflow("ci.yml").jobs)).toEqual(["check", "secrets", "image"]);
+    // deploy-staging is not a required check: it only runs on main.
+    expect(Object.keys(workflow("ci.yml").jobs)).toEqual([
+      "check",
+      "secrets",
+      "image",
+      "deploy-staging",
+    ]);
     expect(Object.keys(workflow("codeql.yml").jobs)).toEqual(["codeql"]);
     for (const [id, job] of jobs()) {
       expect(job.name, id).toBeUndefined();
@@ -90,12 +101,19 @@ describe("GitHub workflows", () => {
     }
   });
 
-  it.each(files)("uses no secret and lets nothing fail quietly in %s", (file) => {
+  it.each(files)("lets nothing fail quietly in %s", (file) => {
     const text = read(`${folder}/${file}`);
 
-    expect(text).not.toContain("secrets.");
     expect(text).not.toContain("continue-on-error");
     expect(text).not.toContain("|| true");
+  });
+
+  it("uses secrets in the deployment to staging only", () => {
+    for (const [id, job] of jobs()) {
+      const text = JSON.stringify(id === "deploy-staging" ? { ...job, steps: [] } : job);
+
+      expect(text, id).not.toContain("secrets.");
+    }
   });
 
   it("stops a job that hangs", () => {
@@ -139,5 +157,54 @@ describe("GitHub workflows", () => {
     );
 
     expect(init?.with?.["languages"]).toBe("javascript-typescript, actions");
+  });
+});
+
+describe("deployment to staging", () => {
+  const deploy = () => workflow("ci.yml").jobs["deploy-staging"];
+
+  // Only a merged commit that passed every required check goes to staging.
+  it("runs after the required checks, on a push to main only", () => {
+    expect(deploy()?.needs).toEqual(["check", "secrets", "image"]);
+    expect(deploy()?.if).toBe("github.event_name == 'push' && github.ref == 'refs/heads/main'");
+  });
+
+  // The secrets live in a GitHub environment that only main can use.
+  it("takes its secrets from the staging environment", () => {
+    expect(deploy()?.environment).toBe("staging");
+  });
+
+  it("never cancels a deployment that has started", () => {
+    expect(deploy()?.concurrency).toEqual({ group: "deploy-staging", "cancel-in-progress": false });
+  });
+
+  it("checks out nothing and runs no action", () => {
+    expect(deploy()?.steps.every((step) => step.uses === undefined)).toBe(true);
+  });
+
+  // A secret written into a script becomes part of the shell code. Passed as
+  // an environment variable it stays data.
+  it("hands the secrets over as environment variables, never inside the script", () => {
+    const steps = deploy()?.steps ?? [];
+    const env = Object.assign({}, ...steps.map((step) => step.env ?? {})) as Record<string, string>;
+
+    expect(env).toEqual({
+      COOLIFY_STAGING_WEBHOOK: "${{ secrets.COOLIFY_STAGING_WEBHOOK }}",
+      COOLIFY_TOKEN: "${{ secrets.COOLIFY_TOKEN }}",
+    });
+    for (const step of steps) {
+      expect(step.run ?? "").not.toContain("${{");
+    }
+  });
+
+  it("calls the webhook so that a failure fails the job and the token stays off the command line", () => {
+    const script = (deploy()?.steps ?? []).map((step) => step.run ?? "").join("\n");
+
+    expect(script).toContain("--fail");
+    expect(script).toContain("--header @-");
+    expect(script).toContain("--user-agent turferdvc");
+    expect(script).toContain('"$COOLIFY_STAGING_WEBHOOK"');
+    expect(script).not.toMatch(/--header ["']Authorization/);
+    expect(script).not.toMatch(/--verbose|-v\b|--trace/);
   });
 });
