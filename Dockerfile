@@ -17,8 +17,9 @@ WORKDIR /app
 COPY --from=dependencies /app/node_modules node_modules
 COPY apps/server/package.json apps/server/
 COPY apps/server/src apps/server/src
+# The fonts the server serves, with their license.
+COPY apps/web/src/assets/fonts apps/web/src/assets/fonts
 # The user "node". The files above belong to root, so it cannot change them.
 USER 1000:1000
-# The server does not listen yet: it reads its configuration and stops. This
-# image is not ready to deploy until it serves requests.
+EXPOSE 8080
 CMD ["node", "apps/server/src/index.ts"]
