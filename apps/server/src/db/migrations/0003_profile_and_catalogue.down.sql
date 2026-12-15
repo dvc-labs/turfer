@@ -1,0 +1,12 @@
+drop table app.favorite;
+drop table app.line_color;
+drop table app.segment;
+drop table app.route_stop;
+drop table app.route;
+drop table app.stop;
+drop table app.line;
+drop table app.sync_clock;
+drop table app.profile;
+drop function app.require_ref();
+drop function app.stamp();
+drop function app.next_version(uuid);

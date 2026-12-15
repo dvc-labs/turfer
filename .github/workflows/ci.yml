@@ -31,7 +31,8 @@ jobs:
           --health-cmd "pg_isready -U turfer -d turfer"
           --health-interval 5s --health-timeout 3s --health-retries 10
     env:
-      DATABASE_URL: postgres://turfer@127.0.0.1:5432/turfer
+      # The database tests in npm test create databases and roles of their own.
+      TEST_DATABASE_URL: postgres://turfer@127.0.0.1:5432/turfer
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -50,7 +51,7 @@ jobs:
           docker rm "$container"
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
       - name: Ask the database for an answer
-        run: psql "$DATABASE_URL" --set ON_ERROR_STOP=1 --command "select 1"
+        run: psql "$TEST_DATABASE_URL" --set ON_ERROR_STOP=1 --command "select 1"
       - run: npm ci
       - run: npm run check
 

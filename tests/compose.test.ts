@@ -60,8 +60,15 @@ describe("compose.yaml for Coolify", () => {
 describe("compose.dev.yml for local work", () => {
   const all = () => services("compose.dev.yml");
 
-  it("runs Postgres and Mailpit", () => {
-    expect(Object.keys(all()).sort()).toEqual(["mailpit", "postgres"]);
+  it("runs Postgres, a Postgres for the tests, and Mailpit", () => {
+    expect(Object.keys(all()).sort()).toEqual(["mailpit", "postgres", "postgres-test"]);
+  });
+
+  it("gives the tests a Postgres of their own that keeps nothing", () => {
+    const test = all()["postgres-test"];
+    expect(test?.image).toBe(all()["postgres"]?.image);
+    expect(test?.tmpfs).toEqual(["/var/lib/postgresql"]);
+    expect(test?.ports).not.toEqual(all()["postgres"]?.ports);
   });
 
   it("pins every image to a version", () => {
