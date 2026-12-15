@@ -82,6 +82,27 @@ describe("sync: ids from the client, versions, tombstones", () => {
     expect(clock.rows[0]?.last_version).toBe(Math.max(...versions));
   });
 
+  it("a ride's route runs on the ride's line", async () => {
+    const p = await env.createProfile();
+    const otherLine = await env.owner.query<{ id: string }>(
+      `insert into app.line (source, source_id, public_number) values ('delijn', $1, '35') returning id`,
+      [randomUUID()],
+    );
+    const route = async (onLine: unknown) =>
+      (await env.owner.query<{ id: string }>(
+        `insert into app.route (source, source_id, line_id) values ('delijn', $1, $2) returning id`,
+        [randomUUID(), onLine],
+      )).rows[0]?.id;
+    const withRoute = async (routeId: unknown) =>
+      env.as(p, (q) =>
+        q(`insert into app.ride (id, profile_id, service_date, line_id, route_id, from_stop_id, to_stop_id)
+           values ($1, $2, '2026-12-14', $3, $4, $5, $6)`, [randomUUID(), p, line, routeId, stops[0], stops[1]]),
+      );
+    expect(await outcome(async () => withRoute(await route(otherLine.rows[0]?.id))))
+      .toMatch(/^23503 .*ride_route_on_line_fkey/);
+    expect(await outcome(async () => withRoute(await route(line)))).toBe("ok");
+  });
+
   it("an id cannot change after the fact", async () => {
     const p = await env.createProfile();
     const r = await ride(p);

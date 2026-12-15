@@ -9,7 +9,7 @@ create table app.ride (
   profile_id uuid not null references app.profile (id) on delete cascade,
   service_date date not null,
   line_id uuid not null references app.line (id),
-  route_id uuid references app.route (id),
+  route_id uuid,
   from_stop_id uuid not null references app.stop (id),
   to_stop_id uuid not null references app.stop (id),
   planned_departure time(0) check (planned_departure < '24:00'),
@@ -28,7 +28,9 @@ create table app.ride (
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   deleted_at timestamptz,
-  check (from_stop_id <> to_stop_id)
+  check (from_stop_id <> to_stop_id),
+  -- The route, when there is one, runs on the ride's line.
+  constraint ride_route_on_line_fkey foreign key (route_id, line_id) references app.route (id, line_id)
 );
 
 create index ride_profile_day_idx on app.ride (profile_id, service_date);

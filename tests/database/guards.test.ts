@@ -70,10 +70,12 @@ describe("rules for every table in the app schema", () => {
 
   // A foreign key checks that a row exists, not whose it is, and it passes
   // row security. Every reference to a table with row security therefore
-  // goes through require_ref, except the one to the profile itself.
+  // goes through require_ref, except the one to the profile itself. A key
+  // over two columns (a ride's route on its line) adds a rule between rows
+  // that are each checked on their own.
   it("checks the owner of every reference to a table with row security", async () => {
-    const references = await env.owner.query<{ tbl: string; col: string; target: string; trigger: string | null }>(`
-      select c.relname as tbl, a.attname as col, t.relname as target,
+    const references = await env.owner.query<{ tbl: string; col: string; target: string; single: boolean; trigger: string | null }>(`
+      select c.relname as tbl, a.attname as col, t.relname as target, cardinality(k.conkey) = 1 as single,
         (select pg_get_triggerdef(g.oid) from pg_trigger g where g.tgrelid = c.oid and g.tgname = 'refs' and g.tgenabled = 'O') as trigger
       from pg_constraint k
       join pg_class c on c.oid = k.conrelid
@@ -83,7 +85,7 @@ describe("rules for every table in the app schema", () => {
         and t.relname <> 'profile' and t.relrowsecurity`);
     expect(references.rows.length).toBeGreaterThan(10);
     for (const r of references.rows) {
-      const checked = r.trigger?.includes(`'${r.col}', '${r.target}'`) ?? false;
+      const checked = r.trigger?.includes(r.single ? `'${r.col}', '${r.target}'` : `'${r.col}', '`) ?? false;
       expect({ reference: `${r.tbl}.${r.col}`, checked }).toEqual({ reference: `${r.tbl}.${r.col}`, checked: true });
     }
   });

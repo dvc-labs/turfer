@@ -18,7 +18,9 @@ create table app.profile (
 -- Every write to a profile's rows takes the next number from its clock. The
 -- clock row stays locked until the transaction ends, so for one profile the
 -- numbers follow the order of the commits. A device that saw number N asks
--- for everything above N and misses nothing, deletions included.
+-- for everything above N and misses nothing, deletions included. Only the
+-- stamp trigger moves the clock: a clock set back would hand out numbers a
+-- device has already passed, and that device would miss changes.
 create table app.sync_clock (
   profile_id uuid primary key
     references app.profile (id) on delete cascade deferrable initially deferred,
@@ -34,9 +36,12 @@ create function app.next_version(owner uuid) returns integer
   $$;
 
 -- Sets version and updated_at on every insert and update. The argument names
--- the owner column. Catalogue rows (no owner) only get the time.
+-- the owner column. Catalogue rows (no owner) only get the time. It runs as
+-- its owner, so it can advance a clock that the app may only read; a trigger
+-- function cannot be called on its own.
 create function app.stamp() returns trigger
-  language plpgsql
+  language plpgsql security definer
+  set search_path = pg_catalog, pg_temp
   as $$
 declare
   owner uuid := (to_jsonb(new) ->> tg_argv[0])::uuid;
@@ -102,7 +107,6 @@ begin
 end
 $$;
 
-grant execute on function app.next_version(uuid) to turfer_app;
 
 create trigger stamp before insert or update on app.profile
   for each row execute function app.stamp('id');
@@ -166,6 +170,8 @@ create table app.route (
   updated_at timestamptz not null default now(),
   deleted_at timestamptz,
   constraint route_owner_or_source_check check ((profile_id is null) = (source is not null)),
+  -- Lets a ride require that its route runs on its line.
+  constraint route_line_key unique (id, line_id),
   unique (source, source_id)
 );
 
@@ -304,6 +310,7 @@ create policy write on app.segment for insert to turfer_app
 create policy change on app.segment for update to turfer_app
   using (profile_id = app.current_profile_id()) with check (profile_id = app.current_profile_id());
 
-grant select, insert, update on app.profile, app.sync_clock, app.line, app.stop, app.route,
+grant select on app.sync_clock to turfer_app;
+grant select, insert, update on app.profile, app.line, app.stop, app.route,
   app.segment, app.line_color, app.favorite to turfer_app;
 grant select, insert, update, delete on app.route_stop to turfer_app;

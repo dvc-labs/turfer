@@ -50,6 +50,21 @@ describe("database roles", () => {
     for (const attempt of tries) expect(await outcome(attempt)).toMatch(/^42501 /);
   });
 
+  // A clock set back would hand out numbers a device has already passed, and
+  // that device would miss changes. Only the stamp trigger moves it forward.
+  it("the app reads its sync clock but cannot set or advance it", async () => {
+    const before = await env.as(profile, (q) => q("select last_version from app.sync_clock"));
+    expect(before.rows[0]?.last_version).toBeGreaterThan(0);
+    const tries = [
+      () => env.as(profile, (q) => q("update app.sync_clock set last_version = 0")),
+      () => env.as(profile, (q) => q("insert into app.sync_clock (profile_id, last_version) values ($1, 0)", [profile])),
+      () => env.as(profile, (q) => q("select app.next_version($1)", [profile])),
+    ];
+    for (const attempt of tries) expect(await outcome(attempt)).toMatch(/^42501 /);
+    const after = await env.as(profile, (q) => q("select last_version from app.sync_clock"));
+    expect(after.rows[0]?.last_version).toBe(before.rows[0]?.last_version);
+  });
+
   it("the app cannot read the auth tables: password hashes, sessions, TOTP secrets", async () => {
     for (const table of ['"user"', "account", "session", '"twoFactor"', "verification"]) {
       expect(await outcome(as("turfer_app", `select * from auth.${table}`))).toMatch(/^42501 /);
