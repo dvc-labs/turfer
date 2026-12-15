@@ -1,13 +1,12 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
-import type { FastifyInstance } from "fastify";
 import { afterEach, describe, expect, it } from "vitest";
-import { buildApp } from "../apps/server/src/app.ts";
+import { buildApp, type App } from "../apps/server/src/app.ts";
 import { createLogger } from "../apps/server/src/logger.ts";
 
 const fontFolder = new URL("../apps/web/src/assets/fonts/", import.meta.url);
 
-let app: FastifyInstance | undefined;
+let app: App | undefined;
 let lines: string[] = [];
 
 function start() {

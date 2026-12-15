@@ -37,7 +37,7 @@ describe("compose.yaml for Coolify", () => {
     const test = app()?.healthcheck?.test ?? [];
 
     expect(test[0]).toBe("CMD");
-    expect(test.join(" ")).toContain("http://127.0.0.1:8080/healthz");
+    expect(test.join(" ")).toMatch(/host: "127\.0\.0\.1", port: 8080, path: "\/healthz"/);
     expect(app()?.healthcheck?.start_period).toBeDefined();
   });
 
