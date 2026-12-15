@@ -20,13 +20,15 @@ try {
 
 const app = buildApp({ logger });
 
-// Every interface inside the container. compose.yaml publishes the port on the
-// loopback interface of the host only.
-await app.listen({ host: "0.0.0.0", port: 8080 });
-
-// Coolify stops a container with SIGTERM: finish open requests first.
+// Coolify stops a container with SIGTERM: finish open requests first. Set up
+// before listening, because Fastify logs that it listens before listen()
+// returns, and a signal without a handler kills the process outright.
 for (const signal of ["SIGTERM", "SIGINT"] as const) {
   process.once(signal, () => {
     void app.close().then(() => process.exit(0));
   });
 }
+
+// Every interface inside the container. compose.yaml publishes the port on the
+// loopback interface of the host only.
+await app.listen({ host: "0.0.0.0", port: 8080 });
