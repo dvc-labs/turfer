@@ -13,6 +13,7 @@ interface Service {
   security_opt?: string[];
   mem_limit?: string;
   cpus?: number;
+  healthcheck?: { test?: string[]; start_period?: string };
 }
 
 const read = (file: string) => readFileSync(new URL(`../${file}`, import.meta.url), "utf8");
@@ -26,8 +27,18 @@ describe("compose.yaml for Coolify", () => {
     expect(Object.keys(services("compose.yaml"))).toEqual(["app"]);
   });
 
-  it("listens on the loopback interface only, on a port from the environment", () => {
-    expect(app()?.ports).toEqual(["127.0.0.1:${HOST_PORT}:8080"]);
+  // Without the port Compose would pick a random one, and the web server on
+  // the host would not find the app.
+  it("listens on the loopback interface only, on a port it cannot do without", () => {
+    expect(app()?.ports).toEqual(["127.0.0.1:${HOST_PORT:?HOST_PORT is missing}:8080"]);
+  });
+
+  it("asks the app itself whether it is healthy", () => {
+    const test = app()?.healthcheck?.test ?? [];
+
+    expect(test[0]).toBe("CMD");
+    expect(test.join(" ")).toContain("http://127.0.0.1:8080/healthz");
+    expect(app()?.healthcheck?.start_period).toBeDefined();
   });
 
   it("is hardened", () => {

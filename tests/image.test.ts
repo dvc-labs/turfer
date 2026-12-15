@@ -59,12 +59,28 @@ afterAll(() => {
   compose("down", "--remove-orphans");
 });
 
+const address = `http://127.0.0.1:${settings.HOST_PORT}`;
+
 describe("the image", () => {
-  it("starts with its settings, under the hardening of compose.yaml", () => {
-    const { status, output } = run();
+  // --wait returns once the health check of compose.yaml passes.
+  it("starts with its settings, under the hardening of compose.yaml, and becomes healthy", async () => {
+    const { status, output } = compose("up", "--detach", "--wait", "--wait-timeout", "60");
 
     expect(output).not.toContain("configuration is not usable");
     expect(status).toBe(0);
+    expect((await fetch(`${address}/healthz`)).status).toBe(200);
+  });
+
+  it("serves the coming-soon page with its headers and its fonts", async () => {
+    const page = await fetch(`${address}/`);
+    const body = await page.text();
+    const font = /\/assets\/barlow-condensed-700\.[0-9a-f]{12}\.woff2/.exec(body)?.[0];
+
+    expect(page.status).toBe(200);
+    expect(page.headers.get("content-security-policy")).toContain("font-src 'self'");
+    expect(page.headers.get("strict-transport-security")).not.toBeNull();
+    expect(font).toBeDefined();
+    expect((await fetch(`${address}${font ?? ""}`)).headers.get("content-type")).toBe("font/woff2");
   });
 
   it("runs as an ordinary user", () => {
@@ -107,6 +123,8 @@ describe("the image", () => {
 
     expect(status).toBe(0);
     expect(files).toContain("/app/apps/server/src/index.ts");
+    expect(files).toContain("/app/apps/web/src/assets/fonts/barlow-400.woff2");
+    expect(files).toContain("/app/apps/web/src/assets/fonts/OFL.txt");
     for (const unwanted of [/\.env/, /CLAUDE/, /\.git/, /\/reference/, /\/tests/, /compose/]) {
       expect(files.filter((file) => unwanted.test(file))).toEqual([]);
     }
