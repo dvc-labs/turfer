@@ -18,7 +18,7 @@ export function comingSoonPage(assets: Pick<Assets, "stylesheet" | "preload">): 
 <main>
 <p class="label">Binnenkort</p>
 <h1>Turfer</h1>
-<p>Je busritten turven, op één plek.</p>
+<p>Je ritten turven, op één plek.</p>
 </main>
 <footer>
 <p>Niet van of verbonden aan De Lijn.</p>

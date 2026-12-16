@@ -1,6 +1,6 @@
 # Turfer
 
-**Turf je ritten.** Keep a tally of your bus rides.
+**Turf je ritten.** Keep a tally of your bus and tram rides.
 
 There is the line you always take, the detour you did not see coming and the stop you know by heart. Turfer is a friendly place to keep it all: note a ride in a moment, and watch your statistics and records grow.
 
