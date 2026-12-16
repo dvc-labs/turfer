@@ -108,7 +108,8 @@ jobs:
       group: deploy-staging
       cancel-in-progress: false
     steps:
-      # The token goes to curl on standard input, not on its command line.
+      # Coolify's deploy endpoint takes POST only. The token goes to curl on
+      # standard input, not on its command line.
       - name: Ask Coolify to deploy main to staging
         env:
           COOLIFY_STAGING_WEBHOOK: ${{ secrets.COOLIFY_STAGING_WEBHOOK }}
@@ -117,5 +118,5 @@ jobs:
           : "${COOLIFY_STAGING_WEBHOOK:?The staging environment has no COOLIFY_STAGING_WEBHOOK}"
           : "${COOLIFY_TOKEN:?The staging environment has no COOLIFY_TOKEN}"
           printf 'Authorization: Bearer %s\n' "$COOLIFY_TOKEN" |
-            curl --fail --silent --show-error --max-time 60 --user-agent turferdvc \
+            curl --request POST --fail --silent --show-error --max-time 60 --user-agent turferdvc \
               --header @- --output /dev/null "$COOLIFY_STAGING_WEBHOOK"

@@ -200,6 +200,8 @@ describe("deployment to staging", () => {
   it("calls the webhook so that a failure fails the job and the token stays off the command line", () => {
     const script = (deploy()?.steps ?? []).map((step) => step.run ?? "").join("\n");
 
+    // Coolify answers a GET on its deploy endpoint with 405: it takes POST only.
+    expect(script).toContain("--request POST");
     expect(script).toContain("--fail");
     expect(script).toContain("--header @-");
     expect(script).toContain("--user-agent turferdvc");
