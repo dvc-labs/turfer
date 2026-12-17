@@ -60,6 +60,19 @@ test("keeps a chosen theme, set before the page is drawn", async ({ page }) => {
   expect(errors).toEqual([]);
 });
 
+test("gives the backdrop of a dialog its colour", async ({ page }) => {
+  await page.goto("/");
+  const backdrop = await page.evaluate(() => {
+    const dialog = document.createElement("dialog");
+    dialog.className = "dialog";
+    document.body.append(dialog);
+    dialog.showModal();
+    return getComputedStyle(dialog, "::backdrop").backgroundColor;
+  });
+
+  expect(backdrop).toBe("rgb(18, 21, 22)");
+});
+
 test("follows the system when it changes, while nothing is chosen", async ({ page }) => {
   await page.emulateMedia({ colorScheme: "dark" });
   await page.goto("/");

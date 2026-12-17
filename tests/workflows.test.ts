@@ -157,7 +157,8 @@ describe("GitHub workflows", () => {
       .map((step) => step.run ?? "")
       .join("\n");
 
-    expect(script).toContain("npx playwright install --with-deps chromium");
+    // Chromium, Firefox and WebKit, the engine of Safari.
+    expect(script).toContain("npx playwright install --with-deps chromium firefox webkit");
     expect(script).toContain("npm run test:e2e");
   });
 
