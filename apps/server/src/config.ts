@@ -1,6 +1,7 @@
 // The only module that reads process.env. A new variable goes here, in
 // .env.example and in compose.yaml.
 import { z } from "zod";
+import { parseProxyList } from "./http/client-ip.ts";
 
 const text = z.string();
 
@@ -9,6 +10,20 @@ const port = z
   .regex(/^\d+$/)
   .transform(Number)
   .pipe(z.int().min(1).max(65_535));
+
+// The proxies whose headers may name the visitor's address. Without the
+// variable the app trusts no header at all.
+const proxies = z
+  .string()
+  .default("")
+  .transform((list, context) => {
+    try {
+      return parseProxyList(list);
+    } catch {
+      context.addIssue({ code: "custom", message: "Not a list of addresses and networks" });
+      return z.NEVER;
+    }
+  });
 
 // Locally the app runs without TLS and Mailpit asks for no login. Production
 // gets neither of those allowances.
@@ -28,6 +43,7 @@ function schemaFor(production: boolean) {
     MAIL_FROM: text,
     GOOGLE_CLIENT_ID: text,
     GOOGLE_CLIENT_SECRET: text,
+    TRUSTED_PROXIES: proxies,
   });
 }
 

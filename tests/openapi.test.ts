@@ -2,7 +2,8 @@
 // belongs in turfer-ops, never in this public repository.
 import { execFileSync } from "node:child_process";
 import { describe, expect, it } from "vitest";
-import { buildOpenApi, errorCodes, routes } from "../apps/server/src/api/openapi.ts";
+import { errorCodes } from "@turfer/core";
+import { buildOpenApi, routes } from "../apps/server/src/api/openapi.ts";
 
 interface Operation {
   responses: Record<string, { content?: unknown }>;
@@ -27,7 +28,8 @@ describe("OpenAPI skeleton", () => {
 
   it("answers an error with a code from a fixed list, never a sentence", () => {
     for (const r of routes) {
-      for (const status of ["400", "401", "404", "409"]) {
+      // Every status the error handler can answer with.
+      for (const status of ["400", "401", "404", "409", "413", "415", "500"]) {
         expect(JSON.stringify(operation(r.path, r.method)?.responses[status]?.content)).toContain(
           JSON.stringify(errorCodes),
         );

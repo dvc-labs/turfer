@@ -2,71 +2,17 @@
 // will validate requests. It is never written to a file: the description
 // belongs in turfer-ops, not in this public repository. The routes below are
 // the first contract; the steps that build them fill in the rest.
+import { ApiErrorBody, Changes, Day, Me, Ride, RideWrite, Uuid } from "@turfer/core";
 import { z } from "zod";
+import type { RouteSpec } from "../http/routes.ts";
 
-// Errors are codes, never sentences: web and app translate them.
-export const errorCodes = [
-  "unauthenticated",
-  "validation_failed",
-  "not_found",
-  "reference_not_found",
-  "version_conflict",
-] as const;
-const ApiError = z.object({ code: z.enum(errorCodes) });
-
-const Uuid = z.uuid();
-// A ride's day and times are as on the clock in Brussels: 2026-12-14 and
-// 07:42. Nothing to convert, so nothing can shift.
-const ClockTime = z.iso.time({ precision: -1 });
-const Day = z.iso.date();
-
-const Me = z.object({
-  locale: z.enum(["nl", "fr", "de", "en"]),
-  theme: z.enum(["system", "light", "dark"]),
-  share_dashboard: z.boolean(),
-});
-
-const Ride = z.object({
-  id: Uuid,
-  service_date: Day,
-  line_id: Uuid,
-  route_id: Uuid.nullable(),
-  from_stop_id: Uuid,
-  to_stop_id: Uuid,
-  planned_departure: ClockTime.nullable(),
-  planned_arrival: ClockTime.nullable(),
-  departure_delay_min: z.int().min(-1440).max(1440).nullable(),
-  arrival_delay_min: z.int().min(-1440).max(1440).nullable(),
-  distance_m: z.int().positive().nullable(),
-  detour: z.boolean(),
-  wallet_item_id: Uuid.nullable(),
-  note: z.string().max(2000).nullable(),
-  version: z.int(),
-  deleted: z.boolean(),
-});
-
-// A write names the version it builds on: 0 for a new ride. A device with an
-// older version gets version_conflict and never overwrites a newer ride.
-const RideWrite = Ride.omit({ id: true, version: true, deleted: true }).extend({ base_version: z.int().min(0) });
-
-const Changes = z.object({ cursor: z.int(), rides: z.array(Ride) });
-
-interface Route {
-  method: "get" | "put" | "delete";
-  path: `/v1/${string}`;
-  operationId: string;
-  params?: z.ZodObject;
-  query?: z.ZodObject;
-  body?: z.ZodType;
-  response: z.ZodType;
-}
-
-export const routes: Route[] = [
-  { method: "get", path: "/v1/me", operationId: "getMe", response: Me },
+export const routes: RouteSpec[] = [
+  { method: "get", path: "/v1/me", operationId: "getMe", access: "profile", response: Me },
   {
     method: "get",
     path: "/v1/rides",
     operationId: "listRides",
+    access: "profile",
     query: z.object({ from: Day, to: Day }),
     response: z.array(Ride),
   },
@@ -74,6 +20,7 @@ export const routes: Route[] = [
     method: "put",
     path: "/v1/rides/{id}",
     operationId: "putRide",
+    access: "profile",
     params: z.object({ id: Uuid }),
     body: RideWrite,
     response: Ride,
@@ -82,6 +29,7 @@ export const routes: Route[] = [
     method: "delete",
     path: "/v1/rides/{id}",
     operationId: "deleteRide",
+    access: "profile",
     params: z.object({ id: Uuid }),
     query: z.object({ base_version: z.coerce.number().int().min(1) }),
     response: Ride,
@@ -90,6 +38,7 @@ export const routes: Route[] = [
     method: "get",
     path: "/v1/changes",
     operationId: "listChanges",
+    access: "profile",
     query: z.object({ since: z.coerce.number().int().min(0) }),
     response: Changes,
   },
@@ -116,7 +65,7 @@ function parameters(where: "path" | "query", shape: z.ZodObject | undefined) {
 export function buildOpenApi() {
   const paths: Record<string, Record<string, unknown>> = {};
   for (const r of routes) {
-    const error = { content: { "application/json": { schema: schemaOf(ApiError) } } };
+    const error = { content: { "application/json": { schema: schemaOf(ApiErrorBody) } } };
     paths[r.path] ??= {};
     paths[r.path]![r.method] = {
       operationId: r.operationId,
@@ -128,6 +77,9 @@ export function buildOpenApi() {
         "401": { description: "Error code", ...error },
         "404": { description: "Error code", ...error },
         "409": { description: "Error code", ...error },
+        "413": { description: "Error code", ...error },
+        "415": { description: "Error code", ...error },
+        "500": { description: "Error code", ...error },
       },
     };
   }

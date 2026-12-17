@@ -20,6 +20,7 @@ services:
       MAIL_FROM: ${MAIL_FROM}
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID}
       GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET}
+      TRUSTED_PROXIES: ${TRUSTED_PROXIES}
     # Node itself asks the app, so the image needs no other tool for it.
     healthcheck:
       test:

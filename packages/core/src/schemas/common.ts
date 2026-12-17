@@ -1,0 +1,20 @@
+// Building blocks of the other schemas.
+import { z } from "zod";
+
+export const Uuid = z.uuid();
+
+// A ride's day and times are as on the clock in Brussels: 2026-12-14 and
+// 07:42. Nothing to convert, so nothing can shift.
+export const Day = z.iso.date();
+export const ClockTime = z.iso.time({ precision: -1 });
+
+export const locales = ["nl", "fr", "de", "en"] as const;
+export const Locale = z.enum(locales);
+
+// The colour themes. A list, not a yes or no for dark: Dark (OLED) joins it
+// after gate 2 without anything else to build.
+export const themes = ["light", "dark"] as const;
+export type Theme = (typeof themes)[number];
+// What a visitor chooses: a theme, or whatever the system uses.
+export const themeChoices = ["system", ...themes] as const;
+export const ThemeChoice = z.enum(themeChoices);

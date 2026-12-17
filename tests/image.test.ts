@@ -25,6 +25,8 @@ const settings = {
   HOST_PORT: "18099",
 };
 const settingNames = variableNames.filter((name) => name !== "NODE_ENV");
+// Without TRUSTED_PROXIES the server starts and trusts no proxy header.
+const requiredNames = settingNames.filter((name) => name !== "TRUSTED_PROXIES");
 
 function docker(args: string[], env: Record<string, string> = {}) {
   const result = spawnSync("docker", args, {
@@ -95,7 +97,7 @@ describe("the image", () => {
     const { status, output } = docker(["run", "--rm", image]);
 
     expect(status).toBe(1);
-    for (const name of settingNames) {
+    for (const name of requiredNames) {
       expect(output).toContain(name);
     }
   });
@@ -123,6 +125,7 @@ describe("the image", () => {
 
     expect(status).toBe(0);
     expect(files).toContain("/app/apps/server/src/index.ts");
+    expect(files).toContain("/app/packages/core/src/index.ts");
     expect(files).toContain("/app/apps/web/src/assets/fonts/barlow-400.woff2");
     expect(files).toContain("/app/apps/web/src/assets/fonts/OFL.txt");
     for (const unwanted of [/\.env/, /CLAUDE/, /\.git/, /\/reference/, /\/tests/, /compose/]) {
