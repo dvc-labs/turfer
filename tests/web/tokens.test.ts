@@ -65,20 +65,15 @@ describe("colour variables", () => {
     });
   });
 
-  // The big title is Turfer's yellow in every theme. On a light background
-  // yellow alone cannot be read, so there it gets a dark outline.
-  it("keep the big title yellow, readable in every theme", () => {
+  // The big title is flat: dark letters on a block of Turfer's yellow, the
+  // same in every theme. Yellow letters alone cannot be read on light.
+  it("keep the big title a flat yellow block with readable letters in every theme", () => {
     for (const theme of themes) {
-      expect(themeVariables(theme).get("--title"), theme).toBe("#FFD800");
+      const colours = themeVariables(theme);
+      expect(colours.get("--title"), theme).toBe("#FFD800");
+      expect(contrast(colours.get("--on-title") ?? "", colours.get("--title") ?? ""), theme).toBeGreaterThanOrEqual(4.5);
     }
-    const dark = themeVariables("dark");
-    expect(contrast(dark.get("--title") ?? "", dark.get("--background") ?? "")).toBeGreaterThanOrEqual(3);
-
-    const light = themeVariables("light");
-    expect(contrast(light.get("--title-outline") ?? "", light.get("--background") ?? "")).toBeGreaterThanOrEqual(3);
-    expect(contrast(light.get("--title") ?? "", light.get("--title-outline") ?? "")).toBeGreaterThanOrEqual(3);
-    const width = /\[data-theme="light"\][^{]*\{[^}]*--title-outline-width:\s*([\d.]+)(px|em)/.exec(tokens);
-    expect(Number(width?.[1])).toBeGreaterThan(0);
+    expect(tokens).not.toContain("--title-outline");
   });
 
   it("give the light theme its soft, warm background", () => {

@@ -26,11 +26,11 @@ describe("styles across browsers", () => {
     expect(rule(read("base.css"), ".dialog::backdrop")).toMatch(/background:\s*var\(--backdrop\)/);
   });
 
-  it("draw the big title in the title colour, with its outline outside the letters", () => {
+  it("draw the big title flat: dark letters on a yellow block, no outline or shadow", () => {
     const h1 = rule(read("base.css"), "h1");
 
-    expect(h1).toMatch(/color:\s*var\(--title\)/);
-    expect(h1).toMatch(/-webkit-text-stroke:\s*var\(--title-outline-width\)\s+var\(--title-outline\)/);
-    expect(h1).toMatch(/paint-order:\s*stroke fill/);
+    expect(h1).toMatch(/background:\s*var\(--title\)/);
+    expect(h1).toMatch(/color:\s*var\(--on-title\)/);
+    expect(h1).not.toMatch(/text-stroke|text-shadow|box-shadow|gradient/);
   });
 });

@@ -26,10 +26,13 @@ for (const [scheme, colour] of [
     await expect(page.locator("html")).toHaveAttribute("data-theme", scheme);
     await expect(page.locator("html")).toHaveAttribute("lang", "nl");
     await expect(page.getByRole("heading", { level: 1 })).toHaveText("Turfer");
-    // Turfer's yellow in both themes.
-    expect(await page.getByRole("heading", { level: 1 }).evaluate((h1) => getComputedStyle(h1).color)).toBe(
-      "rgb(255, 216, 0)",
-    );
+    // Flat and the same in both themes: dark letters on Turfer's yellow.
+    expect(
+      await page.getByRole("heading", { level: 1 }).evaluate((h1) => {
+        const style = getComputedStyle(h1);
+        return [style.color, style.backgroundColor];
+      }),
+    ).toEqual(["rgb(26, 29, 31)", "rgb(255, 216, 0)"]);
     await expect(page.getByRole("group", { name: "Thema" })).toBeVisible();
     await expect(page.getByText("Je ritten turven, op één plek.")).toBeVisible();
     await expect(page.getByRole("contentinfo")).toHaveText("Niet van of verbonden aan De Lijn.");
