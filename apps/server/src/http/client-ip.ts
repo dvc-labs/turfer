@@ -43,12 +43,25 @@ function single(value: string | string[] | undefined): string | undefined {
   return Array.isArray(value) ? value.at(-1) : value;
 }
 
-function fromProxy(headers: IncomingHttpHeaders): string | undefined {
+function fromProxy(headers: IncomingHttpHeaders, proxies: BlockList): string | undefined {
   const cloudflare = single(headers["cf-connecting-ip"])?.trim();
-  // The last address in X-Forwarded-For is the one the proxy added itself;
-  // the ones before it came from the visitor.
-  const forwarded = single(headers["x-forwarded-for"])?.split(",").at(-1)?.trim();
-  return [cloudflare, forwarded].map((value) => (value ? plain(value) : value)).find((value) => value && isIP(value));
+  if (cloudflare && isIP(plain(cloudflare))) {
+    return plain(cloudflare);
+  }
+  // Each proxy adds the address it saw to the end of X-Forwarded-For; what
+  // stands before came from the visitor and may be forged. So walk from the
+  // right, past every trusted proxy, and take the first address that is not
+  // one. A proxy between Cloudflare and the app that added a server of
+  // Cloudflare is skipped only if TRUSTED_PROXIES names that network.
+  const chain = (single(headers["x-forwarded-for"]) ?? "")
+    .split(",")
+    .map((entry) => plain(entry.trim()))
+    .reverse();
+  for (const entry of chain) {
+    if (isIP(entry) === 0) return undefined;
+    if (!isTrusted(entry, proxies)) return entry;
+  }
+  return undefined;
 }
 
 // The eight groups of an IPv6 address, as numbers. An IPv4 address at the
@@ -96,6 +109,6 @@ export function clientNetwork(
     return undefined;
   }
   const peer = plain(request.peer);
-  const visitor = isTrusted(peer, proxies) ? (fromProxy(request.headers) ?? peer) : peer;
+  const visitor = isTrusted(peer, proxies) ? (fromProxy(request.headers, proxies) ?? peer) : peer;
   return shorten(visitor);
 }
