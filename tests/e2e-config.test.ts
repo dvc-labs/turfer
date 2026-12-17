@@ -14,6 +14,7 @@ describe("Playwright", () => {
       "iphone",
       "iphone-landscape",
       "iphone-se",
+      "iphone-se-landscape",
       "android-landscape",
     ]);
   });

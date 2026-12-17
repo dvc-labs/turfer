@@ -24,7 +24,6 @@ test("fits the screen, upright and sideways", async ({ page }) => {
   expect(layout.themeRight).toBeLessThanOrEqual(layout.width);
   // Sideways, the title must not eat the screen: at most a third of it.
   expect(layout.title).toBeLessThanOrEqual(layout.height / 3);
-  // A short screen may scroll, but the footnote about De Lijn is there below.
-  await page.getByRole("contentinfo").scrollIntoViewIfNeeded();
-  await expect(page.getByRole("contentinfo")).toBeInViewport();
+  // The whole page fits, so the footnote about De Lijn shows without scrolling.
+  await expect(page.getByRole("contentinfo")).toBeInViewport({ ratio: 1 });
 });

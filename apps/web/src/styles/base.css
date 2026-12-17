@@ -63,7 +63,9 @@ h1 {
   border-radius: 0.08em;
   background: var(--title);
   color: var(--on-title);
-  font-size: clamp(4rem, 18vw, 9rem);
+  /* As wide as the screen allows, but on a phone turned sideways the
+     height is short: the title then follows the height instead. */
+  font-size: clamp(3rem, min(18vw, 24dvh), 9rem);
   font-weight: 700;
   letter-spacing: 0.02em;
   line-height: 1;
@@ -310,6 +312,22 @@ main:focus {
 .empty-state p {
   margin: 0;
   color: var(--text-soft);
+}
+
+/* A phone turned sideways has little height: less room above and below,
+   so the page fits without scrolling. */
+@media (max-height: 480px) {
+  .page-header {
+    padding-block: 8px;
+  }
+
+  main {
+    padding-block: 8px;
+  }
+
+  .page-footer {
+    padding-block: 8px;
+  }
 }
 
 @media (prefers-reduced-motion: no-preference) {
