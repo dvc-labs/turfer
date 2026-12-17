@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { runInNewContext } from "node:vm";
 import { themes } from "@turfer/core";
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { applyTheme, chooseTheme, storageKey, storedChoice } from "../../apps/web/src/theme.ts";
 
 // A path, not a URL: in this test the global URL is the one of happy-dom.
@@ -15,6 +15,10 @@ const inlineScripts = [...page.matchAll(/<script>([\s\S]*?)<\/script[^>]*>/gi)].
 
 const root = () => document.documentElement;
 const system = (light: boolean) => ({ matches: light });
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
 
 beforeEach(() => {
   localStorage.clear();
@@ -46,6 +50,23 @@ describe("the theme", () => {
 
     expect(localStorage.getItem(storageKey)).toBeNull();
     expect(root().dataset["theme"]).toBe("light");
+  });
+
+  it("keeps a chosen theme for the open page when the browser blocks storage", () => {
+    // A browser that reads nothing and refuses every write.
+    const refuse = () => {
+      throw new Error("Storage is blocked");
+    };
+    vi.stubGlobal("localStorage", { getItem: () => null, setItem: refuse, removeItem: refuse });
+
+    chooseTheme("light", system(false));
+    // The system turns dark while the page is open: the choice still holds.
+    applyTheme(system(false));
+    expect(root().dataset["theme"]).toBe("light");
+    expect(storedChoice()).toBe("light");
+
+    chooseTheme("system", system(false));
+    expect(root().dataset["theme"]).toBe("dark");
   });
 
   it("ignores a stored value that is not a theme", () => {

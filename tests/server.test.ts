@@ -162,10 +162,18 @@ describe("the stylesheet", () => {
 
   it("keeps its colours in the variables of the themes", async () => {
     const { body } = (await stylesheet()).response;
-    // The themes, and rules that hold only variables, such as ::backdrop.
+    // Every rule but the themes and the rules that hold only variables, such
+    // as ::backdrop. Split by hand: the minified file has no nested rules
+    // except inside @media, whose last block is the rule itself.
     const outsideThemes = body
-      .replace(/:root[^{]*\{[^}]*\}/g, "")
-      .replace(/[^{}]*\{(\s*--[\w-]+:[^;{}]*;?)+\s*\}/g, "");
+      .split("}")
+      .filter((rule) => {
+        const open = rule.lastIndexOf("{");
+        const selector = rule.slice(0, open).split("{").at(-1)?.trim() ?? "";
+        const declarations = rule.slice(open + 1).split(";").map((part) => part.trim()).filter(Boolean);
+        return !selector.startsWith(":root") && !declarations.every((part) => part.startsWith("--"));
+      })
+      .join("}");
 
     expect(body).toMatch(/\[data-theme="?light"?\][^{]*\{[^}]*--[\w-]+:\s*#/);
     expect(body).toMatch(/\[data-theme="?dark"?\][^{]*\{[^}]*--[\w-]+:\s*#/);

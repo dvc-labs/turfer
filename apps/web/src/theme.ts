@@ -25,7 +25,11 @@ function read(): string | null {
   }
 }
 
+// A choice that the browser refused to store holds until the page closes.
+let unsaved: ThemeChoice | null = null;
+
 export function storedChoice(): ThemeChoice {
+  if (unsaved !== null) return unsaved;
   const value = read();
   return isTheme(value) ? value : "system";
 }
@@ -41,8 +45,10 @@ export function chooseTheme(choice: ThemeChoice, light: Preference = systemPrefe
   try {
     if (choice === "system") localStorage.removeItem(storageKey);
     else localStorage.setItem(storageKey, choice);
+    unsaved = null;
   } catch {
     // Without storage the choice lasts until the page closes.
+    unsaved = choice;
   }
   if (choice !== "system") {
     document.documentElement.dataset["theme"] = choice;
