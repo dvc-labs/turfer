@@ -25,4 +25,12 @@ describe("styles across browsers", () => {
     expect(rule(read("tokens.css"), "::backdrop")).toMatch(/--backdrop:\s*#[0-9a-f]{6}/i);
     expect(rule(read("base.css"), ".dialog::backdrop")).toMatch(/background:\s*var\(--backdrop\)/);
   });
+
+  it("draw the big title in the title colour, with its outline outside the letters", () => {
+    const h1 = rule(read("base.css"), "h1");
+
+    expect(h1).toMatch(/color:\s*var\(--title\)/);
+    expect(h1).toMatch(/-webkit-text-stroke:\s*var\(--title-outline-width\)\s+var\(--title-outline\)/);
+    expect(h1).toMatch(/paint-order:\s*stroke fill/);
+  });
 });

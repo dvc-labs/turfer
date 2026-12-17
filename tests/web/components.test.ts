@@ -5,6 +5,7 @@
 // its error.
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { button } from "../../apps/web/src/components/button.ts";
+import { choiceGroup } from "../../apps/web/src/components/choice-group.ts";
 import { confirmDialog } from "../../apps/web/src/components/dialog.ts";
 import { emptyState } from "../../apps/web/src/components/empty-state.ts";
 import { field } from "../../apps/web/src/components/field.ts";
@@ -115,6 +116,50 @@ describe("empty state", () => {
   });
 });
 
+describe("choice group", () => {
+  const sizes = () =>
+    choiceGroup({
+      legend: "Grootte",
+      name: "size",
+      options: [
+        { value: "s", label: "Klein" },
+        { value: "m", label: "Middel" },
+      ],
+      value: "m",
+      onChange: vi.fn(),
+    });
+
+  it("is a named group of radio buttons, with the current one checked", () => {
+    const group = sizes();
+    document.body.replaceChildren(group);
+    const radios = [...group.querySelectorAll<HTMLInputElement>("input[type=radio]")];
+
+    expect(group.tagName).toBe("FIELDSET");
+    expect(group.querySelector("legend")?.textContent).toBe("Grootte");
+    expect(radios.map((radio) => radio.labels?.[0]?.textContent)).toEqual(["Klein", "Middel"]);
+    expect(radios.map((radio) => radio.name)).toEqual(["size", "size"]);
+    expect(radios.map((radio) => radio.checked)).toEqual([false, true]);
+  });
+
+  it("reports the new value when another option is picked", () => {
+    const onChange = vi.fn();
+    const group = choiceGroup({
+      legend: "Grootte",
+      name: "size",
+      options: [
+        { value: "s", label: "Klein" },
+        { value: "m", label: "Middel" },
+      ],
+      value: "m",
+      onChange,
+    });
+    document.body.replaceChildren(group);
+    group.querySelector<HTMLInputElement>("input[value=s]")?.click();
+
+    expect(onChange).toHaveBeenCalledWith("s");
+  });
+});
+
 describe("the page skeleton", () => {
   it("has a skip link, a header with the theme choice, the content and the footnote about De Lijn", () => {
     const { t } = createTranslator("nl");
@@ -122,14 +167,23 @@ describe("the page skeleton", () => {
 
     const skip = document.querySelector("a");
     expect(skip?.getAttribute("href")).toBe("#main");
-    expect(document.querySelector("header select")?.getAttribute("id")).toBeTruthy();
-    expect([...document.querySelectorAll("header option")].map((option) => option.textContent)).toEqual([
-      "Systeem",
-      "Licht",
-      "Donker",
-    ]);
+    // Three buttons in Turfer's own style, not a list the browser draws.
+    expect(document.querySelector("header select")).toBeNull();
+    expect(document.querySelector("header legend")?.textContent).toBe("Thema");
+    expect(
+      [...document.querySelectorAll<HTMLInputElement>("header input[type=radio]")].map((radio) => radio.labels?.[0]?.textContent),
+    ).toEqual(["Systeem", "Licht", "Donker"]);
     expect(document.querySelector("main")?.id).toBe("main");
     expect(document.querySelector("main")?.textContent).toBe("Inhoud");
     expect(document.querySelector("footer")?.textContent).toBe("Niet van of verbonden aan De Lijn.");
+  });
+
+  it("changes the theme when the visitor picks one", () => {
+    const { t } = createTranslator("nl");
+    renderPage(t, []);
+    document.querySelector<HTMLInputElement>("header input[value=light]")?.click();
+
+    expect(document.documentElement.dataset["theme"]).toBe("light");
+    expect(localStorage.getItem("turfer.theme")).toBe("light");
   });
 });

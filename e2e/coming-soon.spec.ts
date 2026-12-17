@@ -26,6 +26,11 @@ for (const [scheme, colour] of [
     await expect(page.locator("html")).toHaveAttribute("data-theme", scheme);
     await expect(page.locator("html")).toHaveAttribute("lang", "nl");
     await expect(page.getByRole("heading", { level: 1 })).toHaveText("Turfer");
+    // Turfer's yellow in both themes.
+    expect(await page.getByRole("heading", { level: 1 }).evaluate((h1) => getComputedStyle(h1).color)).toBe(
+      "rgb(255, 216, 0)",
+    );
+    await expect(page.getByRole("group", { name: "Thema" })).toBeVisible();
     await expect(page.getByText("Je ritten turven, op één plek.")).toBeVisible();
     await expect(page.getByRole("contentinfo")).toHaveText("Niet van of verbonden aan De Lijn.");
     expect(await background(page)).toBe(colour);
@@ -39,7 +44,7 @@ test("keeps a chosen theme, set before the page is drawn", async ({ page }) => {
   await page.emulateMedia({ colorScheme: "dark" });
   await page.goto("/");
 
-  await page.getByLabel("Thema").selectOption({ label: "Licht" });
+  await page.getByRole("radio", { name: "Licht" }).check();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
 
   // Read the theme as soon as the document exists, before the app's code runs.
@@ -52,9 +57,9 @@ test("keeps a chosen theme, set before the page is drawn", async ({ page }) => {
   });
   await page.reload();
   expect(await page.evaluate(() => (window as { firstTheme?: string | undefined }).firstTheme)).toBe("light");
-  await expect(page.getByLabel("Thema")).toHaveValue("light");
+  await expect(page.getByRole("radio", { name: "Licht" })).toBeChecked();
 
-  await page.getByLabel("Thema").selectOption({ label: "Systeem" });
+  await page.getByRole("radio", { name: "Systeem" }).check();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   expect(await page.evaluate(() => localStorage.length)).toBe(0);
   expect(errors).toEqual([]);
