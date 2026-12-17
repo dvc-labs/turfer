@@ -55,11 +55,14 @@ h3 {
   text-wrap: balance;
 }
 
+/* The big title: flat, dark letters on a block of Turfer's yellow. The
+   padding and corners grow with the letters. */
 h1 {
-  color: var(--title);
-  /* The outline is drawn first, so it sits outside the yellow letters. */
-  -webkit-text-stroke: var(--title-outline-width) var(--title-outline);
-  paint-order: stroke fill;
+  display: inline-block;
+  padding: 0.06em 0.16em 0.02em;
+  border-radius: 0.08em;
+  background: var(--title);
+  color: var(--on-title);
   font-size: clamp(4rem, 18vw, 9rem);
   font-weight: 700;
   letter-spacing: 0.02em;
