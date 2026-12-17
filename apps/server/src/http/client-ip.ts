@@ -9,7 +9,7 @@
 // The full address never leaves this file: it comes back shortened to its
 // network, a /24 for IPv4 and a /48 for IPv6.
 import type { IncomingHttpHeaders } from "node:http";
-import { BlockList, isIP, isIPv4 } from "node:net";
+import { BlockList, isIP, isIPv4, isIPv6 } from "node:net";
 
 // "172.18.0.1, 10.0.0.0/8, fd00::/8": addresses and networks, separated by
 // commas. Empty trusts nobody.
@@ -35,12 +35,6 @@ export function parseProxyList(list: string): BlockList {
   return proxies;
 }
 
-// ::ffff:203.0.113.9 is the IPv4 address 203.0.113.9.
-function plain(address: string): string {
-  const mapped = /^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/i.exec(address);
-  return mapped?.[1] ?? address;
-}
-
 function isTrusted(address: string, proxies: BlockList): boolean {
   return proxies.check(address, isIPv4(address) ? "ipv4" : "ipv6");
 }
@@ -57,14 +51,30 @@ function fromProxy(headers: IncomingHttpHeaders): string | undefined {
   return [cloudflare, forwarded].map((value) => (value ? plain(value) : value)).find((value) => value && isIP(value));
 }
 
-// The eight groups of an IPv6 address, as numbers.
+// The eight groups of an IPv6 address, as numbers. An IPv4 address at the
+// end, as in ::ffff:203.0.113.9, counts as the last two groups.
 function groupsOf(address: string): number[] {
-  const [head = "", tail] = address.split("::");
-  const parts = (text: string) => (text === "" ? [] : text.split(":"));
+  const dotted = /^(.*:)(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(address);
+  const group = (high = "0", low = "0") => ((Number(high) << 8) | Number(low)).toString(16);
+  const text = dotted ? `${dotted[1] ?? ""}${group(dotted[2], dotted[3])}:${group(dotted[4], dotted[5])}` : address;
+  const [head = "", tail] = text.split("::");
+  const parts = (part: string) => (part === "" ? [] : part.split(":"));
   const left = parts(head);
   const right = tail === undefined ? [] : parts(tail);
   const zeros = tail === undefined ? [] : Array<string>(8 - left.length - right.length).fill("0");
   return [...left, ...zeros, ...right].map((group) => parseInt(group, 16));
+}
+
+// An IPv4 address that arrives in IPv6 form, such as ::ffff:203.0.113.9,
+// 0:0:0:0:0:ffff:cb00:7109 or ::ffff:cb00:7109, is the IPv4 address
+// 203.0.113.9. Every other address stays as it is.
+function plain(address: string): string {
+  if (!isIPv6(address)) return address;
+  const groups = groupsOf(address);
+  const mapped = groups.slice(0, 5).every((group) => group === 0) && groups[5] === 0xffff;
+  if (!mapped) return address;
+  const [high = 0, low = 0] = groups.slice(6);
+  return [high >> 8, high & 0xff, low >> 8, low & 0xff].join(".");
 }
 
 export function shorten(address: string): string {
