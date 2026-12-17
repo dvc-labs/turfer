@@ -63,7 +63,10 @@ matches BACKUP_DATABASE_URL '^postgres(ql)?://[^[:space:]]+$' ||
   fail "BACKUP_DATABASE_URL is not a postgres:// address"
 matches BACKUP_AGE_RECIPIENT '^age1[0-9a-z]+$' ||
   fail "BACKUP_AGE_RECIPIENT is not an age public key (age1...)"
-matches BACKUP_S3_ENDPOINT '^https?://[^[:space:]/]+/?$' ||
+# The signed requests and the backup go over HTTPS. Plain HTTP only reaches
+# this machine, for the fake S3 in the tests.
+matches BACKUP_S3_ENDPOINT '^https:/{2}[^[:space:]/]+/?$' ||
+  matches BACKUP_S3_ENDPOINT '^http:/{2}(127\.0\.0\.1|localhost|host\.docker\.internal)(:[0-9]+)?/?$' ||
   fail "BACKUP_S3_ENDPOINT is not an https:// address without a path"
 # Bucket and prefix become part of the upload's path: nothing may lead out.
 matches BACKUP_S3_BUCKET '^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$' ||

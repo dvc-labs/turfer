@@ -372,6 +372,23 @@ describe("turfer-backup when something is wrong", () => {
     expect(requests).toEqual([]);
   });
 
+  // The fake S3 above speaks plain HTTP on this machine. Anywhere else the
+  // signed requests and the backup must go over HTTPS.
+  it.each(["http://r2.invented.example", "https://r2.invented.example/bucket", "ftp://r2.invented.example"])(
+    "refuses the endpoint %s",
+    async (value) => {
+      forget();
+      const { status, output } = await backup({ BACKUP_S3_ENDPOINT: value });
+
+      expect(status).not.toBe(0);
+      // Refused by the check up front, not by a failed upload.
+      expect(output).toContain("BACKUP_S3_ENDPOINT is not an https:// address");
+      expect(output).not.toContain("upload failed");
+      expect(output).not.toContain("invented.example");
+      expect(requests).toEqual([]);
+    },
+  );
+
   it("refuses a bucket name that holds a path", async () => {
     forget();
     const { status, output } = await backup({ BACKUP_S3_BUCKET: "invented-bucket/production" });
