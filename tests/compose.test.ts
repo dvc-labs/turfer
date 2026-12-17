@@ -13,6 +13,7 @@ interface Service {
   security_opt?: string[];
   mem_limit?: string;
   cpus?: number;
+  pids_limit?: number;
   healthcheck?: { test?: string[]; start_period?: string };
 }
 
@@ -44,12 +45,13 @@ describe("compose.yaml for Coolify", () => {
   it("is hardened", () => {
     expect(app()).toMatchObject({
       read_only: true,
-      tmpfs: ["/tmp"],
+      tmpfs: ["/tmp:size=32m"],
       cap_drop: ["ALL"],
       security_opt: ["no-new-privileges:true"],
     });
     expect(app()?.mem_limit).toBeDefined();
     expect(app()?.cpus).toBeDefined();
+    expect(app()?.pids_limit).toBeDefined();
   });
 
   it("takes every key and address from the environment, without a default", () => {

@@ -36,11 +36,13 @@ services:
       retries: 3
       start_period: 10s
     read_only: true
+    # A small, capped /tmp: a tmpfs counts against the memory limit.
     tmpfs:
-      - /tmp
+      - /tmp:size=32m
     cap_drop:
       - ALL
     security_opt:
       - no-new-privileges:true
     mem_limit: 384m
     cpus: 1.0
+    pids_limit: 128

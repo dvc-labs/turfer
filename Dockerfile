@@ -22,4 +22,6 @@ COPY apps/web/src/assets/fonts apps/web/src/assets/fonts
 # The user "node". The files above belong to root, so it cannot change them.
 USER 1000:1000
 EXPOSE 8080
-CMD ["node", "apps/server/src/index.ts"]
+# Keep the heap well inside the container's memory limit, so Node collects
+# garbage before the kernel kills it.
+CMD ["node", "--max-old-space-size=256", "apps/server/src/index.ts"]
