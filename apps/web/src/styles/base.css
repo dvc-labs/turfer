@@ -56,6 +56,10 @@ h3 {
 }
 
 h1 {
+  color: var(--title);
+  /* The outline is drawn first, so it sits outside the yellow letters. */
+  -webkit-text-stroke: var(--title-outline-width) var(--title-outline);
+  paint-order: stroke fill;
   font-size: clamp(4rem, 18vw, 9rem);
   font-weight: 700;
   letter-spacing: 0.02em;
@@ -107,14 +111,50 @@ h1 {
   text-transform: uppercase;
 }
 
-.theme-control {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-  color: var(--text-soft);
+/* Hidden from sight, still read by screen readers and reachable by keyboard. */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
-select,
+/* Choice group: options side by side, the chosen one in the accent. */
+.choice-group {
+  display: inline-flex;
+  margin: 0;
+  padding: 2px;
+  border: 1px solid var(--muted);
+  border-radius: 8px;
+  background: var(--surface);
+}
+
+/* Keeps the hidden radio button where its label is, so focus does not jump. */
+.choice-group__option {
+  position: relative;
+}
+
+.choice-group__option label {
+  display: block;
+  padding: 4px 12px;
+  border-radius: 6px;
+  color: var(--text-soft);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.choice-group__option input:checked + label {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.choice-group__option input:focus-visible + label {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
 input {
   min-height: 40px;
   padding: 4px 8px;

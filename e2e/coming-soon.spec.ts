@@ -44,7 +44,8 @@ test("keeps a chosen theme, set before the page is drawn", async ({ page }) => {
   await page.emulateMedia({ colorScheme: "dark" });
   await page.goto("/");
 
-  await page.getByRole("radio", { name: "Licht" }).check();
+  // A visitor clicks the label; the radio button itself is hidden from sight.
+  await page.getByText("Licht", { exact: true }).click();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
 
   // Read the theme as soon as the document exists, before the app's code runs.
@@ -59,7 +60,7 @@ test("keeps a chosen theme, set before the page is drawn", async ({ page }) => {
   expect(await page.evaluate(() => (window as { firstTheme?: string | undefined }).firstTheme)).toBe("light");
   await expect(page.getByRole("radio", { name: "Licht" })).toBeChecked();
 
-  await page.getByRole("radio", { name: "Systeem" }).check();
+  await page.getByText("Systeem", { exact: true }).click();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   expect(await page.evaluate(() => localStorage.length)).toBe(0);
   expect(errors).toEqual([]);

@@ -17,6 +17,9 @@
   --text: #F7F7F9;
   --text-soft: #CED2D5;
   --heading: #FFD800;
+  --title: #FFD800;
+  --title-outline: #1E2224;
+  --title-outline-width: 0;
   --accent: #FFD800;
   --accent-strong: #FEC800;
   --on-accent: #1A1D1F;
@@ -40,6 +43,11 @@
   --text: #1A1D1F;
   --text-soft: #444B4F;
   --heading: #1A1D1F;
+  /* Yellow cannot be read on a light background by itself: the big title
+     gets a dark outline that scales with the letters. */
+  --title: #FFD800;
+  --title-outline: #1A1D1F;
+  --title-outline-width: 0.05em;
   --accent: #FFD800;
   --accent-strong: #FEC800;
   --on-accent: #1A1D1F;

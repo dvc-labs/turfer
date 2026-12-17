@@ -2,23 +2,20 @@
 // theme choice, the content, and the footnote about De Lijn.
 import { themeChoices } from "@turfer/core";
 import type { Translator } from "@turfer/i18n";
-import { el, uniqueId } from "./dom.ts";
+import { choiceGroup } from "./components/choice-group.ts";
+import { el } from "./dom.ts";
 import { chooseTheme, storedChoice, type ThemeChoice } from "./theme.ts";
 
 function themeControl(t: Translator["t"]): HTMLElement {
-  const id = uniqueId("theme");
-  const current = storedChoice();
-  const select = el(
-    "select",
-    { attrs: { id, name: "theme" } },
-    ...themeChoices.map((choice) =>
-      el("option", { attrs: { value: choice, ...(choice === current ? { selected: "" } : {}) } }, t(`theme.choice.${choice}`)),
-    ),
-  );
-  select.addEventListener("change", () => {
-    chooseTheme(select.value as ThemeChoice);
+  return choiceGroup<ThemeChoice>({
+    legend: t("theme.label"),
+    name: "theme",
+    options: themeChoices.map((choice) => ({ value: choice, label: t(`theme.choice.${choice}`) })),
+    value: storedChoice(),
+    onChange: (choice) => {
+      chooseTheme(choice);
+    },
   });
-  return el("div", { class: "theme-control" }, el("label", { attrs: { for: id } }, t("theme.label")), select);
 }
 
 export function renderPage(t: Translator["t"], content: Node[]): void {
