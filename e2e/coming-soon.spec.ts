@@ -15,7 +15,7 @@ const errorsOf = (page: Page) => {
 const background = (page: Page) => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
 
 for (const [scheme, colour] of [
-  ["light", "rgb(247, 247, 249)"],
+  ["light", "rgb(246, 243, 234)"],
   ["dark", "rgb(30, 34, 36)"],
 ] as const) {
   test(`opens in the ${scheme} theme of the system`, async ({ page }) => {

@@ -65,6 +65,10 @@ describe("colour variables", () => {
     });
   });
 
+  it("give the light theme its soft, warm background", () => {
+    expect(themeVariables("light").get("--background")).toBe("#F6F3EA");
+  });
+
   it.each([...themes])("pass WCAG AA in the %s theme", (theme) => {
     const colours = themeVariables(theme);
     for (const [foregrounds, backgrounds, minimum] of pairs) {
