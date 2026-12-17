@@ -32,11 +32,14 @@ describe("the visitor's network", () => {
     expect(clientNetwork({ peer: proxy, headers }, trusted)).toBe("203.0.113.0/24");
   });
 
-  it("also knows the proxy in its IPv6-mapped form", () => {
-    const headers = { "cf-connecting-ip": "203.0.113.9" };
+  it.each([`::ffff:${proxy}`, "::ffff:ac12:1", "0:0:0:0:0:ffff:ac12:0001"])(
+    "also knows the proxy in an IPv6-mapped form such as %s",
+    (peer) => {
+      const headers = { "cf-connecting-ip": "::ffff:cb00:7109" };
 
-    expect(clientNetwork({ peer: `::ffff:${proxy}`, headers }, trusted)).toBe("203.0.113.0/24");
-  });
+      expect(clientNetwork({ peer, headers }, trusted)).toBe("203.0.113.0/24");
+    },
+  );
 
   it("falls back to the proxy's own address when its header is missing or not an address", () => {
     expect(clientNetwork({ peer: proxy, headers: {} }, trusted)).toBe("172.18.0.0/24");
@@ -62,6 +65,11 @@ describe("shortening an address", () => {
   it.each([
     ["203.0.113.9", "203.0.113.0/24"],
     ["::ffff:203.0.113.9", "203.0.113.0/24"],
+    // The same IPv4 address in the other ways IPv6 can write it.
+    ["::FFFF:203.0.113.9", "203.0.113.0/24"],
+    ["0:0:0:0:0:ffff:203.0.113.9", "203.0.113.0/24"],
+    ["::ffff:cb00:7109", "203.0.113.0/24"],
+    ["0000:0000:0000:0000:0000:ffff:cb00:7109", "203.0.113.0/24"],
     ["2001:db8:85a3:8d3:1319:8a2e:370:7348", "2001:db8:85a3::/48"],
     ["2001:db8::1", "2001:db8:0::/48"],
     ["::1", "0:0:0::/48"],
