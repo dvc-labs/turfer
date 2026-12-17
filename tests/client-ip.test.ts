@@ -32,6 +32,23 @@ describe("the visitor's network", () => {
     expect(clientNetwork({ peer: proxy, headers }, trusted)).toBe("203.0.113.0/24");
   });
 
+  // When the last proxy added the address of the proxy before it, such as a
+  // server of Cloudflare, the visitor is the first address from the right that
+  // is no trusted proxy. What the visitor wrote further left never counts.
+  it("walks X-Forwarded-For past every trusted proxy, from the right", () => {
+    const chain = parseProxyList(`${proxy}, 198.51.100.0/24`);
+    const headers = { "x-forwarded-for": "192.0.2.66, 203.0.113.9, 198.51.100.50" };
+
+    expect(clientNetwork({ peer: proxy, headers }, chain)).toBe("203.0.113.0/24");
+  });
+
+  it("does not believe an address left of an untrusted one", () => {
+    const chain = parseProxyList(`${proxy}, 198.51.100.0/24`);
+    const headers = { "x-forwarded-for": "198.51.100.7, 203.0.113.9" };
+
+    expect(clientNetwork({ peer: proxy, headers }, chain)).toBe("203.0.113.0/24");
+  });
+
   it.each([`::ffff:${proxy}`, "::ffff:ac12:1", "0:0:0:0:0:ffff:ac12:0001"])(
     "also knows the proxy in an IPv6-mapped form such as %s",
     (peer) => {

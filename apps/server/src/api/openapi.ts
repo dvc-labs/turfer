@@ -77,6 +77,9 @@ export function buildOpenApi() {
         "401": { description: "Error code", ...error },
         "404": { description: "Error code", ...error },
         "409": { description: "Error code", ...error },
+        "413": { description: "Error code", ...error },
+        "415": { description: "Error code", ...error },
+        "500": { description: "Error code", ...error },
       },
     };
   }
