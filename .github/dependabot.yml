@@ -17,11 +17,13 @@ updates:
         update-types:
           - version-update:semver-major
 
-  # The image of the app, and in .github the images of the tools that CI runs.
+  # The image of the app, in .github the images of the tools that CI runs, and
+  # the image of the backup service.
   - package-ecosystem: docker
     directories:
       - /
       - /.github
+      - /backup
     schedule:
       interval: weekly
     cooldown:
@@ -29,6 +31,10 @@ updates:
     ignore:
       # A new major version of Node is a step of its own.
       - dependency-name: node
+        update-types:
+          - version-update:semver-major
+      # pg_dump follows the major version of the databases.
+      - dependency-name: postgres
         update-types:
           - version-update:semver-major
 
