@@ -77,13 +77,13 @@ describe("migrations", () => {
     await migrateDownOne(env.db("turfer_migrate"));
     const before = await snapshot(env);
     // The last step finds its table already there, so it fails halfway.
-    await env.owner.query("create table app.turf_transaction (id int)");
+    await env.owner.query("create table app.setting (id int)");
     try {
       await expect(migrateUp(env.db("turfer_migrate"))).rejects.toThrow();
-      await env.owner.query("drop table app.turf_transaction");
+      await env.owner.query("drop table app.setting");
       expect(await snapshot(env)).toEqual(before);
     } finally {
-      await env.owner.query("drop table if exists app.turf_transaction");
+      await env.owner.query("drop table if exists app.setting");
     }
     await migrateUp(env.db("turfer_migrate"));
   });

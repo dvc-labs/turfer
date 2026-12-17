@@ -1,6 +1,7 @@
 // The web server: the coming-soon page, its files and a health check.
 import { fastify } from "fastify";
 import type { Logger } from "pino";
+import { useErrorFormat } from "./http/errors.ts";
 import { loadAssets } from "./web/assets.ts";
 import { comingSoonPage } from "./web/coming-soon.ts";
 import { securityHeaders } from "./web/security-headers.ts";
@@ -12,6 +13,7 @@ export function buildApp({ logger }: { logger: Logger }) {
   const assets = loadAssets();
   const page = comingSoonPage(assets);
   const app = fastify({ loggerInstance: logger });
+  useErrorFormat(app);
 
   // Nothing is cached unless a route says otherwise: the app, the API and the
   // admin answer with no-store.

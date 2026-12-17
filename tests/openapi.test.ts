@@ -2,7 +2,8 @@
 // belongs in turfer-ops, never in this public repository.
 import { execFileSync } from "node:child_process";
 import { describe, expect, it } from "vitest";
-import { buildOpenApi, errorCodes, routes } from "../apps/server/src/api/openapi.ts";
+import { errorCodes } from "@turfer/core";
+import { buildOpenApi, routes } from "../apps/server/src/api/openapi.ts";
 
 interface Operation {
   responses: Record<string, { content?: unknown }>;

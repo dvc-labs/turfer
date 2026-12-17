@@ -1,7 +1,7 @@
 // The conventions of the API: every route lives under /v1, every input is
 // checked with zod, and every error is one body with a code, never a sentence.
 import { ApiErrorBody } from "@turfer/core";
-import { fastify, type FastifyInstance } from "fastify";
+import { fastify } from "fastify";
 import { afterEach, describe, expect, it } from "vitest";
 import { z } from "zod";
 import { buildApp } from "../../apps/server/src/app.ts";
@@ -12,12 +12,13 @@ import { createLogger } from "../../apps/server/src/logger.ts";
 const Note = z.object({ id: z.uuid(), text: z.string().max(20) });
 const noteId = "6f1c2a1e-5d1b-4f3e-9a51-0c8d7f1e2a3b";
 
-let app: FastifyInstance | undefined;
+let opened: { close(): Promise<unknown> }[] = [];
 let lines: string[] = [];
 
 function testApp() {
   lines = [];
-  app = fastify({ loggerInstance: createLogger({ write: (line) => void lines.push(line) }) });
+  const app = fastify({ loggerInstance: createLogger({ write: (line) => void lines.push(line) }) });
+  opened.push(app);
   useErrorFormat(app);
   addRoute(
     app,
@@ -48,8 +49,8 @@ function testApp() {
 }
 
 afterEach(async () => {
-  await app?.close();
-  app = undefined;
+  for (const app of opened) await app.close();
+  opened = [];
 });
 
 // Every error body has the one shape, and no value in it is a sentence.
@@ -128,8 +129,8 @@ describe("errors", () => {
     const response = await testApp().inject({
       method: "PUT",
       url: `/v1/notes/${noteId}`,
-      headers: { "content-type": "text/plain" },
-      payload: "text=Lijn 34",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      payload: "text=Lijn+34",
     });
 
     expect(response.statusCode).toBe(415);
@@ -155,7 +156,8 @@ describe("errors", () => {
   });
 
   it("are the same in the real app", async () => {
-    app = buildApp({ logger: createLogger({ write: () => undefined }) });
+    const app = buildApp({ logger: createLogger({ write: () => undefined }) });
+    opened.push(app);
     const response = await app.inject({ method: "GET", url: "/v1/anything" });
 
     expect(response.statusCode).toBe(404);
