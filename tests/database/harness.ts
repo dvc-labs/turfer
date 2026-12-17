@@ -60,13 +60,27 @@ function urlFor(database: string, role?: Role) {
   return url.toString();
 }
 
-async function asSuperuser(statement: string) {
+async function asSuperuser(statement: string, values: unknown[] = []) {
   const client = new pg.Client({ connectionString: superUrl.toString() });
   await client.connect();
   try {
-    await client.query(statement);
+    return await client.query<{ n: number }>(statement, values);
   } finally {
     await client.end();
+  }
+}
+
+// A pool that ends has asked its connections to close, but they may still be
+// open for a moment. Dropping the database "with (force)" then cuts them off,
+// and the cut surfaces as an error that nothing handles. Wait for them first.
+async function untilDisconnected(database: string) {
+  for (let attempt = 0; attempt < 100; attempt++) {
+    const { rows } = await asSuperuser(
+      "select count(*)::int as n from pg_stat_activity where datname = $1",
+      [database],
+    );
+    if (rows[0]?.n === 0) return;
+    await new Promise((resolve) => setTimeout(resolve, 20));
   }
 }
 
@@ -151,6 +165,7 @@ export async function freshDatabase(options: { migrate?: boolean } = {}) {
     for (const k of kyselies.values()) await k.destroy().catch(() => undefined);
     for (const p of pools.values()) await p.end().catch(() => undefined);
     await owner.end();
+    await untilDisconnected(name);
     await asSuperuser(`drop database ${name} with (force)`);
   }
 
