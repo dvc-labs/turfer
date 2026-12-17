@@ -40,7 +40,9 @@ export function loadWebApp(folder: URL = build): WebApp {
     if (type) files.set(name, { body: readFileSync(new URL(name, assets)), type });
   }
 
-  const scriptHashes = [...page.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(
+  // The page comes from our own build, never from a visitor: this reads it,
+  // it does not filter HTML.
+  const scriptHashes = [...page.matchAll(/<script>([\s\S]*?)<\/script[^>]*>/gi)].map(
     ([, code = ""]) => `'sha256-${createHash("sha256").update(code).digest("base64")}'`,
   );
 

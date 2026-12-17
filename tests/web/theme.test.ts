@@ -11,7 +11,7 @@ import { applyTheme, chooseTheme, storageKey, storedChoice } from "../../apps/we
 
 // A path, not a URL: in this test the global URL is the one of happy-dom.
 const page = readFileSync(join(import.meta.dirname, "../../apps/web/index.html"), "utf8");
-const inlineScripts = [...page.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(([, code]) => code ?? "");
+const inlineScripts = [...page.matchAll(/<script>([\s\S]*?)<\/script[^>]*>/gi)].map(([, code]) => code ?? "");
 
 const root = () => document.documentElement;
 const system = (light: boolean) => ({ matches: light });

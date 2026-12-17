@@ -29,7 +29,7 @@ const assetLinks = (text: string) => [...text.matchAll(/\/assets\/[\w.-]+/g)].ma
 // The page that the web app built, and its inline script.
 async function page() {
   const response = await get("/");
-  const inline = [...response.body.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(([, code = ""]) => code);
+  const inline = [...response.body.matchAll(/<script>([\s\S]*?)<\/script[^>]*>/gi)].map(([, code = ""]) => code);
   return { response, body: response.body, inline };
 }
 
