@@ -1,6 +1,11 @@
 // Building blocks of the other schemas.
 import { z } from "zod";
 
+// zod would otherwise try new Function to speed up parsing. The Content
+// Security Policy forbids that, as it should: it is how injected code runs.
+// Set once here, where every schema comes from, for browser and server alike.
+z.config({ jitless: true });
+
 export const Uuid = z.uuid();
 
 // A ride's day and times are as on the clock in Brussels: 2026-12-14 and

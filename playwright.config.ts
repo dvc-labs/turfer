@@ -11,7 +11,12 @@ export default defineConfig({
   retries: 0,
   reporter: "list",
   use: { baseURL: address, trace: "retain-on-failure" },
-  projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
+  // The engines of today's browsers: Chrome and Edge, Firefox, and Safari.
+  projects: [
+    { name: "chromium", use: { ...devices["Desktop Chrome"] } },
+    { name: "firefox", use: { ...devices["Desktop Firefox"] } },
+    { name: "webkit", use: { ...devices["Desktop Safari"] } },
+  ],
   webServer: {
     command: "npm run build && node apps/server/src/index.ts",
     url: `${address}/healthz`,

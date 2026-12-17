@@ -51,3 +51,12 @@
   --on-time: #0056A4;
   --on-signal: #FFFFFF;
 }
+
+/*
+ * Behind a modal dialog. Safari before 17.4, Firefox before 120 and Chrome
+ * before 122 do not pass variables down to ::backdrop, so it gets its own.
+ * The same dark tone in both themes: it only dims the page.
+ */
+::backdrop {
+  --backdrop: #121516;
+}

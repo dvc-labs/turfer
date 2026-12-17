@@ -162,7 +162,10 @@ describe("the stylesheet", () => {
 
   it("keeps its colours in the variables of the themes", async () => {
     const { body } = (await stylesheet()).response;
-    const outsideThemes = body.replace(/:root[^{]*\{[^}]*\}/g, "");
+    // The themes, and rules that hold only variables, such as ::backdrop.
+    const outsideThemes = body
+      .replace(/:root[^{]*\{[^}]*\}/g, "")
+      .replace(/[^{}]*\{(\s*--[\w-]+:[^;{}]*;?)+\s*\}/g, "");
 
     expect(body).toMatch(/\[data-theme="?light"?\][^{]*\{[^}]*--[\w-]+:\s*#/);
     expect(body).toMatch(/\[data-theme="?dark"?\][^{]*\{[^}]*--[\w-]+:\s*#/);
