@@ -13,6 +13,8 @@ export default defineConfig({
       {
         test: {
           name: "unit",
+          // The server tests serve the web app as Vite builds it.
+          globalSetup: ["tests/build-web.ts"],
           include: ["tests/**/*.test.ts", "{apps,packages}/*/src/**/*.test.ts"],
           exclude: [...configDefaults.exclude, imageTest, databaseTests],
           // The lint tests load the whole ESLint setup.

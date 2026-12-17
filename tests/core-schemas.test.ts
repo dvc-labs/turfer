@@ -12,6 +12,7 @@ import {
   themeChoices,
   themes,
 } from "@turfer/core";
+import { z } from "zod";
 import { routes } from "../apps/server/src/api/openapi.ts";
 
 describe("shared schemas", () => {
@@ -38,6 +39,14 @@ describe("shared schemas", () => {
     expect(themes).toEqual(["light", "dark"]);
     expect(themeChoices).toEqual(["system", ...themes]);
     expect(Me.shape.theme.options).toEqual(themeChoices);
+  });
+});
+
+describe("zod", () => {
+  // Otherwise zod tries new Function to speed up parsing, which the Content
+  // Security Policy forbids; Firefox reports every attempt as an error.
+  it("never builds code at runtime", () => {
+    expect(z.config().jitless).toBe(true);
   });
 });
 

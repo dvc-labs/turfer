@@ -1,6 +1,11 @@
 // Building blocks of the other schemas.
 import { z } from "zod";
 
+// zod would otherwise try new Function to speed up parsing. The Content
+// Security Policy forbids that, as it should: it is how injected code runs.
+// Set once here, where every schema comes from, for browser and server alike.
+z.config({ jitless: true });
+
 export const Uuid = z.uuid();
 
 // A ride's day and times are as on the clock in Brussels: 2026-12-14 and
@@ -10,6 +15,7 @@ export const ClockTime = z.iso.time({ precision: -1 });
 
 export const locales = ["nl", "fr", "de", "en"] as const;
 export const Locale = z.enum(locales);
+export type Locale = z.infer<typeof Locale>;
 
 // The colour themes. A list, not a yes or no for dark: Dark (OLED) joins it
 // after gate 2 without anything else to build.
@@ -18,3 +24,4 @@ export type Theme = (typeof themes)[number];
 // What a visitor chooses: a theme, or whatever the system uses.
 export const themeChoices = ["system", ...themes] as const;
 export const ThemeChoice = z.enum(themeChoices);
+export type ThemeChoice = z.infer<typeof ThemeChoice>;

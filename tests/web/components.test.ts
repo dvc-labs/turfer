@@ -1,0 +1,135 @@
+// @vitest-environment happy-dom
+// The basic components every screen builds on: button, form field with its
+// error, confirmation dialog, notice and empty state, and the page skeleton.
+// Each one is accessible: a role, a name, and the link between a field and
+// its error.
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { button } from "../../apps/web/src/components/button.ts";
+import { confirmDialog } from "../../apps/web/src/components/dialog.ts";
+import { emptyState } from "../../apps/web/src/components/empty-state.ts";
+import { field } from "../../apps/web/src/components/field.ts";
+import { notice } from "../../apps/web/src/components/notice.ts";
+import { renderPage } from "../../apps/web/src/layout.ts";
+import { createTranslator } from "@turfer/i18n";
+
+describe("button", () => {
+  it("is a real button that does not submit by accident", () => {
+    const click = vi.fn();
+    const primary = button({ label: "Opslaan", onClick: click });
+    primary.click();
+
+    expect(primary.tagName).toBe("BUTTON");
+    expect(primary.type).toBe("button");
+    expect(primary.textContent).toBe("Opslaan");
+    expect(primary.className).toBe("button button--primary");
+    expect(click).toHaveBeenCalledOnce();
+  });
+
+  it("comes in a secondary and a dangerous kind", () => {
+    expect(button({ label: "Terug", kind: "secondary" }).className).toBe("button button--secondary");
+    expect(button({ label: "Wissen", kind: "danger" }).className).toBe("button button--danger");
+  });
+});
+
+describe("form field", () => {
+  it("links its label, and its error once there is one", () => {
+    const distance = field({ label: "Afstand", name: "distance", type: "number" });
+    document.body.replaceChildren(distance.root);
+
+    expect(distance.input.labels?.[0]?.textContent).toBe("Afstand");
+    expect(distance.input.getAttribute("aria-invalid")).toBeNull();
+
+    distance.setError("Vul een afstand in.");
+    const error = document.getElementById(distance.input.getAttribute("aria-describedby") ?? "");
+    expect(distance.input.getAttribute("aria-invalid")).toBe("true");
+    expect(error?.textContent).toBe("Vul een afstand in.");
+
+    distance.setError(null);
+    expect(distance.input.getAttribute("aria-invalid")).toBeNull();
+    expect(error?.textContent).toBe("");
+  });
+
+  it("gives every field its own id", () => {
+    expect(field({ label: "A", name: "a" }).input.id).not.toBe(field({ label: "A", name: "a" }).input.id);
+  });
+});
+
+describe("confirmation dialog", () => {
+  beforeEach(() => document.body.replaceChildren());
+
+  const ask = () =>
+    confirmDialog({ title: "Rit wissen?", text: "Je kunt dit even ongedaan maken.", confirm: "Wissen", cancel: "Annuleren" });
+
+  it("is a modal dialog with a title, and focuses the safe choice", () => {
+    void ask();
+    const dialog = document.querySelector("dialog");
+
+    expect(dialog?.open).toBe(true);
+    expect(document.getElementById(dialog?.getAttribute("aria-labelledby") ?? "")?.textContent).toBe("Rit wissen?");
+    expect(document.activeElement?.textContent).toBe("Annuleren");
+  });
+
+  it.each([
+    ["Wissen", true],
+    ["Annuleren", false],
+  ])("answers %s with %s and goes away", async (label, answer) => {
+    const result = ask();
+    const choice = [...document.querySelectorAll("dialog button")].find((b) => b.textContent === label);
+    (choice as HTMLButtonElement).click();
+
+    expect(await result).toBe(answer);
+    expect(document.querySelector("dialog")).toBeNull();
+  });
+
+  it("answers no when closed with Escape", async () => {
+    const result = ask();
+    document.querySelector("dialog")?.dispatchEvent(new Event("cancel", { cancelable: true }));
+
+    expect(await result).toBe(false);
+  });
+});
+
+describe("notice", () => {
+  it("is announced politely, and an error at once", () => {
+    expect(notice({ kind: "success", text: "Rit bewaard." }).getAttribute("role")).toBe("status");
+    expect(notice({ kind: "error", text: "Dat lukte niet." }).getAttribute("role")).toBe("alert");
+  });
+
+  it("can carry one action, such as undo", () => {
+    const undo = vi.fn();
+    const shown = notice({ kind: "info", text: "Rit gewist.", action: { label: "Ongedaan maken", onClick: undo } });
+    shown.querySelector("button")?.click();
+
+    expect(shown.className).toBe("notice notice--info");
+    expect(undo).toHaveBeenCalledOnce();
+  });
+});
+
+describe("empty state", () => {
+  it("has a title, a sentence and at most one action", () => {
+    const empty = emptyState({ title: "Nog geen ritten", text: "Turf je eerste rit.", action: { label: "Rit toevoegen", onClick: vi.fn() } });
+
+    expect(empty.querySelector("h2")?.textContent).toBe("Nog geen ritten");
+    expect(empty.querySelector("p")?.textContent).toBe("Turf je eerste rit.");
+    expect(empty.querySelectorAll("button")).toHaveLength(1);
+  });
+});
+
+describe("the page skeleton", () => {
+  it("has a skip link, a header with the theme choice, the content and the footnote about De Lijn", () => {
+    const { t } = createTranslator("nl");
+    renderPage(t, [document.createTextNode("Inhoud")]);
+
+    const skip = document.querySelector("a");
+    expect(skip?.getAttribute("href")).toBe("#main");
+    expect(document.querySelector("header select")?.getAttribute("id")).toBeTruthy();
+    expect([...document.querySelectorAll("header option")].map((option) => option.textContent)).toEqual([
+      "Systeem",
+      "Licht",
+      "Donker",
+    ]);
+    expect(document.querySelector("main")?.id).toBe("main");
+    expect(document.querySelector("main")?.textContent).toBe("Inhoud");
+    expect(document.querySelector("footer")?.textContent).toBe("Niet van of verbonden aan De Lijn.");
+  });
+});

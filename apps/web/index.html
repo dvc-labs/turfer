@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="color-scheme" content="light dark">
+<title>Turfer</title>
+<link rel="preload" href="./src/assets/fonts/barlow-condensed-700.woff2" as="font" type="font/woff2" crossorigin>
+<script>(function () {
+  var themes = ["light", "dark"];
+  var choice = null;
+  try { choice = localStorage.getItem("turfer.theme"); } catch (e) {}
+  document.documentElement.dataset.theme = themes.indexOf(choice) >= 0 ? choice
+    : matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
+})();</script>
+<script type="module" src="./src/main.ts"></script>
+</head>
+<body>
+</body>
+</html>

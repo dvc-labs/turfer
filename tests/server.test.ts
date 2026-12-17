@@ -26,13 +26,20 @@ const get = (url: string, headers: Record<string, string> = {}) =>
 // Every link to a file under /assets/ in a text.
 const assetLinks = (text: string) => [...text.matchAll(/\/assets\/[\w.-]+/g)].map(([link]) => link);
 
-async function stylesheet() {
-  const page = await get("/");
-  const link = assetLinks(page.body).find((asset) => asset.endsWith(".css"));
-  if (link === undefined) {
-    throw new Error("The page links no stylesheet");
-  }
-  return { link, response: await app!.inject({ method: "GET", url: link }) };
+// The page that the web app built, and its inline script.
+async function page() {
+  const response = await get("/");
+  const inline = [...response.body.matchAll(/<script>([\s\S]*?)<\/script[^>]*>/gi)].map(([, code = ""]) => code);
+  return { response, body: response.body, inline };
+}
+
+function directivesOf(policy: string) {
+  return new Map(
+    policy.split(";").map((part) => {
+      const [name = "", ...values] = part.trim().split(/\s+/);
+      return [name, values] as const;
+    }),
+  );
 }
 
 describe("security headers", () => {
@@ -47,21 +54,19 @@ describe("security headers", () => {
     expect(headers["x-robots-tag"]).toBe("noindex");
   });
 
-  it("allow only this site, and no inline code", async () => {
-    const policy = String((await get("/")).headers["content-security-policy"]);
-    const directives = new Map(
-      policy.split(";").map((part) => {
-        const [name = "", ...values] = part.trim().split(/\s+/);
-        return [name, values.join(" ")] as const;
-      }),
-    );
+  it("allow only this site, and only the one inline script by its hash", async () => {
+    const { response, inline } = await page();
+    const policy = String(response.headers["content-security-policy"]);
+    const directives = directivesOf(policy);
+    const hash = createHash("sha256").update(inline[0] ?? "").digest("base64");
 
-    expect(directives.get("default-src")).toBe("'none'");
-    expect(directives.get("font-src")).toBe("'self'");
-    expect(directives.get("style-src")).toBe("'self'");
-    expect(directives.get("frame-ancestors")).toBe("'none'");
-    expect(directives.get("base-uri")).toBe("'none'");
-    expect(directives.get("form-action")).toBe("'none'");
+    expect(directives.get("default-src")).toEqual(["'none'"]);
+    expect(directives.get("script-src")).toEqual(["'self'", `'sha256-${hash}'`]);
+    expect(directives.get("font-src")).toEqual(["'self'"]);
+    expect(directives.get("style-src")).toEqual(["'self'"]);
+    expect(directives.get("frame-ancestors")).toEqual(["'none'"]);
+    expect(directives.get("base-uri")).toEqual(["'none'"]);
+    expect(directives.get("form-action")).toEqual(["'none'"]);
     expect(policy).not.toContain("unsafe");
     expect(policy).not.toMatch(/https?:|\*/);
   });
@@ -76,41 +81,42 @@ describe("security headers", () => {
 
 describe("the coming-soon page", () => {
   it("is Dutch HTML that search engines leave alone", async () => {
-    const { statusCode, headers, body } = await get("/");
+    const { response, body } = await page();
 
-    expect(statusCode).toBe(200);
-    expect(headers["content-type"]).toBe("text/html; charset=utf-8");
+    expect(response.statusCode).toBe(200);
+    expect(response.headers["content-type"]).toBe("text/html; charset=utf-8");
     expect(body).toMatch(/^<!doctype html>/i);
     expect(body).toContain('<html lang="nl">');
     expect(body).toContain('<meta name="robots" content="noindex">');
-  });
-
-  it("carries the footnote about De Lijn", async () => {
-    expect((await get("/")).body).toContain("Niet van of verbonden aan De Lijn");
   });
 
   it("may be cached briefly, as a public page", async () => {
     expect((await get("/")).headers["cache-control"]).toBe("public, max-age=300");
   });
 
-  it("has no script and no inline style", async () => {
-    const { body } = await get("/");
+  it("has one inline script, which only sets the theme, and no inline style", async () => {
+    const { body, inline } = await page();
 
-    expect(body).not.toMatch(/<script|<style|\sstyle=/i);
+    expect(inline).toHaveLength(1);
+    expect(inline[0]).toContain("dataset.theme");
+    expect(body).not.toMatch(/<style|\sstyle=/i);
+    for (const [tag] of body.matchAll(/<script\b[^>]*\bsrc=[^>]*>/g)) {
+      expect(tag).toMatch(/type="module"/);
+    }
   });
 
   it("links only to files of this site", async () => {
-    const { body } = await get("/");
+    const { body } = await page();
 
     expect(body).not.toMatch(/(src|href)="(?!\/)/);
   });
 
   it("preloads one font only: the title, above the fold", async () => {
-    const { body } = await get("/");
+    const { body } = await page();
     const preloads = [...body.matchAll(/<link rel="preload"[^>]*>/g)].map(([tag]) => tag);
 
     expect(preloads).toHaveLength(1);
-    expect(preloads[0]).toMatch(/href="\/assets\/barlow-condensed-700\.[0-9a-f]{12}\.woff2"/);
+    expect(preloads[0]).toMatch(/href="\/assets\/barlow-condensed-700-[\w-]{8}\.woff2"/);
     expect(preloads[0]).toContain('as="font"');
     expect(preloads[0]).toContain('type="font/woff2"');
     // Fonts are always fetched in CORS mode, so the preload has to be too.
@@ -119,55 +125,75 @@ describe("the coming-soon page", () => {
 });
 
 describe("the stylesheet", () => {
+  async function stylesheet() {
+    const link = assetLinks((await page()).body).find((asset) => asset.endsWith(".css"));
+    if (link === undefined) {
+      throw new Error("The page links no stylesheet");
+    }
+    return { link, response: await app!.inject({ method: "GET", url: link }) };
+  }
+
   it("is served with a hash in its name and kept for a year", async () => {
     const { link, response } = await stylesheet();
-    const hash = createHash("sha256").update(response.body).digest("hex").slice(0, 12);
 
-    expect(link).toBe(`/assets/coming-soon.${hash}.css`);
+    expect(link).toMatch(/^\/assets\/[\w-]+-[\w-]{8}\.css$/);
     expect(response.statusCode).toBe(200);
     expect(response.headers["content-type"]).toBe("text/css; charset=utf-8");
     expect(response.headers["cache-control"]).toBe("public, max-age=31536000, immutable");
   });
 
   it("declares every font with font-display: swap", async () => {
-    const { response } = await stylesheet();
-    const faces = response.body.match(/@font-face\s*{[^}]*}/g) ?? [];
+    const { body } = (await stylesheet()).response;
+    const faces = body.match(/@font-face\s*{[^}]*}/g) ?? [];
 
     expect(faces).toHaveLength(7);
     for (const face of faces) {
-      expect(face).toContain("font-display: swap");
-      expect(face).toMatch(/src: url\("\/assets\/barlow[\w-]*\.[0-9a-f]{12}\.woff2"\) format\("woff2"\)/);
+      expect(face).toMatch(/font-display:\s*swap/);
+      expect(face).toMatch(/src:\s*url\("?\/assets\/barlow[\w-]*-[\w-]{8}\.woff2"?\)\s*format\("woff2"\)/);
     }
   });
 
   it("uses Barlow Condensed for titles and Barlow for text", async () => {
     const { body } = (await stylesheet()).response;
 
-    expect(body).toMatch(/font-family: "Barlow Condensed"/);
-    expect(body).toMatch(/font-family: "Barlow"/);
+    expect(body).toMatch(/font-family:\s*"?Barlow Condensed"?/);
+    expect(body).toMatch(/font-family:\s*"?Barlow"?[,;}]/);
   });
 
-  it("keeps its colours in variables", async () => {
+  it("keeps its colours in the variables of the themes", async () => {
     const { body } = (await stylesheet()).response;
-    const outsideRoot = body.replace(/:root\s*{[^}]*}/, "");
+    // Every rule but the themes and the rules that hold only variables, such
+    // as ::backdrop. Split by hand: the minified file has no nested rules
+    // except inside @media, whose last block is the rule itself.
+    const outsideThemes = body
+      .split("}")
+      .filter((rule) => {
+        const open = rule.lastIndexOf("{");
+        const selector = rule.slice(0, open).split("{").at(-1)?.trim() ?? "";
+        const declarations = rule.slice(open + 1).split(";").map((part) => part.trim()).filter(Boolean);
+        return !selector.startsWith(":root") && !declarations.every((part) => part.startsWith("--"));
+      })
+      .join("}");
 
-    expect(body).toMatch(/:root\s*{[^}]*--[\w-]+: #/);
-    expect(outsideRoot).not.toMatch(/#[0-9a-f]{3,8}\b/i);
+    expect(body).toMatch(/\[data-theme="?light"?\][^{]*\{[^}]*--[\w-]+:\s*#/);
+    expect(body).toMatch(/\[data-theme="?dark"?\][^{]*\{[^}]*--[\w-]+:\s*#/);
+    expect(outsideThemes).not.toMatch(/#[0-9a-f]{3,8}\b/i);
   });
 });
 
 describe("the fonts", () => {
   it("are served from this site, as they are in the repository, for a year", async () => {
-    const { response } = await stylesheet();
-    const links = assetLinks(response.body).filter((link) => link.endsWith(".woff2"));
+    const css = assetLinks((await page()).body).find((asset) => asset.endsWith(".css")) ?? "";
+    const links = assetLinks((await app!.inject({ method: "GET", url: css })).body).filter((link) =>
+      link.endsWith(".woff2"),
+    );
 
     expect(links).toHaveLength(7);
     for (const link of links) {
-      const [, name = "", hash = ""] = /^\/assets\/([\w-]+)\.([0-9a-f]{12})\.woff2$/.exec(link) ?? [];
+      const [, name = ""] = /^\/assets\/([a-z0-9-]+?)-[\w-]{8}\.woff2$/.exec(link) ?? [];
       const file = readFileSync(new URL(`${name}.woff2`, fontFolder));
       const font = await app!.inject({ method: "GET", url: link });
 
-      expect(hash).toBe(createHash("sha256").update(file).digest("hex").slice(0, 12));
       expect(font.statusCode).toBe(200);
       expect(font.headers["content-type"]).toBe("font/woff2");
       expect(font.headers["cache-control"]).toBe("public, max-age=31536000, immutable");
@@ -176,9 +202,10 @@ describe("the fonts", () => {
   });
 
   it.each([
-    "/assets/barlow-400.000000000000.woff2",
+    "/assets/barlow-400-00000000.woff2",
     "/assets/barlow-400.woff2",
     "/assets/OFL.txt",
+    "/assets/..%2findex.html",
     "/assets/..%2f..%2fserver%2fsrc%2fconfig.ts",
   ])("are not served under another name, such as %s", async (url) => {
     const { statusCode, headers } = await get(url);

@@ -2,8 +2,10 @@
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
     "lib": ["es2024", "dom", "dom.iterable"],
+    // Lets TypeScript know the stylesheets that Vite imports.
+    "types": ["vite/client"],
     "module": "esnext",
     "moduleResolution": "bundler"
   },
-  "include": ["src"]
+  "include": ["src", "vite.config.ts"]
 }
