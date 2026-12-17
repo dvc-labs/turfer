@@ -16,6 +16,12 @@ export default defineConfig({
     { name: "chromium", use: { ...devices["Desktop Chrome"] } },
     { name: "firefox", use: { ...devices["Desktop Firefox"] } },
     { name: "webkit", use: { ...devices["Desktop Safari"] } },
+    // Phones, upright and sideways, in the engine each one really uses.
+    { name: "iphone", use: { ...devices["iPhone 15"] } },
+    { name: "iphone-landscape", use: { ...devices["iPhone 15 landscape"] } },
+    { name: "iphone-se", use: { ...devices["iPhone SE"] } },
+    { name: "iphone-se-landscape", use: { ...devices["iPhone SE landscape"] } },
+    { name: "android-landscape", use: { ...devices["Pixel 7 landscape"] } },
   ],
   webServer: {
     command: "npm run build && node apps/server/src/index.ts",
