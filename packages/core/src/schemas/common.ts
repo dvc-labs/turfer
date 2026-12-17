@@ -10,6 +10,7 @@ export const ClockTime = z.iso.time({ precision: -1 });
 
 export const locales = ["nl", "fr", "de", "en"] as const;
 export const Locale = z.enum(locales);
+export type Locale = z.infer<typeof Locale>;
 
 // The colour themes. A list, not a yes or no for dark: Dark (OLED) joins it
 // after gate 2 without anything else to build.
@@ -18,3 +19,4 @@ export type Theme = (typeof themes)[number];
 // What a visitor chooses: a theme, or whatever the system uses.
 export const themeChoices = ["system", ...themes] as const;
 export const ThemeChoice = z.enum(themeChoices);
+export type ThemeChoice = z.infer<typeof ThemeChoice>;

@@ -1,0 +1,22 @@
+{
+  "app": {
+    "name": "Turfer",
+    "skipToContent": "Naar de inhoud"
+  },
+  "comingSoon": {
+    "title": "Turfer · binnenkort",
+    "label": "Binnenkort",
+    "tagline": "Je ritten turven, op één plek."
+  },
+  "theme": {
+    "label": "Thema",
+    "choice": {
+      "system": "Systeem",
+      "light": "Licht",
+      "dark": "Donker"
+    }
+  },
+  "footer": {
+    "notAffiliated": "Niet van of verbonden aan De Lijn."
+  }
+}

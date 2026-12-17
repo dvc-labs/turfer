@@ -8,7 +8,10 @@ describe("el()", () => {
   it("makes an element with a class, attributes and children", () => {
     const link = el("a", { class: "link", attrs: { href: "/hulp" } }, "Hulp");
 
-    expect(link.outerHTML).toBe('<a class="link" href="/hulp">Hulp</a>');
+    expect(link.tagName).toBe("A");
+    expect(link.className).toBe("link");
+    expect(link.getAttribute("href")).toBe("/hulp");
+    expect(link.textContent).toBe("Hulp");
   });
 
   it("puts text in as text, never as HTML", () => {
@@ -36,7 +39,7 @@ describe("el()", () => {
     expect(() => el("div", { attrs: { OnMouseOver: "alert(1)" } })).toThrow();
   });
 
-  it.each(["javascript:alert(1)", " JavaScript:alert(1)", "data:text/html,x", "vbscript:x"])(
+  it.each(["javascript:alert(1)", " JavaScript:alert(1)", "java\tscript:alert(1)", "data:text/html,x", "vbscript:x"])(
     "refuses the link %s",
     (href) => {
       expect(() => el("a", { attrs: { href } })).toThrow();

@@ -3,12 +3,14 @@
 // than System stays in localStorage; a small script in the page applies it
 // before anything is drawn, so the page does not flash.
 import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { runInNewContext } from "node:vm";
 import { themes } from "@turfer/core";
 import { beforeEach, describe, expect, it } from "vitest";
 import { applyTheme, chooseTheme, storageKey, storedChoice } from "../../apps/web/src/theme.ts";
 
-const page = readFileSync(new URL("../../apps/web/index.html", import.meta.url), "utf8");
+// A path, not a URL: in this test the global URL is the one of happy-dom.
+const page = readFileSync(join(import.meta.dirname, "../../apps/web/index.html"), "utf8");
 const inlineScripts = [...page.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(([, code]) => code ?? "");
 
 const root = () => document.documentElement;

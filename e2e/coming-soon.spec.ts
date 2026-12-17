@@ -46,12 +46,12 @@ test("keeps a chosen theme, set before the page is drawn", async ({ page }) => {
   await page.addInitScript(() => {
     document.addEventListener("readystatechange", () => {
       if (document.readyState === "interactive") {
-        (window as { firstTheme?: string }).firstTheme = document.documentElement.dataset["theme"];
+        (window as { firstTheme?: string | undefined }).firstTheme = document.documentElement.dataset["theme"];
       }
     });
   });
   await page.reload();
-  expect(await page.evaluate(() => (window as { firstTheme?: string }).firstTheme)).toBe("light");
+  expect(await page.evaluate(() => (window as { firstTheme?: string | undefined }).firstTheme)).toBe("light");
   await expect(page.getByLabel("Thema")).toHaveValue("light");
 
   await page.getByLabel("Thema").selectOption({ label: "Systeem" });

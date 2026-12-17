@@ -95,10 +95,30 @@ jobs:
           scan --scanners secret --image-config-scanners secret
           scan --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed
 
+  # Opens the pages in a real browser, against the real server and its headers.
+  e2e:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          cache: npm
+      - run: npm ci
+      # The browser comes from Playwright itself, in the version that matches
+      # the package in package-lock.json.
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+      - name: Open the pages
+        run: npm run test:e2e
+
   # Not a required check: it only runs after a merge. Production stays a
   # deliberate click in Coolify.
   deploy-staging:
-    needs: [check, secrets, image]
+    needs: [check, secrets, image, e2e]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 5

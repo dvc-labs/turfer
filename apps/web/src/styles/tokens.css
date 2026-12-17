@@ -1,0 +1,52 @@
+/*
+ * The colours of Turfer, one set per theme. Only this file has colour values;
+ * everything else uses the variables. The dark theme has the values of the
+ * Omnipas artefact. The light theme is derived from them: the same accents,
+ * darker where text has to stay readable on a light background.
+ * The inline script in index.html sets data-theme before the page is drawn;
+ * without it, the dark theme applies.
+ */
+:root,
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --background: #1E2224;
+  --surface: #2A2F32;
+  --deep: #121516;
+  --line: #444B4F;
+  --muted: #757D82;
+  --text: #F7F7F9;
+  --text-soft: #CED2D5;
+  --heading: #FFD800;
+  --accent: #FFD800;
+  --accent-strong: #FEC800;
+  --on-accent: #1A1D1F;
+  --focus: #0090D7;
+  --good: #19A070;
+  --warning: #F2A24F;
+  --error: #FF8074;
+  --late: #E40521;
+  --on-time: #0056A4;
+  --on-signal: #FFFFFF;
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+  --background: #F7F7F9;
+  --surface: #FFFFFF;
+  --deep: #ECEEF0;
+  --line: #CED2D5;
+  --muted: #6B7378;
+  --text: #1A1D1F;
+  --text-soft: #444B4F;
+  --heading: #1A1D1F;
+  --accent: #FFD800;
+  --accent-strong: #FEC800;
+  --on-accent: #1A1D1F;
+  --focus: #0072AA;
+  --good: #0B7A52;
+  --warning: #9A5200;
+  --error: #B3261E;
+  --late: #E40521;
+  --on-time: #0056A4;
+  --on-signal: #FFFFFF;
+}

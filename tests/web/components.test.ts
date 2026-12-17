@@ -3,7 +3,7 @@
 // error, confirmation dialog, notice and empty state, and the page skeleton.
 // Each one is accessible: a role, a name, and the link between a field and
 // its error.
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { button } from "../../apps/web/src/components/button.ts";
 import { confirmDialog } from "../../apps/web/src/components/dialog.ts";
 import { emptyState } from "../../apps/web/src/components/empty-state.ts";
@@ -55,6 +55,8 @@ describe("form field", () => {
 });
 
 describe("confirmation dialog", () => {
+  beforeEach(() => document.body.replaceChildren());
+
   const ask = () =>
     confirmDialog({ title: "Rit wissen?", text: "Je kunt dit even ongedaan maken.", confirm: "Wissen", cancel: "Annuleren" });
 
