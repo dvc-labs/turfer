@@ -50,8 +50,9 @@ const compose = (...args: string[]) =>
 // A one-off container with the hardening of compose.yaml.
 const run = (...command: string[]) => compose("run", "--rm", "--no-TTY", "app", ...command);
 
+// compose.yaml also holds the backup service, which tests/backup.test.ts tries.
 beforeAll(() => {
-  const build = compose("build");
+  const build = compose("build", "app");
   if (build.status !== 0) {
     throw new Error(build.output);
   }
@@ -66,7 +67,7 @@ const address = `http://127.0.0.1:${settings.HOST_PORT}`;
 describe("the image", () => {
   // --wait returns once the health check of compose.yaml passes.
   it("starts with its settings, under the hardening of compose.yaml, and becomes healthy", async () => {
-    const { status, output } = compose("up", "--detach", "--wait", "--wait-timeout", "60");
+    const { status, output } = compose("up", "--detach", "--wait", "--wait-timeout", "60", "app");
 
     expect(output).not.toContain("configuration is not usable");
     expect(status).toBe(0);

@@ -198,4 +198,11 @@ describe("variable names", () => {
 
     expect(Object.keys(services.app.environment).sort()).toEqual([...variableNames].sort());
   });
+
+  // The exception to the rule of four places: the BACKUP_ settings belong to
+  // the backup service in compose.yaml only, and keys.md in turfer-ops. The
+  // app never reads them, so they are not in config.ts or .env.example.
+  it("leaves the backup settings to the backup service", () => {
+    expect(variableNames.filter((name) => name.startsWith("BACKUP_"))).toEqual([]);
+  });
 });

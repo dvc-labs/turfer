@@ -33,12 +33,13 @@ describe("Dockerfile", () => {
   });
 
   // A tag can be moved to another image later, a digest cannot.
-  it.each(["Dockerfile", ".github/tools.Dockerfile"])("pins every image in %s", (file) => {
+  it.each(["Dockerfile", ".github/tools.Dockerfile", "backup/Dockerfile"])("pins every image in %s", (file) => {
     const images = baseImages(file);
 
     expect(images).not.toHaveLength(0);
     for (const image of images) {
-      expect(image).toMatch(/:v?\d+\.\d+\.\d+[\w.-]*@sha256:[0-9a-f]{64}$/);
+      // Postgres names its versions with two numbers.
+      expect(image).toMatch(/:v?\d+\.\d+(\.\d+)?[\w.-]*@sha256:[0-9a-f]{64}$/);
     }
   });
 
@@ -73,5 +74,42 @@ describe("Dockerfile", () => {
       expect(sources.slice(0, -1), copy).not.toContain(".");
       expect(sources.slice(0, -1), copy).not.toContain("./");
     }
+  });
+});
+
+describe("backup/Dockerfile", () => {
+  const lines = () => instructions("backup/Dockerfile");
+  const final = () => lines().slice(lines().findLastIndex((line) => line.startsWith("FROM ")));
+
+  // pg_dump must be at least as new as the server: Postgres 18, as in the
+  // databases that Coolify runs.
+  it("starts from Postgres 18 on Alpine", () => {
+    expect(baseImages("backup/Dockerfile").at(-1)).toMatch(/^postgres:18\.\d+-alpine[\d.]*@sha256:/);
+  });
+
+  it("takes rclone from its own image", () => {
+    expect(baseImages("backup/Dockerfile")).toContainEqual(expect.stringMatching(/^rclone\/rclone:/));
+    expect(argumentsOf(final(), "COPY")).toContainEqual(
+      expect.stringMatching(/^--from=rclone \/usr\/local\/bin\/rclone /),
+    );
+  });
+
+  it("puts turfer-backup in the PATH, owned by root", () => {
+    expect(argumentsOf(final(), "COPY")).toContain("--chmod=0755 turfer-backup /usr/local/bin/turfer-backup");
+  });
+
+  it("runs as an ordinary user", () => {
+    expect(argumentsOf(final(), "USER").at(-1)).toMatch(/^[1-9]\d*:[1-9]\d*$/);
+  });
+
+  // The Postgres image would start a database server and run its setup.
+  it("only waits, until the scheduled task starts turfer-backup", () => {
+    expect(argumentsOf(final(), "ENTRYPOINT")).toEqual(["[]"]);
+    expect(argumentsOf(final(), "CMD")).toEqual(['["sleep", "infinity"]']);
+  });
+
+  it("bakes no setting into a layer", () => {
+    expect(argumentsOf(lines(), "ARG")).toEqual([]);
+    expect(argumentsOf(lines(), "ENV")).toEqual([]);
   });
 });
