@@ -4,6 +4,10 @@ import { parse } from "yaml";
 
 interface Service {
   build?: unknown;
+  command?: unknown;
+  init?: boolean;
+  restart?: string;
+  user?: string;
   image?: string;
   ports?: string[];
   environment?: Record<string, string>;
@@ -24,8 +28,8 @@ const services = (file: string) =>
 describe("compose.yaml for Coolify", () => {
   const app = () => services("compose.yaml")["app"];
 
-  it("runs only the app", () => {
-    expect(Object.keys(services("compose.yaml"))).toEqual(["app"]);
+  it("runs the app and the backup service", () => {
+    expect(Object.keys(services("compose.yaml"))).toEqual(["app", "backup"]);
   });
 
   // Without the port Compose would pick a random one, and the web server on
@@ -65,9 +69,81 @@ describe("compose.yaml for Coolify", () => {
     expect(read("compose.yaml")).not.toContain("://");
   });
 
+  // A leak from the app cannot take the keys of the backup along.
+  it("gives the app none of the backup settings", () => {
+    const names = Object.keys(app()?.environment ?? {});
+
+    expect(names.filter((name) => name.startsWith("BACKUP_"))).toEqual([]);
+  });
+
   it("hands nothing to the image build", () => {
     expect(app()?.build).toBe(".");
   });
+});
+
+describe("the backup service in compose.yaml", () => {
+  const backup = () => services("compose.yaml")["backup"];
+  const app = () => services("compose.yaml")["app"];
+
+  it("builds its own image from the backup folder", () => {
+    expect(backup()?.build).toBe("backup");
+    expect(backup()?.image).toBeUndefined();
+  });
+
+  it("publishes no port", () => {
+    expect(backup()).not.toHaveProperty("ports");
+    expect(backup()).not.toHaveProperty("expose");
+    expect(backup()).not.toHaveProperty("network_mode");
+  });
+
+  // Coolify starts a scheduled task only in a container that runs, so the
+  // service stays up and waits.
+  it("keeps running between backups and restarts after a reboot", () => {
+    expect(backup()?.restart).toBe("unless-stopped");
+    expect(backup()?.init).toBe(true);
+    expect(backup()?.command).toBeUndefined();
+  });
+
+  it("gets the seven backup settings and nothing else, without defaults", () => {
+    const environment = backup()?.environment ?? {};
+
+    expect(Object.keys(environment)).toEqual([
+      "BACKUP_DATABASE_URL",
+      "BACKUP_AGE_RECIPIENT",
+      "BACKUP_S3_ENDPOINT",
+      "BACKUP_S3_BUCKET",
+      "BACKUP_S3_ACCESS_KEY_ID",
+      "BACKUP_S3_SECRET_ACCESS_KEY",
+      "BACKUP_PREFIX",
+    ]);
+    for (const [name, value] of Object.entries(environment)) {
+      expect(value, name).toBe(`\${${name}}`);
+    }
+  });
+
+  // The same hardening as the app. The image itself sets the ordinary user.
+  it("is hardened like the app", () => {
+    expect(backup()).toMatchObject({
+      read_only: true,
+      cap_drop: ["ALL"],
+      security_opt: ["no-new-privileges:true"],
+    });
+    expect(backup()?.user).toBeUndefined();
+  });
+
+  // The encrypted dump waits in /tmp until it is complete, so /tmp is capped,
+  // and the tmpfs counts against the memory limit.
+  it("has low limits and a capped /tmp", () => {
+    const tmp = backup()?.tmpfs?.find((mount) => mount.startsWith("/tmp:"));
+    const mib = (value = "") => Number(/^(\d+)m$/.exec(value)?.[1]);
+
+    expect(tmp).toMatch(/^\/tmp:size=\d+m$/);
+    expect(mib(backup()?.mem_limit)).toBeLessThanOrEqual(mib(app()?.mem_limit));
+    expect(mib(backup()?.mem_limit)).toBeGreaterThan(mib(tmp?.split("=")[1]));
+    expect(backup()?.cpus).toBeLessThanOrEqual(app()?.cpus ?? 0);
+    expect(backup()?.pids_limit).toBeLessThanOrEqual(app()?.pids_limit ?? 0);
+  });
+
 });
 
 describe("compose.dev.yml for local work", () => {
@@ -115,15 +191,22 @@ describe(".env.example", () => {
         }),
     );
 
-  it("lists every variable the Compose files use", () => {
-    const used = [read("compose.yaml"), read("compose.dev.yml")].flatMap((text) =>
-      [...text.matchAll(/\$\{([A-Z0-9_]+)/g)].map((match) => match[1]),
-    );
+  // The backup settings are the exception: no one runs the backup locally,
+  // and only the backup service in compose.yaml gets them (see keys.md in
+  // turfer-ops).
+  it("lists every variable the Compose files use, apart from the backup settings", () => {
+    const used = [read("compose.yaml"), read("compose.dev.yml")]
+      .flatMap((text) => [...text.matchAll(/\$\{([A-Z0-9_]+)/g)].map((match) => match[1] ?? ""))
+      .filter((name) => !name.startsWith("BACKUP_"));
 
     expect(used).not.toHaveLength(0);
     for (const name of used) {
       expect([...entries().keys()]).toContain(name);
     }
+  });
+
+  it("has none of the backup settings", () => {
+    expect([...entries().keys()].filter((name) => name.startsWith("BACKUP_"))).toEqual([]);
   });
 
   it("leaves every secret and database address empty", () => {

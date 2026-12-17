@@ -1,0 +1,22 @@
+# Known findings that the scan of the backup image in CI skips, each until
+# its date. After that date the scan fails again, so someone has to look.
+# Remove an entry as soon as backup/Dockerfile has an rclone with the fix;
+# tests/trivy-ignore.test.ts fails on any other rclone version.
+#
+# rclone talks only to the R2 address in BACKUP_S3_ENDPOINT, and what it
+# uploads is already encrypted. Accepted on 2026-12-17.
+vulnerabilities:
+  - id: CVE-2026-97044
+    paths:
+      - usr/local/bin/rclone
+    statement: >-
+      golang.org/x/net v0.62.0 in rclone 1.76.1; fixed in v0.64.0 on rclone's
+      master, but in no release yet.
+    expired_at: 2027-01-31
+  - id: CVE-2026-97047
+    paths:
+      - usr/local/bin/rclone
+    statement: >-
+      golang.org/x/net v0.62.0 in rclone 1.76.1; fixed in v0.64.0 on rclone's
+      master, but in no release yet.
+    expired_at: 2027-01-31

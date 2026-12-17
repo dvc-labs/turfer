@@ -169,7 +169,11 @@ export async function freshDatabase(options: { migrate?: boolean } = {}) {
     await asSuperuser(`drop database ${name} with (force)`);
   }
 
-  return { owner, pool, db, createProfile, as, catalogue, drop };
+  // The address of this database, for a tool outside the test process: as
+  // the superuser, or as one of the roles.
+  const url = (role?: Role) => urlFor(name, role);
+
+  return { owner, pool, db, url, createProfile, as, catalogue, drop };
 }
 
 export type Env = Awaited<ReturnType<typeof freshDatabase>>;

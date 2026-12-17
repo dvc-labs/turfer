@@ -28,9 +28,9 @@ describe("Dependabot", () => {
     },
   );
 
-  // The second folder holds the images of the tools that CI runs.
-  it("watches both files with base images", () => {
-    expect(update("docker")?.directories).toEqual(["/", "/.github"]);
+  // The app, the images of the tools that CI runs, and the backup service.
+  it("watches every file with base images", () => {
+    expect(update("docker")?.directories).toEqual(["/", "/.github", "/backup"]);
   });
 
   it("does not propose a new major version of Node", () => {
@@ -50,5 +50,13 @@ describe("Dependabot", () => {
   // The image tag names only the major version, so every proposal would be one.
   it("does not propose a new major version of Postgres", () => {
     expect(skipped("docker-compose")).toContainEqual({ "dependency-name": "postgres" });
+  });
+
+  // pg_dump in the backup image follows the major version of the databases.
+  it("does not propose a new major version of Postgres for the backup image", () => {
+    expect(skipped("docker")).toContainEqual({
+      "dependency-name": "postgres",
+      "update-types": ["version-update:semver-major"],
+    });
   });
 });

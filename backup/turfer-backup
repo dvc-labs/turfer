@@ -1,0 +1,125 @@
+#!/bin/sh
+# Turfer's nightly backup. Coolify's scheduled task runs this in the backup
+# service of compose.yaml.
+#
+# pg_dump (custom format, as the read-only role in BACKUP_DATABASE_URL) goes
+# straight into age, with the public key only, and the encrypted file waits
+# in /tmp, a tmpfs, until both are done. Only then does rclone upload it, so
+# a failed dump never reaches the bucket, where the bucket lock would keep it.
+# Nothing readable ever touches a disk.
+#
+# It writes one new file and never deletes anything: R2's lifecycle rule
+# removes old backups. Its own messages never show a password, a key or an
+# address. The messages of pg_dump, age and rclone can name the database or
+# the bucket, so they stay unseen and only a known cause is named.
+set -eu
+set -o pipefail
+umask 077
+
+say() { printf 'turfer-backup: %s\n' "$*" >&2; }
+fail() {
+  say "$*"
+  exit 1
+}
+
+# Prints the first known cause whose pattern turns up in a log, or "unknown
+# cause". Arguments: the log, then pairs of pattern and cause.
+cause() {
+  log=$1
+  shift
+  while [ "$#" -ge 2 ]; do
+    if grep -qiE -- "$1" "$log"; then
+      printf '%s' "$2"
+      return
+    fi
+    shift 2
+  done
+  printf 'unknown cause'
+}
+
+# A setting that is missing or blank. The value itself is never printed.
+blank() {
+  [ -z "$(printenv "$1" | tr -d '[:space:]')" ]
+}
+
+# Whether a setting has the given form. The value goes through a pipe, not
+# onto a command line.
+matches() {
+  printenv "$1" | grep -qE -- "$2"
+}
+
+missing=""
+for name in BACKUP_DATABASE_URL BACKUP_AGE_RECIPIENT BACKUP_S3_ENDPOINT BACKUP_S3_BUCKET \
+  BACKUP_S3_ACCESS_KEY_ID BACKUP_S3_SECRET_ACCESS_KEY BACKUP_PREFIX; do
+  if blank "$name"; then
+    missing="$missing $name"
+  fi
+done
+if [ -n "$missing" ]; then
+  fail "missing settings:$missing"
+fi
+
+matches BACKUP_DATABASE_URL '^postgres(ql)?://[^[:space:]]+$' ||
+  fail "BACKUP_DATABASE_URL is not a postgres:// address"
+matches BACKUP_AGE_RECIPIENT '^age1[0-9a-z]+$' ||
+  fail "BACKUP_AGE_RECIPIENT is not an age public key (age1...)"
+# The signed requests and the backup go over HTTPS. Plain HTTP only reaches
+# this machine, for the fake S3 in the tests.
+matches BACKUP_S3_ENDPOINT '^https:/{2}[^[:space:]/]+/?$' ||
+  matches BACKUP_S3_ENDPOINT '^http:/{2}(127\.0\.0\.1|localhost|host\.docker\.internal)(:[0-9]+)?/?$' ||
+  fail "BACKUP_S3_ENDPOINT is not an https:// address without a path"
+# Bucket and prefix become part of the upload's path: nothing may lead out.
+matches BACKUP_S3_BUCKET '^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$' ||
+  fail "BACKUP_S3_BUCKET is not a bucket name"
+matches BACKUP_PREFIX '^[a-z0-9]([a-z0-9-]*[a-z0-9])?$' ||
+  fail "BACKUP_PREFIX may hold only lowercase letters, digits and hyphens"
+
+work=$(mktemp -d /tmp/turfer-backup.XXXXXX)
+trap 'rm -rf "$work"' EXIT
+trap 'exit 1' HUP INT TERM
+
+name="turfer-$(date -u +%Y-%m-%dT%H%M%SZ).dump.age"
+file="$work/$name"
+
+# pg_dump never asks for a password and waits 15 seconds at most for the
+# database. With pipefail the pipeline fails when pg_dump fails, even though
+# age still closes its file properly.
+if ! PGCONNECT_TIMEOUT=15 pg_dump --format=custom --no-password \
+  --dbname="$BACKUP_DATABASE_URL" 2>"$work/dump.log" |
+  age --encrypt --recipient "$BACKUP_AGE_RECIPIENT" >"$file" 2>"$work/age.log"; then
+  if [ -s "$work/age.log" ]; then
+    fail "age failed: $(cause "$work/age.log" \
+      'no space left' '/tmp is full: give the backup service more room in compose.yaml' \
+      'recipient' 'BACKUP_AGE_RECIPIENT is not a valid age public key')"
+  fi
+  fail "pg_dump failed: $(cause "$work/dump.log" \
+    'password authentication failed' 'the database refused the password in BACKUP_DATABASE_URL' \
+    'no password supplied' 'BACKUP_DATABASE_URL has no password' \
+    'could not translate host name' 'the database host in BACKUP_DATABASE_URL was not found' \
+    'connection refused' 'the database refused the connection: is it running?' \
+    'timeout expired|timed out' 'the database did not answer in time' \
+    'server version mismatch' 'pg_dump is older than the database: update the backup image' \
+    'no pg_hba.conf entry|not permitted to log in' 'the database does not let this role in' \
+    'permission denied' 'the role may not read everything: see bootstrap.sql' \
+    'does not exist' 'the database or the role in BACKUP_DATABASE_URL does not exist' \
+    'invalid|missing "="' 'BACKUP_DATABASE_URL is not a valid address')"
+fi
+
+# rclone gets the token in its environment, not on its command line, and
+# calls itself turferdvc. It writes this one file and checks it afterwards.
+key="$BACKUP_PREFIX/$name"
+if ! RCLONE_S3_ENDPOINT="$BACKUP_S3_ENDPOINT" \
+  RCLONE_S3_ACCESS_KEY_ID="$BACKUP_S3_ACCESS_KEY_ID" \
+  RCLONE_S3_SECRET_ACCESS_KEY="$BACKUP_S3_SECRET_ACCESS_KEY" \
+  rclone copyto "$file" ":s3:$BACKUP_S3_BUCKET/$key" \
+  --config "" --s3-provider Cloudflare --s3-region auto --s3-force-path-style \
+  --s3-no-check-bucket --no-check-dest --user-agent turferdvc \
+  --log-level ERROR >"$work/upload.log" 2>&1; then
+  fail "the upload failed: $(cause "$work/upload.log" \
+    'AccessDenied|InvalidAccessKeyId|SignatureDoesNotMatch|403' 'R2 refused the token in BACKUP_S3_ACCESS_KEY_ID and BACKUP_S3_SECRET_ACCESS_KEY' \
+    'NoSuchBucket' 'the bucket in BACKUP_S3_BUCKET does not exist' \
+    'no such host' 'the host in BACKUP_S3_ENDPOINT was not found' \
+    'connection refused|timeout|deadline exceeded' 'R2 did not answer')"
+fi
+
+say "uploaded $key ($(wc -c <"$file" | tr -d ' ') bytes)"

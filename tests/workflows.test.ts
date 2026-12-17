@@ -133,18 +133,33 @@ describe("GitHub workflows", () => {
     expect(new URL(check?.env?.["TEST_DATABASE_URL"] ?? "").hostname).toBe("127.0.0.1");
   });
 
+  // The backup test dumps and restores a database of its own.
+  it("tries the backup image against the Postgres of local development", () => {
+    const { services } = parse(read("compose.dev.yml")) as Pick<Job, "services">;
+    const image = workflow("ci.yml").jobs["image"];
+
+    expect(image?.services?.["postgres"]?.image).toBe(services?.["postgres"]?.image);
+    expect(new URL(image?.env?.["TEST_DATABASE_URL"] ?? "").hostname).toBe("127.0.0.1");
+  });
+
   it("looks for secrets in the whole history", () => {
     const [checkout] = stepsOf("ci.yml", "secrets");
 
     expect(checkout?.with).toMatchObject({ "fetch-depth": 0 });
   });
 
-  it("builds, tries and scans the image", () => {
+  it("builds, tries and scans the images of the app and the backup service", () => {
     const script = stepsOf("ci.yml", "image")
       .map((step) => step.run ?? "")
       .join("\n");
 
     expect(script).toContain("npm run test:image");
+    expect(script).toContain("turfer-image-test-app");
+    expect(script).toContain("turfer-backup-test-backup");
+    // Only the backup image may skip known findings, and only those in its file.
+    expect(script.match(/--ignorefile/g)).toHaveLength(1);
+    expect(script).toContain(".github/trivy-ignore-backup.yaml:/ignore.yaml:ro");
+    expect(script.indexOf("--ignorefile")).toBeGreaterThan(script.indexOf("docker save turfer-backup-test-backup"));
     expect(script).toContain("--scanners secret");
     expect(script).toContain("--scanners vuln");
     // A finding has to fail the job.
