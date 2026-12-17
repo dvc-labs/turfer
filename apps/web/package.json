@@ -5,6 +5,16 @@
   "license": "AGPL-3.0-only",
   "type": "module",
   "scripts": {
+    "dev": "vite",
+    "build": "vite build",
     "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@turfer/core": "0.1.0",
+    "@turfer/i18n": "0.1.0"
+  },
+  "devDependencies": {
+    "happy-dom": "^21.0.4",
+    "vite": "^8.4.3"
   }
 }

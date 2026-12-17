@@ -47,6 +47,7 @@ describe("GitHub workflows", () => {
       "check",
       "secrets",
       "image",
+      "e2e",
       "deploy-staging",
     ]);
     expect(Object.keys(workflow("codeql.yml").jobs)).toEqual(["codeql"]);
@@ -95,7 +96,7 @@ describe("GitHub workflows", () => {
       .flatMap(([, job]) => job.steps)
       .filter((step) => step.uses?.startsWith("actions/checkout@"));
 
-    expect(checkouts).toHaveLength(4);
+    expect(checkouts).toHaveLength(5);
     for (const step of checkouts) {
       expect(step.with).toMatchObject({ "persist-credentials": false });
     }
@@ -151,6 +152,15 @@ describe("GitHub workflows", () => {
     expect(script).not.toContain("--exit-code 0");
   });
 
+  it("opens the pages in a real browser", () => {
+    const script = stepsOf("ci.yml", "e2e")
+      .map((step) => step.run ?? "")
+      .join("\n");
+
+    expect(script).toContain("npx playwright install --with-deps chromium");
+    expect(script).toContain("npm run test:e2e");
+  });
+
   it("analyzes the code and the workflows themselves", () => {
     const init = stepsOf("codeql.yml", "codeql").find((step) =>
       step.uses?.startsWith("github/codeql-action/init@"),
@@ -165,7 +175,7 @@ describe("deployment to staging", () => {
 
   // Only a merged commit that passed every required check goes to staging.
   it("runs after the required checks, on a push to main only", () => {
-    expect(deploy()?.needs).toEqual(["check", "secrets", "image"]);
+    expect(deploy()?.needs).toEqual(["check", "secrets", "image", "e2e"]);
     expect(deploy()?.if).toBe("github.event_name == 'push' && github.ref == 'refs/heads/main'");
   });
 

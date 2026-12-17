@@ -56,12 +56,14 @@ describe("Dockerfile", () => {
     expect(argumentsOf(lines, "ENV")).toEqual(["NODE_ENV=production"]);
   });
 
-  it("carries the server, the rules it shares with the browser, and the fonts it serves", () => {
+  it("carries the server, the rules it shares with the browser, and the built web app", () => {
     const copies = argumentsOf(finalStage(), "COPY");
 
     expect(copies).toContain("apps/server/src apps/server/src");
     expect(copies).toContain("packages/core/src packages/core/src");
-    expect(copies).toContain("apps/web/src/assets/fonts apps/web/src/assets/fonts");
+    expect(copies).toContain("--from=web /app/apps/web/dist apps/web/dist");
+    // The license of the fonts goes along, but outside the folder the server serves.
+    expect(copies).toContain("apps/web/src/assets/fonts/OFL.txt apps/web/dist/OFL.txt");
   });
 
   it("copies named paths, never the whole folder", () => {

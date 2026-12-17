@@ -76,7 +76,7 @@ describe("the image", () => {
   it("serves the coming-soon page with its headers and its fonts", async () => {
     const page = await fetch(`${address}/`);
     const body = await page.text();
-    const font = /\/assets\/barlow-condensed-700\.[0-9a-f]{12}\.woff2/.exec(body)?.[0];
+    const font = /\/assets\/barlow-condensed-700-[\w-]{8}\.woff2/.exec(body)?.[0];
 
     expect(page.status).toBe(200);
     expect(page.headers.get("content-security-policy")).toContain("font-src 'self'");
@@ -126,8 +126,11 @@ describe("the image", () => {
     expect(status).toBe(0);
     expect(files).toContain("/app/apps/server/src/index.ts");
     expect(files).toContain("/app/packages/core/src/index.ts");
-    expect(files).toContain("/app/apps/web/src/assets/fonts/barlow-400.woff2");
-    expect(files).toContain("/app/apps/web/src/assets/fonts/OFL.txt");
+    expect(files).toContain("/app/apps/web/dist/index.html");
+    expect(files.filter((file) => /^\/app\/apps\/web\/dist\/assets\/barlow-400-[\w-]{8}\.woff2$/.test(file))).toHaveLength(1);
+    expect(files).toContain("/app/apps/web/dist/OFL.txt");
+    // Only the build: no sources of the web app and none of its tools.
+    expect(files.filter((file) => file.startsWith("/app/apps/web/src"))).toEqual([]);
     for (const unwanted of [/\.env/, /CLAUDE/, /\.git/, /\/reference/, /\/tests/, /compose/]) {
       expect(files.filter((file) => unwanted.test(file))).toEqual([]);
     }
