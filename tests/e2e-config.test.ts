@@ -4,6 +4,17 @@ import config from "../playwright.config.ts";
 
 describe("Playwright", () => {
   it("opens the pages in Chromium, Firefox and WebKit", () => {
-    expect(config.projects?.map((project) => project.name)).toEqual(["chromium", "firefox", "webkit"]);
+    expect(config.projects?.map((project) => project.name).slice(0, 3)).toEqual(["chromium", "firefox", "webkit"]);
+  });
+
+  // Phones are held upright and turned sideways; the iPhone SE is the
+  // smallest screen still in use.
+  it("also opens them on phones, upright and sideways", () => {
+    expect(config.projects?.map((project) => project.name).slice(3)).toEqual([
+      "iphone",
+      "iphone-landscape",
+      "iphone-se",
+      "android-landscape",
+    ]);
   });
 });
