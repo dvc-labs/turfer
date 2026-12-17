@@ -1,0 +1,96 @@
+// The IDOR template itself: it passes a route that keeps owners apart, fails
+// one that does not, and every route on a profile's data needs a suite.
+import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import { fastify, type FastifyRequest } from "fastify";
+import { describe, expect, it } from "vitest";
+import { z } from "zod";
+import { buildApp } from "../../apps/server/src/app.ts";
+import { ApiError, useErrorFormat } from "../../apps/server/src/http/errors.ts";
+import { addRoute, routesOf } from "../../apps/server/src/http/routes.ts";
+import { createLogger } from "../../apps/server/src/logger.ts";
+import { checkIdor, idorSuite, uncoveredRoutes, type IdorSetup } from "./idor.ts";
+
+const root = new URL("../../", import.meta.url);
+const Note = z.object({ id: z.uuid(), text: z.string() });
+
+// A made-up app with notes. Until sign-in exists (3.1), a test header names
+// the user; only this test knows it.
+function notesApp({ leaky }: { leaky: boolean }) {
+  const notes = new Map<string, { owner: string; text: string }>();
+  const userOf = (request: FastifyRequest) => String(request.headers["x-test-user"]);
+  const find = (request: FastifyRequest, id: string) => {
+    const note = notes.get(id);
+    if (!note || (!leaky && note.owner !== userOf(request))) throw new ApiError(404, "not_found");
+    return note;
+  };
+
+  const app = fastify();
+  useErrorFormat(app);
+  const params = z.object({ id: z.uuid() });
+  addRoute(app, { method: "get", path: "/v1/notes/{id}", operationId: "getNote", access: "profile", params, response: Note },
+    ({ params: { id }, request }) => Promise.resolve({ id, text: find(request, id).text }));
+  addRoute(app, { method: "put", path: "/v1/notes/{id}", operationId: "putNote", access: "profile", params,
+    body: z.object({ text: z.string() }), response: Note },
+  ({ params: { id }, body, request }) => {
+    find(request, id).text = body.text;
+    return Promise.resolve({ id, text: body.text });
+  });
+
+  const id = randomUUID();
+  notes.set(id, { owner: "a", text: "A's note" });
+  return { app, id };
+}
+
+function setup(leaky: boolean, method: "GET" | "PUT"): IdorSetup {
+  const { app, id } = notesApp({ leaky });
+  const url = `/v1/notes/${id}`;
+  return {
+    app,
+    owner: { headers: { "x-test-user": "a" } },
+    other: { headers: { "x-test-user": "b" } },
+    request: method === "GET" ? { method, url } : { method, url, payload: { text: "Changed by B" } },
+    read: { method: "GET", url },
+    close: () => app.close(),
+  };
+}
+
+describe("the IDOR template", () => {
+  idorSuite("getNote", () => Promise.resolve(setup(false, "GET")));
+  idorSuite("putNote", () => Promise.resolve(setup(false, "PUT")));
+
+  it.each(["GET", "PUT"] as const)("fails a route that lets another user %s the owner's note", async (method) => {
+    await expect(checkIdor(setup(true, method))).rejects.toThrow(/another user's request/);
+  });
+
+  it("fails a route that refuses the owner too", async () => {
+    const context = setup(false, "GET");
+    await expect(checkIdor({ ...context, owner: context.other })).rejects.toThrow(/owner's own request/);
+  });
+});
+
+describe("IDOR coverage", () => {
+  it("names a route on a profile's data without a suite, and skips public routes", () => {
+    const routes = [
+      { operationId: "getNote", access: "profile" },
+      { operationId: "putNote", access: "profile" },
+      { operationId: "getDashboard", access: "public" },
+    ] as const;
+
+    expect(uncoveredRoutes(routes, ['idorSuite("getNote", setup)'])).toEqual(["putNote"]);
+  });
+
+  it("finds a suite for every route of the app that works on a profile's data", () => {
+    const app = buildApp({ logger: createLogger({ write: () => undefined }) });
+    const sources = execFileSync("git", ["ls-files", "--cached", "--others", "--exclude-standard", "tests"], {
+      cwd: root,
+      encoding: "utf8",
+    })
+      .split("\n")
+      .filter((file) => file.endsWith(".test.ts"))
+      .map((file) => readFileSync(new URL(file, root), "utf8"));
+
+    expect(uncoveredRoutes(routesOf(app), sources)).toEqual([]);
+  });
+});

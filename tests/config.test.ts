@@ -102,6 +102,19 @@ describe("configuration", () => {
     expect(failureOf({ ...local, [name]: value }).invalid).toEqual([name]);
   });
 
+  it("trusts no proxy unless TRUSTED_PROXIES names one", () => {
+    expect(loadConfig(local).TRUSTED_PROXIES.check("172.18.0.1")).toBe(false);
+
+    const config = loadConfig({ ...local, TRUSTED_PROXIES: "172.18.0.1, fd00::/8" });
+    expect(config.TRUSTED_PROXIES.check("172.18.0.1")).toBe(true);
+    expect(config.TRUSTED_PROXIES.check("fd00::5", "ipv6")).toBe(true);
+    expect(config.TRUSTED_PROXIES.check("172.18.0.2")).toBe(false);
+  });
+
+  it.each(["172.18.0.300", "172.18.0.0/40", "localhost"])("refuses TRUSTED_PROXIES=%s", (value) => {
+    expect(failureOf({ ...local, TRUSTED_PROXIES: value }).invalid).toEqual(["TRUSTED_PROXIES"]);
+  });
+
   it("never repeats a value in the error", () => {
     const values = {
       NODE_ENV: "shipping-it",

@@ -4,7 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { type Env, freshDatabase } from "./harness.ts";
 
 // Data that belongs to no one: the app reads all of it and writes none of it.
-const shared = ["age_group", "product", "reward", "tariff"];
+const shared = ["age_group", "product", "reward", "setting", "tariff"];
 // The stops of a route are replaced as a whole, so the app may delete them.
 const deletable = ["route_stop"];
 

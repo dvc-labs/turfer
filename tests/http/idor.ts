@@ -1,0 +1,75 @@
+// The template for the IDOR test: every route that works on a profile's data
+// gets one, with two users. User B tries to reach what user A made, and must
+// learn nothing: 404 not_found, as for something that does not exist, and A's
+// data unchanged. A's own request must still work, so a route that refuses
+// everyone does not pass.
+//
+// Use it in a test file as
+//   idorSuite("putRide", async () => ({ app, owner, other, request, read, close }));
+// The first argument is the operationId of the route: the coverage test looks
+// for it, and fails for a route that has no suite.
+import type { FastifyInstance, InjectOptions } from "fastify";
+import { expect, it } from "vitest";
+
+// How a request is made as one user. Sign-in (step 3.1) fills in the headers,
+// such as the session cookie.
+export interface Actor {
+  headers: Record<string, string>;
+}
+
+export interface IdorSetup {
+  app: Pick<FastifyInstance, "inject">;
+  owner: Actor;
+  other: Actor;
+  // The request on the owner's data, such as reading, changing or wiping it.
+  request: InjectOptions;
+  // A request with which the owner reads the data back, to see that it did not
+  // change. Leave it out for a request that only reads.
+  read?: InjectOptions;
+  close?: () => Promise<void>;
+}
+
+const as = (actor: Actor, options: InjectOptions): InjectOptions => ({
+  ...options,
+  headers: { ...options.headers, ...actor.headers },
+});
+
+export async function checkIdor({ app, owner, other, request, read }: IdorSetup): Promise<void> {
+  const before = read ? (await app.inject(as(owner, read))).body : undefined;
+
+  const theirs = await app.inject(as(other, request));
+  expect(theirs.statusCode, "another user's request").toBe(404);
+  expect(JSON.parse(theirs.body), "another user's request").toEqual({ code: "not_found" });
+
+  if (read) {
+    expect((await app.inject(as(owner, read))).body, "the owner's data after the other user's request").toBe(before);
+  }
+
+  const own = await app.inject(as(owner, request));
+  expect(own.statusCode, "the owner's own request").toBeLessThan(400);
+}
+
+export function idorSuite(operationId: string, setup: () => Promise<IdorSetup>): void {
+  it(`${operationId}: another user reaches nothing of the owner's`, async () => {
+    const context = await setup();
+    try {
+      await checkIdor(context);
+    } finally {
+      await context.close?.();
+    }
+  });
+}
+
+// The routes that work on a profile's data and have no idorSuite in the test
+// sources.
+export function uncoveredRoutes(
+  routes: readonly { operationId: string; access: "profile" | "public" }[],
+  testSources: readonly string[],
+): string[] {
+  const covered = new Set(
+    testSources.flatMap((source) => [...source.matchAll(/idorSuite\(\s*"([\w-]+)"/g)].map((match) => match[1])),
+  );
+  return routes
+    .filter((route) => route.access === "profile" && !covered.has(route.operationId))
+    .map((route) => route.operationId);
+}
