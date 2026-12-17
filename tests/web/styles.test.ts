@@ -25,4 +25,12 @@ describe("styles across browsers", () => {
     expect(rule(read("tokens.css"), "::backdrop")).toMatch(/--backdrop:\s*#[0-9a-f]{6}/i);
     expect(rule(read("base.css"), ".dialog::backdrop")).toMatch(/background:\s*var\(--backdrop\)/);
   });
+
+  it("draw the big title flat: dark letters on a yellow block, no outline or shadow", () => {
+    const h1 = rule(read("base.css"), "h1");
+
+    expect(h1).toMatch(/background:\s*var\(--title\)/);
+    expect(h1).toMatch(/color:\s*var\(--on-title\)/);
+    expect(h1).not.toMatch(/text-stroke|text-shadow|box-shadow|gradient/);
+  });
 });

@@ -26,6 +26,14 @@ for (const [scheme, colour] of [
     await expect(page.locator("html")).toHaveAttribute("data-theme", scheme);
     await expect(page.locator("html")).toHaveAttribute("lang", "nl");
     await expect(page.getByRole("heading", { level: 1 })).toHaveText("Turfer");
+    // Flat and the same in both themes: dark letters on Turfer's yellow.
+    expect(
+      await page.getByRole("heading", { level: 1 }).evaluate((h1) => {
+        const style = getComputedStyle(h1);
+        return [style.color, style.backgroundColor];
+      }),
+    ).toEqual(["rgb(26, 29, 31)", "rgb(255, 216, 0)"]);
+    await expect(page.getByRole("group", { name: "Thema" })).toBeVisible();
     await expect(page.getByText("Je ritten turven, op één plek.")).toBeVisible();
     await expect(page.getByRole("contentinfo")).toHaveText("Niet van of verbonden aan De Lijn.");
     expect(await background(page)).toBe(colour);
@@ -39,7 +47,8 @@ test("keeps a chosen theme, set before the page is drawn", async ({ page }) => {
   await page.emulateMedia({ colorScheme: "dark" });
   await page.goto("/");
 
-  await page.getByLabel("Thema").selectOption({ label: "Licht" });
+  // A visitor clicks the label; the radio button itself is hidden from sight.
+  await page.getByText("Licht", { exact: true }).click();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
 
   // Read the theme as soon as the document exists, before the app's code runs.
@@ -52,9 +61,9 @@ test("keeps a chosen theme, set before the page is drawn", async ({ page }) => {
   });
   await page.reload();
   expect(await page.evaluate(() => (window as { firstTheme?: string | undefined }).firstTheme)).toBe("light");
-  await expect(page.getByLabel("Thema")).toHaveValue("light");
+  await expect(page.getByRole("radio", { name: "Licht" })).toBeChecked();
 
-  await page.getByLabel("Thema").selectOption({ label: "Systeem" });
+  await page.getByText("Systeem", { exact: true }).click();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   expect(await page.evaluate(() => localStorage.length)).toBe(0);
   expect(errors).toEqual([]);

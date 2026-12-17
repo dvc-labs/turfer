@@ -17,6 +17,8 @@
   --text: #F7F7F9;
   --text-soft: #CED2D5;
   --heading: #FFD800;
+  --title: #FFD800;
+  --on-title: #1A1D1F;
   --accent: #FFD800;
   --accent-strong: #FEC800;
   --on-accent: #1A1D1F;
@@ -40,6 +42,10 @@
   --text: #1A1D1F;
   --text-soft: #444B4F;
   --heading: #1A1D1F;
+  /* The big title is a flat block of yellow with dark letters, as in the
+     dark theme: yellow letters alone cannot be read on a light background. */
+  --title: #FFD800;
+  --on-title: #1A1D1F;
   --accent: #FFD800;
   --accent-strong: #FEC800;
   --on-accent: #1A1D1F;

@@ -65,6 +65,17 @@ describe("colour variables", () => {
     });
   });
 
+  // The big title is flat: dark letters on a block of Turfer's yellow, the
+  // same in every theme. Yellow letters alone cannot be read on light.
+  it("keep the big title a flat yellow block with readable letters in every theme", () => {
+    for (const theme of themes) {
+      const colours = themeVariables(theme);
+      expect(colours.get("--title"), theme).toBe("#FFD800");
+      expect(contrast(colours.get("--on-title") ?? "", colours.get("--title") ?? ""), theme).toBeGreaterThanOrEqual(4.5);
+    }
+    expect(tokens).not.toContain("--title-outline");
+  });
+
   it("give the light theme its soft, warm background", () => {
     expect(themeVariables("light").get("--background")).toBe("#F6F3EA");
   });
