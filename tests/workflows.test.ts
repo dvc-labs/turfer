@@ -156,6 +156,10 @@ describe("GitHub workflows", () => {
     expect(script).toContain("npm run test:image");
     expect(script).toContain("turfer-image-test-app");
     expect(script).toContain("turfer-backup-test-backup");
+    // Only the backup image may skip known findings, and only those in its file.
+    expect(script.match(/--ignorefile/g)).toHaveLength(1);
+    expect(script).toContain(".github/trivy-ignore-backup.yaml:/ignore.yaml:ro");
+    expect(script.indexOf("--ignorefile")).toBeGreaterThan(script.indexOf("docker save turfer-backup-test-backup"));
     expect(script).toContain("--scanners secret");
     expect(script).toContain("--scanners vuln");
     // A finding has to fail the job.

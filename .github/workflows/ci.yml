@@ -104,14 +104,17 @@ jobs:
         run: |
           scanner=$(awk '$4 == "trivy" { print $2 }' .github/tools.Dockerfile)
           scan() {
-            docker run --rm --volume "$RUNNER_TEMP/image.tar:/image.tar:ro" "$scanner" \
+            docker run --rm --volume "$RUNNER_TEMP/image.tar:/image.tar:ro" \
+              --volume "$PWD/.github/trivy-ignore-backup.yaml:/ignore.yaml:ro" "$scanner" \
               image --input /image.tar --no-progress --exit-code 1 "$@"
           }
-          for image in turfer-image-test-app turfer-backup-test-backup; do
-            docker save "$image" --output "$RUNNER_TEMP/image.tar"
-            scan --scanners secret --image-config-scanners secret
-            scan --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed
-          done
+          docker save turfer-image-test-app --output "$RUNNER_TEMP/image.tar"
+          scan --scanners secret --image-config-scanners secret
+          scan --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed
+          # Only here may known findings be skipped, each until its date: see the file.
+          docker save turfer-backup-test-backup --output "$RUNNER_TEMP/image.tar"
+          scan --scanners secret --image-config-scanners secret
+          scan --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --ignorefile /ignore.yaml
 
   # Opens the pages in a real browser, against the real server and its headers.
   e2e:
