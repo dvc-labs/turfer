@@ -20,7 +20,7 @@ jobs:
     services:
       # Gone after the job and only reachable from it, so it needs no password.
       postgres:
-        image: postgres:18-alpine
+        image: postgres:18.7-alpine3.25@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
         env:
           POSTGRES_USER: turfer
           POSTGRES_DB: turfer
@@ -75,7 +75,7 @@ jobs:
     services:
       # For the backup test, which dumps and restores databases of its own.
       postgres:
-        image: postgres:18-alpine
+        image: postgres:18.7-alpine3.25@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
         env:
           POSTGRES_USER: turfer
           POSTGRES_DB: turfer

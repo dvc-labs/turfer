@@ -52,6 +52,8 @@ updates:
     cooldown:
       default-days: 7
     ignore:
-      # The image tag already follows minor releases. A new major version needs a
-      # planned data migration.
+      # A new major version needs a planned data migration. CI runs the same
+      # Postgres (a test checks it), so a pull request here also updates ci.yml.
       - dependency-name: postgres
+        update-types:
+          - version-update:semver-major
