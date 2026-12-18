@@ -44,6 +44,20 @@ export const routes: RouteSpec[] = [
   },
 ];
 
+// The routes of the app that this description lacks, or knows under another
+// method, address or name. A test keeps it empty, so that no route exists
+// outside the description.
+export function missingFromDescription(added: readonly Pick<RouteSpec, "method" | "path" | "operationId">[]): string[] {
+  return added
+    .filter(
+      (route) =>
+        !routes.some(
+          (known) => known.method === route.method && known.path === route.path && known.operationId === route.operationId,
+        ),
+    )
+    .map((route) => `${route.method.toUpperCase()} ${route.path} (${route.operationId})`);
+}
+
 // zod marks each schema with the address of its JSON Schema dialect. Inside an
 // OpenAPI 3.1 document that dialect is the default, so the mark goes.
 function schemaOf(schema: z.ZodType, io: "input" | "output" = "output") {

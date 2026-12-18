@@ -44,6 +44,40 @@ export type Handler<S extends RouteSpec> = (input: RouteInput<S>) => Promise<z.i
 
 const registry = new WeakMap<object, RouteSpec[]>();
 
+// Every route Fastify itself knows, as "GET /v1/rides/:id": also one that was
+// added without addRoute, in a plugin or by a library.
+const table = new WeakMap<object, string[]>();
+
+const fastifyUrl = (path: string) => path.replace(/\{(\w+)\}/g, ":$1");
+
+// Call this before the first route is added. Fastify then reports every
+// route, and untrackedRoutes can tell which ones went past addRoute.
+export function trackRoutes<L extends FastifyBaseLogger>(app: AnyApp<L>): void {
+  const seen: string[] = [];
+  table.set(app, seen);
+  app.addHook("onRoute", (route) => {
+    for (const method of [route.method].flat()) {
+      seen.push(`${method.toUpperCase()} ${route.url}`);
+    }
+  });
+}
+
+// The routes that were not added with addRoute. Such a route has no input
+// check, no place in the OpenAPI description and no IDOR test, so a test
+// allows only the few that are meant to be outside the API.
+export function untrackedRoutes(app: object): string[] {
+  const seen = table.get(app);
+  if (!seen) {
+    throw new Error("Call trackRoutes on the app before adding routes");
+  }
+  const added = new Set(routesOf(app).map((spec) => `${spec.method.toUpperCase()} ${fastifyUrl(spec.path)}`));
+  return seen.filter((route) => {
+    // Fastify answers HEAD for every GET by itself.
+    const sameAsGet = route.startsWith("HEAD ") && seen.includes(route.replace("HEAD ", "GET "));
+    return !sameAsGet && !added.has(route);
+  });
+}
+
 export function routesOf(app: object): readonly RouteSpec[] {
   return registry.get(app) ?? [];
 }
@@ -66,7 +100,7 @@ export function addRoute<S extends RouteSpec, L extends FastifyBaseLogger>(app: 
 
   app.route({
     method: spec.method.toUpperCase(),
-    url: spec.path.replace(/\{(\w+)\}/g, ":$1"),
+    url: fastifyUrl(spec.path),
     handler: async (request) => {
       const issues: FieldIssue[] = [];
       const params = check("params", spec.params, request.params, issues);
