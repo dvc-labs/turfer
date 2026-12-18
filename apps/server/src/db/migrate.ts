@@ -3,7 +3,13 @@
 // failing step changes nothing. Every step has its way back (down).
 import { readFile, readdir } from "node:fs/promises";
 import { type Kysely, sql } from "kysely";
-import { type Migration, type MigrationProvider, Migrator, NO_MIGRATIONS } from "kysely/migration";
+import {
+  type Migration,
+  type MigrationProvider,
+  type MigrationResultSet,
+  Migrator,
+  NO_MIGRATIONS,
+} from "kysely/migration";
 
 const folder = new URL("./migrations/", import.meta.url);
 const up = ".up.sql";
@@ -37,11 +43,25 @@ function migratorFor(db: Kysely<unknown>) {
   return new Migrator({ db, provider: sqlFileProvider, migrationTableSchema: "migration" });
 }
 
-async function run(step: Promise<{ error?: unknown }>) {
-  const { error } = await step;
-  if (error) {
-    throw error instanceof Error ? error : new Error("The migration failed.", { cause: error });
+// Kysely reports a failure instead of throwing it. This throws it, named after
+// the migration that failed, and otherwise returns the names of the
+// migrations that ran.
+export class MigrationError extends Error {
+  readonly migration: string | undefined;
+
+  constructor(migration: string | undefined, cause: unknown) {
+    super(migration ? `The migration ${migration} failed.` : "The migrations could not run.", { cause });
+    this.name = "MigrationError";
+    this.migration = migration;
   }
+}
+
+async function run(step: Promise<MigrationResultSet>) {
+  const { error, results = [] } = await step;
+  if (error) {
+    throw new MigrationError(results.find((result) => result.status === "Error")?.migrationName, error);
+  }
+  return results.map((result) => result.migrationName);
 }
 
 export const migrateUp = (db: Kysely<unknown>) => run(migratorFor(db).migrateToLatest());

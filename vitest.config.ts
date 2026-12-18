@@ -1,7 +1,7 @@
 import { configDefaults, defineConfig } from "vitest/config";
 
 // The image tests need Docker and build images, so they are a project of
-// their own. The backup test also needs the Postgres of the database tests.
+// their own. They also need the Postgres of the database tests.
 const imageTests = ["tests/image.test.ts", "tests/backup.test.ts"];
 // The database tests need a Postgres of their own: see postgres-test in
 // compose.dev.yml. Roles belong to the whole Postgres, so the files run one
@@ -32,7 +32,15 @@ export default defineConfig({
         },
       },
       {
-        test: { name: "image", include: imageTests, testTimeout: 60_000, hookTimeout: 600_000 },
+        // Both files make databases with the real roles, as the database
+        // tests do, so they run one by one too.
+        test: {
+          name: "image",
+          include: imageTests,
+          fileParallelism: false,
+          testTimeout: 60_000,
+          hookTimeout: 600_000,
+        },
       },
     ],
   },

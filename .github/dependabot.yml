@@ -52,6 +52,8 @@ updates:
     cooldown:
       default-days: 7
     ignore:
-      # The image tag already follows minor releases. A new major version needs a
-      # planned data migration.
+      # A new major version needs a planned data migration. CI starts the test
+      # Postgres from compose.dev.yml, so an update here is what CI tests.
       - dependency-name: postgres
+        update-types:
+          - version-update:semver-major

@@ -1,10 +1,36 @@
 # Production and staging, for Coolify's Docker Compose build pack.
 # Every key and address comes from the environment, and nothing has a default.
 services:
+  # The migrations, once per rollout and before the app: a short-lived
+  # container from the app's image that runs them as turfer_migrate and stops.
+  # Only it gets that password, which may change every table. If it fails,
+  # nothing in the database changes and the new app does not start.
+  migrate:
+    build: .
+    command: ["node", "apps/server/src/db/run-migrations.ts"]
+    restart: "no"
+    init: true
+    environment:
+      NODE_ENV: production
+      MIGRATE_DATABASE_URL: ${MIGRATE_DATABASE_URL}
+    read_only: true
+    tmpfs:
+      - /tmp:size=8m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 256m
+    cpus: 0.5
+    pids_limit: 32
+
   app:
     build: .
     restart: unless-stopped
     init: true
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
     # Loopback only: the web server on the host proxies to this port.
     ports:
       - "127.0.0.1:${HOST_PORT:?HOST_PORT is missing}:8080"
@@ -13,6 +39,7 @@ services:
       APP_URL: ${APP_URL}
       ADMIN_URL: ${ADMIN_URL}
       DATABASE_URL: ${DATABASE_URL}
+      AUTH_DATABASE_URL: ${AUTH_DATABASE_URL}
       SMTP_HOST: ${SMTP_HOST}
       SMTP_PORT: ${SMTP_PORT}
       SMTP_USER: ${SMTP_USER}
@@ -64,6 +91,14 @@ services:
       BACKUP_S3_ACCESS_KEY_ID: ${BACKUP_S3_ACCESS_KEY_ID}
       BACKUP_S3_SECRET_ACCESS_KEY: ${BACKUP_S3_SECRET_ACCESS_KEY}
       BACKUP_PREFIX: ${BACKUP_PREFIX}
+    # Coolify reports a service without a health check. This one checks that
+    # the three tools of turfer-backup are there and start.
+    healthcheck:
+      test: ["CMD-SHELL", "pg_dump --version && age --version && rclone version"]
+      interval: 60s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
     read_only: true
     tmpfs:
       # The encrypted dump waits here until it is complete. A backup that

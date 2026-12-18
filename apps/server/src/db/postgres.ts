@@ -12,8 +12,12 @@ const types: pg.CustomTypesConfig = {
     id === pg.types.builtins.DATE ? keepText : (pg.types.getTypeParser(id, format) as Parser),
 };
 
-export function createPool(connectionString: string, max = 10) {
-  return new pg.Pool({ connectionString, max, types });
+export function createPool(
+  connectionString: string,
+  max = 10,
+  options: Pick<pg.PoolConfig, "connectionTimeoutMillis"> = {},
+) {
+  return new pg.Pool({ connectionString, max, types, ...options });
 }
 
 // Every request of a signed-in user runs in one transaction that first names

@@ -43,6 +43,14 @@ describe("Dockerfile", () => {
     }
   });
 
+  // As in backup/Dockerfile: Alpine fixed busybox (CVE-2026-124747) before
+  // Docker Hub rebuilt the Node image, and the scan in CI fails on it.
+  it("takes busybox with its fixes from Alpine", () => {
+    expect(argumentsOf(finalStage(), "RUN").join("\n")).toContain(
+      "apk upgrade --no-cache busybox busybox-binsh ssl_client",
+    );
+  });
+
   it("runs as an ordinary user", () => {
     const user = argumentsOf(finalStage(), "USER").at(-1);
 
@@ -111,5 +119,13 @@ describe("backup/Dockerfile", () => {
   it("bakes no setting into a layer", () => {
     expect(argumentsOf(lines(), "ARG")).toEqual([]);
     expect(argumentsOf(lines(), "ENV")).toEqual([]);
+  });
+  // Alpine fixes busybox (CVE-2026-124747) before Docker Hub rebuilds the
+  // Postgres image, and the scan in CI fails on it. The upgrade changes
+  // nothing once the base image has the fix.
+  it("takes busybox with its fixes from Alpine", () => {
+    expect(argumentsOf(final(), "RUN").join("\n")).toContain(
+      "apk upgrade --no-cache busybox busybox-binsh ssl_client",
+    );
   });
 });

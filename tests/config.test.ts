@@ -3,7 +3,13 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { parse } from "yaml";
-import { ConfigError, loadConfig, variableNames } from "../apps/server/src/config.ts";
+import {
+  ConfigError,
+  loadConfig,
+  loadMigrationConfig,
+  migrationVariableNames,
+  variableNames,
+} from "../apps/server/src/config.ts";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const read = (file: string) => readFileSync(new URL(`../${file}`, import.meta.url), "utf8");
@@ -11,6 +17,7 @@ const read = (file: string) => readFileSync(new URL(`../${file}`, import.meta.ur
 // Made-up settings. Nothing here reaches a real service.
 const local = {
   DATABASE_URL: "postgres://turfer:invented@127.0.0.1:5432/turfer",
+  AUTH_DATABASE_URL: "postgres://turfer:invented-auth@127.0.0.1:5432/turfer",
   APP_URL: "http://127.0.0.1:8080",
   ADMIN_URL: "http://127.0.0.1:8081",
   SMTP_HOST: "127.0.0.1",
@@ -94,6 +101,7 @@ describe("configuration", () => {
     ["NODE_ENV", "prod"],
     ["DATABASE_URL", "127.0.0.1:5432"],
     ["DATABASE_URL", "http://127.0.0.1:5432"],
+    ["AUTH_DATABASE_URL", "http://127.0.0.1:5432"],
     ["APP_URL", "turfer.example"],
     ["SMTP_PORT", "0"],
     ["SMTP_PORT", "70000"],
@@ -128,6 +136,49 @@ describe("configuration", () => {
     for (const value of Object.values(values)) {
       expect(message).not.toContain(value);
     }
+  });
+});
+
+// The migration job reads one setting of its own, and the app never reads it:
+// the password of turfer_migrate may change every table.
+describe("configuration of the migration job", () => {
+  const migrationUrl = "postgres://turfer_migrate:invented-migrate@127.0.0.1:5432/turfer";
+
+  it("takes MIGRATE_DATABASE_URL", () => {
+    expect(loadMigrationConfig({ MIGRATE_DATABASE_URL: migrationUrl })).toEqual({
+      MIGRATE_DATABASE_URL: migrationUrl,
+    });
+  });
+
+  it("names MIGRATE_DATABASE_URL when it is missing or blank, without values", () => {
+    for (const env of [{}, { MIGRATE_DATABASE_URL: "  " }, { ...local }]) {
+      const error = (() => {
+        try {
+          loadMigrationConfig(env);
+        } catch (caught) {
+          return caught;
+        }
+        throw new Error("The configuration was accepted");
+      })();
+
+      expect(error).toBeInstanceOf(ConfigError);
+      expect((error as ConfigError).missing).toEqual(["MIGRATE_DATABASE_URL"]);
+      expect((error as ConfigError).message).not.toContain("invented");
+    }
+  });
+
+  it("refuses an address that is not Postgres", () => {
+    expect(() => loadMigrationConfig({ MIGRATE_DATABASE_URL: "http://127.0.0.1:5432" })).toThrow(
+      "Invalid: MIGRATE_DATABASE_URL.",
+    );
+  });
+
+  it("is no setting of the app", () => {
+    expect(migrationVariableNames).toEqual(["MIGRATE_DATABASE_URL"]);
+    expect(variableNames).not.toContain("MIGRATE_DATABASE_URL");
+    expect(loadConfig({ ...local, MIGRATE_DATABASE_URL: migrationUrl })).not.toHaveProperty(
+      "MIGRATE_DATABASE_URL",
+    );
   });
 });
 
@@ -188,7 +239,9 @@ describe("variable names", () => {
       .filter((name) => !composeOnly.includes(name));
 
     // NODE_ENV is set by compose.yaml itself, so nobody has to fill it in.
-    expect(listed.sort()).toEqual(variableNames.filter((name) => name !== "NODE_ENV").sort());
+    expect(listed.sort()).toEqual(
+      [...variableNames.filter((name) => name !== "NODE_ENV"), ...migrationVariableNames].sort(),
+    );
   });
 
   it("matches what compose.yaml hands to the app", () => {
@@ -197,6 +250,16 @@ describe("variable names", () => {
     };
 
     expect(Object.keys(services.app.environment).sort()).toEqual([...variableNames].sort());
+  });
+
+  it("matches what compose.yaml hands to the migration job", () => {
+    const { services } = parse(read("compose.yaml")) as {
+      services: { migrate: { environment: Record<string, string> } };
+    };
+
+    expect(Object.keys(services.migrate.environment).sort()).toEqual(
+      ["NODE_ENV", ...migrationVariableNames].sort(),
+    );
   });
 
   // The exception to the rule of four places: the BACKUP_ settings belong to
