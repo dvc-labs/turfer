@@ -142,6 +142,22 @@ describe("GitHub workflows", () => {
     expect(new URL(image?.env?.["TEST_DATABASE_URL"] ?? "").hostname).toBe("127.0.0.1");
   });
 
+  // A tag can be moved to another image later, a digest cannot.
+  it("pins every service image in CI to a digest", () => {
+    const images = jobs().flatMap(([, job]) => Object.values(job.services ?? {}).map((service) => service.image));
+
+    expect(images.length).toBeGreaterThan(0);
+    for (const image of images) {
+      expect(image).toMatch(/:v?\d+\.\d+(\.\d+)?[\w.-]*@sha256:[0-9a-f]{64}$/);
+    }
+  });
+
+  it("gives both local databases the same Postgres", () => {
+    const { services } = parse(read("compose.dev.yml")) as Pick<Job, "services">;
+
+    expect(services?.["postgres-test"]?.image).toBe(services?.["postgres"]?.image);
+  });
+
   it("looks for secrets in the whole history", () => {
     const [checkout] = stepsOf("ci.yml", "secrets");
 
