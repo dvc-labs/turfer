@@ -52,8 +52,8 @@ updates:
     cooldown:
       default-days: 7
     ignore:
-      # A new major version needs a planned data migration. CI runs the same
-      # Postgres (a test checks it), so a pull request here also updates ci.yml.
+      # A new major version needs a planned data migration. CI starts the test
+      # Postgres from compose.dev.yml, so an update here is what CI tests.
       - dependency-name: postgres
         update-types:
           - version-update:semver-major

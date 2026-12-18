@@ -123,33 +123,44 @@ describe("GitHub workflows", () => {
     }
   });
 
-  it("runs lint, types and tests against the Postgres of local development", () => {
-    const { services } = parse(read("compose.dev.yml")) as Pick<Job, "services">;
-    const check = workflow("ci.yml").jobs["check"];
+  // CI starts the test Postgres of compose.dev.yml with the command of local
+  // work, so its version lives in one place and a Dependabot update of
+  // compose.dev.yml is tested as it is.
+  const startTestPostgres = "docker compose -f compose.dev.yml up --detach --wait postgres-test";
+  const startsTestPostgres = (job: string) => {
+    const steps = stepsOf("ci.yml", job);
+    const start = steps.findIndex((step) => step.run === startTestPostgres);
+    return { steps, start, env: workflow("ci.yml").jobs[job]?.env ?? {} };
+  };
 
-    expect(check?.services?.["postgres"]?.image).toBe(services?.["postgres"]?.image);
-    expect(check?.steps.map((step) => step.run)).toContain("npm run check");
-    // The database tests refuse any Postgres that is not on the runner itself.
-    expect(new URL(check?.env?.["TEST_DATABASE_URL"] ?? "").hostname).toBe("127.0.0.1");
+  it.each([
+    ["check", "npm run check"],
+    ["image", "npm run test:image"],
+  ])("runs %s against the test Postgres of compose.dev.yml", (job, command) => {
+    const { steps, start, env } = startsTestPostgres(job);
+    const run = steps.findIndex((step) => step.run?.includes(command));
+
+    expect(start).toBeGreaterThanOrEqual(0);
+    expect(run).toBeGreaterThan(start);
+    // The address of CLAUDE.md. The database tests refuse any Postgres that
+    // is not on the runner itself.
+    expect(env["TEST_DATABASE_URL"]).toBe("postgres://turfer@127.0.0.1:5433/turfer");
+    // Compose reads the whole file, also the local database that CI does not
+    // start, and that one asks for a password.
+    expect(steps[start]?.env).toEqual({ POSTGRES_PASSWORD: "unused-in-ci" });
   });
 
-  // The backup test dumps and restores a database of its own.
-  it("tries the backup image against the Postgres of local development", () => {
-    const { services } = parse(read("compose.dev.yml")) as Pick<Job, "services">;
-    const image = workflow("ci.yml").jobs["image"];
-
-    expect(image?.services?.["postgres"]?.image).toBe(services?.["postgres"]?.image);
-    expect(new URL(image?.env?.["TEST_DATABASE_URL"] ?? "").hostname).toBe("127.0.0.1");
+  it("declares no service containers of its own", () => {
+    for (const [id, job] of jobs()) {
+      expect(job.services, id).toBeUndefined();
+    }
   });
 
   // A tag can be moved to another image later, a digest cannot.
-  it("pins every service image in CI to a digest", () => {
-    const images = jobs().flatMap(([, job]) => Object.values(job.services ?? {}).map((service) => service.image));
+  it("starts a Postgres pinned to a digest", () => {
+    const { services } = parse(read("compose.dev.yml")) as Pick<Job, "services">;
 
-    expect(images.length).toBeGreaterThan(0);
-    for (const image of images) {
-      expect(image).toMatch(/:v?\d+\.\d+(\.\d+)?[\w.-]*@sha256:[0-9a-f]{64}$/);
-    }
+    expect(services?.["postgres-test"]?.image).toMatch(/^postgres:18\.\d+-alpine[\d.]*@sha256:[0-9a-f]{64}$/);
   });
 
   it("gives both local databases the same Postgres", () => {

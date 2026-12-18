@@ -17,26 +17,21 @@ jobs:
   check:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
-    services:
-      # Gone after the job and only reachable from it, so it needs no password.
-      postgres:
-        image: postgres:18.7-alpine3.25@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
-        env:
-          POSTGRES_USER: turfer
-          POSTGRES_DB: turfer
-          POSTGRES_HOST_AUTH_METHOD: trust
-        ports:
-          - 127.0.0.1:5432:5432
-        options: >-
-          --health-cmd "pg_isready -U turfer -d turfer"
-          --health-interval 5s --health-timeout 3s --health-retries 10
     env:
       # The database tests in npm test create databases and roles of their own.
-      TEST_DATABASE_URL: postgres://turfer@127.0.0.1:5432/turfer
+      TEST_DATABASE_URL: postgres://turfer@127.0.0.1:5433/turfer
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # The test Postgres of local work, so its version lives in compose.dev.yml
+      # only. It asks no password and only the runner reaches it. Compose reads
+      # the whole file, and the local database there wants a password, though
+      # it does not start.
+      - name: Start the test Postgres
+        env:
+          POSTGRES_PASSWORD: unused-in-ci
+        run: docker compose -f compose.dev.yml up --detach --wait postgres-test
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26
@@ -72,25 +67,18 @@ jobs:
   image:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
-    services:
-      # For the backup test, which dumps and restores databases of its own.
-      postgres:
-        image: postgres:18.7-alpine3.25@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
-        env:
-          POSTGRES_USER: turfer
-          POSTGRES_DB: turfer
-          POSTGRES_HOST_AUTH_METHOD: trust
-        ports:
-          - 127.0.0.1:5432:5432
-        options: >-
-          --health-cmd "pg_isready -U turfer -d turfer"
-          --health-interval 5s --health-timeout 3s --health-retries 10
     env:
-      TEST_DATABASE_URL: postgres://turfer@127.0.0.1:5432/turfer
+      # The image tests make databases of their own, as in the job check.
+      TEST_DATABASE_URL: postgres://turfer@127.0.0.1:5433/turfer
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # As in the job check.
+      - name: Start the test Postgres
+        env:
+          POSTGRES_PASSWORD: unused-in-ci
+        run: docker compose -f compose.dev.yml up --detach --wait postgres-test
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26
