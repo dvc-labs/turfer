@@ -223,9 +223,9 @@ describe("compose.dev.yml for local work", () => {
     expect(test?.ports).not.toEqual(all()["postgres"]?.ports);
   });
 
-  it("pins every image to a version", () => {
+  it("pins every image to a version and a digest", () => {
     for (const [name, service] of Object.entries(all())) {
-      expect(service.image, name).toMatch(/:v?\d/);
+      expect(service.image, name).toMatch(/:v?\d[\w.-]*@sha256:[0-9a-f]{64}$/);
     }
   });
 
