@@ -47,9 +47,13 @@ describe("Dependabot", () => {
     });
   });
 
-  // The image tag names only the major version, so every proposal would be one.
+  // The local and CI databases are pinned to a minor version and a digest, so
+  // minor updates are welcome; a major version needs a planned migration.
   it("does not propose a new major version of Postgres", () => {
-    expect(skipped("docker-compose")).toContainEqual({ "dependency-name": "postgres" });
+    expect(skipped("docker-compose")).toContainEqual({
+      "dependency-name": "postgres",
+      "update-types": ["version-update:semver-major"],
+    });
   });
 
   // pg_dump in the backup image follows the major version of the databases.
