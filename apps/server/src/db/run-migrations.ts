@@ -1,0 +1,56 @@
+// The migration job. compose.yaml runs it in a container of its own before
+// every rollout, as turfer_migrate, and starts the app only when it ends
+// well. It runs every migration the database lacks, all in one transaction,
+// so a failure changes nothing. The app never runs this, and never has the
+// password of turfer_migrate.
+import { Kysely, PostgresDialect } from "kysely";
+import pg from "pg";
+import { ConfigError, loadMigrationConfig } from "../config.ts";
+import { logCrashes } from "../crash.ts";
+import { createLogger } from "../logger.ts";
+import { MigrationError, migrateUp } from "./migrate.ts";
+import { createPool } from "./postgres.ts";
+
+const logger = createLogger();
+logCrashes(logger, process, (code) => process.exit(code));
+
+// What may be logged about a failure. Postgres's own message names the
+// problem and never the address; a network error names the address, so only
+// its code is kept.
+function describe(error: unknown) {
+  const cause = error instanceof MigrationError ? error.cause : error;
+  const reason =
+    cause instanceof pg.DatabaseError
+      ? `${cause.code ?? "?????"} ${cause.message}`
+      : cause instanceof Error && "code" in cause
+        ? String(cause.code)
+        : "unknown error";
+  const heading = error instanceof Error ? error.message : "The migrations could not run.";
+  return `${heading} Nothing was changed. Cause: ${reason}`;
+}
+
+let address: string;
+try {
+  address = loadMigrationConfig().MIGRATE_DATABASE_URL;
+} catch (error) {
+  if (!(error instanceof ConfigError)) {
+    throw error;
+  }
+  logger.fatal(error.message);
+  process.exit(1);
+}
+
+// One connection: Kysely runs the whole set in one transaction. A database
+// that does not answer stops the rollout instead of holding it up.
+const db = new Kysely<unknown>({
+  dialect: new PostgresDialect({ pool: createPool(address, 1, { connectionTimeoutMillis: 15_000 }) }),
+});
+try {
+  const applied = await migrateUp(db);
+  logger.info(applied.length > 0 ? `Migrated: ${applied.join(", ")}.` : "No migration to run.");
+} catch (error) {
+  logger.fatal(describe(error));
+  process.exitCode = 1;
+} finally {
+  await db.destroy();
+}

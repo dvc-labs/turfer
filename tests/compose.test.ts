@@ -19,6 +19,7 @@ interface Service {
   cpus?: number;
   pids_limit?: number;
   healthcheck?: { test?: string[]; start_period?: string; interval?: string };
+  depends_on?: Record<string, { condition?: string; required?: boolean }>;
 }
 
 const read = (file: string) => readFileSync(new URL(`../${file}`, import.meta.url), "utf8");
@@ -28,8 +29,8 @@ const services = (file: string) =>
 describe("compose.yaml for Coolify", () => {
   const app = () => services("compose.yaml")["app"];
 
-  it("runs the app and the backup service", () => {
-    expect(Object.keys(services("compose.yaml"))).toEqual(["app", "backup"]);
+  it("runs the migrations, the app and the backup service", () => {
+    expect(Object.keys(services("compose.yaml"))).toEqual(["migrate", "app", "backup"]);
   });
 
   // Without the port Compose would pick a random one, and the web server on
@@ -78,6 +79,59 @@ describe("compose.yaml for Coolify", () => {
 
   it("hands nothing to the image build", () => {
     expect(app()?.build).toBe(".");
+  });
+
+  // A failed migration stops the rollout: the new app does not start.
+  it("starts only after the migrations succeeded", () => {
+    expect(app()?.depends_on).toEqual({ migrate: { condition: "service_completed_successfully" } });
+  });
+});
+
+describe("the migration job in compose.yaml", () => {
+  const migrate = () => services("compose.yaml")["migrate"];
+  const all = () => services("compose.yaml");
+
+  // The same image as the app, so the migrations always match its code.
+  it("runs the migrations from the app's image, once per rollout", () => {
+    expect(migrate()?.build).toBe(".");
+    expect(migrate()?.image).toBeUndefined();
+    expect(migrate()?.command).toEqual(["node", "apps/server/src/db/run-migrations.ts"]);
+    expect(migrate()?.restart).toBe("no");
+    expect(migrate()?.init).toBe(true);
+  });
+
+  // turfer_migrate may change every table: only this short-lived container
+  // knows its password.
+  it("is the only service with the migration password", () => {
+    expect(migrate()?.environment).toEqual({
+      NODE_ENV: "production",
+      MIGRATE_DATABASE_URL: "${MIGRATE_DATABASE_URL}",
+    });
+    for (const [name, service] of Object.entries(all())) {
+      if (name !== "migrate") {
+        expect(Object.keys(service.environment ?? {}), name).not.toContain("MIGRATE_DATABASE_URL");
+      }
+    }
+  });
+
+  it("publishes no port", () => {
+    expect(migrate()).not.toHaveProperty("ports");
+    expect(migrate()).not.toHaveProperty("expose");
+    expect(migrate()).not.toHaveProperty("network_mode");
+  });
+
+  it("is hardened like the app, with lower limits", () => {
+    const app = all()["app"];
+    const mib = (value = "") => Number(/^(\d+)m$/.exec(value)?.[1]);
+
+    expect(migrate()).toMatchObject({
+      read_only: true,
+      cap_drop: ["ALL"],
+      security_opt: ["no-new-privileges:true"],
+    });
+    expect(mib(migrate()?.mem_limit)).toBeLessThanOrEqual(mib(app?.mem_limit));
+    expect(migrate()?.cpus).toBeLessThanOrEqual(app?.cpus ?? 0);
+    expect(migrate()?.pids_limit).toBeLessThanOrEqual(app?.pids_limit ?? 0);
   });
 });
 

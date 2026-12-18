@@ -1,9 +1,15 @@
 // The only module that reads process.env. A new variable goes here, in
 // .env.example and in compose.yaml.
+//
+// Three roles reach the database, each with a password of its own: the app as
+// turfer_app (DATABASE_URL), Better Auth in the app as turfer_auth
+// (AUTH_DATABASE_URL), and the migration job as turfer_migrate
+// (MIGRATE_DATABASE_URL). The app never reads the last one.
 import { z } from "zod";
 import { parseProxyList } from "./http/client-ip.ts";
 
 const text = z.string();
+const databaseAddress = z.url({ protocol: /^postgres(ql)?$/ });
 
 const port = z
   .string()
@@ -33,7 +39,8 @@ function schemaFor(production: boolean) {
 
   return z.object({
     NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
-    DATABASE_URL: z.url({ protocol: /^postgres(ql)?$/ }),
+    DATABASE_URL: databaseAddress,
+    AUTH_DATABASE_URL: databaseAddress,
     APP_URL: webAddress,
     ADMIN_URL: webAddress,
     SMTP_HOST: text,
@@ -68,13 +75,15 @@ export class ConfigError extends Error {
   }
 }
 
-export function loadConfig(env: Record<string, string | undefined> = process.env): Config {
+type Env = Record<string, string | undefined>;
+
+function parse<T>(schema: z.ZodType<T>, env: Env): T {
   // .env.example and Compose both leave an unset variable as an empty string.
   const set = Object.fromEntries(
     Object.entries(env).filter(([, value]) => value !== undefined && value.trim() !== ""),
   );
 
-  const result = schemaFor(set["NODE_ENV"] === "production").safeParse(set);
+  const result = schema.safeParse(set);
   if (result.success) {
     return result.data;
   }
@@ -84,4 +93,19 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     failed.filter((name) => !(name in set)),
     failed.filter((name) => name in set),
   );
+}
+
+export function loadConfig(env: Env = process.env): Config {
+  return parse(schemaFor(env["NODE_ENV"] === "production"), env);
+}
+
+// The migration job: one short-lived container per rollout, before the app.
+const migrationSchema = z.object({ MIGRATE_DATABASE_URL: databaseAddress });
+
+export type MigrationConfig = z.infer<typeof migrationSchema>;
+
+export const migrationVariableNames: readonly string[] = Object.keys(migrationSchema.shape);
+
+export function loadMigrationConfig(env: Env = process.env): MigrationConfig {
+  return parse(migrationSchema, env);
 }

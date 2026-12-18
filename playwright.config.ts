@@ -31,6 +31,7 @@ export default defineConfig({
     env: {
       NODE_ENV: "development",
       DATABASE_URL: "postgres://turfer:invented@127.0.0.1:5432/turfer",
+      AUTH_DATABASE_URL: "postgres://turfer:invented@127.0.0.1:5432/turfer",
       APP_URL: address,
       ADMIN_URL: "http://127.0.0.1:8081",
       SMTP_HOST: "127.0.0.1",
