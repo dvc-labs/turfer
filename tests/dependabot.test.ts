@@ -7,6 +7,7 @@ interface Update {
   directory?: string;
   directories?: string[];
   cooldown?: { "default-days": number };
+  groups?: Record<string, { patterns?: string[] }>;
   ignore?: { "dependency-name": string; "update-types"?: string[] }[];
 }
 
@@ -27,6 +28,21 @@ describe("Dependabot", () => {
       expect(update(ecosystem)?.cooldown).toEqual({ "default-days": 7 });
     },
   );
+
+  // CodeQL refuses to run when its steps differ in version, so Dependabot
+  // must propose every step of github/codeql-action in one pull request.
+  it("updates all steps of CodeQL together", () => {
+    const workflow = readFileSync(new URL("../.github/workflows/codeql.yml", import.meta.url), "utf8");
+    const steps = [...workflow.matchAll(/uses: (github\/codeql-action\/[\w-]+)@/g)].map((match) => match[1] ?? "");
+    const matches = (pattern: string, name: string) =>
+      new RegExp(`^${pattern.split("*").map((part) => part.replace(/[.+?^${}()|[\]\\/]/g, "\\$&")).join(".*")}$`).test(name);
+    const groups = Object.values(update("github-actions")?.groups ?? {});
+
+    expect(steps).toEqual(["github/codeql-action/init", "github/codeql-action/analyze"]);
+    expect(
+      groups.some((group) => steps.every((step) => (group.patterns ?? []).some((pattern) => matches(pattern, step)))),
+    ).toBe(true);
+  });
 
   // The app, the images of the tools that CI runs, and the backup service.
   it("watches every file with base images", () => {
