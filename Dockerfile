@@ -28,8 +28,11 @@ RUN npm run build --workspace @turfer/web
 
 FROM node:26.15.0-alpine@sha256:86e5f875d14818ce8131f24a3e8936c20694140045b8f03b645e60534852424e
 ENV NODE_ENV=production
-# A running server installs nothing.
-RUN rm -rf /usr/local/lib/node_modules /usr/local/bin/npm /usr/local/bin/npx
+# Alpine fixed busybox (CVE-2026-124747) before Docker Hub rebuilt the Node
+# image; once a newer digest has the fix, the upgrade changes nothing. A
+# running server installs nothing.
+RUN apk upgrade --no-cache busybox busybox-binsh ssl_client \
+  && rm -rf /usr/local/lib/node_modules /usr/local/bin/npm /usr/local/bin/npx
 WORKDIR /app
 COPY --from=dependencies /app/node_modules node_modules
 COPY apps/server/package.json apps/server/
