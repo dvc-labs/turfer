@@ -92,6 +92,20 @@ describe("the route table", () => {
     await app.close();
   });
 
+  // Fastify adds a HEAD route for every GET by itself. One written by hand at
+  // the same address is another handler, without the checks of addRoute.
+  it("names a HEAD route added by hand at the address of a GET route", async () => {
+    const app = fastify();
+    trackRoutes(app);
+    app.head("/v1/notes/:id", () => ({}));
+    addRoute(app, note, ({ params }) => Promise.resolve({ id: params.id }));
+    app.get("/page", () => ({}));
+    await app.ready();
+
+    expect(untrackedRoutes(app)).toEqual(["HEAD /v1/notes/:id", "GET /page"]);
+    await app.close();
+  });
+
   it("refuses to answer for an app whose routes it did not follow", () => {
     expect(() => untrackedRoutes(fastify())).toThrow(/trackRoutes/);
   });

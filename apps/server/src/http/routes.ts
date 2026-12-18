@@ -65,6 +65,9 @@ export function trackRoutes<L extends FastifyBaseLogger>(app: AnyApp<L>): void {
   const seen: SeenRoute[] = [];
   table.set(app, seen);
   app.addHook("onRoute", (route) => {
+    // Fastify answers HEAD for every GET by itself, with the handler of that
+    // GET. A HEAD route written by hand is another handler, and counts.
+    if (route.isGeneratedHeadRoute) return;
     const config: object = route.config ?? {};
     const hasConstraints = route.constraints && Object.keys(route.constraints).length > 0;
     const constraints = hasConstraints ? ` ${JSON.stringify(route.constraints)}` : "";
@@ -84,12 +87,7 @@ export function untrackedRoutes(app: object): string[] {
   if (!seen) {
     throw new Error("Call trackRoutes on the app before adding routes");
   }
-  const labels = seen.map((route) => route.label);
-  return seen
-    .filter((route) => !route.marked)
-    .map((route) => route.label)
-    // Fastify answers HEAD for every GET by itself.
-    .filter((label) => !(label.startsWith("HEAD ") && labels.includes(label.replace("HEAD ", "GET "))));
+  return seen.filter((route) => !route.marked).map((route) => route.label);
 }
 
 export function routesOf(app: object): readonly RouteSpec[] {
