@@ -44,42 +44,68 @@ export type Handler<S extends RouteSpec> = (input: RouteInput<S>) => Promise<z.i
 
 const registry = new WeakMap<object, RouteSpec[]>();
 
-// Every route Fastify itself knows, as "GET /v1/rides/:id": also one that was
-// added without addRoute, in a plugin or by a library.
-const table = new WeakMap<object, string[]>();
+// addRoute puts this mark on its routes. Nothing else can: it is not exported.
+const viaAddRoute = Symbol("addRoute");
+
+interface SeenRoute {
+  // As "GET /v1/rides/:id", with its constraints behind it if it has any.
+  label: string;
+  marked: boolean;
+}
+
+// Every route Fastify itself knows: also one that was added without addRoute,
+// in a plugin or by a library.
+const table = new WeakMap<object, SeenRoute[]>();
 
 const fastifyUrl = (path: string) => path.replace(/\{(\w+)\}/g, ":$1");
 
 // Call this before the first route is added. Fastify then reports every
 // route, and untrackedRoutes can tell which ones went past addRoute.
 export function trackRoutes<L extends FastifyBaseLogger>(app: AnyApp<L>): void {
-  const seen: string[] = [];
+  const seen: SeenRoute[] = [];
   table.set(app, seen);
   app.addHook("onRoute", (route) => {
+    const config: object = route.config ?? {};
+    const hasConstraints = route.constraints && Object.keys(route.constraints).length > 0;
+    const constraints = hasConstraints ? ` ${JSON.stringify(route.constraints)}` : "";
     for (const method of [route.method].flat()) {
-      seen.push(`${method.toUpperCase()} ${route.url}`);
+      seen.push({ label: `${method.toUpperCase()} ${route.url}${constraints}`, marked: viaAddRoute in config });
     }
   });
 }
 
 // The routes that were not added with addRoute. Such a route has no input
 // check, no place in the OpenAPI description and no IDOR test, so a test
-// allows only the few that are meant to be outside the API.
+// allows only the few that are meant to be outside the API. Each route is
+// judged by its own mark, not by its address: Fastify lets two routes share
+// a method and an address when a constraint tells them apart.
 export function untrackedRoutes(app: object): string[] {
   const seen = table.get(app);
   if (!seen) {
     throw new Error("Call trackRoutes on the app before adding routes");
   }
-  const added = new Set(routesOf(app).map((spec) => `${spec.method.toUpperCase()} ${fastifyUrl(spec.path)}`));
-  return seen.filter((route) => {
+  const labels = seen.map((route) => route.label);
+  return seen
+    .filter((route) => !route.marked)
+    .map((route) => route.label)
     // Fastify answers HEAD for every GET by itself.
-    const sameAsGet = route.startsWith("HEAD ") && seen.includes(route.replace("HEAD ", "GET "));
-    return !sameAsGet && !added.has(route);
-  });
+    .filter((label) => !(label.startsWith("HEAD ") && labels.includes(label.replace("HEAD ", "GET "))));
 }
 
 export function routesOf(app: object): readonly RouteSpec[] {
   return registry.get(app) ?? [];
+}
+
+// Inside a plugin Fastify hands out a new instance that inherits from the app,
+// also when plugins are nested. A route added there belongs to the app too.
+function withApp(instance: object): object[] {
+  const owners = [instance];
+  let parent: unknown = Object.getPrototypeOf(instance);
+  while (typeof parent === "object" && parent !== null) {
+    if (table.has(parent)) owners.push(parent);
+    parent = Object.getPrototypeOf(parent);
+  }
+  return owners;
 }
 
 function check(where: FieldIssue["in"], schema: z.ZodType | undefined, value: unknown, issues: FieldIssue[]) {
@@ -96,11 +122,14 @@ export function addRoute<S extends RouteSpec, L extends FastifyBaseLogger>(app: 
   if (!/^\/v1\/[\w{}/-]+$/.test(spec.path)) {
     throw new Error(`Every route lives under /v1: ${spec.path}`);
   }
-  registry.set(app, [...routesOf(app), spec]);
+  for (const owner of withApp(app)) {
+    registry.set(owner, [...routesOf(owner), spec]);
+  }
 
   app.route({
     method: spec.method.toUpperCase(),
     url: fastifyUrl(spec.path),
+    config: { [viaAddRoute]: true },
     handler: async (request) => {
       const issues: FieldIssue[] = [];
       const params = check("params", spec.params, request.params, issues);

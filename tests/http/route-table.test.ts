@@ -49,6 +49,38 @@ describe("the route table", () => {
     await app.close();
   });
 
+  it("knows a route that addRoute added inside a plugin, however deep", async () => {
+    const app = fastify();
+    trackRoutes(app);
+    await app.register(async (plugin) => {
+      addRoute(plugin, note, ({ params }) => Promise.resolve({ id: params.id }));
+      await plugin.register((inner) => {
+        addRoute(inner, { ...note, path: "/v1/deep/{id}", operationId: "getDeep" }, ({ params }) =>
+          Promise.resolve({ id: params.id }),
+        );
+        return Promise.resolve();
+      });
+    });
+    await app.ready();
+
+    expect(untrackedRoutes(app)).toEqual([]);
+    expect(routesOf(app).map((spec) => spec.operationId)).toEqual(["getNote", "getDeep"]);
+    await app.close();
+  });
+
+  // Fastify lets two routes share a method and an address when a constraint
+  // such as the host tells them apart. The second one has no input check.
+  it("names a route added straight on Fastify at the address of an addRoute route", async () => {
+    const app = fastify();
+    trackRoutes(app);
+    addRoute(app, note, ({ params }) => Promise.resolve({ id: params.id }));
+    app.get("/v1/notes/:id", { constraints: { host: "other.test" } }, () => ({}));
+    await app.ready();
+
+    expect(untrackedRoutes(app)).toEqual(['GET /v1/notes/:id {"host":"other.test"}']);
+    await app.close();
+  });
+
   it("does not count the HEAD route Fastify adds for a GET, and does count one added by hand", async () => {
     const app = fastify();
     trackRoutes(app);
