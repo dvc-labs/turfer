@@ -64,6 +64,14 @@ services:
       BACKUP_S3_ACCESS_KEY_ID: ${BACKUP_S3_ACCESS_KEY_ID}
       BACKUP_S3_SECRET_ACCESS_KEY: ${BACKUP_S3_SECRET_ACCESS_KEY}
       BACKUP_PREFIX: ${BACKUP_PREFIX}
+    # Coolify reports a service without a health check. This one checks that
+    # the three tools of turfer-backup are there and start.
+    healthcheck:
+      test: ["CMD-SHELL", "pg_dump --version && age --version && rclone version"]
+      interval: 60s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
     read_only: true
     tmpfs:
       # The encrypted dump waits here until it is complete. A backup that

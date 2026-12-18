@@ -18,7 +18,7 @@ interface Service {
   mem_limit?: string;
   cpus?: number;
   pids_limit?: number;
-  healthcheck?: { test?: string[]; start_period?: string };
+  healthcheck?: { test?: string[]; start_period?: string; interval?: string };
 }
 
 const read = (file: string) => readFileSync(new URL(`../${file}`, import.meta.url), "utf8");
@@ -144,6 +144,15 @@ describe("the backup service in compose.yaml", () => {
     expect(backup()?.pids_limit).toBeLessThanOrEqual(app()?.pids_limit ?? 0);
   });
 
+  // Coolify reports a service without a health check. This one checks that
+  // the three tools of turfer-backup are there and start.
+  it("is healthy when pg_dump, age and rclone start", () => {
+    const test = backup()?.healthcheck?.test ?? [];
+
+    expect(test[0]).toBe("CMD-SHELL");
+    expect(test[1]).toBe("pg_dump --version && age --version && rclone version");
+    expect(backup()?.healthcheck?.interval).toBeDefined();
+  });
 });
 
 describe("compose.dev.yml for local work", () => {

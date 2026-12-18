@@ -2,9 +2,9 @@
 // in it, as Coolify's scheduled task does, against the test Postgres and a
 // fake S3 in this file. Needs Docker and TEST_DATABASE_URL, so it runs with
 // `npm run test:image`. All data and keys are made up.
-import { spawn, spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createServer, type IncomingHttpHeaders, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -14,6 +14,7 @@ import type pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { parse } from "yaml";
 import { type Env, freshDatabase } from "./database/harness.ts";
+import { composeFiles, fromContainer, hostName, hostNetwork } from "./docker-host.ts";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const project = "turfer-backup-test";
@@ -42,18 +43,6 @@ function docker(args: string[], options: { env?: Record<string, string>; input?:
     child.stdin.end(options.input);
   });
 }
-
-// Docker Desktop reaches the host's loopback interface as host.docker.internal.
-// On Linux, as in CI, the containers share the host's network instead.
-const desktop = spawnSync("docker", ["info", "--format", "{{.OperatingSystem}}"], { encoding: "utf8" })
-  .stdout.includes("Docker Desktop");
-const hostName = desktop ? "host.docker.internal" : "127.0.0.1";
-const hostNetwork = desktop ? [] : ["--network", "host"];
-const fromContainer = (address: string) => {
-  const url = new URL(address);
-  url.hostname = hostName;
-  return url.toString();
-};
 
 // The fake S3: it keeps what is put, answers the check that follows, and
 // writes down every request.
@@ -115,11 +104,11 @@ let settings: Record<string, string>;
 let secrets: string[];
 
 const compose = (...args: string[]) =>
-  docker(["compose", "--env-file", "/dev/null", "--project-name", project, ...composeFiles, ...args], {
+  docker(["compose", "--env-file", "/dev/null", "--project-name", project, ...files, ...args], {
     // compose.yaml needs a port for the app before it reads anything else.
     env: { ...settings, HOST_PORT: "18098" },
   });
-let composeFiles: string[] = [];
+let files: string[] = [];
 let work: string;
 
 // Runs turfer-backup in the running service, as Coolify's scheduled task
@@ -181,12 +170,7 @@ let key: { recipient: string; identity: string };
 
 beforeAll(async () => {
   work = mkdtempSync(join(tmpdir(), "turfer-backup-test-"));
-  if (!desktop) {
-    writeFileSync(join(work, "host-network.yaml"), "services:\n  backup:\n    network_mode: host\n");
-    composeFiles = ["--file", "compose.yaml", "--file", join(work, "host-network.yaml")];
-  } else {
-    composeFiles = ["--file", "compose.yaml"];
-  }
+  files = composeFiles(work, ["backup"]);
 
   await new Promise<void>((resolve) => s3.listen(0, "127.0.0.1", resolve));
   const endpoint = `http://${hostName}:${(s3.address() as AddressInfo).port}`;
@@ -236,6 +220,15 @@ describe("the backup service", () => {
     const { stdout } = await compose("ps", "--format", "{{.State}}", "backup");
 
     expect(stdout.toString().trim()).toBe("running");
+  });
+
+  // Its health check starts pg_dump, age and rclone, under the limits of
+  // compose.yaml.
+  it("is healthy", async () => {
+    const id = (await compose("ps", "--quiet", "backup")).stdout.trim();
+    const { stdout } = await docker(["inspect", id, "--format", "{{.State.Health.Status}}"]);
+
+    expect(stdout.trim()).toBe("healthy");
   });
 
   it("runs as an ordinary user", async () => {
