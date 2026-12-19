@@ -60,14 +60,23 @@ export function idorSuite(operationId: string, setup: () => Promise<IdorSetup>):
   });
 }
 
-// The routes that work on a profile's data and have no idorSuite in the test
-// sources.
+// A suite in a comment does not run, and neither does one that is only text
+// in a string, such as a made-up source in a test. Other strings are kept, so
+// that two slashes in an address do not start a comment.
+const commentOrString = /\/\*[\s\S]*?\*\/|\/\/[^\n]*|"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|`(?:[^`\\]|\\.)*`/g;
+const onlyCode = (source: string) =>
+  source.replace(commentOrString, (found) => (found.startsWith("/") || found.includes("idorSuite") ? "" : found));
+
+// The routes that work on a profile's data and have no idorSuite that runs in
+// the test sources. The lint refuses .skip and .todo in a test file.
 export function uncoveredRoutes(
   routes: readonly { operationId: string; access: "profile" | "public" }[],
   testSources: readonly string[],
 ): string[] {
   const covered = new Set(
-    testSources.flatMap((source) => [...source.matchAll(/idorSuite\(\s*"([\w-]+)"/g)].map((match) => match[1])),
+    testSources.flatMap((source) =>
+      [...onlyCode(source).matchAll(/idorSuite\(\s*"([\w-]+)"/g)].map((match) => match[1]),
+    ),
   );
   return routes
     .filter((route) => route.access === "profile" && !covered.has(route.operationId))
