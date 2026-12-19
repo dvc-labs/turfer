@@ -6,7 +6,7 @@ import { spawn } from "node:child_process";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createServer, type IncomingHttpHeaders, type Server } from "node:http";
-import type { AddressInfo } from "node:net";
+import { type AddressInfo, createServer as createTcpServer, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -394,11 +394,12 @@ describe("turfer-backup when something is wrong", () => {
 
   // The test Postgres trusts every login, as in CI. A Postgres of its own
   // checks passwords, as the real databases do.
-  it("stops on a wrong password, uploads nothing and shows no secret", async () => {
+  // A Postgres of its own that checks the password, unlike the test Postgres.
+  // `use` gets the address without a password.
+  async function withPasswordPostgres(password: string, use: (host: string) => Promise<void>) {
     const { services } = parse(readFileSync(join(root, "compose.dev.yml"), "utf8")) as {
       services: { postgres: { image: string } };
     };
-    const password = randomBytes(12).toString("hex");
     const started = await docker([
       "run", "--detach", "--rm", "--publish", "127.0.0.1::5432",
       "--env", "POSTGRES_PASSWORD", services.postgres.image,
@@ -413,21 +414,86 @@ describe("turfer-backup when something is wrong", () => {
         await new Promise((resolve) => setTimeout(resolve, 500));
       }
       const port = (await docker(["port", container, "5432/tcp"])).stdout.trim().split(":").at(-1);
+      await use(`${hostName}:${port ?? ""}`);
+    } finally {
+      await docker(["rm", "--force", container]);
+    }
+  }
+
+  it("stops on a wrong password, uploads nothing and shows no secret", async () => {
+    await withPasswordPostgres(randomBytes(12).toString("hex"), async (host) => {
       const wrong = `wrong${randomBytes(8).toString("hex")}`;
-      const url = `postgres://postgres:${wrong}@${hostName}:${port}/postgres`;
 
       forget();
-      const { status, output } = await backup({ BACKUP_DATABASE_URL: url });
+      const { status, output } = await backup({ BACKUP_DATABASE_URL: `postgres://postgres:${wrong}@${host}/postgres` });
 
       expect(status).not.toBe(0);
       expect(output).toContain("refused the password");
       expect(output).not.toContain(wrong);
-      expect(output).not.toContain(`${hostName}:${port}`);
+      expect(output).not.toContain(host);
       expect(requests).toEqual([]);
       expectNoSecret(output);
+    });
+  });
+
+  // In an address a password with such characters is written with %-codes.
+  // pg_dump gets it outside the address, so the script has to decode it.
+  it("logs in with a password that needs %-codes in the address", async () => {
+    const password = `p@ss/w:rd %${randomBytes(8).toString("hex")}`;
+    await withPasswordPostgres(password, async (host) => {
+      forget();
+      const url = `postgres://postgres:${encodeURIComponent(password)}@${host}/postgres`;
+      const { status, output } = await backup({ BACKUP_DATABASE_URL: url });
+
+      expect(status, output).toBe(0);
+      expect(objects.size).toBe(1);
+      expect(output).not.toContain(password);
+      expect(output).not.toContain(encodeURIComponent(password));
+    });
+  });
+
+  // Every user of the server can read the command line of every process,
+  // also of one in a container. The password must not be on it.
+  it("keeps the password off the command line of pg_dump", async () => {
+    // A database that takes the connection and never answers: pg_dump waits.
+    const sockets: Socket[] = [];
+    const silent = createTcpServer((socket) => sockets.push(socket));
+    await new Promise<void>((resolve) => silent.listen(0, "127.0.0.1", resolve));
+    const password = `invented${randomBytes(12).toString("hex")}`;
+    const url = `postgres://turfer_backup:${password}@${hostName}:${String((silent.address() as AddressInfo).port)}/turfer`;
+    const id = (await compose("ps", "--quiet", "backup")).stdout.trim();
+
+    forget();
+    const run = backup({ BACKUP_DATABASE_URL: url });
+    try {
+      let processes = "";
+      for (let attempt = 0; attempt < 100 && !/pg_dump --format/.test(processes); attempt++) {
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        processes = (await docker(["top", id, "-eo", "pid,args"])).stdout;
+      }
+
+      expect(processes).toMatch(/pg_dump --format/);
+      expect(processes).not.toContain(password);
     } finally {
-      await docker(["rm", "--force", container]);
+      for (const socket of sockets) socket.destroy();
+      await new Promise((resolve) => silent.close(resolve));
+      await run;
     }
+    expect(requests).toEqual([]);
+  });
+
+  it("refuses a password in a parameter of the address, without showing it", async () => {
+    forget();
+    const password = `invented${randomBytes(12).toString("hex")}`;
+    const url = new URL(settings["BACKUP_DATABASE_URL"] ?? "");
+    url.password = "";
+    url.searchParams.set("password", password);
+    const { status, output } = await backup({ BACKUP_DATABASE_URL: url.toString() });
+
+    expect(status).not.toBe(0);
+    expect(output).toContain("BACKUP_DATABASE_URL");
+    expect(output).not.toContain(password);
+    expect(requests).toEqual([]);
   });
 
   it("stops when the database cannot be reached, and uploads nothing", async () => {

@@ -14,6 +14,11 @@ import { createPool } from "./postgres.ts";
 const logger = createLogger();
 logCrashes(logger, process, (code) => process.exit(code));
 
+// Kysely's own complaint about the list of migrations, such as "corrupted
+// migrations: previously executed migration 0008_name is missing" when this
+// version is older than the database. It names migrations, never the address.
+const aboutTheList = /^corrupted migrations: [\w .,]+$/;
+
 // What may be logged about a failure. Postgres's own message names the
 // problem and never the address; a network error names the address, so only
 // its code is kept.
@@ -24,7 +29,9 @@ function describe(error: unknown) {
       ? `${cause.code ?? "?????"} ${cause.message}`
       : cause instanceof Error && "code" in cause
         ? String(cause.code)
-        : "unknown error";
+        : cause instanceof Error && aboutTheList.test(cause.message)
+          ? cause.message
+          : "unknown error";
   const heading = error instanceof Error ? error.message : "The migrations could not run.";
   return `${heading} Nothing was changed. Cause: ${reason}`;
 }

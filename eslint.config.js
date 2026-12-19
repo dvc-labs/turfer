@@ -13,6 +13,22 @@ const writes = "/^write(ln)?$/";
 const documentWrite = `MemberExpression:matches([object.name='document'], [object.property.name='document']):matches([property.name=${writes}], [property.value=${writes}])`;
 const takenOffDocument = `VariableDeclarator[init.name='document'] > ObjectPattern > Property[key.name=${writes}]`;
 
+// srcdoc turns its text into a page, as innerHTML does. Only the DOM helper
+// and its test name it: the helper to refuse it.
+const htmlAttribute = [
+  { selector: "Identifier[name='srcdoc']", message },
+  { selector: "Literal[value=/^srcdoc$/i]", message },
+  { selector: "TemplateElement[value.cooked=/^srcdoc$/i]", message },
+];
+
+const htmlSinks = [
+  { selector: `Identifier[name=${sinks}]`, message },
+  { selector: `Literal[value=${sinks}]`, message },
+  { selector: `TemplateElement[value.cooked=${sinks}]`, message },
+  { selector: documentWrite, message },
+  { selector: takenOffDocument, message },
+];
+
 // Every environment variable is read, and validated, in one place.
 const envMessage = "Only the configuration module reads the environment.";
 const envImport = { importNames: ["env"], message: envMessage };
@@ -24,15 +40,12 @@ export default defineConfig(
   js.configs.recommended,
   {
     rules: {
-      "no-restricted-syntax": [
-        "error",
-        { selector: `Identifier[name=${sinks}]`, message },
-        { selector: `Literal[value=${sinks}]`, message },
-        { selector: `TemplateElement[value.cooked=${sinks}]`, message },
-        { selector: documentWrite, message },
-        { selector: takenOffDocument, message },
-      ],
+      "no-restricted-syntax": ["error", ...htmlSinks, ...htmlAttribute],
     },
+  },
+  {
+    files: ["apps/web/src/dom.ts", "tests/web/dom.test.ts"],
+    rules: { "no-restricted-syntax": ["error", ...htmlSinks] },
   },
   {
     files: ["apps/**", "packages/**"],
