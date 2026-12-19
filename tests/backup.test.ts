@@ -482,19 +482,23 @@ describe("turfer-backup when something is wrong", () => {
     expect(requests).toEqual([]);
   });
 
-  it("refuses a password in a parameter of the address, without showing it", async () => {
+  // pg_dump reads the name of a parameter after decoding its %-codes, so
+  // %70assword is a password as well.
+  it.each(["password", "sslpassword", "%70assword", "ssl%70assword", "sslmode=disable&pass%77ord"])(
+    "refuses a password in the parameter %s of the address, without showing it",
+    async (parameter) => {
     forget();
     const password = `invented${randomBytes(12).toString("hex")}`;
     const url = new URL(settings["BACKUP_DATABASE_URL"] ?? "");
     url.password = "";
-    url.searchParams.set("password", password);
-    const { status, output } = await backup({ BACKUP_DATABASE_URL: url.toString() });
+    const { status, output } = await backup({ BACKUP_DATABASE_URL: `${url.toString()}?${parameter}=${password}` });
 
     expect(status).not.toBe(0);
     expect(output).toContain("BACKUP_DATABASE_URL");
     expect(output).not.toContain(password);
     expect(requests).toEqual([]);
-  });
+    },
+  );
 
   it("stops when the database cannot be reached, and uploads nothing", async () => {
     forget();

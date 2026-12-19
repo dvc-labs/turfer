@@ -62,8 +62,13 @@ fi
 matches BACKUP_DATABASE_URL '^postgres(ql)?://[^[:space:]]+$' ||
   fail "BACKUP_DATABASE_URL is not a postgres:// address"
 # A password belongs before the @: only there is it kept off the command line.
+# pg_dump decodes the %-codes in the name of a parameter before it reads it,
+# so %70assword is a password too: no name of a parameter may hold a %-code.
 if matches BACKUP_DATABASE_URL '[?&](ssl)?password='; then
   fail "BACKUP_DATABASE_URL has a password in a parameter: put it before the @"
+fi
+if matches BACKUP_DATABASE_URL '[?&][^=&#]*%'; then
+  fail "BACKUP_DATABASE_URL has a %-code in the name of a parameter: write the name out"
 fi
 matches BACKUP_AGE_RECIPIENT '^age1[0-9a-z]+$' ||
   fail "BACKUP_AGE_RECIPIENT is not an age public key (age1...)"
