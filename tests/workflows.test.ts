@@ -251,6 +251,19 @@ describe("deployment to staging", () => {
     expect(concurrency.group).toContain("github.ref");
   });
 
+  // The logs of a public repository are public. On a failure curl would name
+  // the host it could not reach, so its own messages stay unseen.
+  it("shows nothing of curl when the deployment fails, and still fails the job", () => {
+    const script = (deploy()?.steps ?? []).map((step) => step.run ?? "").join("\n");
+
+    expect(script).toContain("--fail");
+    expect(script).toContain("--silent");
+    expect(script).not.toContain("--show-error");
+    expect(script).not.toMatch(/--verbose|-v\b/);
+    expect(script).toContain("2>/dev/null");
+    expect(script).toMatch(/exit 1/);
+  });
+
   it("never cancels a deployment that has started", () => {
     expect(deploy()?.concurrency).toEqual({ group: "deploy-staging", "cancel-in-progress": false });
   });

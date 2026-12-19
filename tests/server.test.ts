@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { type AddressInfo, connect } from "node:net";
 import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it } from "vitest";
 import { buildApp, type App } from "../apps/server/src/app.ts";
@@ -248,5 +249,49 @@ describe("request logs", () => {
     expect(output).not.toBe("");
     expect(output).not.toContain(hidden);
     expect(output).not.toContain("jan.peeters");
+  });
+});
+
+// Fastify answers some requests before any route or hook sees them. Those
+// answers too carry a code only, the security headers and no-store.
+describe("a request the server cannot read", () => {
+  it.each([
+    ["an address that is not valid", "/%zz"],
+    ["an address that is not valid under a route", "/assets/%zz"],
+    ["a name that is far too long", `/assets/${"a".repeat(300)}`],
+  ])("answers %s with a code, the headers and no-store", async (_name, url) => {
+    const response = await get(url);
+
+    expect(response.statusCode).toBeGreaterThanOrEqual(400);
+    expect(response.statusCode).toBeLessThan(500);
+    expect(response.json()).toEqual({ code: "bad_request" });
+    expect(response.body).not.toContain("FST_");
+    expect(response.headers["content-security-policy"]).toContain("default-src 'none'");
+    expect(response.headers["x-content-type-options"]).toBe("nosniff");
+    expect(response.headers["cache-control"]).toBe("no-store");
+  });
+
+  // Node refuses these before Fastify has a request at all.
+  it.each([
+    ["a broken header", "GET / HTTP/1.1\r\nHost: x\r\nBroken Header\r\n\r\n", 400],
+    ["headers that are far too large", `GET /${"a".repeat(20_000)} HTTP/1.1\r\nHost: x\r\n\r\n`, 431],
+  ])("answers %s on the socket with a code, nosniff and no-store", async (_name, text, status) => {
+    const server = start();
+    await server.listen({ port: 0, host: "127.0.0.1" });
+    const { port } = server.server.address() as AddressInfo;
+
+    const answer = await new Promise<string>((resolve, reject) => {
+      const socket = connect(port, "127.0.0.1", () => socket.write(text));
+      let received = "";
+      socket.on("data", (chunk) => (received += chunk.toString()));
+      socket.on("close", () => resolve(received));
+      socket.on("error", reject);
+    });
+    const [head = "", body = ""] = answer.split("\r\n\r\n");
+
+    expect(head).toMatch(new RegExp(`^HTTP/1\\.1 ${String(status)} `));
+    expect(JSON.parse(body)).toEqual({ code: "bad_request" });
+    expect(head.toLowerCase()).toContain("x-content-type-options: nosniff");
+    expect(head.toLowerCase()).toContain("cache-control: no-store");
   });
 });
