@@ -194,6 +194,21 @@ describe("GitHub workflows", () => {
     expect(script).not.toContain("--exit-code 0");
   });
 
+  // A leak found after the last pull request is in the image that runs, so
+  // the scan also runs every week. The other jobs test code that did not
+  // change, and stay away then.
+  it("scans the images every week as well, and only that", () => {
+    const { on, jobs } = workflow("ci.yml");
+    const condition = (id: string) => (jobs[id] as { if?: string } | undefined)?.if;
+
+    expect(on["schedule"]).toEqual([{ cron: expect.stringMatching(/^\d+ \d+ \* \* \d$/) as string }]);
+    expect(condition("image")).toBeUndefined();
+    for (const id of ["check", "secrets", "e2e"]) {
+      expect(condition(id), id).toBe("github.event_name != 'schedule'");
+    }
+    expect(condition("deploy-staging")).toContain("github.event_name == 'push'");
+  });
+
   it("opens the pages in a real browser", () => {
     const script = stepsOf("ci.yml", "e2e")
       .map((step) => step.run ?? "")

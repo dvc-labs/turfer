@@ -1,6 +1,6 @@
 // The colours of the design live as variables, one set per theme, and every
 // pair that is read together passes WCAG AA. The dark values come from the
-// Omnipas artefact; the light theme is derived from them.
+// first prototype; the light theme is derived from them.
 import { readdirSync, readFileSync } from "node:fs";
 import { themes } from "@turfer/core";
 import { describe, expect, it } from "vitest";

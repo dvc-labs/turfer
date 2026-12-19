@@ -1,7 +1,7 @@
 /*
  * The colours of Turfer, one set per theme. Only this file has colour values;
  * everything else uses the variables. The dark theme has the values of the
- * Omnipas artefact. The light theme is derived from them: the same accents,
+ * first prototype. The light theme is derived from them: the same accents,
  * darker where text has to stay readable on a light background.
  * The inline script in index.html sets data-theme before the page is drawn;
  * without it, the dark theme applies.

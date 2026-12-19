@@ -2,6 +2,7 @@
 import { fastify } from "fastify";
 import type { Logger } from "pino";
 import { useErrorFormat } from "./http/errors.ts";
+import { trackRoutes } from "./http/routes.ts";
 import { loadWebApp } from "./web/assets.ts";
 import { securityHeaders } from "./web/security-headers.ts";
 
@@ -13,6 +14,8 @@ export function buildApp({ logger }: { logger: Logger }) {
   const headers = securityHeaders(web.scriptHashes);
   const app = fastify({ loggerInstance: logger });
   useErrorFormat(app);
+  // Before the first route, so that none is added unseen.
+  trackRoutes(app);
 
   // Nothing is cached unless a route says otherwise: the app, the API and the
   // admin answer with no-store.

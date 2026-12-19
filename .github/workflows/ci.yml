@@ -5,6 +5,10 @@ on:
   pull_request:
   push:
     branches: [main]
+  # Only the job image runs then: new leaks are also found in an image that
+  # did not change.
+  schedule:
+    - cron: "43 4 * * 1"
 
 permissions:
   contents: read
@@ -15,6 +19,7 @@ concurrency:
 
 jobs:
   check:
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     env:
@@ -51,6 +56,7 @@ jobs:
       - run: npm run check
 
   secrets:
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -106,6 +112,7 @@ jobs:
 
   # Opens the pages in a real browser, against the real server and its headers.
   e2e:
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
