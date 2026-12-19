@@ -502,13 +502,17 @@ describe("turfer-backup when something is wrong", () => {
     },
   );
 
-  it("lets the parameter sslmode through", async () => {
+  // A value may hold %-codes, such as a space in the path of a certificate.
+  it.each(["sslmode=disable", "sslmode=disable&sslrootcert=%2Ftmp%2Finvented%20ca.pem"])(
+    "lets the known parameters through: %s",
+    async (parameters) => {
     forget();
-    const { status, output } = await backup({ BACKUP_DATABASE_URL: `${settings["BACKUP_DATABASE_URL"] ?? ""}?sslmode=disable` });
+    const { status, output } = await backup({ BACKUP_DATABASE_URL: `${settings["BACKUP_DATABASE_URL"] ?? ""}?${parameters}` });
 
     expect(status, output).toBe(0);
     expect(objects.size).toBe(1);
-  });
+    },
+  );
 
   // Written as it is, such a character ends the part where the password
   // stands, and the rest of it would go to pg_dump on its command line.

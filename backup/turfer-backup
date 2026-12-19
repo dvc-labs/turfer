@@ -69,10 +69,12 @@ matches BACKUP_DATABASE_URL '^postgres(ql)?://[^[:space:]]+$' ||
 matches BACKUP_DATABASE_URL '^postgres(ql)?://([^@/?#]*@)?[^@/?#]*(/[^@?#]*)?([?][^@#]*)?$' ||
   fail "BACKUP_DATABASE_URL is not an address pg_dump can use: write /, ?, # and @ in the password as %-codes"
 # Only these parameters are let through. Any other name, in whatever spelling
-# (pg_dump decodes %-codes in a name), could carry a secret.
+# (pg_dump decodes %-codes in a name), could carry a secret. A value may hold
+# %-codes, such as a space in the path of a certificate: the parameters are
+# split on a bare & before anything is decoded, so a value cannot add a name.
 if printenv BACKUP_DATABASE_URL | grep -q '[?]' &&
   printenv BACKUP_DATABASE_URL | sed 's/^[^?]*[?]//' | tr '&' '\n' |
-  grep -qvE '^(sslmode|sslrootcert|connect_timeout)=[^=%]*$'; then
+  grep -qvE '^(sslmode|sslrootcert|connect_timeout)='; then
   fail "BACKUP_DATABASE_URL has a parameter other than sslmode, sslrootcert or connect_timeout: a password goes before the @"
 fi
 matches BACKUP_AGE_RECIPIENT '^age1[0-9a-z]+$' ||
