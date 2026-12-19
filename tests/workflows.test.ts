@@ -242,6 +242,15 @@ describe("deployment to staging", () => {
     expect(deploy()?.environment).toBe("staging");
   });
 
+  // GitHub keeps one waiting run per group. In a group of its own, the
+  // weekly run cannot take the place of a merge that waits for its turn.
+  it("keeps the weekly run out of the way of a push to main", () => {
+    const { concurrency } = workflow("ci.yml") as unknown as { concurrency: { group: string } };
+
+    expect(concurrency.group).toContain("github.event_name");
+    expect(concurrency.group).toContain("github.ref");
+  });
+
   it("never cancels a deployment that has started", () => {
     expect(deploy()?.concurrency).toEqual({ group: "deploy-staging", "cancel-in-progress": false });
   });

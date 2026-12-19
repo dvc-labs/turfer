@@ -35,6 +35,9 @@ describe("lint: HTML injection sinks", () => {
     ["write on window.document", "window.document.write(location.hash);"],
     ["write with bracket access", 'document["write"](location.hash);'],
     ["taking write off the document", "export const { write } = document;"],
+    ["setting srcdoc", 'document.createElement("iframe").srcdoc = location.hash;'],
+    ["srcdoc with bracket access", 'document.createElement("iframe")["srcdoc"] = location.hash;'],
+    ["srcdoc as an attribute", 'document.createElement("iframe").setAttribute("srcdoc", location.hash);'],
   ])("rejects %s", async (_name, code) => {
     expect(await brokenRules(code)).toContain("no-restricted-syntax");
   });

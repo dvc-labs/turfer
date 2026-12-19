@@ -39,6 +39,12 @@ describe("el()", () => {
     expect(() => el("div", { attrs: { OnMouseOver: "alert(1)" } })).toThrow();
   });
 
+  // srcdoc turns its text into a page, as innerHTML does.
+  it("refuses srcdoc, which holds HTML", () => {
+    expect(() => el("iframe", { attrs: { srcdoc: "<p>text</p>" } })).toThrow();
+    expect(() => el("iframe", { attrs: { SrcDoc: "<p>text</p>" } })).toThrow();
+  });
+
   it.each(["javascript:alert(1)", " JavaScript:alert(1)", "java\tscript:alert(1)", "data:text/html,x", "vbscript:x"])(
     "refuses the link %s",
     (href) => {

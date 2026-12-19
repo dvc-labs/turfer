@@ -107,6 +107,25 @@ describe("the migration job", () => {
     expect(await tablesIn(env)).toEqual([]);
   });
 
+  // An older image lacks a migration the database already ran. The job must
+  // refuse and say so: going back is not possible, and the app must not start.
+  it("refuses a database that ran a migration this version lacks, and says so", async () => {
+    env = await freshDatabase();
+    await env.owner.query(
+      `insert into migration.kysely_migration (name, timestamp) values ('9999_invented', $1)`,
+      [new Date().toISOString()],
+    );
+    const before = await tablesIn(env);
+    const { status, output } = await runAs(env, "turfer_migrate");
+
+    expect(status).toBe(1);
+    expect(output).toContain("corrupted migrations");
+    expect(output).toContain("9999_invented");
+    expect(output).toContain("Nothing was changed");
+    expect(await tablesIn(env)).toEqual(before);
+    expectNoAddress(env, "turfer_migrate", output);
+  });
+
   it("stops without MIGRATE_DATABASE_URL and names it", async () => {
     const { status, output } = await job({});
 

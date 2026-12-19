@@ -1,6 +1,6 @@
 // The one way the web app builds its page. Text always becomes a text node,
 // never HTML, so nothing a user typed can run as code. Listeners are
-// functions, never attributes.
+// functions, never attributes, and no attribute may hold HTML.
 type Child = Node | string | null | undefined | false;
 
 type Listeners = { [K in keyof HTMLElementEventMap]?: (event: HTMLElementEventMap[K]) => void };
@@ -28,6 +28,9 @@ export function el<K extends keyof HTMLElementTagNameMap>(
   for (const [name, value] of Object.entries(options.attrs ?? {})) {
     if (/^on/i.test(name)) {
       throw new Error(`Add a listener with on, not the attribute ${name}`);
+    }
+    if (name.toLowerCase() === "srcdoc") {
+      throw new Error("Refused srcdoc: it turns text into HTML");
     }
     if (linkAttributes.has(name.toLowerCase()) && isScriptLink(value)) {
       throw new Error(`Refused a script link in ${name}`);

@@ -61,6 +61,22 @@ fi
 
 matches BACKUP_DATABASE_URL '^postgres(ql)?://[^[:space:]]+$' ||
   fail "BACKUP_DATABASE_URL is not a postgres:// address"
+# pg_dump gets the address on its command line, where every user of the
+# server can read it, so nothing secret may stand in it. The password goes
+# before the @ and is taken out below. After that @ nothing may look like one:
+# a bare /, ?, # or @ in a password ends the part where it stands, and the
+# rest of the password would follow the address onto the command line.
+matches BACKUP_DATABASE_URL '^postgres(ql)?://([^@/?#]*@)?[^@/?#]*(/[^@?#]*)?([?][^@#]*)?$' ||
+  fail "BACKUP_DATABASE_URL is not an address pg_dump can use: write /, ?, # and @ in the password as %-codes"
+# Only these parameters are let through. Any other name, in whatever spelling
+# (pg_dump decodes %-codes in a name), could carry a secret. A value may hold
+# %-codes, such as a space in the path of a certificate: the parameters are
+# split on a bare & before anything is decoded, so a value cannot add a name.
+if printenv BACKUP_DATABASE_URL | grep -q '[?]' &&
+  printenv BACKUP_DATABASE_URL | sed 's/^[^?]*[?]//' | tr '&' '\n' |
+  grep -qvE '^(sslmode|sslrootcert|connect_timeout)='; then
+  fail "BACKUP_DATABASE_URL has a parameter other than sslmode, sslrootcert or connect_timeout: a password goes before the @"
+fi
 matches BACKUP_AGE_RECIPIENT '^age1[0-9a-z]+$' ||
   fail "BACKUP_AGE_RECIPIENT is not an age public key (age1...)"
 # The signed requests and the backup go over HTTPS. Plain HTTP only reaches
@@ -81,11 +97,24 @@ trap 'exit 1' HUP INT TERM
 name="turfer-$(date -u +%Y-%m-%dT%H%M%SZ).dump.age"
 file="$work/$name"
 
+# Every user of the server can read the command line of every process, also
+# of one in a container. So pg_dump gets the address without its password, and
+# the password in its environment, as rclone gets its token below. Both parts
+# come out of the address through a pipe. In an address a password may be
+# written with %-codes; outside it pg_dump wants the characters themselves.
+userinfo='^(postgres(ql)?://[^:@/?#]*):([^@/?#]*)@(.*)$'
+address=$(printenv BACKUP_DATABASE_URL | sed -E "s|$userinfo|\\1@\\4|")
+password=$(printenv BACKUP_DATABASE_URL | sed -nE "s|$userinfo|\\3|p" |
+  sed -E -e 's/\\/\\\\/g' -e 's/%([0-9A-Fa-f]{2})/\\x\1/g')
+# The x keeps a line break at the end, which $( ) would drop.
+password=$(printf '%bx' "$password")
+password=${password%x}
+
 # pg_dump never asks for a password and waits 15 seconds at most for the
 # database. With pipefail the pipeline fails when pg_dump fails, even though
 # age still closes its file properly.
-if ! PGCONNECT_TIMEOUT=15 pg_dump --format=custom --no-password \
-  --dbname="$BACKUP_DATABASE_URL" 2>"$work/dump.log" |
+if ! PGPASSWORD="$password" PGCONNECT_TIMEOUT=15 pg_dump --format=custom --no-password \
+  --dbname="$address" 2>"$work/dump.log" |
   age --encrypt --recipient "$BACKUP_AGE_RECIPIENT" >"$file" 2>"$work/age.log"; then
   if [ -s "$work/age.log" ]; then
     fail "age failed: $(cause "$work/age.log" \
