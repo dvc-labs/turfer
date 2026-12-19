@@ -10,12 +10,13 @@ const databaseTests = "tests/database/**/*.test.ts";
 
 export default defineConfig({
   test: {
+    // The server serves the web app as Vite builds it: built once, before
+    // every project, for the server tests and the start of the real server.
+    globalSetup: ["tests/build-web.ts"],
     projects: [
       {
         test: {
           name: "unit",
-          // The server tests serve the web app as Vite builds it.
-          globalSetup: ["tests/build-web.ts"],
           include: ["tests/**/*.test.ts", "{apps,packages}/*/src/**/*.test.ts"],
           exclude: [...configDefaults.exclude, ...imageTests, databaseTests],
           // The lint tests load the whole ESLint setup.

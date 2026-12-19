@@ -1,4 +1,4 @@
-// Builds the backup service the way compose.yaml does and runs turfer-backup
+// Builds the backup service the way compose.backup.yaml does and runs turfer-backup
 // in it, as Coolify's scheduled task does, against the test Postgres and a
 // fake S3 in this file. Needs Docker and TEST_DATABASE_URL, so it runs with
 // `npm run test:image`. All data and keys are made up.
@@ -105,8 +105,7 @@ let secrets: string[];
 
 const compose = (...args: string[]) =>
   docker(["compose", "--env-file", "/dev/null", "--project-name", project, ...files, ...args], {
-    // compose.yaml needs a port for the app before it reads anything else.
-    env: { ...settings, HOST_PORT: "18098" },
+    env: settings,
   });
 let files: string[] = [];
 let work: string;
@@ -170,7 +169,7 @@ let key: { recipient: string; identity: string };
 
 beforeAll(async () => {
   work = mkdtempSync(join(tmpdir(), "turfer-backup-test-"));
-  files = composeFiles(work, ["backup"]);
+  files = composeFiles("compose.backup.yaml", work, "backup");
 
   await new Promise<void>((resolve) => s3.listen(0, "127.0.0.1", resolve));
   const endpoint = `http://${hostName}:${(s3.address() as AddressInfo).port}`;
@@ -223,7 +222,7 @@ describe("the backup service", () => {
   });
 
   // Its health check starts pg_dump, age and rclone, under the limits of
-  // compose.yaml.
+  // compose.backup.yaml.
   it("is healthy", async () => {
     const id = (await compose("ps", "--quiet", "backup")).stdout.trim();
     const { stdout } = await docker(["inspect", id, "--format", "{{.State.Health.Status}}"]);

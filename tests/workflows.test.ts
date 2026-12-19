@@ -133,9 +133,11 @@ describe("GitHub workflows", () => {
     return { steps, start, env: workflow("ci.yml").jobs[job]?.env ?? {} };
   };
 
+  // e2e too: the server starts only on a database with its migrations.
   it.each([
     ["check", "npm run check"],
     ["image", "npm run test:image"],
+    ["e2e", "npm run test:e2e"],
   ])("runs %s against the test Postgres of compose.dev.yml", (job, command) => {
     const { steps, start, env } = startsTestPostgres(job);
     const run = steps.findIndex((step) => step.run?.includes(command));
@@ -272,31 +274,54 @@ describe("deployment to staging", () => {
     expect(deploy()?.steps.every((step) => step.uses === undefined)).toBe(true);
   });
 
+  // Coolify takes both deployments at once and says nothing about when they
+  // finish. The new app waits at its start until the database has its
+  // migrations, so the order of the calls is all CI has to keep.
+  it("asks for the migrations first, then for the app", () => {
+    const steps = deploy()?.steps ?? [];
+
+    expect(steps).toHaveLength(2);
+    expect(steps[0]?.run).toContain('"$COOLIFY_STAGING_MIGRATE_WEBHOOK"');
+    expect(steps[0]?.run).not.toContain('"$COOLIFY_STAGING_WEBHOOK"');
+    expect(steps[1]?.run).toContain('"$COOLIFY_STAGING_WEBHOOK"');
+    expect(steps[1]?.run).not.toContain("MIGRATE");
+  });
+
   // A secret written into a script becomes part of the shell code. Passed as
-  // an environment variable it stays data.
+  // an environment variable it stays data. Each step gets only the webhook
+  // it calls.
   it("hands the secrets over as environment variables, never inside the script", () => {
     const steps = deploy()?.steps ?? [];
-    const env = Object.assign({}, ...steps.map((step) => step.env ?? {})) as Record<string, string>;
 
-    expect(env).toEqual({
-      COOLIFY_STAGING_WEBHOOK: "${{ secrets.COOLIFY_STAGING_WEBHOOK }}",
-      COOLIFY_TOKEN: "${{ secrets.COOLIFY_TOKEN }}",
-    });
+    expect(steps.map((step) => step.env)).toEqual([
+      {
+        COOLIFY_STAGING_MIGRATE_WEBHOOK: "${{ secrets.COOLIFY_STAGING_MIGRATE_WEBHOOK }}",
+        COOLIFY_TOKEN: "${{ secrets.COOLIFY_TOKEN }}",
+      },
+      {
+        COOLIFY_STAGING_WEBHOOK: "${{ secrets.COOLIFY_STAGING_WEBHOOK }}",
+        COOLIFY_TOKEN: "${{ secrets.COOLIFY_TOKEN }}",
+      },
+    ]);
     for (const step of steps) {
       expect(step.run ?? "").not.toContain("${{");
     }
   });
 
-  it("calls the webhook so that a failure fails the job and the token stays off the command line", () => {
-    const script = (deploy()?.steps ?? []).map((step) => step.run ?? "").join("\n");
+  it("calls each webhook so that a failure fails the job and the token stays off the command line", () => {
+    for (const step of deploy()?.steps ?? []) {
+      const script = step.run ?? "";
 
-    // Coolify answers a GET on its deploy endpoint with 405: it takes POST only.
-    expect(script).toContain("--request POST");
-    expect(script).toContain("--fail");
-    expect(script).toContain("--header @-");
-    expect(script).toContain("--user-agent turferdvc");
-    expect(script).toContain('"$COOLIFY_STAGING_WEBHOOK"');
-    expect(script).not.toMatch(/--header ["']Authorization/);
-    expect(script).not.toMatch(/--verbose|-v\b|--trace/);
+      // Coolify answers a GET on its deploy endpoint with 405: it takes POST only.
+      expect(script).toContain("--request POST");
+      expect(script).toContain("--fail");
+      expect(script).toContain("--silent");
+      expect(script).toContain("--header @-");
+      expect(script).toContain("--user-agent turferdvc");
+      expect(script).toContain("2>/dev/null");
+      expect(script).toMatch(/exit 1/);
+      expect(script).not.toMatch(/--header ["']Authorization/);
+      expect(script).not.toMatch(/--verbose|-v\b|--trace|--show-error/);
+    }
   });
 });

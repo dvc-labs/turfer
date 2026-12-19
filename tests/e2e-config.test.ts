@@ -19,4 +19,15 @@ describe("Playwright", () => {
       "android-landscape",
     ]);
   });
+
+  // The server starts only on a database with its migrations: e2e/server.ts
+  // makes one, and drops it when Playwright stops the server.
+  it("starts the server on a database of its own, and stops it gently", () => {
+    const server = Array.isArray(config.webServer) ? config.webServer[0] : config.webServer;
+
+    expect(server?.command).toBe("npm run build && node e2e/server.ts");
+    expect(server?.env).not.toHaveProperty("DATABASE_URL");
+    expect(server?.env).not.toHaveProperty("AUTH_DATABASE_URL");
+    expect(server?.gracefulShutdown).toEqual({ signal: "SIGTERM", timeout: 10_000 });
+  });
 });

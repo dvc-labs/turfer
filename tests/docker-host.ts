@@ -21,14 +21,18 @@ export function fromContainer(address: string) {
   return url.toString();
 }
 
-// The --file arguments for Compose: compose.yaml, and on Linux an extra file
-// in the folder `work` that puts the named services on the host's network.
-export function composeFiles(work: string, services: string[]) {
+// The --file arguments for Compose: one of the Compose files, and on Linux
+// an extra file in the folder `work` that puts its service on the host's
+// network. Each file holds one service, as each is a Coolify resource.
+export function composeFiles(file: string, work: string, service: string) {
   if (desktop) {
-    return ["--file", "compose.yaml"];
+    return ["--file", file];
   }
-  const override = join(work, "host-network.yaml");
-  const lines = services.map((service) => `  ${service}:\n    network_mode: host\n`);
-  writeFileSync(override, `services:\n${lines.join("")}`);
-  return ["--file", "compose.yaml", "--file", override];
+  const override = join(work, `host-network-${service}.yaml`);
+  writeFileSync(override, `services:\n  ${service}:\n    network_mode: host\n`);
+  return ["--file", file, "--file", override];
 }
+
+// Where a test reaches the app in its container. On the host's network the
+// published port does not apply, and the app answers on its own port.
+export const appPort = (published: string) => (desktop ? published : "8080");

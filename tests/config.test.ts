@@ -1,4 +1,4 @@
-import { spawn, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
@@ -192,29 +192,8 @@ describe("starting the server", () => {
     return { status: result.status, output: result.stdout + result.stderr };
   };
 
-  // Listens on port 8080, as in the container, and stops cleanly on the signal
-  // Coolify sends.
-  it("listens with a complete setup, and stops on SIGTERM", async () => {
-    const server = spawn(process.execPath, ["apps/server/src/index.ts"], { cwd: root, env: local });
-    let output = "";
-    const exited = new Promise<number | null>((resolve) => server.on("exit", resolve));
-    const listening = new Promise<boolean>((resolve) => {
-      const seen = (chunk: Buffer) => {
-        output += chunk.toString();
-        if (output.includes("Server listening at")) {
-          resolve(true);
-        }
-      };
-      server.stdout.on("data", seen);
-      server.stderr.on("data", seen);
-      void exited.then(() => resolve(false));
-    });
-
-    expect(await listening, output).toBe(true);
-    server.kill("SIGTERM");
-    expect(await exited).toBe(0);
-  });
-
+  // Starting with a complete setup needs a database with its migrations:
+  // see tests/database/server-start.test.ts.
   it("fails with the name of a missing variable, and no values", () => {
     const env = without(local, "DATABASE_URL");
     const { status, output } = start(env);
@@ -252,8 +231,8 @@ describe("variable names", () => {
     expect(Object.keys(services.app.environment).sort()).toEqual([...variableNames].sort());
   });
 
-  it("matches what compose.yaml hands to the migration job", () => {
-    const { services } = parse(read("compose.yaml")) as {
+  it("matches what compose.migrate.yaml hands to the migration job", () => {
+    const { services } = parse(read("compose.migrate.yaml")) as {
       services: { migrate: { environment: Record<string, string> } };
     };
 
@@ -263,7 +242,7 @@ describe("variable names", () => {
   });
 
   // The exception to the rule of four places: the BACKUP_ settings belong to
-  // the backup service in compose.yaml only, and keys.md in turfer-ops. The
+  // the backup service in compose.backup.yaml only, and keys.md in turfer-ops. The
   // app never reads them, so they are not in config.ts or .env.example.
   it("leaves the backup settings to the backup service", () => {
     expect(variableNames.filter((name) => name.startsWith("BACKUP_"))).toEqual([]);

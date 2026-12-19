@@ -1,6 +1,8 @@
-// Builds the image the way compose.yaml does and tries it, with the migration
-// job before the app. Needs Docker and the test Postgres of TEST_DATABASE_URL,
-// so it runs with `npm run test:image` and not with the other tests.
+// Builds the image the way compose.yaml and compose.migrate.yaml do and tries
+// it: the app first, against a database without its migrations, as when
+// Coolify starts both resources at once. Needs Docker and the test Postgres
+// of TEST_DATABASE_URL, so it runs with `npm run test:image` and not with the
+// other tests.
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -9,10 +11,12 @@ import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { migrationVariableNames, variableNames } from "../apps/server/src/config.ts";
 import { type Env, freshDatabase } from "./database/harness.ts";
-import { composeFiles, fromContainer } from "./docker-host.ts";
+import { appPort, composeFiles, fromContainer } from "./docker-host.ts";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
+// Two projects, as two resources in Coolify.
 const project = "turfer-image-test";
+const migrateProject = "turfer-image-test-migrate";
 const image = `${project}-app`;
 
 // Made-up settings. The marker must not turn up anywhere in the image.
@@ -20,8 +24,6 @@ const marker = "invented-marker";
 const settings: Record<string, string> = {
   APP_URL: "https://turfer.example",
   ADMIN_URL: "https://admin.turfer.example",
-  DATABASE_URL: `postgres://turfer:${marker}@db.invalid:5432/turfer`,
-  AUTH_DATABASE_URL: `postgres://turfer:${marker}@db.invalid:5432/turfer`,
   SMTP_HOST: "mail.invalid",
   SMTP_PORT: "465",
   SMTP_USER: marker,
@@ -45,21 +47,47 @@ function docker(args: string[], env: Record<string, string> = {}) {
   return { status: result.status, output: result.stdout + result.stderr, stdout: result.stdout };
 }
 
+const migrateSettings: Record<string, string> = {};
+
 let work: string;
 let files: string[] = [];
+let migrateFiles: string[] = [];
 
 // An empty env file keeps a developer's .env out of this.
 const compose = (...args: string[]) =>
   docker(["compose", "--env-file", "/dev/null", ...files, "--project-name", project, ...args], settings);
+const migrateCompose = (...args: string[]) =>
+  docker(
+    ["compose", "--env-file", "/dev/null", ...migrateFiles, "--project-name", migrateProject, ...args],
+    migrateSettings,
+  );
 
-// A one-off container with the hardening of compose.yaml, without the
-// migration job first.
-const run = (...command: string[]) => compose("run", "--rm", "--no-deps", "--no-TTY", "app", ...command);
+// The migration job until it stops, with its exit code as the status.
+const migrateJob = (...args: string[]) => migrateCompose("up", "--exit-code-from", "migrate", ...args, "migrate");
+
+// A one-off container with the hardening of compose.yaml.
+const run = (...command: string[]) => compose("run", "--rm", "--no-TTY", "app", ...command);
 
 // The container of a service, also one that has stopped.
-const container = (service: string) => compose("ps", "--all", "--quiet", service).stdout.trim();
-const inspect = (service: string, format: string) =>
-  docker(["inspect", container(service), "--format", format]).stdout.trim();
+const inspect = (service: "app" | "migrate", format: string) => {
+  const id = (service === "app" ? compose : migrateCompose)("ps", "--all", "--quiet", service).stdout.trim();
+  return docker(["inspect", id, "--format", format]).stdout.trim();
+};
+
+const status = (path: string) =>
+  fetch(`${address}${path}`).then(
+    (response) => response.status,
+    () => 0,
+  );
+
+// Asks again until the answer comes, for at most `seconds`.
+async function until(seconds: number, ready: () => boolean | Promise<boolean>) {
+  for (let i = 0; i < seconds * 4; i++) {
+    if (await ready()) return true;
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  }
+  return false;
+}
 
 const tablesIn = async (env: Env) =>
   (
@@ -72,37 +100,64 @@ const tablesIn = async (env: Env) =>
 // The database the migration job migrates, as Coolify's staging would.
 let database: Env;
 
-// compose.yaml also holds the backup service, which tests/backup.test.ts tries.
+// The backup service has a file of its own, which tests/backup.test.ts tries.
 beforeAll(async () => {
   work = mkdtempSync(join(tmpdir(), "turfer-image-test-"));
-  files = composeFiles(work, ["migrate"]);
+  files = composeFiles("compose.yaml", work, "app");
+  migrateFiles = composeFiles("compose.migrate.yaml", work, "migrate");
   database = await freshDatabase({ migrate: false });
-  settings["MIGRATE_DATABASE_URL"] = fromContainer(database.url("turfer_migrate"));
+  settings["DATABASE_URL"] = fromContainer(database.url("turfer_app"));
+  settings["AUTH_DATABASE_URL"] = fromContainer(database.url("turfer_auth"));
+  migrateSettings["MIGRATE_DATABASE_URL"] = fromContainer(database.url("turfer_migrate"));
 
-  const build = compose("build", "migrate", "app");
-  if (build.status !== 0) {
-    throw new Error(build.output);
+  for (const build of [compose("build", "app"), migrateCompose("build", "migrate")]) {
+    if (build.status !== 0) {
+      throw new Error(build.output);
+    }
   }
 });
 
 afterAll(async () => {
   compose("down", "--remove-orphans");
+  migrateCompose("down", "--remove-orphans");
   await database.drop();
   rmSync(work, { recursive: true, force: true });
 });
 
-const address = `http://127.0.0.1:${settings["HOST_PORT"]}`;
+const address = `http://127.0.0.1:${appPort(settings["HOST_PORT"] ?? "")}`;
 
-describe("the image", () => {
-  // --wait returns once the health check of compose.yaml passes.
-  it("starts with its settings, under the hardening of compose.yaml, and becomes healthy", async () => {
-    const { status, output } = compose("up", "--detach", "--wait", "--wait-timeout", "60", "app");
+// Coolify starts both resources at once and does not wait for the one
+// before the other. The app keeps the order itself.
+describe("the app before its migrations", () => {
+  it("waits at its start while the database lacks its migrations", async () => {
+    const { status: started, output } = compose("up", "--detach", "app");
 
-    expect(output).not.toContain("configuration is not usable");
-    expect(status).toBe(0);
-    expect((await fetch(`${address}/healthz`)).status).toBe(200);
+    expect(started, output).toBe(0);
+    expect(await until(30, () => compose("logs", "app").output.includes("Waiting for the migration job"))).toBe(true);
+    expect(inspect("app", "{{.State.Running}}")).toBe("true");
+    expect(await status("/healthz")).toBe(0);
   });
 
+  it("comes up by itself once the migration job ran, without a restart", async () => {
+    const job = migrateJob();
+
+    expect(job.status, job.output).toBe(0);
+    expect(inspect("migrate", "{{.State.Status}} {{.State.ExitCode}}")).toBe("exited 0");
+    // --wait returns once the health check of compose.yaml passes.
+    const { status: healthy, output } = compose("up", "--detach", "--wait", "--wait-timeout", "60", "app");
+
+    expect(healthy, output).toBe(0);
+    expect(output).not.toContain("configuration is not usable");
+    expect(await status("/healthz")).toBe(200);
+    expect(inspect("app", "{{.RestartCount}}")).toBe("0");
+    expect(compose("logs", "app").output).toContain("The database has the migrations of this version.");
+    const started = Date.parse(inspect("app", "{{.State.StartedAt}}"));
+    const finished = Date.parse(inspect("migrate", "{{.State.FinishedAt}}"));
+    expect(started).toBeLessThan(finished);
+  });
+});
+
+describe("the image", () => {
   it("serves the coming-soon page with its headers and its fonts", async () => {
     const page = await fetch(`${address}/`);
     const body = await page.text();
@@ -171,52 +226,72 @@ describe("the image", () => {
   });
 });
 
-describe("the migrations before the app", () => {
-  // The app above started only after this job ended well.
-  it("ran as turfer_migrate, before the app started", async () => {
+describe("the migration job", () => {
+  it("ran as turfer_migrate", async () => {
     const tables = await tablesIn(database);
     const owners = await database.owner.query<{ owner: string }>(
       `select distinct tableowner as owner from pg_tables where schemaname in ('app', 'auth')`,
     );
 
-    expect(inspect("migrate", "{{.State.Status}} {{.State.ExitCode}}")).toBe("exited 0");
     expect(tables).toContain("app.ride");
     expect(tables).toContain("migration.kysely_migration");
     expect(owners.rows).toEqual([{ owner: "turfer_migrate" }]);
-    const finished = Date.parse(inspect("migrate", "{{.State.FinishedAt}}"));
-    const started = Date.parse(inspect("app", "{{.State.StartedAt}}"));
-    expect(finished).toBeLessThanOrEqual(started);
   });
 
+  // Each is a resource of its own: the app never sees the owner's password
+  // or the keys of the backup.
   it("never hands the migration password to the app", () => {
     const names = (JSON.parse(inspect("app", "{{json .Config.Env}}")) as string[]).map(
-      (entry) => entry.split("=")[0],
+      (entry) => entry.split("=")[0] ?? "",
     );
 
     expect(names).toContain("DATABASE_URL");
-    expect(names).not.toContain("MIGRATE_DATABASE_URL");
+    expect(names.filter((name) => name.startsWith("MIGRATE_") || name.startsWith("BACKUP_"))).toEqual([]);
   });
 
-  // As a new rollout in Coolify: the job runs as the app's own role, which
-  // cannot create a table. The rollout stops, the new app does not start,
-  // and the database stays as it was.
-  it("stops the rollout when the migration fails", async () => {
+  // As a rollout with a wrong password: the job runs as the app's own role,
+  // which cannot create a table. It ends with an exit code and the database
+  // stays as it was.
+  it("fails and changes nothing when the migration fails", async () => {
     const other = await freshDatabase({ migrate: false });
+    const own = migrateSettings["MIGRATE_DATABASE_URL"] ?? "";
     try {
-      settings["MIGRATE_DATABASE_URL"] = fromContainer(other.url("turfer_app"));
-      const { status, output } = compose(
-        "up", "--detach", "--force-recreate", "--wait", "--wait-timeout", "60", "app",
-      );
+      migrateSettings["MIGRATE_DATABASE_URL"] = fromContainer(other.url("turfer_app"));
+      const job = migrateJob("--force-recreate");
 
-      expect(status).not.toBe(0);
-      expect(output).toContain('service "migrate" didn\'t complete successfully');
+      expect(job.status).not.toBe(0);
       expect(inspect("migrate", "{{.State.ExitCode}}")).toBe("1");
-      expect(inspect("app", "{{.State.Running}}")).toBe("false");
-      expect(compose("logs", "migrate").output).toContain("42501");
+      expect(migrateCompose("logs", "migrate").output).toContain("42501");
       expect(await tablesIn(other)).toEqual([]);
     } finally {
-      settings["MIGRATE_DATABASE_URL"] = fromContainer(database.url("turfer_migrate"));
+      migrateSettings["MIGRATE_DATABASE_URL"] = own;
       await other.drop();
+    }
+  });
+});
+
+// After a migration there is no way back: an older image stops at once on
+// a newer database, and Docker keeps trying it in vain (see migrations.md).
+describe("an app older than its database", () => {
+  it("stops at once and says why, without the address", async () => {
+    const newer = await freshDatabase();
+    const own = settings["DATABASE_URL"] ?? "";
+    try {
+      await newer.owner.query(
+        `insert into migration.kysely_migration (name, "timestamp") values ('9999_newer', now()::text)`,
+      );
+      settings["DATABASE_URL"] = fromContainer(newer.url("turfer_app"));
+      const started = Date.now();
+      const { status: code, output } = run();
+
+      expect(code).toBe(1);
+      expect(Date.now() - started).toBeLessThan(30_000);
+      expect(output).toContain("9999_newer");
+      expect(output).toContain("older than the database");
+      expect(output).not.toContain(new URL(newer.url("turfer_app")).password);
+    } finally {
+      settings["DATABASE_URL"] = own;
+      await newer.drop();
     }
   });
 });

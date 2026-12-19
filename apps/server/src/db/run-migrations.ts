@@ -1,8 +1,9 @@
-// The migration job. compose.yaml runs it in a container of its own before
-// every rollout, as turfer_migrate, and starts the app only when it ends
-// well. It runs every migration the database lacks, all in one transaction,
-// so a failure changes nothing. The app never runs this, and never has the
-// password of turfer_migrate.
+// The migration job. compose.migrate.yaml runs it in a Coolify resource of
+// its own, before the app at every rollout, as turfer_migrate. The new app
+// waits at its start until the database has its migrations. This runs every
+// migration the database lacks, all in one transaction, so a failure changes
+// nothing. The app never runs this, and never has the password of
+// turfer_migrate.
 import { Kysely, PostgresDialect } from "kysely";
 import pg from "pg";
 import { ConfigError, loadMigrationConfig } from "../config.ts";

@@ -41,6 +41,8 @@ e2e
 **/playwright-report
 **/blob-report
 compose.yaml
+compose.migrate.yaml
+compose.backup.yaml
 compose.dev.yml
 
 # Logs, editors and the operating system
