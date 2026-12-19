@@ -1,7 +1,8 @@
 // One error format for every answer: a status and a body with a code, never
 // a sentence. What went wrong inside the server stays in the log.
 import type { ErrorCode, FieldIssue } from "@turfer/core";
-import type { FastifyBaseLogger, FastifyError } from "fastify";
+import type { FastifyBaseLogger, FastifyError, FastifyReply, FastifyRequest } from "fastify";
+import type { Socket } from "node:net";
 import type { AnyApp } from "./routes.ts";
 
 export class ApiError extends Error {
@@ -23,6 +24,43 @@ const requestErrors: Partial<Record<number, ErrorCode>> = {
   413: "payload_too_large",
   415: "unsupported_media_type",
 };
+
+// What Node answers on the socket to a request it cannot parse, before
+// Fastify has a request at all: the same code, and the two headers that
+// matter for an answer without a page.
+function refuseOnSocket(error: NodeJS.ErrnoException, socket: Socket) {
+  if (error.code === "ECONNRESET" || !socket.writable) {
+    socket.destroy();
+    return;
+  }
+  const tooLarge = error.code === "HPE_HEADER_OVERFLOW";
+  const body = JSON.stringify({ code: "bad_request" });
+  socket.end(
+    [
+      tooLarge ? "HTTP/1.1 431 Request Header Fields Too Large" : "HTTP/1.1 400 Bad Request",
+      "content-type: application/json; charset=utf-8",
+      `content-length: ${String(Buffer.byteLength(body))}`,
+      "cache-control: no-store",
+      "x-content-type-options: nosniff",
+      "connection: close",
+      "",
+      body,
+    ].join("\r\n"),
+  );
+}
+
+// Options for fastify(): the answers Fastify and Node give before a route or
+// a hook sees the request. `headers` are the security headers of every answer.
+export function earlyErrors(headers: Record<string, string>) {
+  return {
+    frameworkErrors: (error: FastifyError, _request: FastifyRequest, reply: FastifyReply) =>
+      reply
+        .code(error.statusCode ?? 400)
+        .headers({ ...headers, "cache-control": "no-store" })
+        .send({ code: "bad_request" }),
+    clientErrorHandler: refuseOnSocket,
+  };
+}
 
 function bodyOf(error: ApiError) {
   return error.fields ? { code: error.code, fields: error.fields } : { code: error.code };

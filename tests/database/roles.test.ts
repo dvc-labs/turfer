@@ -1,6 +1,7 @@
 // Done when: the app's database user cannot create or drop tables. Plus:
 // each role sees only its own part of the database.
 import { randomUUID } from "node:crypto";
+import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { type Env, freshDatabase, outcome } from "./harness.ts";
 
@@ -84,6 +85,40 @@ describe("database roles", () => {
     expect(await outcome(as("turfer_backup", "update app.ride set detour = true"))).toMatch(/^42501 /);
     expect(await outcome(as("turfer_backup", "create table app.x (id int)"))).toMatch(/^42501 /);
   });
+
+  // pg_read_all_data would also open the catalogue of roles, with the hash
+  // of every password. The backup needs the data of Turfer only.
+  it("the backup role cannot read the password hashes of the roles", async () => {
+    expect(await outcome(as("turfer_backup", "select rolpassword from pg_authid"))).toMatch(/^42501 /);
+    expect(await outcome(as("turfer_backup", "select passwd from pg_shadow"))).toMatch(/^42501 /);
+    const member = await env.owner.query<{ member: boolean }>(
+      `select pg_has_role('turfer_backup', 'pg_read_all_data', 'member') as member`,
+    );
+    expect(member.rows[0]?.member).toBe(false);
+  });
+
+  // pg_dump fails on a large object it may not read, so one of them would
+  // break every backup from then on.
+  it.each(["turfer_app", "turfer_auth", "turfer_backup", "turfer_migrate"] as const)(
+    "%s cannot make a large object",
+    async (role) => {
+      for (const statement of ["select lo_create(0)", "select lo_creat(-1)", "select lo_from_bytea(0, '\\x00')"]) {
+        expect(await outcome(() => env.pool(role).query(statement))).toMatch(/^42501 /);
+      }
+    },
+  );
+
+  it.each(["turfer_app", "turfer_auth", "turfer_backup", "turfer_migrate"] as const)(
+    "%s cannot connect to the database postgres",
+    async (role) => {
+      const url = new URL(env.url(role));
+      url.pathname = "/postgres";
+      const client = new pg.Client({ connectionString: url.toString() });
+
+      expect(await outcome(() => client.connect())).toMatch(/^42501 /);
+      await client.end().catch(() => undefined);
+    },
+  );
 
   // Postgres lets everyone run a new function unless that is taken away. A
   // function that runs as its owner would then be a way to write for any

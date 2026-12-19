@@ -1,7 +1,7 @@
 // The web server: the web app, its files and a health check.
 import { fastify } from "fastify";
 import type { Logger } from "pino";
-import { useErrorFormat } from "./http/errors.ts";
+import { earlyErrors, useErrorFormat } from "./http/errors.ts";
 import { trackRoutes } from "./http/routes.ts";
 import { loadWebApp } from "./web/assets.ts";
 import { securityHeaders } from "./web/security-headers.ts";
@@ -12,7 +12,7 @@ const immutable = "public, max-age=31536000, immutable";
 export function buildApp({ logger }: { logger: Logger }) {
   const web = loadWebApp();
   const headers = securityHeaders(web.scriptHashes);
-  const app = fastify({ loggerInstance: logger });
+  const app = fastify({ loggerInstance: logger, ...earlyErrors(headers) });
   useErrorFormat(app);
   // Before the first route, so that none is added unseen.
   trackRoutes(app);

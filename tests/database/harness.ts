@@ -7,6 +7,7 @@ import { Kysely, PostgresDialect, sql } from "kysely";
 import pg from "pg";
 import { migrateUp } from "../../apps/server/src/db/migrate.ts";
 import { asProfile, createPool } from "../../apps/server/src/db/postgres.ts";
+import { localTestUrl } from "./local-url.ts";
 
 export const roles = ["turfer_migrate", "turfer_app", "turfer_auth", "turfer_backup"] as const;
 export type Role = (typeof roles)[number];
@@ -30,23 +31,7 @@ type Column =
 export type Row = Partial<Record<Column, unknown>>;
 export type Query = (text: string, values?: unknown[]) => Promise<pg.QueryResult<Row>>;
 
-const loopback = new Set(["127.0.0.1", "localhost", "[::1]"]);
-
-// The tests create and drop databases and change the passwords of roles, so
-// they refuse any Postgres that is not on this machine.
-function testDatabaseUrl() {
-  const value = process.env["TEST_DATABASE_URL"];
-  if (!value) {
-    throw new Error("Set TEST_DATABASE_URL: see postgres-test in compose.dev.yml.");
-  }
-  const url = new URL(value);
-  if (!loopback.has(url.hostname)) {
-    throw new Error("TEST_DATABASE_URL must point to a Postgres on this machine.");
-  }
-  return url;
-}
-
-const superUrl = testDatabaseUrl();
+const superUrl = localTestUrl(process.env["TEST_DATABASE_URL"]);
 // A new password for every run, made of hex digits only, so it needs no quoting.
 const rolePassword = randomBytes(24).toString("hex");
 

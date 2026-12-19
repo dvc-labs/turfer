@@ -148,7 +148,8 @@ jobs:
       cancel-in-progress: false
     steps:
       # Coolify's deploy endpoint takes POST only. The token goes to curl on
-      # standard input, not on its command line.
+      # standard input, not on its command line. curl's own messages stay
+      # unseen: on a failure they name the host, and these logs are public.
       - name: Ask Coolify to deploy main to staging
         env:
           COOLIFY_STAGING_WEBHOOK: ${{ secrets.COOLIFY_STAGING_WEBHOOK }}
@@ -157,5 +158,8 @@ jobs:
           : "${COOLIFY_STAGING_WEBHOOK:?The staging environment has no COOLIFY_STAGING_WEBHOOK}"
           : "${COOLIFY_TOKEN:?The staging environment has no COOLIFY_TOKEN}"
           printf 'Authorization: Bearer %s\n' "$COOLIFY_TOKEN" |
-            curl --request POST --fail --silent --show-error --max-time 60 --user-agent turferdvc \
-              --header @- --output /dev/null "$COOLIFY_STAGING_WEBHOOK"
+            curl --request POST --fail --silent --max-time 60 --user-agent turferdvc \
+              --header @- --output /dev/null "$COOLIFY_STAGING_WEBHOOK" 2>/dev/null || {
+            echo "Coolify did not take the deployment (curl exit code $?)."
+            exit 1
+          }
