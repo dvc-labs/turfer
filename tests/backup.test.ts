@@ -484,7 +484,9 @@ describe("turfer-backup when something is wrong", () => {
 
   // pg_dump reads the name of a parameter after decoding its %-codes, so
   // %70assword is a password as well.
-  it.each(["password", "sslpassword", "%70assword", "ssl%70assword", "sslmode=disable&pass%77ord"])(
+  // and any other name ends up on the command line, where the value can be
+  // read. So only a few known names are let through.
+  it.each(["password", "sslpassword", "%70assword", "ssl%70assword", "sslmode=disable&pass%77ord", "Password", "PASSWORD", "invented"])(
     "refuses a password in the parameter %s of the address, without showing it",
     async (parameter) => {
     forget();
@@ -494,11 +496,35 @@ describe("turfer-backup when something is wrong", () => {
     const { status, output } = await backup({ BACKUP_DATABASE_URL: `${url.toString()}?${parameter}=${password}` });
 
     expect(status).not.toBe(0);
-    expect(output).toContain("BACKUP_DATABASE_URL");
+    expect(output).toContain("BACKUP_DATABASE_URL has a parameter other than");
     expect(output).not.toContain(password);
     expect(requests).toEqual([]);
     },
   );
+
+  it("lets the parameter sslmode through", async () => {
+    forget();
+    const { status, output } = await backup({ BACKUP_DATABASE_URL: `${settings["BACKUP_DATABASE_URL"] ?? ""}?sslmode=disable` });
+
+    expect(status, output).toBe(0);
+    expect(objects.size).toBe(1);
+  });
+
+  // Written as it is, such a character ends the part where the password
+  // stands, and the rest of it would go to pg_dump on its command line.
+  it.each(["/", "?", "#", "@"])("refuses a password with a bare %s, without showing it", async (character) => {
+    forget();
+    const [first, second] = [`invented${randomBytes(8).toString("hex")}`, `invented${randomBytes(8).toString("hex")}`];
+    const url = new URL(settings["BACKUP_DATABASE_URL"] ?? "");
+    const address = `postgres://turfer_backup:${first}${character}${second}@${url.host}/turfer`;
+    const { status, output } = await backup({ BACKUP_DATABASE_URL: address });
+
+    expect(status).not.toBe(0);
+    expect(output).toContain("as %-codes");
+    expect(output).not.toContain(first);
+    expect(output).not.toContain(second);
+    expect(requests).toEqual([]);
+  });
 
   it("stops when the database cannot be reached, and uploads nothing", async () => {
     forget();
