@@ -74,9 +74,11 @@ describe("migrations", () => {
   });
 
   it("stop with an error and change nothing when one step fails", async () => {
-    await migrateDownOne(env.db("turfer_migrate"));
+    // Back to before 0007_settings, which creates app.setting.
+    const names = Object.keys(await sqlFileProvider.getMigrations());
+    for (let i = names.indexOf("0007_settings"); i < names.length; i++) await migrateDownOne(env.db("turfer_migrate"));
     const before = await snapshot(env);
-    // The last step finds its table already there, so it fails halfway.
+    // That step finds its table already there, so the run fails halfway.
     await env.owner.query("create table app.setting (id int)");
     try {
       await expect(migrateUp(env.db("turfer_migrate"))).rejects.toThrow();

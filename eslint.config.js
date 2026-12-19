@@ -62,6 +62,19 @@ export default defineConfig(
     },
   },
   {
+    // A test that is skipped passes without proving anything.
+    files: ["tests/**", "e2e/**"],
+    rules: {
+      "no-restricted-properties": [
+        "error",
+        ...["skip", "skipIf", "runIf", "todo", "only", "fixme", "fails"].map((property) => ({
+          property,
+          message: "Every test runs. Fix the test or remove it.",
+        })),
+      ],
+    },
+  },
+  {
     files: ["**/*.ts"],
     extends: [tseslint.configs.recommendedTypeChecked],
     languageOptions: {

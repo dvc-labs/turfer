@@ -81,6 +81,22 @@ describe("IDOR coverage", () => {
     expect(uncoveredRoutes(routes, ['idorSuite("getNote", setup)'])).toEqual(["putNote"]);
   });
 
+  // A suite that does not run proves nothing. The lint refuses .skip and
+  // .todo in a test file; a comment is left out here.
+  it.each([
+    ["a line comment", '// idorSuite("putNote", setup);'],
+    ["a comment behind code", 'const x = 1; // idorSuite("putNote", setup);'],
+    ["a block comment", '/*\n  idorSuite("putNote", setup);\n*/'],
+  ])("does not count a suite in %s", (_name, source) => {
+    expect(uncoveredRoutes([{ operationId: "putNote", access: "profile" }], [source])).toEqual(["putNote"]);
+  });
+
+  it("still counts a suite next to an address with two slashes in a string", () => {
+    const source = 'const url = "http://localhost/x"; idorSuite("putNote", setup);';
+
+    expect(uncoveredRoutes([{ operationId: "putNote", access: "profile" }], [source])).toEqual([]);
+  });
+
   it("finds a suite for every route of the app that works on a profile's data", () => {
     const app = buildApp({ logger: createLogger({ write: () => undefined }) });
     const sources = execFileSync("git", ["ls-files", "--cached", "--others", "--exclude-standard", "tests"], {

@@ -73,6 +73,28 @@ describe("lint: HTML injection sinks", () => {
   });
 });
 
+// A test that is skipped passes without proving anything, and the IDOR
+// coverage would count its suite.
+describe("lint: tests that do not run", () => {
+  it.each([
+    ["describe.skip", 'describe.skip("x", () => {});'],
+    ["it.skip", 'it.skip("x", () => {});'],
+    ["it.todo", 'it.todo("x");'],
+    ["it.only", 'it.only("x", () => {});'],
+    ["it.skipIf", 'it.skipIf(true)("x", () => {});'],
+    ["it.runIf", 'it.runIf(false)("x", () => {});'],
+    ["bracket access", 'describe["skip"]("x", () => {});'],
+    ["test.fixme in Playwright", 'test.fixme("x", () => {});'],
+  ])("rejects %s", async (_name, code) => {
+    expect(await brokenRules(code, "tests/probe.test.ts")).toContain("no-restricted-properties");
+    expect(await brokenRules(code, "e2e/probe.spec.ts")).toContain("no-restricted-properties");
+  });
+
+  it("accepts a test that runs", async () => {
+    expect(await brokenRules('it("x", () => {});', "tests/probe.test.ts")).toEqual([]);
+  });
+});
+
 describe("lint: the environment", () => {
   const read = "export const port = process.env.PORT;";
 
