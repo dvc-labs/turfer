@@ -37,9 +37,28 @@ describe("database roles", () => {
     ["switch off row security", "alter table app.ride disable row level security"],
     ["add an index", "create index x on app.ride (note)"],
     ["become the owner", "set role turfer_migrate"],
-    ["read the migration bookkeeping", "select * from migration.kysely_migration"],
+    ["read when the migrations ran", 'select "timestamp" from migration.kysely_migration'],
+    ["read the migration lock", "select * from migration.kysely_migration_lock"],
+    ["add a migration to the bookkeeping", "insert into migration.kysely_migration (name, \"timestamp\") values ('9999_x', 'now')"],
+    ["rename a migration in the bookkeeping", "update migration.kysely_migration set name = '9999_x'"],
+    ["remove a migration from the bookkeeping", "delete from migration.kysely_migration"],
+    ["take the migration lock", "update migration.kysely_migration_lock set is_locked = 1"],
   ])("the app cannot %s", async (_what, statement) => {
     expect(await outcome(as("turfer_app", statement))).toMatch(/^42501 /);
+  });
+
+  // The app checks at its start that the database has exactly the
+  // migrations of its own version (step 2.7b). The names are all it needs.
+  it("the app reads the names of the migrations that ran, and nothing more", async () => {
+    const { rows } = await env.pool("turfer_app").query<{ name: string }>(
+      "select name from migration.kysely_migration order by name",
+    );
+    const all = await env.owner.query<{ name: string }>(
+      "select name from migration.kysely_migration order by name",
+    );
+
+    expect(rows.map((row) => row.name)).toEqual(all.rows.map((row) => row.name));
+    expect(rows.map((row) => row.name)).toContain("0010_app_reads_migrations");
   });
 
   it("the app cannot hard-delete a ride or change a Turf booking", async () => {

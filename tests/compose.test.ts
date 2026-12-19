@@ -26,12 +26,40 @@ const read = (file: string) => readFileSync(new URL(`../${file}`, import.meta.ur
 const services = (file: string) =>
   (parse(read(file)) as { services: Record<string, Service> }).services;
 
+// Coolify hands every variable of a resource to every container of that
+// resource, whatever a Compose file says. So each service that holds a
+// secret the others must not see is a resource of its own, with a Compose
+// file of its own: the app, the migration job and the backup.
+const resources = {
+  "compose.yaml": "app",
+  "compose.migrate.yaml": "migrate",
+  "compose.backup.yaml": "backup",
+} as const;
+const variablesIn = (file: string) =>
+  [...read(file).matchAll(/\$\{([A-Z0-9_]+)/g)].map((match) => match[1] ?? "");
+
+describe("one Coolify resource per service", () => {
+  it.each(Object.entries(resources))("%s holds the service %s and nothing else", (file, service) => {
+    expect(Object.keys(services(file))).toEqual([service]);
+  });
+
+  it("gives no variable to two resources", () => {
+    const seen = new Map<string, string>();
+    for (const file of Object.keys(resources)) {
+      for (const name of new Set(variablesIn(file))) {
+        expect(seen.get(name), `${name} in ${file}`).toBeUndefined();
+        seen.set(name, file);
+      }
+    }
+  });
+
+  it.each(Object.keys(resources))("%s names no address", (file) => {
+    expect(read(file)).not.toContain("://");
+  });
+});
+
 describe("compose.yaml for Coolify", () => {
   const app = () => services("compose.yaml")["app"];
-
-  it("runs the migrations, the app and the backup service", () => {
-    expect(Object.keys(services("compose.yaml"))).toEqual(["migrate", "app", "backup"]);
-  });
 
   // Without the port Compose would pick a random one, and the web server on
   // the host would not find the app.
@@ -67,29 +95,32 @@ describe("compose.yaml for Coolify", () => {
     for (const [name, value] of Object.entries(settings)) {
       expect(value, name).toBe(`\${${name}}`);
     }
-    expect(read("compose.yaml")).not.toContain("://");
   });
 
-  // A leak from the app cannot take the keys of the backup along.
-  it("gives the app none of the backup settings", () => {
+  // A leak from the app cannot take the keys of the backup or the owner of
+  // the tables along.
+  it("gives the app none of the backup or migration settings", () => {
     const names = Object.keys(app()?.environment ?? {});
 
-    expect(names.filter((name) => name.startsWith("BACKUP_"))).toEqual([]);
+    expect(names.filter((name) => name.startsWith("BACKUP_") || name.startsWith("MIGRATE_"))).toEqual([]);
   });
 
   it("hands nothing to the image build", () => {
     expect(app()?.build).toBe(".");
   });
 
-  // A failed migration stops the rollout: the new app does not start.
-  it("starts only after the migrations succeeded", () => {
-    expect(app()?.depends_on).toEqual({ migrate: { condition: "service_completed_successfully" } });
+  // The migration job is another resource now, so Compose cannot keep the
+  // order. The app keeps it itself: it waits at its start until the
+  // database has its migrations, and Docker starts it again after it gives up.
+  it("keeps the order with the migrations itself, and starts again after giving up", () => {
+    expect(app()).not.toHaveProperty("depends_on");
+    expect(app()?.restart).toBe("unless-stopped");
   });
 });
 
-describe("the migration job in compose.yaml", () => {
-  const migrate = () => services("compose.yaml")["migrate"];
-  const all = () => services("compose.yaml");
+describe("the migration job in compose.migrate.yaml", () => {
+  const migrate = () => services("compose.migrate.yaml")["migrate"];
+  const app = () => services("compose.yaml")["app"];
 
   // The same image as the app, so the migrations always match its code.
   it("runs the migrations from the app's image, once per rollout", () => {
@@ -101,17 +132,12 @@ describe("the migration job in compose.yaml", () => {
   });
 
   // turfer_migrate may change every table: only this short-lived container
-  // knows its password.
-  it("is the only service with the migration password", () => {
+  // knows its password, and it knows nothing else.
+  it("gets the migration password and nothing else", () => {
     expect(migrate()?.environment).toEqual({
       NODE_ENV: "production",
       MIGRATE_DATABASE_URL: "${MIGRATE_DATABASE_URL}",
     });
-    for (const [name, service] of Object.entries(all())) {
-      if (name !== "migrate") {
-        expect(Object.keys(service.environment ?? {}), name).not.toContain("MIGRATE_DATABASE_URL");
-      }
-    }
   });
 
   it("publishes no port", () => {
@@ -121,7 +147,6 @@ describe("the migration job in compose.yaml", () => {
   });
 
   it("is hardened like the app, with lower limits", () => {
-    const app = all()["app"];
     const mib = (value = "") => Number(/^(\d+)m$/.exec(value)?.[1]);
 
     expect(migrate()).toMatchObject({
@@ -129,14 +154,14 @@ describe("the migration job in compose.yaml", () => {
       cap_drop: ["ALL"],
       security_opt: ["no-new-privileges:true"],
     });
-    expect(mib(migrate()?.mem_limit)).toBeLessThanOrEqual(mib(app?.mem_limit));
-    expect(migrate()?.cpus).toBeLessThanOrEqual(app?.cpus ?? 0);
-    expect(migrate()?.pids_limit).toBeLessThanOrEqual(app?.pids_limit ?? 0);
+    expect(mib(migrate()?.mem_limit)).toBeLessThanOrEqual(mib(app()?.mem_limit));
+    expect(migrate()?.cpus).toBeLessThanOrEqual(app()?.cpus ?? 0);
+    expect(migrate()?.pids_limit).toBeLessThanOrEqual(app()?.pids_limit ?? 0);
   });
 });
 
-describe("the backup service in compose.yaml", () => {
-  const backup = () => services("compose.yaml")["backup"];
+describe("the backup service in compose.backup.yaml", () => {
+  const backup = () => services("compose.backup.yaml")["backup"];
   const app = () => services("compose.yaml")["app"];
 
   it("builds its own image from the backup folder", () => {
@@ -255,11 +280,11 @@ describe(".env.example", () => {
     );
 
   // The backup settings are the exception: no one runs the backup locally,
-  // and only the backup service in compose.yaml gets them (see keys.md in
-  // turfer-ops).
+  // and only the backup service in compose.backup.yaml gets them (see
+  // keys.md in turfer-ops).
   it("lists every variable the Compose files use, apart from the backup settings", () => {
-    const used = [read("compose.yaml"), read("compose.dev.yml")]
-      .flatMap((text) => [...text.matchAll(/\$\{([A-Z0-9_]+)/g)].map((match) => match[1] ?? ""))
+    const used = ["compose.yaml", "compose.migrate.yaml", "compose.dev.yml"]
+      .flatMap(variablesIn)
       .filter((name) => !name.startsWith("BACKUP_"));
 
     expect(used).not.toHaveLength(0);

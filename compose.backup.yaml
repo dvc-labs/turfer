@@ -1,0 +1,41 @@
+# The nightly backup, for Coolify's Docker Compose build pack: a resource of
+# its own, so that only it has the BACKUP_ settings. Nothing has a default.
+services:
+  # Coolify's scheduled task runs turfer-backup in this service (see
+  # backup/turfer-backup). Coolify only starts a task in a running container,
+  # so in between it waits. It has no port.
+  backup:
+    build: backup
+    restart: unless-stopped
+    init: true
+    environment:
+      BACKUP_DATABASE_URL: ${BACKUP_DATABASE_URL}
+      BACKUP_AGE_RECIPIENT: ${BACKUP_AGE_RECIPIENT}
+      BACKUP_S3_ENDPOINT: ${BACKUP_S3_ENDPOINT}
+      BACKUP_S3_BUCKET: ${BACKUP_S3_BUCKET}
+      BACKUP_S3_ACCESS_KEY_ID: ${BACKUP_S3_ACCESS_KEY_ID}
+      BACKUP_S3_SECRET_ACCESS_KEY: ${BACKUP_S3_SECRET_ACCESS_KEY}
+      BACKUP_PREFIX: ${BACKUP_PREFIX}
+    # Coolify reports a service without a health check. This one checks that
+    # the three tools of turfer-backup are there and start.
+    healthcheck:
+      test: ["CMD-SHELL", "pg_dump --version && age --version && rclone version"]
+      interval: 60s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+    read_only: true
+    tmpfs:
+      # The encrypted dump waits here until it is complete. A backup that
+      # outgrows it fails and Coolify reports it: then raise both limits.
+      - /tmp:size=128m
+      # The Postgres image asks for a volume here. A tiny tmpfs keeps the
+      # container from getting writable disk space.
+      - /var/lib/postgresql:size=1m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 256m
+    cpus: 0.5
+    pids_limit: 32

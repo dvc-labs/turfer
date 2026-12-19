@@ -1,6 +1,6 @@
-// The migration job that compose.yaml runs before the app: it migrates as
-// turfer_migrate, and a failure leaves the database as it was and ends with
-// an exit code, so that the app does not start.
+// The migration job of compose.migrate.yaml: it migrates as turfer_migrate,
+// and a failure leaves the database as it was and ends with an exit code.
+// The new app then keeps waiting for its migrations.
 import { spawn } from "node:child_process";
 import { readdir } from "node:fs/promises";
 import { fileURLToPath } from "node:url";

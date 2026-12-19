@@ -117,10 +117,19 @@ jobs:
     if: github.event_name != 'schedule'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    env:
+      # The server starts only on a database with its migrations:
+      # e2e/server.ts makes one, as the database tests do.
+      TEST_DATABASE_URL: postgres://turfer@127.0.0.1:5433/turfer
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # As in the job check.
+      - name: Start the test Postgres
+        env:
+          POSTGRES_PASSWORD: unused-in-ci
+        run: docker compose -f compose.dev.yml up --detach --wait postgres-test
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26
@@ -146,11 +155,28 @@ jobs:
     concurrency:
       group: deploy-staging
       cancel-in-progress: false
+    # Two resources in Coolify: first the migration job, then the app.
+    # Coolify takes both at once and says nothing about when they finish; the
+    # new app waits at its start until the database has its migrations. Each
+    # step gets only the webhook it calls. Coolify's deploy endpoint takes
+    # POST only. The token goes to curl on standard input, not on its command
+    # line. curl's own messages stay unseen: on a failure they name the host,
+    # and these logs are public.
     steps:
-      # Coolify's deploy endpoint takes POST only. The token goes to curl on
-      # standard input, not on its command line. curl's own messages stay
-      # unseen: on a failure they name the host, and these logs are public.
-      - name: Ask Coolify to deploy main to staging
+      - name: Ask Coolify to run the migrations on staging
+        env:
+          COOLIFY_STAGING_MIGRATE_WEBHOOK: ${{ secrets.COOLIFY_STAGING_MIGRATE_WEBHOOK }}
+          COOLIFY_TOKEN: ${{ secrets.COOLIFY_TOKEN }}
+        run: |
+          : "${COOLIFY_STAGING_MIGRATE_WEBHOOK:?The staging environment has no COOLIFY_STAGING_MIGRATE_WEBHOOK}"
+          : "${COOLIFY_TOKEN:?The staging environment has no COOLIFY_TOKEN}"
+          printf 'Authorization: Bearer %s\n' "$COOLIFY_TOKEN" |
+            curl --request POST --fail --silent --max-time 60 --user-agent turferdvc \
+              --header @- --output /dev/null "$COOLIFY_STAGING_MIGRATE_WEBHOOK" 2>/dev/null || {
+            echo "Coolify did not take the migrations (curl exit code $?)."
+            exit 1
+          }
+      - name: Ask Coolify to deploy the app to staging
         env:
           COOLIFY_STAGING_WEBHOOK: ${{ secrets.COOLIFY_STAGING_WEBHOOK }}
           COOLIFY_TOKEN: ${{ secrets.COOLIFY_TOKEN }}

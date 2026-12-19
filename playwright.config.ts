@@ -1,6 +1,7 @@
 // End-to-end tests in a real browser, against the real server and the built
-// web app. The settings are made up: the coming-soon page needs no database,
-// no mail and no sign-in.
+// web app. The server gets a fresh database with its migrations on the test
+// Postgres (TEST_DATABASE_URL, see e2e/server.ts). The other settings are made
+// up: the coming-soon page needs no mail and no sign-in.
 import { defineConfig, devices } from "@playwright/test";
 
 const address = "http://127.0.0.1:8080";
@@ -25,14 +26,14 @@ export default defineConfig({
     { name: "android-landscape", use: { ...devices["Pixel 7 landscape"] } },
   ],
   webServer: {
-    command: "npm run build && node apps/server/src/index.ts",
+    command: "npm run build && node e2e/server.ts",
     url: `${address}/healthz`,
     reuseExistingServer: false,
     timeout: 120_000,
+    // e2e/server.ts drops its database when it stops.
+    gracefulShutdown: { signal: "SIGTERM", timeout: 10_000 },
     env: {
       NODE_ENV: "development",
-      DATABASE_URL: "postgres://turfer:invented@127.0.0.1:5432/turfer",
-      AUTH_DATABASE_URL: "postgres://turfer:invented@127.0.0.1:5432/turfer",
       APP_URL: address,
       ADMIN_URL: "http://127.0.0.1:8081",
       SMTP_HOST: "127.0.0.1",

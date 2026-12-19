@@ -1,0 +1,26 @@
+# The migration job, for Coolify's Docker Compose build pack: a resource of
+# its own, deployed before the app at every rollout. Only this resource has
+# MIGRATE_DATABASE_URL. Nothing has a default.
+services:
+  # A short-lived container from the app's image that runs the migrations as
+  # turfer_migrate and stops. Only it gets that password, which may change
+  # every table. If it fails, nothing in the database changes, and the new
+  # app keeps waiting for its migrations.
+  migrate:
+    build: .
+    command: ["node", "apps/server/src/db/run-migrations.ts"]
+    restart: "no"
+    init: true
+    environment:
+      NODE_ENV: production
+      MIGRATE_DATABASE_URL: ${MIGRATE_DATABASE_URL}
+    read_only: true
+    tmpfs:
+      - /tmp:size=8m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 256m
+    cpus: 0.5
+    pids_limit: 32

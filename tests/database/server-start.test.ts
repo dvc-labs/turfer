@@ -1,0 +1,115 @@
+// The real server, started as in the container, against a database of its
+// own: it listens only once the database has exactly its migrations.
+import { type ChildProcess, spawn } from "node:child_process";
+import { fileURLToPath } from "node:url";
+import { afterEach, describe, expect, it } from "vitest";
+import { migrateUp } from "../../apps/server/src/db/migrate.ts";
+import { type Env, freshDatabase } from "./harness.ts";
+
+const root = fileURLToPath(new URL("../..", import.meta.url));
+
+// Made-up settings, apart from the database. Nothing here reaches a real service.
+const settings = {
+  APP_URL: "http://127.0.0.1:8080",
+  ADMIN_URL: "http://127.0.0.1:8081",
+  SMTP_HOST: "127.0.0.1",
+  SMTP_PORT: "1025",
+  MAIL_FROM: "noreply@example.com",
+  GOOGLE_CLIENT_ID: "invented-client-id",
+  GOOGLE_CLIENT_SECRET: "invented-client-secret",
+};
+
+let env: Env | undefined;
+let server: ChildProcess | undefined;
+afterEach(async () => {
+  if (server && server.exitCode === null) {
+    const exited = new Promise((resolve) => server?.once("exit", resolve));
+    server.kill("SIGKILL");
+    await exited;
+  }
+  server = undefined;
+  await env?.drop();
+  env = undefined;
+});
+
+function start(database: Env) {
+  const child = spawn(process.execPath, ["apps/server/src/index.ts"], {
+    cwd: root,
+    env: {
+      ...settings,
+      DATABASE_URL: database.url("turfer_app"),
+      AUTH_DATABASE_URL: database.url("turfer_auth"),
+    },
+  });
+  server = child;
+  let output = "";
+  const exited = new Promise<number | null>((resolve) => child.on("exit", resolve));
+  child.stdout.on("data", (chunk: Buffer) => (output += chunk.toString()));
+  child.stderr.on("data", (chunk: Buffer) => (output += chunk.toString()));
+  // Resolves once the output holds the text, or with false once the server stopped.
+  const seen = (text: string) =>
+    new Promise<boolean>((resolve) => {
+      const look = () => {
+        if (output.includes(text)) resolve(true);
+      };
+      child.stdout.on("data", look);
+      child.stderr.on("data", look);
+      look();
+      void exited.then(() => resolve(output.includes(text)));
+    });
+  return { child, exited, seen, output: () => output };
+}
+
+// The server names its own address when it listens; never the database's.
+const expectNoAddress = (database: Env, output: string) => {
+  const url = new URL(database.url("turfer_app"));
+  expect(output).not.toContain(url.password);
+  expect(output).not.toContain("postgres://");
+  expect(output).not.toContain(url.pathname.slice(1));
+};
+
+describe("starting the server", () => {
+  // Listens on port 8080, as in the container, and stops cleanly on the
+  // signal Coolify sends.
+  it("listens on a database that fits, and stops on SIGTERM", async () => {
+    env = await freshDatabase();
+    const s = start(env);
+
+    expect(await s.seen("Server listening at"), s.output()).toBe(true);
+    expect(s.output()).toContain("The database has the migrations of this version.");
+    s.child.kill("SIGTERM");
+    expect(await s.exited).toBe(0);
+  });
+
+  // As when Coolify starts the app before the migration job is done.
+  it("waits on a database without its migrations, and listens once they ran", async () => {
+    env = await freshDatabase({ migrate: false });
+    const s = start(env);
+
+    expect(await s.seen("Waiting for the migration job"), s.output()).toBe(true);
+    expect(s.output()).not.toContain("Server listening at");
+    await migrateUp(env.db("turfer_migrate"));
+
+    expect(await s.seen("Server listening at"), s.output()).toBe(true);
+    expectNoAddress(env, s.output());
+    s.child.kill("SIGTERM");
+    expect(await s.exited).toBe(0);
+  });
+
+  // An older version on a newer database: no way back after a migration.
+  it("stops at once on a database that is ahead of it, with an exit code", async () => {
+    env = await freshDatabase();
+    await env.owner.query(
+      `insert into migration.kysely_migration (name, "timestamp") values ('9999_newer', now()::text)`,
+    );
+    const started = Date.now();
+    const s = start(env);
+
+    expect(await s.exited).toBe(1);
+    expect(Date.now() - started).toBeLessThan(15_000);
+    expect(s.output()).toContain("database_ahead");
+    expect(s.output()).toContain("9999_newer");
+    expect(s.output()).not.toContain("Server listening at");
+    expectNoAddress(env, s.output());
+  });
+});
