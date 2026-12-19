@@ -91,6 +91,15 @@ describe("IDOR coverage", () => {
     expect(uncoveredRoutes([{ operationId: "putNote", access: "profile" }], [source])).toEqual(["putNote"]);
   });
 
+  // Such as the made-up sources in this very file.
+  it.each([
+    ["double quotes", 'const source = "idorSuite(\\"putNote\\", setup)";'],
+    ["single quotes", "const source = 'idorSuite(\"putNote\", setup)';"],
+    ["a template", 'const source = `idorSuite("putNote", setup)`;'],
+  ])("does not count a suite that is only text in %s", (_name, source) => {
+    expect(uncoveredRoutes([{ operationId: "putNote", access: "profile" }], [source])).toEqual(["putNote"]);
+  });
+
   it("still counts a suite next to an address with two slashes in a string", () => {
     const source = 'const url = "http://localhost/x"; idorSuite("putNote", setup);';
 
