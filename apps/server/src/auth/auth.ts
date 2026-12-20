@@ -19,6 +19,10 @@ export const authBasePath = "/v1/auth";
 // Where sign-in sends the browser back, also after a refusal.
 export const appPath = "/app";
 
+// Every cookie of sign-in starts with this; the session is in the first.
+export const cookiePrefix = "__Host-turfer";
+export const sessionCookie = `${cookiePrefix}.session_token`;
+
 type AuthConfig = Pick<
   Config,
   "APP_URL" | "GOOGLE_CLIENT_ID" | "GOOGLE_CLIENT_SECRET" | "GOOGLE_ALLOWED_SUB" | "AUTH_SERVER_SECRET" | "AUTH_HMAC_KEY"
@@ -126,7 +130,7 @@ export function authOptions({ config, pool, logger }: AuthSetup) {
       // and no Domain, so it belongs to this one host. Secure is set by hand,
       // so that the library does not put __Secure- in front of the name.
       useSecureCookies: false,
-      cookiePrefix: "__Host-turfer",
+      cookiePrefix,
       defaultCookieAttributes: { secure: true, httpOnly: true, sameSite: "lax", path: "/" },
       // No address of the visitor with a session.
       ipAddress: { disableIpTracking: true },

@@ -18,6 +18,7 @@ import {
   WalletItemWrite,
 } from "@turfer/core";
 import { z } from "zod";
+import { sessionCookie } from "../auth/auth.ts";
 import type { RouteSpec } from "../http/routes.ts";
 
 export const sessionRoute = {
@@ -196,6 +197,8 @@ export function buildOpenApi() {
     paths[r.path] ??= {};
     paths[r.path]![r.method] = {
       operationId: r.operationId,
+      // A route on a profile's data needs the session cookie; any other none.
+      security: r.access === "profile" ? [{ session: [] }] : [],
       parameters: [...parameters("path", r.params), ...parameters("query", r.query)],
       ...(r.body ? { requestBody: { required: true, content: { "application/json": { schema: schemaOf(r.body, "input") } } } } : {}),
       responses: {
@@ -212,5 +215,10 @@ export function buildOpenApi() {
     };
   }
   // No servers: addresses come from the environment and stay out of the description.
-  return { openapi: "3.1.0", info: { title: "Turfer API", version: "0.1.0" }, paths };
+  return {
+    openapi: "3.1.0",
+    info: { title: "Turfer API", version: "0.1.0" },
+    components: { securitySchemes: { session: { type: "apiKey", in: "cookie", name: sessionCookie } } },
+    paths,
+  };
 }
