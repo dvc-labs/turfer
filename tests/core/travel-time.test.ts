@@ -49,6 +49,15 @@ describe("travel time", () => {
     expect(travelMinutes(ride("23:40", "23:58", 25, 15))).toBe(8);
   });
 
+  // Turfer allows a delay of a whole day, the artefact at most four hours.
+  it("keeps the day a delay of a whole day adds", () => {
+    expect(travelMinutes(ride("08:00", "09:00", 0, 1440))).toBe(1500);
+    expect(travelMinutes(ride("23:50", "00:20", 0, 1440))).toBe(1470);
+    expect(travelMinutes(ride("08:00", "09:00", 1440, 1440))).toBe(60);
+    // Never a negative time, however far the delays pull apart.
+    expect(travelMinutes(ride("08:00", "09:00", 1440, -1440))).toBe(60);
+  });
+
   it("takes a real arrival before the real departure as the next day, as the artefact does", () => {
     expect(travelMinutes(ride("10:00", "10:10", 30, 0))).toBe(1420);
   });

@@ -11,21 +11,25 @@ export type TimedRide = Pick<
 >;
 
 // Minutes from departure to arrival. With both delays known, from the real
-// departure to the real arrival; otherwise from the planned times. An arrival
-// earlier on the clock than the departure is on the next day, as in the
+// departure to the real arrival; otherwise from the planned times. A planned
+// arrival earlier on the clock than the planned departure is on the next day.
+// A delay keeps the day it adds: Turfer takes delays up to a whole day. A real
+// arrival still before the real departure is on the next day, as in the
 // artefact. The two nights a year the clocks change count real minutes, where
 // the artefact counted the minutes on the wall.
 export function travelMinutes(ride: TimedRide): number | null {
   if (ride.planned_departure === null || ride.planned_arrival === null) return null;
   const real = ride.departure_delay_min !== null && ride.arrival_delay_min !== null;
-  const departure = Temporal.PlainDate.from(ride.service_date)
-    .toPlainDateTime(Temporal.PlainTime.from(ride.planned_departure))
-    .add({ minutes: real ? (ride.departure_delay_min ?? 0) : 0 });
-  const arrivalTime = Temporal.PlainTime.from(ride.planned_arrival).add({
-    minutes: real ? (ride.arrival_delay_min ?? 0) : 0,
-  });
-  let arrival = departure.toPlainDate().toPlainDateTime(arrivalTime);
-  if (Temporal.PlainDateTime.compare(arrival, departure) < 0) arrival = arrival.add({ days: 1 });
+  const plannedDeparture = Temporal.PlainDate.from(ride.service_date).toPlainDateTime(
+    Temporal.PlainTime.from(ride.planned_departure),
+  );
+  let plannedArrival = plannedDeparture.toPlainDate().toPlainDateTime(Temporal.PlainTime.from(ride.planned_arrival));
+  if (Temporal.PlainDateTime.compare(plannedArrival, plannedDeparture) < 0) {
+    plannedArrival = plannedArrival.add({ days: 1 });
+  }
+  const departure = plannedDeparture.add({ minutes: real ? (ride.departure_delay_min ?? 0) : 0 });
+  let arrival = plannedArrival.add({ minutes: real ? (ride.arrival_delay_min ?? 0) : 0 });
+  while (Temporal.PlainDateTime.compare(arrival, departure) < 0) arrival = arrival.add({ days: 1 });
   return departure.toZonedDateTime(timeZone).until(arrival.toZonedDateTime(timeZone)).total("minutes");
 }
 

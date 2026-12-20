@@ -170,6 +170,53 @@ describe("days of the pass", () => {
   });
 });
 
+// A tariff may be zero cents, such as free travel for small children. Every
+// figure stays a number or null, never Infinity or NaN.
+describe("free tariffs", () => {
+  const finite = (value: unknown): boolean =>
+    typeof value === "number"
+      ? Number.isFinite(value)
+      : value === null || typeof value !== "object" || Object.values(value).every(finite);
+
+  it("never pay back against a free ride card", () => {
+    const freeCard = { ...pass, ride_card_cents: 0 };
+    for (const count of [0, 8, 10, 30]) expect(finite(at(freeCard, count)), String(count)).toBe(true);
+
+    expect(at(freeCard, 0).breakEven).toBeNull();
+    expect(at(freeCard, 0).atBreakEven).toBeNull();
+    expect(at(freeCard, 0).routeStops).toBe(10);
+    expect(at(freeCard, 9).stage).toEqual({ kind: "minimum_reached", ridesToSingle: 1, ridesToBreakEven: null });
+    expect(at(freeCard, 30).stage).toEqual({ kind: "cheaper_than_single", ridesToBreakEven: null });
+    expect(at(freeCard, 30, "2026-12-20").period).toEqual({
+      state: "running",
+      daysLeft: 15,
+      ridesToBreakEven: null,
+      ridesPerWeek: null,
+    });
+    expect(paybackMilestone(freeCard, 9, 10)).toBe("cheaper_than_single");
+  });
+
+  it("never beat free single tickets", () => {
+    const freeSingle = { ...pass, single_cents: 0 };
+    for (const count of [0, 12, 30]) expect(finite(at(freeSingle, count)), String(count)).toBe(true);
+
+    expect(at(freeSingle, 0).breakEvenSingle).toBeNull();
+    expect(at(freeSingle, 0).singleShown).toBe(false);
+    expect(at(freeSingle, 8).stage).toEqual({ kind: "minimum_reached", ridesToSingle: null, ridesToBreakEven: 4 });
+    expect(at(freeSingle, 12).stage).toEqual({ kind: "paid_back" });
+  });
+
+  it("count a free pass as paid back from the first ride", () => {
+    const freePass = { ...pass, price_cents: 0 };
+    for (const count of [0, 1, 5]) expect(finite(at(freePass, count)), String(count)).toBe(true);
+
+    expect(at(freePass, 0).shareOfPrice).toBeNull();
+    expect(at(freePass, 1).stage).toEqual({ kind: "paid_back" });
+    expect(at(freePass, 2).stage).toEqual({ kind: "bonus", bonusRides: 1, profitCents: 475 });
+    expect(at(freePass, 2).costPerRideCents).toBe(0);
+  });
+});
+
 describe("milestones", () => {
   it("cheer when a ride passes a goal, break-even before the minimum", () => {
     expect(paybackMilestone(pass, 7, 8)).toBe("minimum");
