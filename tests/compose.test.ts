@@ -161,6 +161,15 @@ describe("the migration job in compose.migrate.yaml", () => {
 });
 
 describe("the backup service in compose.backup.yaml", () => {
+  // Someone who reads the script while a backup fails must be sent to the
+  // file the service is really in.
+  it("is named by its own script, and no other compose file is", () => {
+    const script = read("backup/turfer-backup");
+
+    expect(script).toContain("compose.backup.yaml");
+    expect(script.match(/compose[\w.-]*\.ya?ml/g)).toEqual(["compose.backup.yaml", "compose.backup.yaml"]);
+  });
+
   const backup = () => services("compose.backup.yaml")["backup"];
   const app = () => services("compose.yaml")["app"];
 
