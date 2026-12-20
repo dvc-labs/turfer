@@ -1,6 +1,24 @@
 // A ride, as the API returns it and as a device writes it.
 import { z } from "zod";
 import { ClockTime, Day, Uuid } from "./common.ts";
+import { rule } from "./errors.ts";
+
+// Turfer counts rides from 1 December 2026 (Brussels). A fixed line, not a
+// setting: the database holds the same one as a CHECK constraint.
+export const firstRideDay = "2026-12-01";
+
+// Where a ride's distance comes from: the catalogue of De Lijn when it knows
+// the distance between the two stops (step 5.1), which then wins, or what the
+// Turfer typed. Never an estimate.
+export const distanceSources = ["catalogue", "manual"] as const;
+
+const delay = z.int().min(-1440).max(1440);
+
+// A remark, not a diary: short on purpose. It is stored encrypted.
+export const RideNote = z.string().min(1).max(30);
+
+// The number on the bus or tram, for those who note it.
+export const VehicleNumber = z.string().min(1).max(20);
 
 export const Ride = z.object({
   id: Uuid,
@@ -11,21 +29,28 @@ export const Ride = z.object({
   to_stop_id: Uuid,
   planned_departure: ClockTime.nullable(),
   planned_arrival: ClockTime.nullable(),
-  departure_delay_min: z.int().min(-1440).max(1440).nullable(),
-  arrival_delay_min: z.int().min(-1440).max(1440).nullable(),
-  distance_m: z.int().positive().nullable(),
+  departure_delay_min: delay.nullable(),
+  arrival_delay_min: delay.nullable(),
+  // Metres, at most 1000 km.
+  distance_m: z.int().positive().max(1_000_000).nullable(),
+  distance_source: z.enum(distanceSources).nullable(),
   detour: z.boolean(),
+  vehicle_number: VehicleNumber.nullable(),
+  // Empty: a single ticket.
   wallet_item_id: Uuid.nullable(),
-  note: z.string().max(2000).nullable(),
+  note: RideNote.nullable(),
   version: z.int(),
   deleted: z.boolean(),
 });
 export type Ride = z.infer<typeof Ride>;
 
 // A write names the version it builds on: 0 for a new ride. A device with an
-// older version gets version_conflict and never overwrites a newer ride.
-export const RideWrite = Ride.omit({ id: true, version: true, deleted: true }).extend({
-  base_version: z.int().min(0),
-});
-
-export const Changes = z.object({ cursor: z.int(), rides: z.array(Ride) });
+// older version gets version_conflict and never overwrites a newer ride. Where
+// the distance comes from is for the server to say.
+export const RideWrite = Ride.omit({ id: true, version: true, deleted: true, distance_source: true })
+  .extend({
+    service_date: Day.refine((day) => day >= firstRideDay, rule("ride_before_first_day")),
+    base_version: z.int().min(0),
+  })
+  .refine((ride) => ride.from_stop_id !== ride.to_stop_id, { path: ["to_stop_id"] });
+export type RideWrite = z.infer<typeof RideWrite>;

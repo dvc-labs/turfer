@@ -4,6 +4,12 @@
 // data unchanged. A's own request must still work, so a route that refuses
 // everyone does not pass.
 //
+// A route that answers everyone with their own data, such as a list of rides
+// or the settings, takes the list form: give ownerMarks, texts that only A's
+// data holds, such as the ids of A's rides. B's answer is then a 200 that
+// holds none of them, and A's data holds all of them. Such a route is never
+// marked public, and never answers 404 where 200 belongs.
+//
 // Use it in a test file as
 //   idorSuite("putRide", async () => ({ app, owner, other, request, read, close }));
 // The first argument is the operationId of the route: the coverage test looks
@@ -26,6 +32,10 @@ export interface IdorSetup {
   // A request with which the owner reads the data back, to see that it did not
   // change. Leave it out for a request that only reads.
   read?: InjectOptions;
+  // The list form: texts only the owner's data holds. They must be in the
+  // owner's read, or without one in the owner's own answer, and never in the
+  // other user's answer.
+  ownerMarks?: string[];
   close?: () => Promise<void>;
 }
 
@@ -34,12 +44,20 @@ const as = (actor: Actor, options: InjectOptions): InjectOptions => ({
   headers: { ...options.headers, ...actor.headers },
 });
 
-export async function checkIdor({ app, owner, other, request, read }: IdorSetup): Promise<void> {
+export async function checkIdor({ app, owner, other, request, read, ownerMarks }: IdorSetup): Promise<void> {
+  if (ownerMarks) {
+    expect(ownerMarks.length, "a mark of the owner's data to look for").toBeGreaterThan(0);
+  }
   const before = read ? (await app.inject(as(owner, read))).body : undefined;
 
   const theirs = await app.inject(as(other, request));
-  expect(theirs.statusCode, "another user's request").toBe(404);
-  expect(JSON.parse(theirs.body), "another user's request").toEqual({ code: "not_found" });
+  if (ownerMarks) {
+    expect(theirs.statusCode, "another user's list").toBe(200);
+    for (const mark of ownerMarks) expect(theirs.body, "another user's list").not.toContain(mark);
+  } else {
+    expect(theirs.statusCode, "another user's request").toBe(404);
+    expect(JSON.parse(theirs.body), "another user's request").toEqual({ code: "not_found" });
+  }
 
   if (read) {
     expect((await app.inject(as(owner, read))).body, "the owner's data after the other user's request").toBe(before);
@@ -47,6 +65,10 @@ export async function checkIdor({ app, owner, other, request, read }: IdorSetup)
 
   const own = await app.inject(as(owner, request));
   expect(own.statusCode, "the owner's own request").toBeLessThan(400);
+  if (ownerMarks) {
+    const owners = before ?? own.body;
+    for (const mark of ownerMarks) expect(owners, "the owner's own list").toContain(mark);
+  }
 }
 
 export function idorSuite(operationId: string, setup: () => Promise<IdorSetup>): void {
