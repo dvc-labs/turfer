@@ -1,7 +1,31 @@
 // What the artefact computed (golden.json), in the shape of goldenFigures()
-// in golden.ts. The figures it shows as text (shown) are for the screens of
-// step 3.6; they are no figures of packages/core.
+// in golden.ts, with the one place Turfer differs on purpose. The figures it
+// shows as text (shown) are for the screens of step 3.6; they are no figures
+// of packages/core.
 import golden from "./golden.json" with { type: "json" };
+
+// Money first. The "cheap" pass costs less than single tickets at 5 rides and
+// pays for itself at 6, before its minimum of 10. The artefact cheered at 5
+// and 6 but its title still asked for the minimum; Turfer's title says what
+// the cheer says. golden.json keeps what the artefact did.
+const moneyFirst: Record<number, object> = {
+  5: { kind: "cheaper_than_single", ridesToBreakEven: 1 },
+  6: { kind: "paid_back" },
+  7: { kind: "bonus", bonusRides: 1, profitEuros: 4 },
+  8: { kind: "bonus", bonusRides: 2, profitEuros: 6 },
+  9: { kind: "bonus", bonusRides: 3, profitEuros: 8 },
+};
+
+function turferPayback() {
+  const cheap = golden.payback.cheap;
+  return {
+    ...golden.payback,
+    cheap: {
+      ...cheap,
+      views: cheap.views.map((view) => ({ ...view, stage: moneyFirst[view.rides] ?? view.stage })),
+    },
+  };
+}
 
 export function recordedFigures() {
   const s = golden.statistics;
@@ -27,7 +51,7 @@ export function recordedFigures() {
       punctuality: s.punctuality,
       days: s.days,
     },
-    payback: golden.payback,
+    payback: turferPayback(),
     milestones: golden.milestones,
     days: golden.days,
   };

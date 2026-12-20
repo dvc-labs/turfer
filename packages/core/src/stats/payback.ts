@@ -78,20 +78,23 @@ function goals(terms: PassTerms) {
   };
 }
 
+// Money first: a goal the pass reached shows, also when the minimum lies
+// further, so the title never contradicts the cheer at that ride. The
+// artefact asked for the minimum first; Turfer differs on purpose.
 function stageAt(terms: PassTerms, rides: number): PaybackStage {
   const { breakEven, breakEvenSingle, singleShown, minimum, unit } = goals(terms);
   if (rides === 0) return { kind: "start" };
-  if (rides < minimum) return { kind: "to_minimum", ridesLeft: minimum - rides };
-  if (rides < breakEven) {
-    if (singleShown && rides >= breakEvenSingle) return { kind: "cheaper_than_single", ridesToBreakEven: breakEven - rides };
-    return {
-      kind: "minimum_reached",
-      ridesToSingle: singleShown ? breakEvenSingle - rides : null,
-      ridesToBreakEven: breakEven - rides,
-    };
+  if (rides > breakEven) {
+    return { kind: "bonus", bonusRides: rides - breakEven, profitCents: rides * unit - terms.price_cents };
   }
   if (rides === breakEven) return { kind: "paid_back" };
-  return { kind: "bonus", bonusRides: rides - breakEven, profitCents: rides * unit - terms.price_cents };
+  if (singleShown && rides >= breakEvenSingle) return { kind: "cheaper_than_single", ridesToBreakEven: breakEven - rides };
+  if (rides < minimum) return { kind: "to_minimum", ridesLeft: minimum - rides };
+  return {
+    kind: "minimum_reached",
+    ridesToSingle: singleShown ? breakEvenSingle - rides : null,
+    ridesToBreakEven: breakEven - rides,
+  };
 }
 
 function periodOn(terms: PassTerms, today: string, ridesToBreakEven: number): PassPeriod {

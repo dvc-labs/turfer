@@ -65,13 +65,31 @@ describe("stage", () => {
     expect(at(pass, 13).stage).toEqual({ kind: "bonus", bonusRides: 1, profitCents: 337.5 });
   });
 
-  // The minimum comes first, even when the pass paid for itself before it.
-  it("asks for the minimum first when it lies beyond break-even", () => {
+  // Money first: the title says what the cheer at that ride says, also when
+  // the minimum lies further. The artefact still asked for the minimum here.
+  it("tells the pass paid for itself before the minimum is reached", () => {
     const cheap = { ...pass, price_cents: 1000, ride_card_cents: 2000, ride_card_rides: 10, single_cents: 250, minimum_rides: 10 };
 
-    expect(at(cheap, 7).breakEven).toBe(6);
-    expect(at(cheap, 7).stage).toEqual({ kind: "to_minimum", ridesLeft: 3 });
+    expect(at(cheap, 4).stage).toEqual({ kind: "to_minimum", ridesLeft: 6 });
+    expect(at(cheap, 5).breakEvenSingle).toBe(5);
+    expect(at(cheap, 5).stage).toEqual({ kind: "cheaper_than_single", ridesToBreakEven: 1 });
+    expect(at(cheap, 6).breakEven).toBe(6);
+    expect(at(cheap, 6).stage).toEqual({ kind: "paid_back" });
+    expect(at(cheap, 7).stage).toEqual({ kind: "bonus", bonusRides: 1, profitCents: 400 });
     expect(at(cheap, 10).stage).toEqual({ kind: "bonus", bonusRides: 4, profitCents: 1000 });
+  });
+
+  it("never contradicts the cheer: every goal a ride passes shows in the title", () => {
+    const cheap = { ...pass, price_cents: 1000, ride_card_cents: 2000, ride_card_rides: 10, single_cents: 250, minimum_rides: 10 };
+    for (const terms of [pass, cheap]) {
+      for (let count = 0; count < 20; count++) {
+        const cheer = paybackMilestone(terms, count, count + 1);
+        const { kind } = at(terms, count + 1).stage;
+        if (cheer === "paid_back") expect(kind).toBe("paid_back");
+        if (cheer === "cheaper_than_single") expect(kind).toBe("cheaper_than_single");
+        if (cheer === "minimum") expect(["minimum_reached", "cheaper_than_single", "bonus"]).toContain(kind);
+      }
+    }
   });
 });
 
