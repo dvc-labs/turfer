@@ -16,6 +16,17 @@
       "dark": "Donker"
     }
   },
+  "signIn": {
+    "title": "Turfer · aanmelden",
+    "intro": "Meld je aan om je ritten te turven.",
+    "google": "Aanmelden met Google",
+    "refused": "Dit Google-account heeft geen toegang tot Turfer.",
+    "failed": "Aanmelden is niet gelukt. Probeer het opnieuw.",
+    "unreachable": "Turfer is nu niet bereikbaar. Probeer het later.",
+    "signedIn": "Je bent aangemeld. Je ritten komen hier in een volgende versie.",
+    "signOut": "Afmelden",
+    "signedOut": "Je bent afgemeld."
+  },
   "footer": {
     "notAffiliated": "Niet van of verbonden aan De Lijn."
   }

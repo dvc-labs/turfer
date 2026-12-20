@@ -1,0 +1,504 @@
+// Sign-in with Google (step 3.1), against a real Postgres and the real app.
+// Registration is closed: only the account in GOOGLE_ALLOWED_SUB gets in, and
+// any other leaves nothing behind. Google itself is played by tests/database/
+// google.ts, so no request leaves the machine. Made-up accounts only.
+import { randomUUID } from "node:crypto";
+import { betterAuth } from "better-auth";
+import { getMigrations } from "better-auth/db/migration";
+import { fastify } from "fastify";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { buildApp, type App } from "../../apps/server/src/app.ts";
+import { type Auth, authBasePath, authOptions, createAuth, keyedHash } from "../../apps/server/src/auth/auth.ts";
+import { addAuthRoutes } from "../../apps/server/src/auth/routes.ts";
+import { installOutgoingFetch } from "../../apps/server/src/http/outgoing.ts";
+import { createLogger } from "../../apps/server/src/logger.ts";
+import { inventedEnv, testConfig } from "../config-fixture.ts";
+import { Browser, type FakeGoogle, type Identity, fakeGoogle, isTokenRequest, origin, signIn, signedIn } from "./google.ts";
+import { type Env, type Row, freshDatabase } from "./harness.ts";
+
+const owner: Identity = { sub: inventedEnv.GOOGLE_ALLOWED_SUB, email: "owner@example.test", name: "Invented Owner" };
+const stranger: Identity = { sub: "100000000000000000099", email: "stranger@example.test", name: "Invented Stranger" };
+
+const sessionCookie = "__Host-turfer.session_token";
+
+let env: Env;
+let google: FakeGoogle;
+let app: App;
+const lines: string[] = [];
+const apps: App[] = [];
+
+function appFor(allowedSub: string = owner.sub) {
+  const config = testConfig({ AUTH_DATABASE_URL: env.url("turfer_auth"), GOOGLE_ALLOWED_SUB: allowedSub });
+  const made = buildApp({ logger: createLogger({ write: (line) => void lines.push(line) }), config });
+  apps.push(made);
+  return made;
+}
+
+beforeAll(async () => {
+  env = await freshDatabase();
+  google = fakeGoogle();
+  vi.stubGlobal("fetch", google.base);
+  installOutgoingFetch();
+  app = appFor();
+});
+
+afterAll(async () => {
+  for (const made of apps) await made.close();
+  vi.unstubAllGlobals();
+  await env.drop();
+});
+
+const tables = ['auth."user"', "auth.session", "auth.account", "auth.verification", 'auth."twoFactor"', "app.profile"];
+
+// How many rows each table of sign-in holds, and the profiles of the app.
+async function counts() {
+  const result: Record<string, unknown> = {};
+  for (const table of tables) {
+    result[table] = (await env.owner.query<Row>(`select count(*)::int as n from ${table}`)).rows[0]?.n;
+  }
+  return result;
+}
+
+async function everything(): Promise<string> {
+  const rows = [];
+  for (const table of tables) rows.push(...(await env.owner.query<Record<string, unknown>>(`select * from ${table}`)).rows);
+  return JSON.stringify(rows);
+}
+
+const sessionToken = (browser: Browser) => decodeURIComponent(browser.jar.get(sessionCookie) ?? "").split(".")[0] ?? "";
+
+describe("signing in with Google", () => {
+  it("lets the configured account in, with a session in a __Host- cookie", async () => {
+    // A proxy names the visitor's address; Turfer keeps it out of sign-in.
+    const { back, browser } = await signIn(app, google, owner, new Browser(), { "x-forwarded-for": "203.0.113.7" });
+
+    expect(back.statusCode).toBe(302);
+    expect(back.headers.location).toBe("/app");
+    expect(browser.jar.has(sessionCookie)).toBe(true);
+    expect(await signedIn(app, browser)).toBe(true);
+  });
+
+  // From step 2.5: the bridge to the app schema is a random id, not the user id.
+  it("gives a new account a random profile id and Dutch, and keeps no picture, token or address", async () => {
+    const user = await env.owner.query<Record<string, unknown>>(
+      `select id, "profileId", locale, image, email from auth."user" where email = $1`,
+      [owner.email],
+    );
+    const account = await env.owner.query<Record<string, unknown>>(
+      `select "providerId", "accountId", "accessToken", "refreshToken", "idToken" from auth.account`,
+    );
+    const sessions = await env.owner.query<Record<string, unknown>>(`select "ipAddress" from auth.session`);
+    // The library writes an empty text where it knows no address.
+
+    expect(user.rows).toHaveLength(1);
+    expect(user.rows[0]?.["profileId"]).toMatch(/^[0-9a-f-]{36}$/);
+    expect(user.rows[0]?.["profileId"]).not.toBe(user.rows[0]?.["id"]);
+    expect(user.rows[0]).toMatchObject({ locale: "nl", image: null });
+    expect(account.rows).toEqual([
+      { providerId: "google", accountId: owner.sub, accessToken: null, refreshToken: null, idToken: null },
+    ]);
+    expect(new Set(sessions.rows.map((row) => row["ipAddress"]))).toEqual(new Set([""]));
+    expect(await everything()).not.toContain("203.0.113.7");
+    expect(await everything()).not.toContain("invented-access-token");
+  });
+
+  it("signs the same account in again without a second user", async () => {
+    const before = await counts();
+
+    const { back } = await signIn(app, google, owner);
+
+    expect(back.headers.location).toBe("/app");
+    expect(await counts()).toEqual({ ...before, "auth.session": Number(before["auth.session"]) + 1 });
+  });
+
+  it("refuses any other Google account neatly, and leaves no trace", async () => {
+    const before = await counts();
+
+    const { back, browser } = await signIn(app, google, stranger);
+
+    expect(back.statusCode).toBe(302);
+    expect(new URL(back.headers.location ?? "", origin).pathname).toBe("/app");
+    expect(new URL(back.headers.location ?? "", origin).searchParams.get("error")).toBe("account_not_allowed");
+    expect(browser.jar.has(sessionCookie)).toBe(false);
+    expect(await signedIn(app, browser)).toBe(false);
+    expect(await counts()).toEqual(before);
+    expect(await everything()).not.toContain(stranger.email);
+    expect(await everything()).not.toContain(stranger.sub);
+  });
+
+  it("asks Google for the account with PKCE, for openid, e-mail and profile, and comes back to /v1/auth", async () => {
+    const { authorize } = await signIn(app, google, owner);
+    const asked = authorize.searchParams;
+
+    expect(authorize.protocol).toBe("https:");
+    expect(authorize.hostname).toBe("accounts.google.com");
+    expect(asked.get("client_id")).toBe(inventedEnv.GOOGLE_CLIENT_ID);
+    expect(asked.get("redirect_uri")).toBe(`${origin}/v1/auth/callback/google`);
+    expect(asked.get("scope")?.split(" ").sort()).toEqual(["email", "openid", "profile"]);
+    expect(asked.get("code_challenge_method")).toBe("S256");
+    expect(asked.get("prompt")).toBe("select_account");
+  });
+
+  it("calls Google as turferdvc, over https", async () => {
+    const calls = [];
+    for (const request of google.requests) {
+      if (isTokenRequest(await request.clone().text())) calls.push(request);
+    }
+
+    expect(calls.length).toBeGreaterThan(0);
+    expect(calls.map((request) => request.headers.get("user-agent"))).toEqual(calls.map(() => "turferdvc"));
+    expect(calls.map((request) => new URL(request.url).hostname)).toEqual(calls.map(() => "oauth2.googleapis.com"));
+    expect(calls.map((request) => new URL(request.url).protocol)).toEqual(calls.map(() => "https:"));
+  });
+
+  it("decides itself which provider and where the browser comes back, whatever the browser asks", async () => {
+    const browser = new Browser();
+    const start = await app.inject({
+      method: "POST",
+      url: "/v1/auth/sign-in/social",
+      headers: { origin, "content-type": "application/json" },
+      payload: { provider: "github", callbackURL: "https://elsewhere.example/", idToken: { token: "invented" } },
+    });
+    browser.take(start);
+    const state = new URL(start.json<{ url: string }>().url).searchParams.get("state") ?? "";
+    const back = await app.inject({
+      method: "GET",
+      url: `/v1/auth/callback/google?code=${google.codeFor(owner)}&state=${encodeURIComponent(state)}`,
+      headers: browser.headers(),
+    });
+
+    expect(new URL(start.json<{ url: string }>().url).hostname).toBe("accounts.google.com");
+    expect(back.headers.location).toBe("/app");
+  });
+
+  it("gets nowhere on the way back without the cookie of its start, and leaves nothing", async () => {
+    const start = await app.inject({ method: "POST", url: "/v1/auth/sign-in/social", headers: { origin } });
+    const state = new URL(start.json<{ url: string }>().url).searchParams.get("state") ?? "";
+    const before = await counts();
+
+    const back = await app.inject({
+      method: "GET",
+      url: `/v1/auth/callback/google?code=${google.codeFor(owner)}&state=${encodeURIComponent(state)}`,
+    });
+
+    expect(back.statusCode).toBe(302);
+    expect(new URL(back.headers.location ?? "", origin).pathname).toBe("/app");
+    expect(new URL(back.headers.location ?? "", origin).searchParams.get("error")).toBeTruthy();
+    expect(back.cookies.filter((cookie) => cookie.name === sessionCookie && cookie.value !== "")).toEqual([]);
+    expect(await counts()).toEqual(before);
+  });
+});
+
+describe("sessions", () => {
+  // Regression test 7 of step 2.4.
+  it("set every cookie with __Host-, Secure, HttpOnly, SameSite=Lax and Path=/, without Domain", async () => {
+    const { start, back, browser } = await signIn(app, google, owner);
+    const out = await app.inject({ method: "POST", url: "/v1/auth/sign-out", headers: browser.headers({ origin }) });
+    const lines = [start, back, out].flatMap((response) => [response.headers["set-cookie"] ?? []].flat());
+
+    expect(lines.length).toBeGreaterThanOrEqual(3);
+    for (const line of lines) {
+      expect(line).toMatch(/^__Host-turfer\./);
+      expect(line).toMatch(/; Secure/i);
+      expect(line).toMatch(/; HttpOnly/i);
+      expect(line).toMatch(/; SameSite=Lax/i);
+      expect(line).toMatch(/; Path=\/(;|$)/i);
+      expect(line).not.toMatch(/Domain=/i);
+    }
+  });
+
+  // Regression test 5 of step 2.4: accepted in Beslissingen on 2026-12-14.
+  it("keep the token readable in the database, where it works only with the signature of the server secret", async () => {
+    const { browser } = await signIn(app, google, owner);
+    const token = sessionToken(browser);
+    const unsigned = new Browser();
+    unsigned.jar.set(sessionCookie, token);
+
+    expect(token.length).toBeGreaterThanOrEqual(32);
+    expect(await everything()).toContain(token);
+    expect(await signedIn(app, unsigned)).toBe(false);
+    expect(await signedIn(app, browser)).toBe(true);
+  });
+
+  // Two users, each in a browser of their own. Only one Google account may
+  // sign in at a time, so the second user signs in through an app that allows
+  // the other account, on the same database.
+  it("end with signing out, for that browser only, and another user's stays", async () => {
+    const other = appFor(stranger.sub);
+    const mine = (await signIn(app, google, owner)).browser;
+    const theirs = (await signIn(other, google, stranger)).browser;
+    const theirToken = sessionToken(theirs);
+
+    const out = await app.inject({ method: "POST", url: "/v1/auth/sign-out", headers: mine.headers({ origin }) });
+    mine.take(out);
+
+    expect(out.statusCode).toBe(200);
+    expect(await signedIn(app, mine)).toBe(false);
+    expect(await signedIn(app, theirs)).toBe(true);
+    expect(await everything()).toContain(theirToken);
+  });
+
+  it("cannot be ended from another browser by sending a token without its signature", async () => {
+    const mine = (await signIn(app, google, owner)).browser;
+    const attacker = new Browser();
+    attacker.jar.set(sessionCookie, sessionToken(mine));
+
+    await app.inject({ method: "POST", url: "/v1/auth/sign-out", headers: attacker.headers({ origin }) });
+
+    expect(await signedIn(app, mine)).toBe(true);
+  });
+});
+
+describe("the route list", () => {
+  // Routes of the library that stay closed in step 3.1, among them the list
+  // of sessions, which shows every session token.
+  const closed = [
+    ["GET", "list-sessions"],
+    ["GET", "get-session"],
+    ["POST", "sign-up/email"],
+    ["POST", "sign-in/email"],
+    ["POST", "link-social"],
+    ["POST", "update-user"],
+    ["POST", "delete-user"],
+    ["POST", "revoke-sessions"],
+    ["GET", "callback/apple"],
+    ["GET", "error"],
+  ] as const;
+  // Regression test of step 2.4: six spellings, and one more that climbs out
+  // of an allowed route.
+  const spellings = (path: string) => [
+    `${authBasePath}/${path}`,
+    `${authBasePath}/${path}/`,
+    `${authBasePath}//${path}`,
+    `${authBasePath}/${path.toUpperCase()}`,
+    `${authBasePath}/%${path.charCodeAt(0).toString(16)}${path.slice(1)}`,
+    `${authBasePath}/${path}?x=1`,
+    `${authBasePath}/sign-out/../${path}`,
+  ];
+
+  it.each(closed)("answers %s %s with 404 however it is spelled, also when signed in", async (method, path) => {
+    const { browser } = await signIn(app, google, owner);
+
+    for (const url of spellings(path)) {
+      const response = await app.inject({ method, url, headers: browser.headers({ origin }) });
+      expect({ url, status: response.statusCode, body: response.json<unknown>() }).toEqual({
+        url,
+        status: 404,
+        body: { code: "not_found" },
+      });
+    }
+  });
+
+  // Regression test 7 of step 2.4: what the route list keeps closed.
+  it("closes a route that, without the list, would give every session token", async () => {
+    const { browser } = await signIn(app, google, owner);
+    const library = createAuth({
+      config: testConfig({ AUTH_DATABASE_URL: env.url("turfer_auth") }),
+      pool: env.pool("turfer_auth"),
+      logger: createLogger({ write: () => undefined }),
+    });
+
+    const straight = await library.handler(
+      new Request(`${origin}${authBasePath}/list-sessions`, { headers: browser.headers({ origin }) }),
+    );
+    const sessions = (await straight.json()) as { token?: unknown }[];
+
+    expect(straight.status).toBe(200);
+    expect(sessions.length).toBeGreaterThan(0);
+    expect(sessions.every((session) => typeof session.token === "string")).toBe(true);
+    expect((await app.inject({ method: "GET", url: `${authBasePath}/list-sessions`, headers: browser.headers() })).statusCode).toBe(404);
+  });
+});
+
+describe("a write from another site", () => {
+  it("is refused before it reaches sign-in, and the session stays", async () => {
+    const { browser } = await signIn(app, google, owner);
+
+    for (const headers of [{ origin: "https://elsewhere.example" }, { origin: "null" }, {}]) {
+      const out = await app.inject({ method: "POST", url: "/v1/auth/sign-out", headers: browser.headers(headers) });
+      expect(out.statusCode).toBe(403);
+      expect(out.json<unknown>()).toEqual({ code: "origin_not_allowed" });
+      expect(out.headers["content-security-policy"]).toBeDefined();
+    }
+    expect(await signedIn(app, browser)).toBe(true);
+  });
+
+  it("cannot start a sign-in", async () => {
+    const start = await app.inject({
+      method: "POST",
+      url: "/v1/auth/sign-in/social",
+      headers: { origin: "https://elsewhere.example" },
+    });
+
+    expect(start.statusCode).toBe(403);
+    expect(start.cookies).toEqual([]);
+  });
+
+  it.each(["PUT", "PATCH", "DELETE"] as const)("is refused for %s too, also where nothing lives", async (method) => {
+    const response = await app.inject({ method, url: "/v1/rides/anything", headers: { origin: "https://elsewhere.example" } });
+
+    expect(response.statusCode).toBe(403);
+    expect(response.json<unknown>()).toEqual({ code: "origin_not_allowed" });
+  });
+
+  it("does not touch reading", async () => {
+    const response = await app.inject({ method: "GET", url: "/v1/session", headers: { origin: "https://elsewhere.example" } });
+
+    expect(response.statusCode).toBe(200);
+  });
+});
+
+// Regression test 4 of step 2.4, with a password account made by hand:
+// Turfer has no password sign-up yet (step 4.1).
+describe("an account with the same e-mail address", () => {
+  async function passwordAccount(email: string) {
+    const userId = randomUUID();
+    await env.pool("turfer_auth").query(
+      `insert into auth."user" (id, name, email, "emailVerified", "profileId") values ($1, 'Invented', $2, true, $3)`,
+      [userId, email, randomUUID()],
+    );
+    await env.pool("turfer_auth").query(
+      `insert into auth.account (id, "accountId", "providerId", "userId", password, "updatedAt")
+       values ($1, $2, 'credential', $2, 'invented-hash', now())`,
+      [randomUUID(), userId],
+    );
+    return userId;
+  }
+
+  const providersOf = async (userId: string) =>
+    (await env.owner.query<Record<string, unknown>>(`select "providerId" from auth.account where "userId" = $1`, [userId])).rows;
+
+  it("is not linked to Google, also not for the account that may sign in", async () => {
+    const email = "linked-by-address@example.test";
+    const userId = await passwordAccount(email);
+    const allowed = appFor("100000000000000000077");
+
+    const { back, browser } = await signIn(allowed, google, { sub: "100000000000000000077", email, name: "Invented" });
+
+    expect(new URL(back.headers.location ?? "", origin).searchParams.get("error")).toBe("account_not_linked");
+    expect(browser.jar.has(sessionCookie)).toBe(false);
+    expect(await providersOf(userId)).toEqual([{ providerId: "credential" }]);
+  });
+
+  // Why the setting stays: without it the library hands the account to whoever
+  // signs in with Google on its address.
+  it("is linked by the library's default setting, which Turfer does not use", async () => {
+    const email = "linked-by-default@example.test";
+    const userId = await passwordAccount(email);
+    const sub = "100000000000000000078";
+    const options = authOptions({
+      config: testConfig({ AUTH_DATABASE_URL: env.url("turfer_auth"), GOOGLE_ALLOWED_SUB: sub }),
+      pool: env.pool("turfer_auth"),
+      logger: createLogger({ write: () => undefined }),
+    });
+    const library = betterAuth({ ...options, account: { ...options.account, accountLinking: {} } });
+    const plain = fastify();
+    addAuthRoutes(plain, library as unknown as Auth, origin);
+
+    const { back, browser } = await signIn(plain, google, { sub, email, name: "Invented" });
+    await plain.close();
+
+    expect(back.headers.location).toBe("/app");
+    expect(browser.jar.has(sessionCookie)).toBe(true);
+    expect((await providersOf(userId)).map((row) => row["providerId"]).sort()).toEqual(["credential", "google"]);
+  });
+});
+
+describe("the auth tables", () => {
+  // From step 2.5: migration 0002 holds the tables as Better Auth generated
+  // them. If an update or a setting wants more, a new migration comes first.
+  it("leave Better Auth nothing to add or change", async () => {
+    const warnings: string[] = [];
+    const options = authOptions({
+      config: testConfig({ AUTH_DATABASE_URL: env.url("turfer_auth") }),
+      pool: env.pool("turfer_auth"),
+      logger: createLogger({ write: () => undefined }),
+    });
+    const plan = await getMigrations({
+      ...options,
+      logger: { level: "warn", log: (level, message) => void (level !== "debug" && warnings.push(message)) },
+    });
+
+    expect(plan.toBeCreated).toEqual([]);
+    expect(plan.toBeAdded).toEqual([]);
+    expect(plan.toBeAddedIndexes).toEqual([]);
+    expect(plan.schemaProblems).toEqual([]);
+    expect(warnings).toEqual([]);
+  });
+
+  // Regression test 12 of step 2.4.
+  it("all live in the schema auth, none in public", async () => {
+    const found = await env.owner.query<Record<string, unknown>>(
+      `select table_schema, table_name from information_schema.tables
+       where table_name in ('user', 'session', 'account', 'verification', 'twoFactor')`,
+    );
+
+    expect(found.rows.map((row) => row["table_schema"])).toEqual(found.rows.map(() => "auth"));
+    expect(found.rows).toHaveLength(5);
+  });
+
+  // Regression test 9 of step 2.4: the admin is known by a sub from the
+  // configuration (step 5.2), never by a column in the database.
+  it("have no role or admin column, and one account per provider and sub", async () => {
+    const columns = await env.owner.query<Record<string, unknown>>(
+      `select column_name from information_schema.columns where table_schema = 'auth' and table_name = 'user'`,
+    );
+    const user = await env.owner.query<Record<string, unknown>>(`select id from auth."user" limit 1`);
+    const twice = env.pool("turfer_auth").query(
+      `insert into auth.account (id, "accountId", "providerId", "userId", "updatedAt") values ($1, $2, 'google', $3, now())`,
+      [randomUUID(), owner.sub, user.rows[0]?.["id"]],
+    );
+
+    expect(columns.rows.map((row) => row["column_name"]).filter((name) => /role|admin/i.test(String(name)))).toEqual([]);
+    await expect(twice).rejects.toMatchObject({ code: "23505" });
+  });
+});
+
+describe("the keys", () => {
+  it("store an identifier with the HMAC key, never as it is", async () => {
+    const config = testConfig({ AUTH_DATABASE_URL: env.url("turfer_auth") });
+    const auth = createAuth({ config, pool: env.pool("turfer_auth"), logger: createLogger({ write: () => undefined }) });
+    const context = await auth.$context;
+    const identifier = "invented-identifier-for-a-code";
+
+    await context.internalAdapter.createVerificationValue({
+      identifier,
+      value: "invented",
+      expiresAt: new Date(Date.now() + 60_000),
+    });
+    const stored = await env.owner.query<Record<string, unknown>>(`select identifier from auth.verification`);
+
+    expect(stored.rows.map((row) => row["identifier"])).toEqual([keyedHash(config.AUTH_HMAC_KEY, "identifier", identifier)]);
+    expect(await everything()).not.toContain(identifier);
+    expect((await context.internalAdapter.findVerificationValue(identifier))?.value).toBe("invented");
+    await env.owner.query("delete from auth.verification");
+  });
+
+  it("sign the session with the server secret of the configuration", async () => {
+    const config = testConfig({ AUTH_DATABASE_URL: env.url("turfer_auth") });
+    const context = await createAuth({ config, pool: env.pool("turfer_auth"), logger: createLogger({ write: () => undefined }) })
+      .$context;
+
+    expect(context.secret).toBe(config.AUTH_SERVER_SECRET);
+    expect(context.options.telemetry).toEqual({ enabled: false });
+  });
+});
+
+describe("the log of sign-in", () => {
+  it("goes through Turfer's logger, never to the console", async () => {
+    const console = ["log", "info", "warn", "error", "debug"].map((name) =>
+      vi.spyOn(globalThis.console, name as "log").mockImplementation(() => undefined),
+    );
+    const before = lines.length;
+    try {
+      await app.inject({ method: "GET", url: "/v1/auth/callback/google?code=invented&state=invented" });
+      await signIn(app, google, stranger);
+    } finally {
+      for (const spy of console) spy.mockRestore();
+    }
+
+    for (const spy of console) expect(spy).not.toHaveBeenCalled();
+    expect(lines.slice(before).some((line) => (JSON.parse(line) as { module?: string }).module === "auth")).toBe(true);
+    expect(lines.join("")).not.toContain(stranger.email);
+  });
+});

@@ -28,8 +28,8 @@ describe("OpenAPI skeleton", () => {
 
   it("answers an error with a code from a fixed list, never a sentence", () => {
     for (const r of routes) {
-      // Every status the error handler can answer with.
-      for (const status of ["400", "401", "404", "409", "413", "415", "500"]) {
+      // Every status the error handler can answer with, 403 for a foreign Origin.
+      for (const status of ["400", "401", "403", "404", "409", "413", "415", "500"]) {
         expect(JSON.stringify(operation(r.path, r.method)?.responses[status]?.content)).toContain(
           JSON.stringify(errorCodes),
         );

@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { parse } from "yaml";
+import { inventedEnv } from "./config-fixture.ts";
 import {
   ConfigError,
   loadConfig,
@@ -15,17 +16,7 @@ const root = fileURLToPath(new URL("..", import.meta.url));
 const read = (file: string) => readFileSync(new URL(`../${file}`, import.meta.url), "utf8");
 
 // Made-up settings. Nothing here reaches a real service.
-const local = {
-  DATABASE_URL: "postgres://turfer:invented@127.0.0.1:5432/turfer",
-  AUTH_DATABASE_URL: "postgres://turfer:invented-auth@127.0.0.1:5432/turfer",
-  APP_URL: "http://127.0.0.1:8080",
-  ADMIN_URL: "http://127.0.0.1:8081",
-  SMTP_HOST: "127.0.0.1",
-  SMTP_PORT: "1025",
-  MAIL_FROM: "noreply@example.com",
-  GOOGLE_CLIENT_ID: "invented-client-id",
-  GOOGLE_CLIENT_SECRET: "invented-client-secret",
-};
+const local: Record<string, string> = { ...inventedEnv };
 
 const production = {
   ...local,
@@ -110,6 +101,43 @@ describe("configuration", () => {
     expect(failureOf({ ...local, [name]: value }).invalid).toEqual([name]);
   });
 
+  // The two keys of sign-in are random values of at least 32 characters, and
+  // each has one job: the same value in both is a mistake.
+  it.each([
+    ["AUTH_SERVER_SECRET", "too-short"],
+    ["AUTH_SERVER_SECRET", "has spaces in it, so it was not generated at random"],
+    ["AUTH_HMAC_KEY", "too-short"],
+    ["GOOGLE_ALLOWED_SUB", "has a space"],
+    ["GOOGLE_ALLOWED_SUB", "1".repeat(256)],
+  ])("rejects %s=%s", (name, value) => {
+    expect(failureOf({ ...local, [name]: value }).invalid).toEqual([name]);
+  });
+
+  it("refuses the same value for the server secret and the HMAC key", () => {
+    const failure = failureOf({ ...local, AUTH_HMAC_KEY: local["AUTH_SERVER_SECRET"] ?? "" });
+
+    expect(failure.invalid).toEqual(["AUTH_HMAC_KEY"]);
+    expect(failure.message).not.toContain(local["AUTH_SERVER_SECRET"]);
+  });
+
+  // The library also reads names of its own from the environment. Turfer's
+  // names differ, so only config.ts decides what Better Auth gets.
+  it("uses no name that Better Auth reads by itself", () => {
+    expect(variableNames.filter((name) => /^(BETTER_)?AUTH_(SECRETS?|URL)$|^BETTER_AUTH_/.test(name))).toEqual([]);
+  });
+
+  // Better Auth reads these itself, past config.ts: BETTER_AUTH_TELEMETRY
+  // would switch telemetry on, and a secret or address there would replace
+  // Turfer's. The server does not start while one is set.
+  it.each(["BETTER_AUTH_TELEMETRY", "BETTER_AUTH_SECRET", "BETTER_AUTH_SECRETS", "BETTER_AUTH_URL", "AUTH_SECRET"])(
+    "refuses to start with %s set",
+    (name) => {
+      const failure = failureOf({ ...local, [name]: "1" });
+
+      expect(failure.invalid).toEqual([name]);
+    },
+  );
+
   it("trusts no proxy unless TRUSTED_PROXIES names one", () => {
     expect(loadConfig(local).TRUSTED_PROXIES.check("172.18.0.1")).toBe(false);
 
@@ -130,6 +158,7 @@ describe("configuration", () => {
       APP_URL: "not-a-web-address",
       SMTP_PORT: "not-a-port",
       GOOGLE_CLIENT_SECRET: "invented-client-secret",
+      AUTH_SERVER_SECRET: "invented but far too short",
     };
     const { message } = failureOf(values);
 

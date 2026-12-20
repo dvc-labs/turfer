@@ -178,6 +178,11 @@ main:focus {
   outline: none;
 }
 
+main p,
+main .notice {
+  margin-block: 16px;
+}
+
 .page-footer {
   margin: 0 24px;
   padding: 16px 0 24px;
@@ -323,6 +328,11 @@ main:focus {
 
   main {
     padding-block: 8px;
+  }
+
+  main p,
+  main .notice {
+    margin-block: 8px;
   }
 
   .page-footer {

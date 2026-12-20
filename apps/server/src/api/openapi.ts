@@ -2,11 +2,21 @@
 // will validate requests. It is never written to a file: the description
 // belongs in turfer-ops, not in this public repository. The routes below are
 // the first contract; the steps that build them fill in the rest.
-import { ApiErrorBody, Changes, Day, Me, Ride, RideWrite, Uuid } from "@turfer/core";
+import { ApiErrorBody, Changes, Day, Me, Ride, RideWrite, SessionState, Uuid } from "@turfer/core";
 import { z } from "zod";
 import type { RouteSpec } from "../http/routes.ts";
 
+export const sessionRoute = {
+  method: "get",
+  path: "/v1/session",
+  operationId: "getSession",
+  // Answers only for the cookie it gets, and names no account.
+  access: "public",
+  response: SessionState,
+} as const satisfies RouteSpec;
+
 export const routes: RouteSpec[] = [
+  sessionRoute,
   { method: "get", path: "/v1/me", operationId: "getMe", access: "profile", response: Me },
   {
     method: "get",
@@ -89,6 +99,7 @@ export function buildOpenApi() {
         "200": { description: "OK", content: { "application/json": { schema: schemaOf(r.response) } } },
         "400": { description: "Error code", ...error },
         "401": { description: "Error code", ...error },
+        "403": { description: "Error code", ...error },
         "404": { description: "Error code", ...error },
         "409": { description: "Error code", ...error },
         "413": { description: "Error code", ...error },
