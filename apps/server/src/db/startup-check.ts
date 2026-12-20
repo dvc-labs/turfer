@@ -31,9 +31,9 @@ export function compareMigrations(own: readonly string[], applied: readonly stri
 }
 
 // No list of migrations yet (an empty database: 42P01, 3F000), or none the
-// app may read yet (before 0010: 42501). Either way the migrations of this
-// version have not run, but which ones are missing is unknown, so the log
-// gives the code instead of naming them all.
+// app may read yet (before 0010: 42501). Some migrations of this version are
+// missing, but which ones, and whether any ran, is unknown: the log gives
+// the code instead of naming them all.
 const unlistedCodes = new Set(["42P01", "3F000", "42501"]);
 
 // Only a code: the message of a failed connection may name the address.
@@ -88,7 +88,7 @@ function describe(state: Exclude<MigrationState, { kind: "ready" }>) {
       return `The database lacks ${count(state.missing)} of this version ${list(state.missing)}. Waiting for the migration job.`;
     case "unlisted":
       return (
-        `The list of migrations cannot be read (${state.reason}), so the migrations of this version have not run. ` +
+        `The list of migrations cannot be read (${state.reason}), so which migrations ran is unknown. ` +
         "Waiting for the migration job."
       );
     case "unreachable":

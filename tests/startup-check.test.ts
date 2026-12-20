@@ -109,7 +109,7 @@ describe("waiting for the database at the start", () => {
 
     expect(s.calls()).toBe(3);
     expect(s.lines).toEqual([
-      "warn The list of migrations cannot be read (42501), so the migrations of this version have not run. Waiting for the migration job.",
+      "warn The list of migrations cannot be read (42501), so which migrations ran is unknown. Waiting for the migration job.",
       "info The database has the migrations of this version.",
     ]);
   });
