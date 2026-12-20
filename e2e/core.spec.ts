@@ -1,0 +1,69 @@
+// packages/core in every browser and on every phone, in the browser's own
+// engine, Temporal included: the golden test of tests/core/golden.test.ts,
+// and the travel time on the nights the clocks change. Vite bundles the code
+// in memory; nothing is written to disk and no page of the server is needed.
+import { expect, test, type Page } from "@playwright/test";
+import { build, type Rolldown } from "vite";
+import type { goldenFigures } from "../tests/core/golden.ts";
+import type { travelMinutes } from "../packages/core/src/index.ts";
+import { recordedFigures } from "../tests/core/recorded.ts";
+
+async function bundle(entry: string, name: string) {
+  const output = (await build({
+    configFile: false,
+    logLevel: "silent",
+    build: { write: false, minify: false, lib: { entry, formats: ["iife"], name } },
+  })) as Rolldown.RolldownOutput[];
+  const code = output[0]?.output[0]?.code;
+  if (!code) throw new Error(`Vite made no bundle of ${entry}`);
+  return code;
+}
+
+let golden = "";
+let core = "";
+
+test.beforeAll(async () => {
+  golden = await bundle("tests/core/golden.ts", "TurferGolden");
+  core = await bundle("packages/core/src/index.ts", "TurferCore");
+});
+
+async function load(page: Page, code: string) {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.goto("about:blank");
+  await page.addScriptTag({ content: code });
+  return errors;
+}
+
+test("gives the same figures as the artefact", async ({ page }) => {
+  const errors = await load(page, golden);
+
+  const actual = await page.evaluate(() => {
+    const figures = (window as unknown as { TurferGolden: { goldenFigures: typeof goldenFigures } }).TurferGolden;
+    return figures.goldenFigures();
+  });
+
+  expect(actual).toEqual(recordedFigures());
+  expect(errors).toEqual([]);
+});
+
+test("counts real minutes on the nights the clocks change", async ({ page }) => {
+  const errors = await load(page, core);
+
+  const minutes = await page.evaluate(() => {
+    const { travelMinutes: minutesOf } = (window as unknown as { TurferCore: { travelMinutes: typeof travelMinutes } })
+      .TurferCore;
+    const night = (day: string) =>
+      minutesOf({
+        service_date: day,
+        planned_departure: "01:50",
+        planned_arrival: "03:10",
+        departure_delay_min: null,
+        arrival_delay_min: null,
+      });
+    return [night("2027-03-28"), night("2027-10-31"), night("2027-01-15")];
+  });
+
+  expect(minutes).toEqual([20, 140, 80]);
+  expect(errors).toEqual([]);
+});
