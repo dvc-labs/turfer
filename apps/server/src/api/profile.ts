@@ -53,10 +53,20 @@ export async function forProfile<T>(
   });
 }
 
-// Every write of one profile waits for the one before it, so that two at
-// the same time cannot both see room for one more ride on a day.
-export async function lockProfile(trx: Trx, profileId: string): Promise<void> {
-  await sql`select 1 from app.profile where id = ${profileId} for update`.execute(trx);
+// A write. Every write of one profile waits for the one before it, so that
+// checking the version and writing are one step: two devices on the same
+// version cannot both win, the same write sent twice finds the first one
+// saved, and two rides at the same time cannot both see room on a day.
+export function forWrite<T>(
+  api: Api,
+  request: FastifyRequest,
+  reply: FastifyReply,
+  work: (trx: Trx, turfer: Turfer) => Promise<T>,
+): Promise<T> {
+  return forProfile(api, request, reply, async (trx, turfer) => {
+    await sql`select 1 from app.profile where id = ${turfer.profileId} for update`.execute(trx);
+    return work(trx, turfer);
+  });
 }
 
 interface Versioned {

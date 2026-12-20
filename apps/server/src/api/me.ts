@@ -5,7 +5,7 @@ import type { Me, ThemeChoice } from "@turfer/core";
 import type { FastifyBaseLogger } from "fastify";
 import { sql } from "kysely";
 import { getMeRoute, putMeRoute } from "./openapi.ts";
-import { type Api, type Trx, type Turfer, forProfile, one, putVersioned } from "./profile.ts";
+import { type Api, type Trx, type Turfer, forProfile, forWrite, one, putVersioned } from "./profile.ts";
 import { type AnyApp, addRoute } from "../http/routes.ts";
 
 export interface ProfileRow {
@@ -35,7 +35,7 @@ export function addMeRoutes<L extends FastifyBaseLogger>(app: AnyApp<L>, api: Ap
   );
 
   addRoute(app, putMeRoute, ({ body, request, reply }) =>
-    forProfile(api, request, reply, async (trx, turfer) => {
+    forWrite(api, request, reply, async (trx, turfer) => {
       const row = await putVersioned({
         current: await readProfile(trx),
         baseVersion: body.base_version,

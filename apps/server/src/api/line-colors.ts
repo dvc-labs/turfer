@@ -8,7 +8,7 @@ import type { FastifyBaseLogger } from "fastify";
 import { sql } from "kysely";
 import { type AnyApp, addRoute } from "../http/routes.ts";
 import { deleteLineColorRoute, listLineColorsRoute, putLineColorRoute } from "./openapi.ts";
-import { type Api, type Trx, forProfile, one, putVersioned, translated, wipeVersioned } from "./profile.ts";
+import { type Api, type Trx, forProfile, forWrite, one, putVersioned, translated, wipeVersioned } from "./profile.ts";
 
 const columns = sql`line_id, color, version, deleted_at is not null as deleted`;
 
@@ -35,7 +35,7 @@ export function addLineColorRoutes<L extends FastifyBaseLogger>(app: AnyApp<L>, 
   addRoute(app, putLineColorRoute, ({ params, body, request, reply }) =>
     translated(
       () =>
-        forProfile(api, request, reply, async (trx, turfer) =>
+        forWrite(api, request, reply, async (trx, turfer) =>
           putVersioned({
             current: await find(trx, params.line_id),
             baseVersion: body.base_version,
@@ -60,7 +60,7 @@ export function addLineColorRoutes<L extends FastifyBaseLogger>(app: AnyApp<L>, 
   );
 
   addRoute(app, deleteLineColorRoute, ({ params, query, request, reply }) =>
-    forProfile(api, request, reply, async (trx) =>
+    forWrite(api, request, reply, async (trx) =>
       wipeVersioned({
         current: await find(trx, params.line_id),
         baseVersion: query.base_version,

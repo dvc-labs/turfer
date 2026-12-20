@@ -379,6 +379,62 @@ describe("versions: two devices", () => {
   });
 });
 
+// Two devices that write at the same moment, on the same version: one wins,
+// the other hears of a conflict, and nothing is lost without a word. Each
+// round is a race, so a few rounds give a lost write every chance to show.
+describe("two devices at the same moment", () => {
+  const rounds = 6;
+  const statuses = (responses: LightMyRequestResponse[]) => responses.map((response) => response.statusCode).sort();
+
+  it("change the theme: one wins, the other gets version_conflict", async () => {
+    const t = await turfer();
+    for (let round = 0; round < rounds; round++) {
+      const { version } = (await t.call("GET", "/v1/me")).json<{ version: number }>();
+      const both = await Promise.all(
+        (["light", "dark"] as const).map((theme) => t.call("PUT", "/v1/me", { theme, base_version: version })),
+      );
+      expect(statuses(both)).toEqual([200, 409]);
+    }
+  });
+
+  it("change a line colour: one wins, the other gets version_conflict", async () => {
+    const t = await turfer();
+    let { version } = (await t.call("PUT", `/v1/line-colors/${line}`, { color: "#E40521", base_version: 0 })).json<{ version: number }>();
+    for (let round = 0; round < rounds; round++) {
+      const both = await Promise.all(
+        ["#19A070", "#0056A4"].map((color) => t.call("PUT", `/v1/line-colors/${line}`, { color, base_version: version })),
+      );
+      expect(statuses(both)).toEqual([200, 409]);
+      version = both.find((response) => response.statusCode === 200)!.json<{ version: number }>().version;
+    }
+  });
+
+  it("change a pass: one wins, the other gets version_conflict", async () => {
+    const t = await turfer();
+    const id = randomUUID();
+    let { version } = (await t.call("PUT", `/v1/wallet/${id}`, passBody())).json<{ version: number }>();
+    for (let round = 0; round < rounds; round++) {
+      const both = await Promise.all(
+        [11, 12].map((minimum_rides) => t.call("PUT", `/v1/wallet/${id}`, passBody({ minimum_rides, base_version: version }))),
+      );
+      expect(statuses(both)).toEqual([200, 409]);
+      version = both.find((response) => response.statusCode === 200)!.json<{ version: number }>().version;
+    }
+  });
+
+  // The same new pass sent twice, the second while the first is still being
+  // saved: both get the pass, as after a lost answer.
+  it("make the same pass twice at once: both get it", async () => {
+    const t = await turfer();
+    for (let round = 0; round < rounds; round++) {
+      const id = randomUUID();
+      const both = await Promise.all([1, 2].map(() => t.call("PUT", `/v1/wallet/${id}`, passBody())));
+      expect(statuses(both)).toEqual([200, 200]);
+      expect(both[0]!.json()).toEqual(both[1]!.json());
+    }
+  });
+});
+
 describe("writes are idempotent", () => {
   it("sending the same new ride twice, as after a lost answer, gives one ride and the same answer", async () => {
     const t = await turfer();

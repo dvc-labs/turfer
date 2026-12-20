@@ -14,7 +14,7 @@ import { ApiError } from "../http/errors.ts";
 import { type AnyApp, addRoute } from "../http/routes.ts";
 import { createSettings } from "../settings.ts";
 import { deleteRideRoute, listRidesRoute, putRideRoute } from "./openapi.ts";
-import { type Api, type Trx, forProfile, lockProfile, one, putVersioned, translated, wipeVersioned } from "./profile.ts";
+import { type Api, type Trx, forProfile, forWrite, one, putVersioned, translated, wipeVersioned } from "./profile.ts";
 
 export interface RideRow {
   id: string;
@@ -103,9 +103,8 @@ export function addRideRoutes<L extends FastifyBaseLogger>(app: AnyApp<L>, api: 
   addRoute(app, putRideRoute, ({ params, body, request, reply }) =>
     translated(
       () =>
-        forProfile(api, request, reply, async (trx, turfer) => {
+        forWrite(api, request, reply, async (trx, turfer) => {
           if (body.service_date > brusselsDay(api.clock)) throw new ApiError(400, "ride_in_future");
-          await lockProfile(trx, turfer.profileId);
           const row = await one(sql<RideRow>`select ${rideColumns} from app.ride where id = ${params.id}`, trx);
           const current = row && (await rideOf(row, api));
           // Only the server says a distance came from the catalogue (step 5.1).
@@ -156,7 +155,7 @@ export function addRideRoutes<L extends FastifyBaseLogger>(app: AnyApp<L>, api: 
   );
 
   addRoute(app, deleteRideRoute, ({ params, query, request, reply }) =>
-    forProfile(api, request, reply, async (trx) => {
+    forWrite(api, request, reply, async (trx) => {
       const row = await one(sql<RideRow>`select ${rideColumns} from app.ride where id = ${params.id}`, trx);
       return wipeVersioned({
         current: row && (await rideOf(row, api)),

@@ -6,7 +6,7 @@ import type { FastifyBaseLogger } from "fastify";
 import { sql } from "kysely";
 import { type AnyApp, addRoute } from "../http/routes.ts";
 import { deleteWalletItemRoute, listWalletRoute, putWalletItemRoute } from "./openapi.ts";
-import { type Api, type Trx, forProfile, one, putVersioned, translated, wipeVersioned } from "./profile.ts";
+import { type Api, type Trx, forProfile, forWrite, one, putVersioned, translated, wipeVersioned } from "./profile.ts";
 
 export const walletColumns = sql`id, product_kind as kind, name, price_cents, start_date as first_day,
   end_date as last_day, minimum_rides, version, deleted_at is not null as deleted`;
@@ -29,7 +29,7 @@ export function addWalletRoutes<L extends FastifyBaseLogger>(app: AnyApp<L>, api
   addRoute(app, putWalletItemRoute, ({ params, body, request, reply }) =>
     translated(
       () =>
-        forProfile(api, request, reply, async (trx, turfer) =>
+        forWrite(api, request, reply, async (trx, turfer) =>
           putVersioned({
             current: await find(trx, params.id),
             baseVersion: body.base_version,
@@ -60,7 +60,7 @@ export function addWalletRoutes<L extends FastifyBaseLogger>(app: AnyApp<L>, api
   );
 
   addRoute(app, deleteWalletItemRoute, ({ params, query, request, reply }) =>
-    forProfile(api, request, reply, async (trx) =>
+    forWrite(api, request, reply, async (trx) =>
       wipeVersioned({
         current: await find(trx, params.id),
         baseVersion: query.base_version,
