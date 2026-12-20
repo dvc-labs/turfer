@@ -1,7 +1,17 @@
 import { pino, type DestinationStream, type Logger } from "pino";
 
 // Keys whose value is never logged, whatever it looks like.
-const secretKey = /authorization|cookie|password|secret|token|api[-_]?key|^t?otp$/i;
+const secretKey =
+  /authorization|cookie|password|secret|token|api[-_]?key|^t?otp$|backup[-_]?codes?|session|private[-_]?key/i;
+
+// A key named code holds an error code, or a code that signs someone in. An
+// error code stays readable: Turfer's own (not_found), Node's (ECONNREFUSED)
+// and the five characters of Postgres (23505). Every other value is masked.
+const errorCode = /^(?:[a-z]+(?:_[a-z]+)*|[A-Z][A-Z0-9_]{1,63}|[0-9A-Z]{5})$/;
+const isCodeKey = (key: string) => /^code$/i.test(key);
+
+// A UUID names a row, not a secret, also inside an address.
+const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 // What must not show up inside a text either. Every quantifier that could
 // backtrack is bounded or anchored: visitors control part of what gets logged.
@@ -22,10 +32,34 @@ const patterns: [RegExp, string][] = [
   // Secrets in a query string, and the password in an address.
   [/([?&#][\w-]{0,32}(?:token|code|secret|password|key)=)[^&#\s"]+/gi, "$1[redacted]"],
   [/(:\/\/)[^\s/?#@":]*:[^\s/?#@"]*@/g, "$1[redacted]@"],
+  // An Authorization header written out as text, whatever its scheme.
+  [/(\bauthorization"?\s{0,8}[:=]\s{0,8}"?)[^\r\n",]+/gi, "$1[redacted]"],
+  // A password named in text, outside a query string.
+  [/(\b(?:password|passwd|pwd)\s{0,8}[=:]\s{0,8})[^\s&,;"']+/gi, "$1[redacted]"],
+  // A key in PEM, also when its end is missing. Base64 has no dash, so the
+  // block ends at the next dash or after a bounded length.
+  [/-----BEGIN [A-Z0-9 ]{1,40}-----[^-]{0,16384}(?:-----END [A-Z0-9 ]{1,40}-----)?/g, "[redacted key]"],
+  // Password hashes: argon2, bcrypt, and the salt:key in hex of scrypt.
+  [/\$argon2(?:id|i|d)\$[^\s"]{1,1024}/g, "[redacted hash]"],
+  [/\$2[abxy]?\$\d{2}\$[./A-Za-z0-9]{53}/g, "[redacted hash]"],
+  [/\b[0-9a-f]{32}:[0-9a-f]{64,1024}\b/gi, "[redacted hash]"],
 ];
 
+// A long random part in the path of an address is a secret, such as the token
+// of a webhook. It mixes letters and digits; a UUID stays.
+const pathSecret = /(\/)([A-Za-z0-9_-]{32,512})(?=[/?#\s"]|$)/g;
+const looksRandom = (part: string) => /\d/.test(part) && /[A-Za-z]/.test(part) && !uuid.test(part);
+
 const maskText = (text: string) =>
-  patterns.reduce((result, [pattern, replacement]) => result.replace(pattern, replacement), text);
+  patterns
+    .reduce((result, [pattern, replacement]) => result.replace(pattern, replacement), text)
+    .replace(pathSecret, (whole, slash: string, part: string) => (looksRandom(part) ? `${slash}[redacted]` : whole));
+
+const maskValue = (key: string, value: unknown): unknown => {
+  if (secretKey.test(key)) return "[redacted]";
+  if (isCodeKey(key)) return typeof value === "string" && errorCode.test(value) ? value : "[redacted]";
+  return mask(value);
+};
 
 function mask(value: unknown): unknown {
   if (typeof value === "string") {
@@ -36,10 +70,7 @@ function mask(value: unknown): unknown {
   }
   if (typeof value === "object" && value !== null) {
     return Object.fromEntries(
-      Object.entries(value).map(([key, inner]) => [
-        maskText(key),
-        secretKey.test(key) ? "[redacted]" : mask(inner),
-      ]),
+      Object.entries(value).map(([key, inner]) => [maskText(key), maskValue(key, inner)]),
     );
   }
   return value;
