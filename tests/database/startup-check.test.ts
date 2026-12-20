@@ -6,7 +6,7 @@ import { Kysely, PostgresDialect } from "kysely";
 import { afterEach, describe, expect, it } from "vitest";
 import { migrateDownOne } from "../../apps/server/src/db/migrate.ts";
 import { createPool } from "../../apps/server/src/db/postgres.ts";
-import { checkDatabase, ownMigrations } from "../../apps/server/src/db/startup-check.ts";
+import { checkDatabase, ownMigrations, startupDatabase } from "../../apps/server/src/db/startup-check.ts";
 import { type Env, freshDatabase } from "./harness.ts";
 
 const files = async () =>
@@ -76,6 +76,32 @@ describe("the start check against the database", () => {
       kind: "ahead",
       unknown: ["9999_newer"],
     });
+  });
+
+  // The app's own connection for this check, as index.ts makes it. Someone
+  // who holds a lock on the list must not keep the app waiting for ever: the
+  // database itself cuts the query off, and the app tries again.
+  it("stops a query that waits for a lock, and finds the database unreachable", async () => {
+    env = await freshDatabase();
+    const holder = await env.owner.connect();
+    const db = startupDatabase(env.url("turfer_app"));
+    try {
+      await holder.query("begin");
+      await holder.query("lock table migration.kysely_migration in access exclusive mode");
+      const started = Date.now();
+
+      const state = await checkDatabase(db, await ownMigrations());
+
+      expect(state).toEqual({ kind: "unreachable", reason: "57014" });
+      expect(Date.now() - started).toBeLessThan(9_000);
+
+      await holder.query("rollback");
+      expect(await checkDatabase(db, await ownMigrations())).toEqual({ kind: "ready" });
+    } finally {
+      await holder.query("rollback").catch(() => undefined);
+      holder.release();
+      await db.destroy();
+    }
   });
 
   // Only the code of the error: a message about a connection may name the

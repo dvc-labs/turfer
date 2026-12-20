@@ -15,7 +15,7 @@ const types: pg.CustomTypesConfig = {
 export function createPool(
   connectionString: string,
   max = 10,
-  options: Pick<pg.PoolConfig, "connectionTimeoutMillis"> = {},
+  options: Pick<pg.PoolConfig, "connectionTimeoutMillis" | "statement_timeout" | "query_timeout"> = {},
 ) {
   return new pg.Pool({ connectionString, max, types, ...options });
 }

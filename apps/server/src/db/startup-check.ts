@@ -4,10 +4,24 @@
 // database lacks migrations or does not answer, it waits; on a database that
 // is ahead of it, it stops at once. An older version never runs on a newer
 // database, because after a migration there is no way back (migrations.md).
-import { type Kysely, sql } from "kysely";
+import { Kysely, PostgresDialect, sql } from "kysely";
 import pg from "pg";
 import type { Clock } from "../clock.ts";
 import { sqlFileProvider } from "./migrate.ts";
+import { createPool } from "./postgres.ts";
+
+// One connection, for this check only, with a limit on every step. A
+// connection that is not made gives up after 5 seconds. A query that waits,
+// for a lock for instance, is cut off by the database itself after 5
+// seconds, which leaves the connection usable. And if the database says
+// nothing at all, the client stops listening after 10.
+export function startupDatabase(address: string): Kysely<unknown> {
+  return new Kysely<unknown>({
+    dialect: new PostgresDialect({
+      pool: createPool(address, 1, { connectionTimeoutMillis: 5_000, statement_timeout: 5_000, query_timeout: 10_000 }),
+    }),
+  });
+}
 
 export type MigrationState =
   | { kind: "ready" }
@@ -132,6 +146,21 @@ export interface WaitOptions {
   // the app stops, and Docker starts it again.
   timeoutMs?: number;
   intervalMs?: number;
+  // The longest one check may take. A check that has not answered by then
+  // counts as a database that cannot be reached, so that the limit above
+  // holds whatever the check does.
+  checkTimeoutMs?: number;
+}
+
+// The check, or "unreachable" if it takes too long. Its own promise is left
+// alone: there is no way to stop it from here.
+function inTime(check: () => Promise<MigrationState>, ms: number): Promise<MigrationState> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => resolve({ kind: "unreachable", reason: "timeout" }), ms);
+    check()
+      .then(resolve, reject)
+      .finally(() => clearTimeout(timer));
+  });
 }
 
 export async function waitForDatabase({
@@ -141,11 +170,12 @@ export async function waitForDatabase({
   log,
   timeoutMs = 5 * 60_000,
   intervalMs = 5_000,
+  checkTimeoutMs = 15_000,
 }: WaitOptions): Promise<void> {
   const start = clock.now();
   let last = "";
   for (;;) {
-    const state = await check();
+    const state = await inTime(check, checkTimeoutMs);
     if (state.kind === "ready") {
       log.info("The database has the migrations of this version.");
       return;
