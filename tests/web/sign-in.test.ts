@@ -179,6 +179,36 @@ describe("the theme of a signed-in Turfer", () => {
     ]);
   });
 
+  // Another device changed the theme after this page loaded. The choice made
+  // here is newer still: it goes to the account on the account's version,
+  // and the choices after it build on the version that gives back.
+  it("takes the account's newer version after a conflict, and keeps the choice there", async () => {
+    let reads = 0;
+    const { sent } = await open({
+      "GET /v1/session": signedInAnswer,
+      "GET /v1/me": () => account(reads++ === 0 ? "dark" : "system", reads === 1 ? 3 : 5)(),
+      "PUT /v1/me": (body) => {
+        const { theme, base_version } = body as { theme: string; base_version: number };
+        return base_version === 3
+          ? Response.json({ code: "version_conflict" }, { status: 409 })
+          : Response.json({ locale: "nl", theme, share_dashboard: false, version: base_version + 1 });
+      },
+    });
+
+    document.querySelector<HTMLInputElement>("header input[value=light]")?.click();
+    await settle();
+    document.querySelector<HTMLInputElement>("header input[value=dark]")?.click();
+    await settle();
+
+    expect(sent).toEqual([
+      { key: "PUT /v1/me", body: { theme: "light", base_version: 3 } },
+      { key: "PUT /v1/me", body: { theme: "light", base_version: 5 } },
+      { key: "PUT /v1/me", body: { theme: "dark", base_version: 6 } },
+    ]);
+    expect(document.documentElement.dataset["theme"]).toBe("dark");
+    expect(document.querySelector("[role=status]")).toBeNull();
+  });
+
   it("stays as chosen in this browser when the account cannot keep it, and says so", async () => {
     await open({
       "GET /v1/session": signedInAnswer,
@@ -187,6 +217,7 @@ describe("the theme of a signed-in Turfer", () => {
     });
 
     document.querySelector<HTMLInputElement>("header input[value=light]")?.click();
+    await settle();
     await settle();
 
     expect(document.documentElement.dataset["theme"]).toBe("light");

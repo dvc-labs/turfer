@@ -57,13 +57,24 @@ async function account(deps: AppPageDeps): Promise<Me | null> {
 function keepInAccount(t: T, deps: AppPageDeps, me: Me) {
   let version = me.version;
   let queue = Promise.resolve();
+  const put = (theme: ThemeChoice) =>
+    deps.fetch("/v1/me", {
+      method: "PUT",
+      headers: { ...json, "content-type": "application/json" },
+      body: JSON.stringify({ theme, base_version: version }),
+    });
   const save = async (theme: ThemeChoice) => {
     try {
-      const response = await deps.fetch("/v1/me", {
-        method: "PUT",
-        headers: { ...json, "content-type": "application/json" },
-        body: JSON.stringify({ theme, base_version: version }),
-      });
+      let response = await put(theme);
+      // Another device changed the account after this page loaded. The
+      // choice made here is newer still, so it goes on the account's version.
+      if (response.status === 409) {
+        const latest = await account(deps);
+        if (latest) {
+          version = latest.version;
+          response = await put(theme);
+        }
+      }
       if (!response.ok) throw new Error(`theme ${String(response.status)}`);
       version = Me.parse(await response.json()).version;
     } catch {
