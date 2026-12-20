@@ -1,21 +1,31 @@
 // The web server: the web app, its files, sign-in, the API and a health check.
 import { fastify } from "fastify";
+import { Kysely, PostgresDialect } from "kysely";
 import type { Logger } from "pino";
+import { addChangesRoutes } from "./api/changes.ts";
+import { addLineColorRoutes } from "./api/line-colors.ts";
+import { addMeRoutes } from "./api/me.ts";
 import { sessionRoute } from "./api/openapi.ts";
+import type { Api } from "./api/profile.ts";
+import { addRideRoutes } from "./api/rides.ts";
+import { addWalletRoutes } from "./api/wallet.ts";
 import { appPath, createAuth } from "./auth/auth.ts";
 import { addAuthRoutes, sessionOf } from "./auth/routes.ts";
+import { type Clock, systemClock } from "./clock.ts";
 import type { Config } from "./config.ts";
-import { createPool } from "./db/postgres.ts";
+import { createAppPool, createPool } from "./db/postgres.ts";
 import { earlyErrors, useErrorFormat } from "./http/errors.ts";
 import { requireOwnOrigin } from "./http/origin.ts";
 import { addRoute, trackRoutes } from "./http/routes.ts";
+import { noteCipher } from "./notes.ts";
 import { loadWebApp } from "./web/assets.ts";
 import { securityHeaders } from "./web/security-headers.ts";
 
 // Files with a hash in their name never change.
 const immutable = "public, max-age=31536000, immutable";
 
-export function buildApp({ logger, config }: { logger: Logger; config: Config }) {
+// A test hands in a clock it can set; the server runs on the system's.
+export function buildApp({ logger, config, clock = systemClock }: { logger: Logger; config: Config; clock?: Clock }) {
   const web = loadWebApp();
   const headers = securityHeaders(web.scriptHashes);
   const app = fastify({ loggerInstance: logger, ...earlyErrors(headers) });
@@ -35,6 +45,12 @@ export function buildApp({ logger, config }: { logger: Logger; config: Config })
   const authPool = createPool(config.AUTH_DATABASE_URL, 5);
   const auth = createAuth({ config, pool: authPool, logger });
   app.addHook("onClose", () => authPool.end());
+
+  // The rest of the API connects as turfer_app, whose row security shows each
+  // profile only its own rows.
+  const db = new Kysely<unknown>({ dialect: new PostgresDialect({ pool: createAppPool(config.DATABASE_URL) }) });
+  app.addHook("onClose", () => db.destroy());
+  const api: Api = { auth, db, clock, notes: noteCipher(config.NOTE_KEYS), log: logger };
 
   app.get("/", async (_request, reply) =>
     reply
@@ -62,6 +78,11 @@ export function buildApp({ logger, config }: { logger: Logger; config: Config })
   addRoute(app, sessionRoute, async ({ request, reply }) => ({
     signed_in: (await sessionOf(auth, request, reply)) !== null,
   }));
+  addMeRoutes(app, api);
+  addRideRoutes(app, api);
+  addChangesRoutes(app, api);
+  addLineColorRoutes(app, api);
+  addWalletRoutes(app, api);
 
   return app;
 }

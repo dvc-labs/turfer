@@ -6,7 +6,7 @@
 import { fastify } from "fastify";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
-import { missingFromDescription } from "../../apps/server/src/api/openapi.ts";
+import { missingFromDescription, routes } from "../../apps/server/src/api/openapi.ts";
 import { buildApp } from "../../apps/server/src/app.ts";
 import { testConfig } from "../config-fixture.ts";
 import { addRoute, routesOf, trackRoutes, untrackedRoutes, type RouteSpec } from "../../apps/server/src/http/routes.ts";
@@ -126,6 +126,13 @@ describe("the OpenAPI description", () => {
     const app = buildApp({ logger: createLogger({ write: () => undefined }), config: testConfig() });
 
     expect(missingFromDescription(routesOf(app))).toEqual([]);
+  });
+
+  it("is served whole: the app has every route it describes", () => {
+    const app = buildApp({ logger: createLogger({ write: () => undefined }), config: testConfig() });
+    const served = routesOf(app).map((route) => `${route.method} ${route.path} ${route.operationId}`);
+
+    expect(routes.map((route) => `${route.method} ${route.path} ${route.operationId}`).filter((route) => !served.includes(route))).toEqual([]);
   });
 
   it("names a route it lacks, or knows under another method, address or name", () => {
