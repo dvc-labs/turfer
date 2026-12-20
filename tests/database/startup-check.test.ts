@@ -47,9 +47,11 @@ describe("the start check against the database", () => {
   // has every other migration. It must not claim that all of them are missing.
   it("finds no list it may read in a database without 0010", async () => {
     env = await freshDatabase();
-    await migrateDownOne(env.db("turfer_migrate"));
+    // Back to before 0010, however many migrations came after it.
+    const own = await ownMigrations();
+    for (let i = own.indexOf("0010_app_reads_migrations"); i < own.length; i++) await migrateDownOne(env.db("turfer_migrate"));
 
-    expect(await checkDatabase(env.db("turfer_app"), await ownMigrations())).toEqual({
+    expect(await checkDatabase(env.db("turfer_app"), own)).toEqual({
       kind: "unlisted",
       reason: "42501",
     });

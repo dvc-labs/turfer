@@ -10,7 +10,7 @@ import { ConfigError, loadMigrationConfig } from "../config.ts";
 import { logCrashes } from "../crash.ts";
 import { createLogger } from "../logger.ts";
 import { MigrationError, migrateUp } from "./migrate.ts";
-import { createPool } from "./postgres.ts";
+import { createPool, migrationLimits } from "./postgres.ts";
 
 const logger = createLogger();
 logCrashes(logger, process, (code) => process.exit(code));
@@ -49,9 +49,10 @@ try {
 }
 
 // One connection: Kysely runs the whole set in one transaction. A database
-// that does not answer stops the rollout instead of holding it up.
+// that does not answer, or a table that stays locked, stops the rollout
+// instead of holding it up.
 const db = new Kysely<unknown>({
-  dialect: new PostgresDialect({ pool: createPool(address, 1, { connectionTimeoutMillis: 15_000 }) }),
+  dialect: new PostgresDialect({ pool: createPool(address, 1, migrationLimits) }),
 });
 try {
   const applied = await migrateUp(db);

@@ -23,9 +23,10 @@ interface RideOptions {
 async function ride(profile: string, options: RideOptions = {}) {
   const id = randomUUID();
   const r = await env.as(profile, (q) =>
-    q(`insert into app.ride (id, profile_id, service_date, line_id, from_stop_id, to_stop_id, planned_departure, distance_m, wallet_item_id)
-       values ($1, $2, $3, $4, $5, $6, $7, $8, $9) returning version`,
-      [id, profile, options.day ?? "2026-12-14", line, stops[0], stops[1], options.departure ?? null, options.metres ?? null, options.wallet ?? null]),
+    q(`insert into app.ride (id, profile_id, service_date, line_id, from_stop_id, to_stop_id, planned_departure, distance_m, distance_source, wallet_item_id)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) returning version`,
+      [id, profile, options.day ?? "2026-12-14", line, stops[0], stops[1], options.departure ?? null, options.metres ?? null,
+        options.metres === undefined ? null : "manual", options.wallet ?? null]),
   );
   return { id, version: r.rows[0]?.version as number };
 }
@@ -44,7 +45,7 @@ describe("sync: ids from the client, versions, tombstones", () => {
   it("a device that sends an old version changes nothing and learns that it is behind", async () => {
     const p = await env.createProfile();
     const r = await ride(p);
-    const update = `update app.ride set distance_m = $3 where id = $1 and version = $2 returning version`;
+    const update = `update app.ride set distance_m = $3, distance_source = 'manual' where id = $1 and version = $2 returning version`;
     const phone = await env.as(p, (q) => q(update, [r.id, r.version, 1400]));
     expect(phone.rowCount).toBe(1);
     const tablet = await env.as(p, (q) => q(update, [r.id, r.version, 3000]));
@@ -85,7 +86,7 @@ describe("sync: ids from the client, versions, tombstones", () => {
   it("a ride's route runs on the ride's line", async () => {
     const p = await env.createProfile();
     const otherLine = await env.owner.query<{ id: string }>(
-      `insert into app.line (source, source_id, public_number) values ('delijn', $1, '35') returning id`,
+      `insert into app.line (source, source_id, public_number, mode) values ('delijn', $1, '35', 'bus') returning id`,
       [randomUUID()],
     );
     const route = async (onLine: unknown) =>
@@ -117,13 +118,13 @@ describe("time: rides as on the clock in Brussels", () => {
     const id = randomUUID();
     await env.as(p, (q) =>
       q(`insert into app.ride (id, profile_id, service_date, line_id, from_stop_id, to_stop_id, planned_departure, planned_arrival, departure_delay_min)
-         values ($1, $2, '2026-03-29', $3, $4, $5, '01:50', '03:10', 4)`, [id, p, line, stops[0], stops[1]]),
+         values ($1, $2, '2027-03-28', $3, $4, $5, '01:50', '03:10', 4)`, [id, p, line, stops[0], stops[1]]),
     );
     const back = await env.as(p, (q) =>
       q("select service_date, planned_departure, planned_arrival, departure_delay_min from app.ride where id = $1", [id]),
     );
     expect(back.rows[0]).toEqual({
-      service_date: "2026-03-29",
+      service_date: "2027-03-28",
       planned_departure: "01:50:00",
       planned_arrival: "03:10:00",
       departure_delay_min: 4,
@@ -146,9 +147,158 @@ describe("time: rides as on the clock in Brussels", () => {
 
   it("hands a day to the server as the day itself, whatever the time zone of the machine", async () => {
     const p = await env.createProfile();
-    const r = await ride(p, { day: "2026-03-29" });
+    const r = await ride(p, { day: "2027-03-28" });
     const back = await env.as(p, (q) => q("select service_date from app.ride where id = $1", [r.id]));
-    expect(back.rows[0]?.service_date).toBe("2026-03-29");
+    expect(back.rows[0]?.service_date).toBe("2027-03-28");
+  });
+});
+
+// What step 3.3 added before the first real ride: the mode and the operator
+// of a line, where a ride's distance comes from, a vehicle number, the first
+// day for rides, one ride per departure time, and a pass of one's own.
+describe("lines and rides for the rides API", () => {
+  const addLine = (mode: string | null, extra = "") =>
+    env.owner.query<{ operator: string }>(
+      `insert into app.line (source, source_id, public_number${mode === null ? "" : ", mode"}${extra ? ", operator" : ""})
+       values ('delijn', $1, '1'${mode === null ? "" : ", $2"}${extra ? `, '${extra}'` : ""}) returning operator`,
+      mode === null ? [randomUUID()] : [randomUUID(), mode],
+    );
+
+  it("a line is a bus or a tram, and every writer says which", async () => {
+    expect(await outcome(() => addLine("bus"))).toBe("ok");
+    expect(await outcome(() => addLine("tram"))).toBe("ok");
+    expect(await outcome(() => addLine("metro"))).toMatch(/^23514 /);
+    expect(await outcome(() => addLine(null))).toMatch(/^23502 /);
+  });
+
+  it("a line is run by De Lijn unless it says otherwise, as a code", async () => {
+    expect((await addLine("tram")).rows[0]?.operator).toBe("delijn");
+    expect((await addLine("bus", "tec")).rows[0]?.operator).toBe("tec");
+    expect(await outcome(() => addLine("bus", "De Lijn"))).toMatch(/^23514 /);
+  });
+
+  it("no ride before 1 December 2026 (Brussels): the database is the second lock", async () => {
+    const p = await env.createProfile();
+    expect(await outcome(() => ride(p, { day: "2026-11-30", departure: "23:59" }))).toMatch(/^23514 .*ride_first_day_check/);
+    expect(await outcome(() => ride(p, { day: "2026-12-01", departure: "00:00" }))).toBe("ok");
+  });
+
+  it("two rides of one account do not leave at the same time on the same day; a wiped ride frees its time", async () => {
+    const p = await env.createProfile();
+    const other = await env.createProfile();
+    const first = await ride(p, { departure: "07:42" });
+
+    expect(await outcome(() => ride(p, { departure: "07:42" }))).toMatch(/^23505 .*ride_departure_key/);
+    expect(await outcome(() => ride(p, { departure: "07:42", day: "2026-12-15" }))).toBe("ok");
+    expect(await outcome(() => ride(other, { departure: "07:42" }))).toBe("ok");
+    // Without a time there is nothing to compare.
+    expect(await outcome(() => ride(p))).toBe("ok");
+    expect(await outcome(() => ride(p))).toBe("ok");
+
+    await env.as(p, (q) => q("update app.ride set deleted_at = now() where id = $1", [first.id]));
+    expect(await outcome(() => ride(p, { departure: "07:42" }))).toBe("ok");
+  });
+
+  it("a distance says where it comes from, and only a distance does", async () => {
+    const p = await env.createProfile();
+    const write = (metres: number | null, source: string | null) =>
+      env.as(p, (q) =>
+        q(`insert into app.ride (id, profile_id, service_date, line_id, from_stop_id, to_stop_id, distance_m, distance_source)
+           values ($1, $2, '2026-12-14', $3, $4, $5, $6, $7)`, [randomUUID(), p, line, stops[0], stops[1], metres, source]),
+      );
+
+    expect(await outcome(() => write(5200, "manual"))).toBe("ok");
+    expect(await outcome(() => write(5200, "catalogue"))).toBe("ok");
+    expect(await outcome(() => write(null, null))).toBe("ok");
+    expect(await outcome(() => write(5200, null))).toMatch(/^23514 /);
+    expect(await outcome(() => write(null, "manual"))).toMatch(/^23514 /);
+    expect(await outcome(() => write(5200, "estimate"))).toMatch(/^23514 /);
+  });
+
+  it("the distance of a ride is described as never estimated", async () => {
+    const comment = await env.owner.query<{ text: string }>(
+      `select col_description('app.ride'::regclass, attnum) as text from pg_attribute
+       where attrelid = 'app.ride'::regclass and attname = 'distance_m'`,
+    );
+    expect(comment.rows[0]?.text).toMatch(/catalogue/);
+    expect(comment.rows[0]?.text).toMatch(/never estimated/i);
+  });
+
+  it("a vehicle number is short text, or nothing", async () => {
+    const p = await env.createProfile();
+    const write = (number: string | null) =>
+      env.as(p, (q) =>
+        q(`insert into app.ride (id, profile_id, service_date, line_id, from_stop_id, to_stop_id, vehicle_number)
+           values ($1, $2, '2026-12-14', $3, $4, $5, $6)`, [randomUUID(), p, line, stops[0], stops[1], number]),
+      );
+
+    expect(await outcome(() => write("2318"))).toBe("ok");
+    expect(await outcome(() => write(null))).toBe("ok");
+    expect(await outcome(() => write(""))).toMatch(/^23514 /);
+    expect(await outcome(() => write("x".repeat(21)))).toMatch(/^23514 /);
+  });
+
+  // A note is at most 30 characters and arrives encrypted. The database
+  // cannot read it, but it can refuse anything far longer than such a note.
+  it("a note is never longer than an encrypted note of 30 characters", async () => {
+    const p = await env.createProfile();
+    const write = (note: string) =>
+      env.as(p, (q) =>
+        q(`insert into app.ride (id, profile_id, service_date, line_id, from_stop_id, to_stop_id, note)
+           values ($1, $2, '2026-12-14', $3, $4, $5, $6)`, [randomUUID(), p, line, stops[0], stops[1], note]),
+      );
+
+    expect(await outcome(() => write(`$ba$1$${"0".repeat(300)}`))).toBe("ok");
+    expect(await outcome(() => write(`$ba$1$${"0".repeat(500)}`))).toMatch(/^23514 .*ride_note_size_check/);
+  });
+
+  it("a pass of one's own has a name, a price, its days and a goal, and no product; one can have several", async () => {
+    const p = await env.createProfile();
+    const own = (fields: Record<string, unknown> = {}) => {
+      const pass = { name: "Winterpas", price_cents: 3100, start_date: "2026-12-06", end_date: "2027-01-05", minimum_rides: 10, ...fields };
+      const id = randomUUID();
+      return env.as(p, (q) =>
+        q(`insert into app.wallet_item (id, profile_id, product_kind, name, price_cents, start_date, end_date, minimum_rides)
+           values ($1, $2, 'own', $3, $4, $5, $6, $7)`,
+          [id, p, pass.name, pass.price_cents, pass.start_date, pass.end_date, pass.minimum_rides]),
+      ).then(() => id);
+    };
+
+    expect(await outcome(() => own())).toBe("ok");
+    expect(await outcome(() => own({ name: "Tweede pas" }))).toBe("ok");
+    expect(await outcome(() => own({ end_date: "2026-12-06" }))).toBe("ok");
+    expect(await outcome(() => ride(p))).toBe("ok");
+    for (const wrong of [
+      { name: null },
+      { name: "" },
+      { price_cents: null },
+      { price_cents: -1 },
+      { start_date: null },
+      { end_date: null },
+      { end_date: "2026-12-05" },
+      { minimum_rides: 0 },
+      { minimum_rides: 41 },
+    ]) {
+      expect(await outcome(() => own(wrong)), JSON.stringify(wrong)).toMatch(/^23514 /);
+    }
+    const pass = await own();
+    expect(await outcome(() => ride(p, { wallet: pass }))).toBe("ok");
+  });
+
+  it("a pass of one's own names no product, and a product in the wallet names one", async () => {
+    const p = await env.createProfile();
+    const card = await env.owner.query<{ id: string }>(
+      `insert into app.product (code, kind, rides) values ($1, 'ride_card', 10) returning id`,
+      [`card_${randomUUID().slice(0, 8)}`],
+    );
+    const add = (productId: unknown, kind: string) =>
+      env.as(p, (q) =>
+        q(`insert into app.wallet_item (id, profile_id, product_id, product_kind, name, price_cents, start_date, end_date, minimum_rides)
+           values ($1, $2, $3, $4, 'Pas', 100, '2026-12-01', '2026-12-31', 5)`, [randomUUID(), p, productId, kind]),
+      );
+
+    expect(await outcome(() => add(card.rows[0]?.id, "own"))).toMatch(/^23(514|503) /);
+    expect(await outcome(() => add(null, "ride_card"))).toMatch(/^23514 /);
   });
 });
 

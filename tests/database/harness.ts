@@ -126,8 +126,8 @@ export async function freshDatabase(options: { migrate?: boolean } = {}) {
   async function catalogue() {
     const q = (text: string, values: unknown[]) => owner.query<Row>(text, values);
     const line = await q(
-      `insert into app.line (source, source_id, public_number, color)
-       values ('delijn', $1, '34', '#FFD800') returning id`,
+      `insert into app.line (source, source_id, public_number, color, mode)
+       values ('delijn', $1, '34', '#FFD800', 'bus') returning id`,
       [randomUUID()],
     );
     const stops: string[] = [];
