@@ -1,6 +1,6 @@
 #!/bin/sh
 # Turfer's nightly backup. Coolify's scheduled task runs this in the backup
-# service of compose.yaml.
+# service of compose.backup.yaml, a Coolify resource of its own.
 #
 # pg_dump (custom format, as the read-only role in BACKUP_DATABASE_URL) goes
 # straight into age, with the public key only, and the encrypted file waits
@@ -118,7 +118,7 @@ if ! PGPASSWORD="$password" PGCONNECT_TIMEOUT=15 pg_dump --format=custom --no-pa
   age --encrypt --recipient "$BACKUP_AGE_RECIPIENT" >"$file" 2>"$work/age.log"; then
   if [ -s "$work/age.log" ]; then
     fail "age failed: $(cause "$work/age.log" \
-      'no space left' '/tmp is full: give the backup service more room in compose.yaml' \
+      'no space left' '/tmp is full: give the backup service more room in compose.backup.yaml' \
       'recipient' 'BACKUP_AGE_RECIPIENT is not a valid age public key')"
   fi
   fail "pg_dump failed: $(cause "$work/dump.log" \
