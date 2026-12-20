@@ -1,12 +1,10 @@
 // Entry point of the server: API, sign-in, public pages and admin.
 import { setTimeout as sleep } from "node:timers/promises";
-import { Kysely, PostgresDialect } from "kysely";
 import { buildApp } from "./app.ts";
 import { systemClock } from "./clock.ts";
 import { type Config, ConfigError, loadConfig } from "./config.ts";
 import { logCrashes } from "./crash.ts";
-import { createPool } from "./db/postgres.ts";
-import { StartupError, checkDatabase, ownMigrations, waitForDatabase } from "./db/startup-check.ts";
+import { StartupError, checkDatabase, ownMigrations, startupDatabase, waitForDatabase } from "./db/startup-check.ts";
 import { createLogger } from "./logger.ts";
 
 const logger = createLogger();
@@ -24,12 +22,9 @@ try {
   process.exit(1);
 }
 
-// Listen only on a database with exactly the migrations of this version. One
-// connection, for this check only; a try that hangs gives up after 5 seconds.
+// Listen only on a database with exactly the migrations of this version.
 const own = await ownMigrations();
-const db = new Kysely<unknown>({
-  dialect: new PostgresDialect({ pool: createPool(config.DATABASE_URL, 1, { connectionTimeoutMillis: 5_000 }) }),
-});
+const db = startupDatabase(config.DATABASE_URL);
 let refused: StartupError | undefined;
 try {
   await waitForDatabase({
@@ -44,7 +39,8 @@ try {
   }
   refused = error;
 } finally {
-  await db.destroy();
+  // Closing must not hold the start up either, if the database went silent.
+  await Promise.race([db.destroy(), sleep(5_000)]);
 }
 if (refused) {
   logger.fatal(`${refused.code}: ${refused.message}`);

@@ -172,6 +172,33 @@ describe("waiting for the database at the start", () => {
     expect((error as StartupError).message).toBe("The database could not be read for 5 minutes (ECONNREFUSED).");
   });
 
+  // A query that waits for a lock, or a connection that went silent, never
+  // comes back by itself. The five minutes must hold then too.
+  it("gives up after five minutes when a check never answers", async () => {
+    const s = scenario([]);
+    let calls = 0;
+    const never = () => {
+      calls++;
+      return new Promise<MigrationState>(() => undefined);
+    };
+
+    const error = await failure(waitForDatabase({ ...s.options, check: never, checkTimeoutMs: 5 }));
+
+    expect((error as StartupError).code).toBe("database_unreachable");
+    expect((error as StartupError).message).toBe("The database could not be read for 5 minutes (timeout).");
+    expect(calls).toBe(61);
+    expect(s.lines).toEqual(["warn The database cannot be read (timeout). Trying again."]);
+  });
+
+  it("does not cut off a check that answers in time", async () => {
+    const s = scenario([]);
+    const slow = () => new Promise<MigrationState>((resolve) => setTimeout(() => resolve({ kind: "ready" }), 20));
+
+    await waitForDatabase({ ...s.options, check: slow, checkTimeoutMs: 2_000 });
+
+    expect(s.lines).toEqual(["info The database has the migrations of this version."]);
+  });
+
   it("logs again when the state changes", async () => {
     const s = scenario([unreachable, behind, behind, { kind: "ready" }]);
 
