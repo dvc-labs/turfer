@@ -33,7 +33,7 @@
 
 :root[data-theme="light"] {
   color-scheme: light;
-  /* A soft, warm white, chosen by Dave: easier on the eyes than plain grey. */
+  /* A soft, warm white: easier on the eyes than plain grey. */
   --background: #F6F3EA;
   --surface: #FFFFFF;
   --deep: #ECEEF0;

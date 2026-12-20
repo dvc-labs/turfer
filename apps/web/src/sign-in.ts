@@ -5,6 +5,7 @@ import { SessionState, SignInStart, signInRefused } from "@turfer/core";
 import type { Translator } from "@turfer/i18n";
 import { button } from "./components/button.ts";
 import { notice } from "./components/notice.ts";
+import { showToast } from "./components/toast.ts";
 import { el } from "./dom.ts";
 import { renderPage } from "./layout.ts";
 
@@ -72,7 +73,8 @@ function showSignedIn(t: T, deps: AppPageDeps) {
         try {
           const response = await deps.fetch("/v1/auth/sign-out", { method: "POST" });
           if (!response.ok) throw new Error(`sign-out ${String(response.status)}`);
-          showSignedOut(t, deps, notice({ kind: "success", text: t("signIn.signedOut") }));
+          showSignedOut(t, deps);
+          showToast({ text: t("signIn.signedOut") });
         } catch {
           out.disabled = false;
           render(t, notice({ kind: "error", text: t("signIn.unreachable") }), out);

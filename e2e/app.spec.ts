@@ -63,7 +63,24 @@ test("signs out when signed in", async ({ page }) => {
   signedIn = false;
   await page.getByRole("button", { name: "Afmelden" }).click();
 
+  // A toast at the bottom, as in the prototype, that goes away by itself.
   await expect(page.getByRole("status")).toHaveText("Je bent afgemeld.");
+  const toast = await page.getByRole("status").boundingBox();
+  const height = page.viewportSize()?.height ?? 0;
+  expect((toast?.y ?? 0) + (toast?.height ?? 0)).toBeGreaterThan(height / 2);
+  expect((toast?.y ?? 0) + (toast?.height ?? 0)).toBeLessThanOrEqual(height);
   await expect(page.getByRole("button", { name: "Aanmelden met Google" })).toBeVisible();
+  await expect(page.getByRole("status")).toBeHidden({ timeout: 10_000 });
+  expect(errors).toEqual([]);
+});
+
+test("leads back to the home page from the name in the header", async ({ page }) => {
+  const errors = errorsOf(page);
+  await page.goto("/app");
+
+  await page.getByRole("banner").getByRole("link", { name: "Turfer" }).click();
+
+  await page.waitForURL((url) => url.pathname === "/");
+  await expect(page.getByText("Je ritten turven, op één plek.")).toBeVisible();
   expect(errors).toEqual([]);
 });

@@ -1,5 +1,6 @@
-// The skeleton of every page: a skip link, a header with the name and the
-// theme choice, the content, and the footnote about De Lijn.
+// The skeleton of every page: a skip link, a header with the name (a link to
+// the home page) and the theme choice, the content, and the footnote about
+// De Lijn.
 import { themeChoices } from "@turfer/core";
 import type { Translator } from "@turfer/i18n";
 import { choiceGroup } from "./components/choice-group.ts";
@@ -21,7 +22,7 @@ function themeControl(t: Translator["t"]): HTMLElement {
 export function renderPage(t: Translator["t"], content: Node[]): void {
   document.body.replaceChildren(
     el("a", { class: "skip-link", attrs: { href: "#main" } }, t("app.skipToContent")),
-    el("header", { class: "page-header" }, el("span", { class: "brand" }, t("app.name")), themeControl(t)),
+    el("header", { class: "page-header" }, el("a", { class: "brand", attrs: { href: "/" } }, t("app.name")), themeControl(t)),
     el("main", { attrs: { id: "main", tabindex: "-1" } }, ...content),
     el("footer", { class: "page-footer" }, el("p", {}, t("footer.notAffiliated"))),
   );
