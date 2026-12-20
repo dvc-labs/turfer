@@ -1,15 +1,17 @@
 // @vitest-environment happy-dom
 // The basic components every screen builds on: button, form field with its
-// error, confirmation dialog, notice and empty state, and the page skeleton.
+// error, confirmation dialog, notice, toast and empty state, and the page
+// skeleton.
 // Each one is accessible: a role, a name, and the link between a field and
 // its error.
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { button } from "../../apps/web/src/components/button.ts";
 import { choiceGroup } from "../../apps/web/src/components/choice-group.ts";
 import { confirmDialog } from "../../apps/web/src/components/dialog.ts";
 import { emptyState } from "../../apps/web/src/components/empty-state.ts";
 import { field } from "../../apps/web/src/components/field.ts";
 import { notice } from "../../apps/web/src/components/notice.ts";
+import { showToast } from "../../apps/web/src/components/toast.ts";
 import { renderPage } from "../../apps/web/src/layout.ts";
 import { createTranslator } from "@turfer/i18n";
 
@@ -106,6 +108,57 @@ describe("notice", () => {
   });
 });
 
+// A short message, as in the prototype: a flat dark block at the bottom of
+// the screen that goes away by itself. Screen readers hear it without being
+// interrupted.
+describe("toast", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    document.body.replaceChildren();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  const toasts = () => [...document.querySelectorAll<HTMLElement>(".toast")];
+
+  it("says its text politely, and goes away after a few seconds", () => {
+    showToast({ text: "Je bent afgemeld." });
+
+    expect(toasts()).toHaveLength(1);
+    expect(toasts()[0]?.getAttribute("role")).toBe("status");
+    expect(toasts()[0]?.textContent).toBe("Je bent afgemeld.");
+    expect(toasts()[0]?.classList.contains("toast--shown")).toBe(true);
+
+    vi.advanceTimersByTime(5_000);
+
+    expect(toasts()[0]?.classList.contains("toast--shown")).toBe(false);
+  });
+
+  it("shows one message at a time: a new one takes the place of the last", () => {
+    showToast({ text: "Rit bewaard" });
+    showToast({ text: "Instellingen bewaard" });
+
+    expect(toasts().map((toast) => toast.textContent)).toEqual(["Instellingen bewaard"]);
+  });
+
+  it("can carry one action, such as undo, and goes away when it is used", () => {
+    const undo = vi.fn();
+    showToast({ text: "Rit gewist", action: { label: "Ongedaan maken", onClick: undo } });
+    toasts()[0]?.querySelector("button")?.click();
+
+    expect(undo).toHaveBeenCalledOnce();
+    expect(toasts()[0]?.classList.contains("toast--shown")).toBe(false);
+  });
+
+  it("stays longer when it offers an action", () => {
+    showToast({ text: "Rit gewist", action: { label: "Ongedaan maken", onClick: vi.fn() } });
+    vi.advanceTimersByTime(5_000);
+
+    expect(toasts()[0]?.classList.contains("toast--shown")).toBe(true);
+  });
+});
+
 describe("empty state", () => {
   it("has a title, a sentence and at most one action", () => {
     const empty = emptyState({ title: "Nog geen ritten", text: "Turf je eerste rit.", action: { label: "Rit toevoegen", onClick: vi.fn() } });
@@ -176,6 +229,10 @@ describe("the page skeleton", () => {
     expect(document.querySelector("main")?.id).toBe("main");
     expect(document.querySelector("main")?.textContent).toBe("Inhoud");
     expect(document.querySelector("footer")?.textContent).toBe("Niet van of verbonden aan De Lijn.");
+    // The name in the header leads back to the home page.
+    expect(document.querySelector("header .brand")?.tagName).toBe("A");
+    expect(document.querySelector("header .brand")?.getAttribute("href")).toBe("/");
+    expect(document.querySelector("header .brand")?.textContent).toBe("Turfer");
   });
 
   it("changes the theme when the visitor picks one", () => {

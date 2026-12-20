@@ -26,6 +26,26 @@ describe("styles across browsers", () => {
     expect(rule(read("base.css"), ".dialog::backdrop")).toMatch(/background:\s*var\(--backdrop\)/);
   });
 
+  // A coloured stripe along one side of a box reads as generic, made by a
+  // machine. Messages are flat blocks, as in the prototype.
+  it("draw a message without a stripe along its side, and without a shadow", () => {
+    const base = read("base.css");
+
+    expect(base).not.toMatch(/border-left(-color)?\s*:/);
+    expect(rule(base, ".toast")).not.toMatch(/shadow|gradient/);
+    expect(rule(base, ".notice")).not.toMatch(/shadow|gradient/);
+  });
+
+  // As in the prototype: the colours of the page turned around, so it stands
+  // out in either theme without a colour of its own.
+  it("draw the toast as a dark block on light, and a light one on dark", () => {
+    const toast = rule(read("base.css"), ".toast");
+
+    expect(toast).toMatch(/background:\s*var\(--text\)/);
+    expect(toast).toMatch(/color:\s*var\(--background\)/);
+    expect(toast).toMatch(/position:\s*fixed/);
+  });
+
   it("draw the big title flat: dark letters on a yellow block, no outline or shadow", () => {
     const h1 = rule(read("base.css"), "h1");
 
