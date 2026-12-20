@@ -5,6 +5,8 @@ import { z } from "zod";
 export const errorCodes = [
   "bad_request",
   "unauthenticated",
+  "forbidden",
+  "origin_not_allowed",
   "not_found",
   "validation_failed",
   "reference_not_found",

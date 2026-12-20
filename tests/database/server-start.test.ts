@@ -17,6 +17,9 @@ const settings = {
   MAIL_FROM: "noreply@example.com",
   GOOGLE_CLIENT_ID: "invented-client-id",
   GOOGLE_CLIENT_SECRET: "invented-client-secret",
+  GOOGLE_ALLOWED_SUB: "100000000000000000001",
+  AUTH_SERVER_SECRET: "invented-server-secret-0123456789abcdefghijklmnop",
+  AUTH_HMAC_KEY: "invented-hmac-key-0123456789abcdefghijklmnopqrstu",
 };
 
 let env: Env | undefined;

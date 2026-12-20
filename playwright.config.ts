@@ -1,7 +1,8 @@
 // End-to-end tests in a real browser, against the real server and the built
 // web app. The server gets a fresh database with its migrations on the test
 // Postgres (TEST_DATABASE_URL, see e2e/server.ts). The other settings are made
-// up: the coming-soon page needs no mail and no sign-in.
+// up: no mail leaves, and no request reaches Google (e2e/app.spec.ts stops
+// the browser before it does).
 import { defineConfig, devices } from "@playwright/test";
 
 const address = "http://127.0.0.1:8080";
@@ -41,6 +42,9 @@ export default defineConfig({
       MAIL_FROM: "noreply@example.com",
       GOOGLE_CLIENT_ID: "invented-client-id",
       GOOGLE_CLIENT_SECRET: "invented-client-secret",
+      GOOGLE_ALLOWED_SUB: "100000000000000000001",
+      AUTH_SERVER_SECRET: "invented-server-secret-0123456789abcdefghijklmnop",
+      AUTH_HMAC_KEY: "invented-hmac-key-0123456789abcdefghijklmnopqrstu",
     },
   },
 });

@@ -8,13 +8,23 @@ import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { missingFromDescription } from "../../apps/server/src/api/openapi.ts";
 import { buildApp } from "../../apps/server/src/app.ts";
+import { testConfig } from "../config-fixture.ts";
 import { addRoute, routesOf, trackRoutes, untrackedRoutes, type RouteSpec } from "../../apps/server/src/http/routes.ts";
 import { createLogger } from "../../apps/server/src/logger.ts";
 
 // What the server answers outside the API: the page, its files and the health
-// check. A new line here is a choice to make in review, never a way around
-// addRoute for something that reads or writes data.
-const outsideApi = ["GET /", "GET /assets/:name", "GET /healthz"];
+// check, the page again at /app, and the three routes of Better Auth that
+// Turfer serves (step 3.1). A new line here is a choice to make in review,
+// never a way around addRoute for something that reads or writes data.
+const outsideApi = [
+  "GET /",
+  "GET /app",
+  "GET /assets/:name",
+  "GET /healthz",
+  "GET /v1/auth/callback/google",
+  "POST /v1/auth/sign-in/social",
+  "POST /v1/auth/sign-out",
+];
 
 const note = {
   method: "get",
@@ -26,8 +36,8 @@ const note = {
 } satisfies RouteSpec;
 
 describe("the route table", () => {
-  it("holds only routes added with addRoute, next to the page, its files and the health check", async () => {
-    const app = buildApp({ logger: createLogger({ write: () => undefined }) });
+  it("holds only routes added with addRoute, next to the page, its files, the health check and sign-in", async () => {
+    const app = buildApp({ logger: createLogger({ write: () => undefined }), config: testConfig() });
     await app.ready();
 
     expect(untrackedRoutes(app).sort()).toEqual(outsideApi);
@@ -113,7 +123,7 @@ describe("the route table", () => {
 
 describe("the OpenAPI description", () => {
   it("has every route of the app", () => {
-    const app = buildApp({ logger: createLogger({ write: () => undefined }) });
+    const app = buildApp({ logger: createLogger({ write: () => undefined }), config: testConfig() });
 
     expect(missingFromDescription(routesOf(app))).toEqual([]);
   });

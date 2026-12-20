@@ -3,6 +3,7 @@ import { type AddressInfo, connect } from "node:net";
 import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it } from "vitest";
 import { buildApp, type App } from "../apps/server/src/app.ts";
+import { testConfig } from "./config-fixture.ts";
 import { createLogger } from "../apps/server/src/logger.ts";
 
 const fontFolder = new URL("../apps/web/src/assets/fonts/", import.meta.url);
@@ -12,7 +13,7 @@ let lines: string[] = [];
 
 function start() {
   lines = [];
-  app = buildApp({ logger: createLogger({ write: (line) => void lines.push(line) }) });
+  app = buildApp({ logger: createLogger({ write: (line) => void lines.push(line) }), config: testConfig() });
   return app;
 }
 
@@ -68,6 +69,8 @@ describe("security headers", () => {
     expect(directives.get("frame-ancestors")).toEqual(["'none'"]);
     expect(directives.get("base-uri")).toEqual(["'none'"]);
     expect(directives.get("form-action")).toEqual(["'none'"]);
+    // The web app asks its own API, and nothing else.
+    expect(directives.get("connect-src")).toEqual(["'self'"]);
     expect(policy).not.toContain("unsafe");
     expect(policy).not.toMatch(/https?:|\*/);
   });
@@ -77,6 +80,17 @@ describe("security headers", () => {
 
     expect(headers["x-powered-by"]).toBeUndefined();
     expect(headers["server"]).toBeUndefined();
+  });
+});
+
+describe("the page of the app", () => {
+  it("is the same page at /app, never cached, because it depends on who is signed in", async () => {
+    const response = await get("/app");
+
+    expect(response.statusCode).toBe(200);
+    expect(response.headers["content-type"]).toBe("text/html; charset=utf-8");
+    expect(response.body).toBe((await page()).body);
+    expect(response.headers["cache-control"]).toBe("no-store");
   });
 });
 

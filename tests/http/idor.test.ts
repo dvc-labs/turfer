@@ -7,6 +7,7 @@ import { fastify, type FastifyRequest } from "fastify";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { buildApp } from "../../apps/server/src/app.ts";
+import { testConfig } from "../config-fixture.ts";
 import { ApiError, useErrorFormat } from "../../apps/server/src/http/errors.ts";
 import { addRoute, routesOf } from "../../apps/server/src/http/routes.ts";
 import { createLogger } from "../../apps/server/src/logger.ts";
@@ -107,7 +108,7 @@ describe("IDOR coverage", () => {
   });
 
   it("finds a suite for every route of the app that works on a profile's data", () => {
-    const app = buildApp({ logger: createLogger({ write: () => undefined }) });
+    const app = buildApp({ logger: createLogger({ write: () => undefined }), config: testConfig() });
     const sources = execFileSync("git", ["ls-files", "--cached", "--others", "--exclude-standard", "tests"], {
       cwd: root,
       encoding: "utf8",

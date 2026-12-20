@@ -1,0 +1,69 @@
+// The page of the app at /app in a real browser, against the real server and
+// its real headers: sign in with Google, the refusal, and sign out, without a
+// single error, also none from the Content Security Policy. No request leaves
+// the machine: the browser is stopped at the door of any other site, where
+// the test reads what Turfer asked of Google.
+import { expect, test, type Page } from "@playwright/test";
+
+const errorsOf = (page: Page) => {
+  const errors: string[] = [];
+  page.on("console", (message) => {
+    if (message.type() === "error") errors.push(message.text());
+  });
+  page.on("pageerror", (error) => errors.push(error.message));
+  return errors;
+};
+
+test("offers to sign in with Google and sends the browser there", async ({ page, baseURL }) => {
+  const errors = errorsOf(page);
+  const own = new URL(baseURL ?? "").origin;
+  let asked: URL | undefined;
+  await page.route(
+    (url) => url.origin !== own,
+    async (route) => {
+      asked = new URL(route.request().url());
+      await route.fulfill({ contentType: "text/html", body: "<!doctype html><title>Elsewhere</title>" });
+    },
+  );
+  await page.goto("/app");
+
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Turfer");
+  await expect(page.getByText("Meld je aan om je ritten te turven.")).toBeVisible();
+  await page.getByRole("button", { name: "Aanmelden met Google" }).click();
+  await page.waitForURL((url) => url.origin !== own);
+
+  expect(asked?.protocol).toBe("https:");
+  expect(asked?.hostname).toBe("accounts.google.com");
+  expect(asked?.searchParams.get("client_id")).toBe("invented-client-id");
+  expect(asked?.searchParams.get("redirect_uri")).toBe(`${baseURL ?? ""}/v1/auth/callback/google`);
+  expect(asked?.searchParams.get("code_challenge_method")).toBe("S256");
+  expect(errors).toEqual([]);
+});
+
+test("says plainly that another Google account may not get in", async ({ page }) => {
+  const errors = errorsOf(page);
+  await page.goto("/app?error=account_not_allowed&error_description=account_not_allowed");
+
+  await expect(page.getByRole("alert")).toHaveText("Dit Google-account heeft geen toegang tot Turfer.");
+  await expect(page.getByRole("button", { name: "Aanmelden met Google" })).toBeVisible();
+  // A reload does not show the refusal again.
+  expect(new URL(page.url()).search).toBe("");
+  expect(errors).toEqual([]);
+});
+
+// A real session needs Google, so the server's answer about the session is
+// played here. Signing out then goes to the real server.
+test("signs out when signed in", async ({ page }) => {
+  const errors = errorsOf(page);
+  let signedIn = true;
+  await page.route("**/v1/session", (route) => route.fulfill({ json: { signed_in: signedIn } }));
+  await page.goto("/app");
+
+  await expect(page.getByText("Je bent aangemeld.", { exact: false })).toBeVisible();
+  signedIn = false;
+  await page.getByRole("button", { name: "Afmelden" }).click();
+
+  await expect(page.getByRole("status")).toHaveText("Je bent afgemeld.");
+  await expect(page.getByRole("button", { name: "Aanmelden met Google" })).toBeVisible();
+  expect(errors).toEqual([]);
+});

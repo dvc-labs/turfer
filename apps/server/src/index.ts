@@ -5,10 +5,14 @@ import { systemClock } from "./clock.ts";
 import { type Config, ConfigError, loadConfig } from "./config.ts";
 import { logCrashes } from "./crash.ts";
 import { StartupError, checkDatabase, ownMigrations, startupDatabase, waitForDatabase } from "./db/startup-check.ts";
+import { installOutgoingFetch } from "./http/outgoing.ts";
 import { createLogger } from "./logger.ts";
 
 const logger = createLogger();
 logCrashes(logger, process, (code) => process.exit(code));
+// Before anything calls out: every call carries the User-Agent turferdvc,
+// also those that Better Auth makes to Google.
+installOutgoingFetch();
 
 let config: Config;
 try {
@@ -47,7 +51,7 @@ if (refused) {
   process.exit(1);
 }
 
-const app = buildApp({ logger });
+const app = buildApp({ logger, config });
 
 // Coolify stops a container with SIGTERM: finish open requests first. Set up
 // before listening, because Fastify logs that it listens before listen()
