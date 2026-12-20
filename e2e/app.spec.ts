@@ -51,12 +51,13 @@ test("says plainly that another Google account may not get in", async ({ page })
   expect(errors).toEqual([]);
 });
 
-// A real session needs Google, so the server's answer about the session is
-// played here. Signing out then goes to the real server.
+// A real session needs Google, so the server's answers about the session and
+// the account are played here. Signing out then goes to the real server.
 test("signs out when signed in", async ({ page }) => {
   const errors = errorsOf(page);
   let signedIn = true;
   await page.route("**/v1/session", (route) => route.fulfill({ json: { signed_in: signedIn } }));
+  await page.route("**/v1/me", (route) => route.fulfill({ json: { locale: "nl", theme: "system", share_dashboard: false, version: 1 } }));
   await page.goto("/app");
 
   await expect(page.getByText("Je bent aangemeld.", { exact: false })).toBeVisible();
@@ -82,5 +83,48 @@ test("leads back to the home page from the name in the header", async ({ page })
 
   await page.waitForURL((url) => url.pathname === "/");
   await expect(page.getByText("Je ritten turven, op één plek.")).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+// A real session needs Google, so the server's answers about the session and
+// the account are played here. The theme of the account wins over the one of
+// this browser, and a new choice goes to the account.
+test("takes the theme from the account, and keeps a new choice there", async ({ page }) => {
+  const errors = errorsOf(page);
+  const saved: unknown[] = [];
+  const account = { locale: "nl", theme: "light", share_dashboard: false, version: 7 };
+  await page.route("**/v1/session", (route) => route.fulfill({ json: { signed_in: true } }));
+  await page.route("**/v1/me", async (route) => {
+    const request = route.request();
+    if (request.method() === "PUT") {
+      const body = request.postDataJSON() as { theme: string };
+      saved.push(body);
+      account.theme = body.theme;
+      account.version++;
+    }
+    await route.fulfill({ json: account });
+  });
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.goto("/app");
+
+  await expect(page.getByText("Je bent aangemeld.", { exact: false })).toBeVisible();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+  await expect(page.getByRole("radio", { name: "Licht" })).toBeChecked();
+
+  await page.getByText("Donker", { exact: true }).click();
+
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  await expect.poll(() => saved).toEqual([{ theme: "dark", base_version: 7 }]);
+  // The next visit starts in the chosen theme before it hears from the
+  // account, and the account says the same.
+  let drawnFirst: string | null = null;
+  await page.route("**/v1/session", async (route) => {
+    drawnFirst = await page.evaluate(() => document.documentElement.dataset["theme"] ?? null);
+    await route.fulfill({ json: { signed_in: true } });
+  });
+  await page.reload();
+  await expect(page.getByText("Je bent aangemeld.", { exact: false })).toBeVisible();
+  expect(drawnFirst).toBe("dark");
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   expect(errors).toEqual([]);
 });

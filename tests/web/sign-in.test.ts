@@ -13,17 +13,22 @@ interface Call {
   method: string;
 }
 
-function server(answers: Record<string, () => Response>) {
+function server(answers: Record<string, (body: unknown) => Response>) {
   const calls: Call[] = [];
-  const fetch = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+  // What each write sent, as JSON.
+  const sent: { key: string; body: unknown }[] = [];
+  const fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const address = input instanceof Request ? input.url : input instanceof URL ? input.href : input;
     const request = new Request(new URL(address, "http://127.0.0.1"), init);
     const key = `${request.method} ${new URL(request.url).pathname}`;
     calls.push({ url: new URL(request.url).pathname, method: request.method });
+    const text = await request.text();
+    const body: unknown = text === "" ? undefined : JSON.parse(text);
+    if (body !== undefined) sent.push({ key, body });
     const answer = answers[key];
-    return Promise.resolve(answer ? answer() : Response.json({ code: "not_found" }, { status: 404 }));
+    return answer ? answer(body) : Response.json({ code: "not_found" }, { status: 404 });
   });
-  return { fetch: fetch as unknown as typeof globalThis.fetch, calls };
+  return { fetch: fetch as unknown as typeof globalThis.fetch, calls, sent };
 }
 
 const signedOut = () => Response.json({ signed_in: false });
@@ -31,18 +36,20 @@ const signedInAnswer = () => Response.json({ signed_in: true });
 // Where the server sends the browser; the page only checks that it is https.
 const googleUrl = "https://provider.example/authorize?client_id=invented";
 
-async function open(answers: Record<string, () => Response>, search = "") {
-  const { fetch, calls } = server(answers);
+async function open(answers: Record<string, (body: unknown) => Response>, search = "") {
+  const { fetch, calls, sent } = server(answers);
   const navigate = vi.fn();
   const forget = vi.fn();
   await showAppPage(t, { fetch, navigate, search, forgetSearch: forget });
-  return { calls, navigate, forget };
+  return { calls, sent, navigate, forget };
 }
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 beforeEach(() => {
   document.body.replaceChildren();
+  localStorage.clear();
+  delete document.documentElement.dataset["theme"];
 });
 
 describe("the page of the app, signed out", () => {
@@ -128,5 +135,80 @@ describe("the page of the app, signed in", () => {
     expect([...document.querySelectorAll("main button")].map((button) => button.textContent)).toEqual([
       "Aanmelden met Google",
     ]);
+  });
+});
+
+// The account's settings, as GET /v1/me gives them.
+const account = (theme: string, version = 3) => () => Response.json({ locale: "nl", theme, share_dashboard: false, version });
+const checkedTheme = () => document.querySelector<HTMLInputElement>("header input[name=theme]:checked")?.value;
+
+describe("the theme of a signed-in Turfer", () => {
+  it("comes from the account, so that it is the same on every device", async () => {
+    localStorage.setItem("turfer.theme", "light");
+    await open({ "GET /v1/session": signedInAnswer, "GET /v1/me": account("dark") });
+
+    expect(document.documentElement.dataset["theme"]).toBe("dark");
+    expect(localStorage.getItem("turfer.theme")).toBe("dark");
+    expect(checkedTheme()).toBe("dark");
+  });
+
+  it("follows the system again when the account says so, whatever this browser chose before", async () => {
+    localStorage.setItem("turfer.theme", "dark");
+    await open({ "GET /v1/session": signedInAnswer, "GET /v1/me": account("system") });
+
+    expect(localStorage.getItem("turfer.theme")).toBeNull();
+    expect(checkedTheme()).toBe("system");
+  });
+
+  it("is kept in the account when chosen, with the version it builds on", async () => {
+    const { sent } = await open({
+      "GET /v1/session": signedInAnswer,
+      "GET /v1/me": account("dark", 3),
+      "PUT /v1/me": (body) => Response.json({ locale: "nl", theme: (body as { theme: string }).theme, share_dashboard: false, version: 4 }),
+    });
+
+    document.querySelector<HTMLInputElement>("header input[value=light]")?.click();
+    await settle();
+    document.querySelector<HTMLInputElement>("header input[value=system]")?.click();
+    await settle();
+
+    expect(document.documentElement.dataset["theme"]).toBeDefined();
+    expect(sent).toEqual([
+      { key: "PUT /v1/me", body: { theme: "light", base_version: 3 } },
+      { key: "PUT /v1/me", body: { theme: "system", base_version: 4 } },
+    ]);
+  });
+
+  it("stays as chosen in this browser when the account cannot keep it, and says so", async () => {
+    await open({
+      "GET /v1/session": signedInAnswer,
+      "GET /v1/me": account("dark"),
+      "PUT /v1/me": () => Response.json({ code: "version_conflict" }, { status: 409 }),
+    });
+
+    document.querySelector<HTMLInputElement>("header input[value=light]")?.click();
+    await settle();
+
+    expect(document.documentElement.dataset["theme"]).toBe("light");
+    expect(localStorage.getItem("turfer.theme")).toBe("light");
+    expect(document.querySelector("[role=status]")?.textContent).toBe("Je thema is niet in je account bewaard.");
+  });
+
+  it("is only the browser's for someone who is not signed in", async () => {
+    const { calls } = await open({ "GET /v1/session": signedOut });
+
+    document.querySelector<HTMLInputElement>("header input[value=dark]")?.click();
+    await settle();
+
+    expect(localStorage.getItem("turfer.theme")).toBe("dark");
+    expect(calls.map((call) => `${call.method} ${call.url}`)).toEqual(["GET /v1/session"]);
+  });
+
+  it("keeps the browser's theme when the account cannot be read", async () => {
+    localStorage.setItem("turfer.theme", "light");
+    await open({ "GET /v1/session": signedInAnswer, "GET /v1/me": () => Response.json({ code: "internal_error" }, { status: 500 }) });
+
+    expect(localStorage.getItem("turfer.theme")).toBe("light");
+    expect(document.querySelector("main")?.textContent).toContain("Je bent aangemeld.");
   });
 });
