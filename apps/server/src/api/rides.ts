@@ -1,0 +1,173 @@
+// /v1/rides: the rides of the signed-in Turfer, listed per period, written
+// and wiped. Each rule for rides has a code of its own:
+// - ride_before_first_day: before 1 December 2026, refused by the shared
+//   schema already, and by the database as well;
+// - ride_in_future: later than today in Brussels, by the clock;
+// - ride_departure_taken: a second ride of the account that leaves at the
+//   same time on the same day, refused by a unique index;
+// - ride_day_full: more rides on a day than the setting rides_per_day allows.
+import type { Ride, RideWrite } from "@turfer/core";
+import type { FastifyBaseLogger } from "fastify";
+import { sql } from "kysely";
+import { brusselsDay } from "../clock.ts";
+import { ApiError } from "../http/errors.ts";
+import { type AnyApp, addRoute } from "../http/routes.ts";
+import { createSettings } from "../settings.ts";
+import { deleteRideRoute, listRidesRoute, putRideRoute } from "./openapi.ts";
+import { type Api, type Trx, forProfile, forWrite, one, putVersioned, translated, wipeVersioned } from "./profile.ts";
+
+export interface RideRow {
+  id: string;
+  service_date: string;
+  line_id: string;
+  route_id: string | null;
+  from_stop_id: string;
+  to_stop_id: string;
+  planned_departure: string | null;
+  planned_arrival: string | null;
+  departure_delay_min: number | null;
+  arrival_delay_min: number | null;
+  distance_m: number | null;
+  distance_source: Ride["distance_source"];
+  detour: boolean;
+  vehicle_number: string | null;
+  wallet_item_id: string | null;
+  note: string | null;
+  version: number;
+  deleted: boolean;
+}
+
+export const rideColumns = sql`id, service_date, line_id, route_id, from_stop_id, to_stop_id, planned_departure,
+  planned_arrival, departure_delay_min, arrival_delay_min, distance_m, distance_source, detour, vehicle_number,
+  wallet_item_id, note, version, deleted_at is not null as deleted`;
+
+// Postgres gives a time(0) column as 07:42:00; a ride's time is 07:42.
+const clockTime = (value: string | null) => value?.slice(0, 5) ?? null;
+
+export async function rideOf(row: RideRow, api: Api): Promise<Ride> {
+  return {
+    ...row,
+    planned_departure: clockTime(row.planned_departure),
+    planned_arrival: clockTime(row.planned_arrival),
+    note: row.note === null ? null : await api.notes.open(row.note),
+  };
+}
+
+// What a device writes, compared with what the row holds.
+const written = [
+  "service_date",
+  "line_id",
+  "route_id",
+  "from_stop_id",
+  "to_stop_id",
+  "planned_departure",
+  "planned_arrival",
+  "departure_delay_min",
+  "arrival_delay_min",
+  "distance_m",
+  "detour",
+  "vehicle_number",
+  "wallet_item_id",
+  "note",
+] as const;
+
+const sameRide = (ride: Ride, body: RideWrite) => written.every((field) => ride[field] === body[field]);
+
+const codes = {
+  reference: [400, "reference_not_found"],
+  unique: { ride_departure_key: [409, "ride_departure_taken"] },
+  check: { ride_first_day_check: [400, "ride_before_first_day"] },
+} as const;
+
+// A ride that comes onto a day, new or moved there, must leave room on it.
+async function enterDay(api: Api, trx: Trx, day: string, except: string) {
+  const limit = await createSettings(trx, api.log).get("rides_per_day");
+  const counted = await one(
+    sql<{ n: number }>`select count(*)::int as n from app.ride
+      where service_date = ${day} and deleted_at is null and id <> ${except}`,
+    trx,
+  );
+  if ((counted?.n ?? 0) >= limit) throw new ApiError(409, "ride_day_full");
+}
+
+export function addRideRoutes<L extends FastifyBaseLogger>(app: AnyApp<L>, api: Api): void {
+  addRoute(app, listRidesRoute, ({ query, request, reply }) =>
+    forProfile(api, request, reply, async (trx) => {
+      const { rows } = await sql<RideRow>`select ${rideColumns} from app.ride
+        where service_date between ${query.from} and ${query.to} and deleted_at is null
+        order by service_date, planned_departure nulls last, created_at, id`.execute(trx);
+      return Promise.all(rows.map((row) => rideOf(row, api)));
+    }),
+  );
+
+  addRoute(app, putRideRoute, ({ params, body, request, reply }) =>
+    translated(
+      () =>
+        forWrite(api, request, reply, async (trx, turfer) => {
+          if (body.service_date > brusselsDay(api.clock)) throw new ApiError(400, "ride_in_future");
+          const row = await one(sql<RideRow>`select ${rideColumns} from app.ride where id = ${params.id}`, trx);
+          const current = row && (await rideOf(row, api));
+          // Only the server says a distance came from the catalogue (step 5.1).
+          const source = body.distance_m === null ? null : "manual";
+          const note = body.note === null ? null : await api.notes.seal(body.note);
+          const values = sql`${body.service_date}, ${body.line_id}, ${body.route_id}, ${body.from_stop_id}, ${body.to_stop_id},
+            ${body.planned_departure}, ${body.planned_arrival}, ${body.departure_delay_min}, ${body.arrival_delay_min},
+            ${body.distance_m}, ${source}, ${body.detour}, ${body.vehicle_number}, ${body.wallet_item_id}, ${note}`;
+          const saved = (made: RideRow | undefined) => (made ? rideOf(made, api) : Promise.resolve(undefined));
+
+          return putVersioned({
+            current,
+            baseVersion: body.base_version,
+            same: (ride) => sameRide(ride, body),
+            create: async () => {
+              await enterDay(api, trx, body.service_date, params.id);
+              // An id that is someone else's meets their row: nothing is made.
+              return saved(
+                await one(
+                  sql<RideRow>`insert into app.ride (profile_id, id, service_date, line_id, route_id, from_stop_id,
+                    to_stop_id, planned_departure, planned_arrival, departure_delay_min, arrival_delay_min, distance_m,
+                    distance_source, detour, vehicle_number, wallet_item_id, note)
+                    values (${turfer.profileId}, ${params.id}, ${values})
+                    on conflict (id) do nothing
+                    returning ${rideColumns}`,
+                  trx,
+                ),
+              );
+            },
+            change: async (ride) => {
+              if (ride.deleted || ride.service_date !== body.service_date) {
+                await enterDay(api, trx, body.service_date, params.id);
+              }
+              const changed = await one(
+                sql<RideRow>`update app.ride set (service_date, line_id, route_id, from_stop_id, to_stop_id,
+                  planned_departure, planned_arrival, departure_delay_min, arrival_delay_min, distance_m,
+                  distance_source, detour, vehicle_number, wallet_item_id, note, deleted_at) = (${values}, null)
+                  where id = ${params.id}
+                  returning ${rideColumns}`,
+                trx,
+              );
+              return rideOf(changed!, api);
+            },
+          });
+        }),
+      codes,
+    ),
+  );
+
+  addRoute(app, deleteRideRoute, ({ params, query, request, reply }) =>
+    forWrite(api, request, reply, async (trx) => {
+      const row = await one(sql<RideRow>`select ${rideColumns} from app.ride where id = ${params.id}`, trx);
+      return wipeVersioned({
+        current: row && (await rideOf(row, api)),
+        baseVersion: query.base_version,
+        wipe: async () => {
+          const wiped = await one(
+            sql<RideRow>`update app.ride set deleted_at = now() where id = ${params.id} returning ${rideColumns}`,
+            trx,
+          );
+          return rideOf(wiped!, api);
+        },
+      });
+    }),
+  );
+}

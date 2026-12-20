@@ -1,6 +1,6 @@
 // The conventions of the API: every route lives under /v1, every input is
 // checked with zod, and every error is one body with a code, never a sentence.
-import { ApiErrorBody } from "@turfer/core";
+import { ApiErrorBody, rule } from "@turfer/core";
 import { fastify } from "fastify";
 import { afterEach, describe, expect, it } from "vitest";
 import { z } from "zod";
@@ -35,6 +35,20 @@ function testApp() {
     },
     // The extra field stands for a column the client must never see.
     ({ params, body }) => Promise.resolve({ ...body, id: params.id, profile_id: "not-for-the-client" }),
+  );
+  // A rule of Turfer inside a schema, such as the first day for rides.
+  addRoute(
+    app,
+    {
+      method: "put",
+      path: "/v1/days/{id}",
+      operationId: "putDay",
+      access: "public",
+      params: z.object({ id: z.uuid() }),
+      body: z.object({ day: z.iso.date().refine((day) => day >= "2026-12-01", rule("ride_before_first_day")), count: z.int() }),
+      response: z.object({ day: z.string() }),
+    },
+    ({ body }) => Promise.resolve({ day: body.day }),
   );
   addRoute(
     app,
@@ -75,7 +89,7 @@ describe("a route under /v1", () => {
   });
 
   it("is remembered with its schemas, for the OpenAPI description and the IDOR check", () => {
-    expect(routesOf(testApp()).map((route) => route.operationId)).toEqual(["putNote", "getTeapot", "getBroken"]);
+    expect(routesOf(testApp()).map((route) => route.operationId)).toEqual(["putNote", "putDay", "getTeapot", "getBroken"]);
   });
 
   it("must start with /v1", () => {
@@ -95,6 +109,37 @@ describe("a route under /v1", () => {
 
     expect(response.statusCode).toBe(400);
     expect(expectErrorBody(response.body)).toEqual({ code: "validation_failed", fields: [field] });
+  });
+});
+
+describe("a rule of Turfer in a schema", () => {
+  it("is refused with the rule's own code, and the field names the rule too", async () => {
+    const response = await testApp().inject({ method: "PUT", url: `/v1/days/${noteId}`, payload: { day: "2026-11-30", count: 1 } });
+
+    expect(response.statusCode).toBe(400);
+    expect(expectErrorBody(response.body)).toEqual({
+      code: "ride_before_first_day",
+      fields: [{ in: "body", path: "day", issue: "ride_before_first_day" }],
+    });
+  });
+
+  it("gives way to validation_failed when other input is wrong as well, and keeps every field", async () => {
+    const response = await testApp().inject({ method: "PUT", url: `/v1/days/${noteId}`, payload: { day: "2026-11-30", count: "one" } });
+
+    expect(response.statusCode).toBe(400);
+    expect(expectErrorBody(response.body)).toEqual({
+      code: "validation_failed",
+      fields: [
+        { in: "body", path: "day", issue: "ride_before_first_day" },
+        { in: "body", path: "count", issue: "invalid_type" },
+      ],
+    });
+  });
+
+  it("lets a day on the line through", async () => {
+    const response = await testApp().inject({ method: "PUT", url: `/v1/days/${noteId}`, payload: { day: "2026-12-01", count: 1 } });
+
+    expect(response.statusCode).toBe(200);
   });
 });
 

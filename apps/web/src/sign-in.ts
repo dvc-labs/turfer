@@ -1,13 +1,14 @@
 // The page of the app at /app. Step 3.1 brings sign-in with Google, a clear
-// answer when the account may not get in, and sign out. The rides follow in
-// later steps.
-import { SessionState, SignInStart, signInRefused } from "@turfer/core";
+// answer when the account may not get in, and sign out; step 3.3 the theme
+// of the account. The rides follow in later steps.
+import { Me, SessionState, SignInStart, type ThemeChoice, signInRefused } from "@turfer/core";
 import type { Translator } from "@turfer/i18n";
 import { button } from "./components/button.ts";
 import { notice } from "./components/notice.ts";
 import { showToast } from "./components/toast.ts";
 import { el } from "./dom.ts";
-import { renderPage } from "./layout.ts";
+import { type PageOptions, renderPage } from "./layout.ts";
+import { chooseTheme } from "./theme.ts";
 
 type T = Translator["t"];
 
@@ -34,8 +35,55 @@ const browserDeps = (): AppPageDeps => ({
 
 // The title, then one text or one message, then one button: short enough for
 // a phone turned sideways.
-function render(t: T, text: Node, action?: HTMLButtonElement) {
-  renderPage(t, [el("h1", {}, t("app.name")), text, ...(action ? [action] : [])]);
+function render(t: T, text: Node, action?: HTMLButtonElement, options: PageOptions = {}) {
+  renderPage(t, [el("h1", {}, t("app.name")), text, ...(action ? [action] : [])], options);
+}
+
+const json = { accept: "application/json" };
+
+// The settings of the account, or null when they cannot be read: the page
+// then keeps the theme of this browser.
+async function account(deps: AppPageDeps): Promise<Me | null> {
+  try {
+    const response = await deps.fetch("/v1/me", { headers: json });
+    return response.ok ? Me.parse(await response.json()) : null;
+  } catch {
+    return null;
+  }
+}
+
+// A theme chosen while signed in goes to the account, with the version it
+// builds on. One change at a time, so that each builds on the one before.
+function keepInAccount(t: T, deps: AppPageDeps, me: Me) {
+  let version = me.version;
+  let queue = Promise.resolve();
+  const put = (theme: ThemeChoice) =>
+    deps.fetch("/v1/me", {
+      method: "PUT",
+      headers: { ...json, "content-type": "application/json" },
+      body: JSON.stringify({ theme, base_version: version }),
+    });
+  const save = async (theme: ThemeChoice) => {
+    try {
+      let response = await put(theme);
+      // Another device changed the account after this page loaded. The
+      // choice made here is newer still, so it goes on the account's version.
+      if (response.status === 409) {
+        const latest = await account(deps);
+        if (latest) {
+          version = latest.version;
+          response = await put(theme);
+        }
+      }
+      if (!response.ok) throw new Error(`theme ${String(response.status)}`);
+      version = Me.parse(await response.json()).version;
+    } catch {
+      showToast({ text: t("theme.notSaved") });
+    }
+  };
+  return (theme: ThemeChoice) => {
+    queue = queue.then(() => save(theme));
+  };
 }
 
 async function sessionState(deps: AppPageDeps) {
@@ -64,7 +112,7 @@ function showSignedOut(t: T, deps: AppPageDeps, message?: Node) {
   render(t, message ?? el("p", {}, t("signIn.intro")), start);
 }
 
-function showSignedIn(t: T, deps: AppPageDeps) {
+function showSignedIn(t: T, deps: AppPageDeps, me: Me | null) {
   const out = button({
     label: t("signIn.signOut"),
     onClick: () => {
@@ -82,7 +130,7 @@ function showSignedIn(t: T, deps: AppPageDeps) {
       })();
     },
   });
-  render(t, el("p", {}, t("signIn.signedIn")), out);
+  render(t, el("p", {}, t("signIn.signedIn")), out, me ? { onThemeChosen: keepInAccount(t, deps, me) } : {});
 }
 
 export async function showAppPage(t: T, deps: AppPageDeps = browserDeps()): Promise<void> {
@@ -98,6 +146,14 @@ export async function showAppPage(t: T, deps: AppPageDeps = browserDeps()): Prom
     render(t, notice({ kind: "error", text: t("signIn.unreachable") }));
     return;
   }
-  if (state.signed_in) showSignedIn(t, deps);
-  else showSignedOut(t, deps, refusal);
+  if (!state.signed_in) {
+    showSignedOut(t, deps, refusal);
+    return;
+  }
+  // Once signed in, the theme of the account wins, so that it is the same on
+  // every device. It is also kept in this browser, which applies it before
+  // the page is drawn the next time.
+  const me = await account(deps);
+  if (me) chooseTheme(me.theme);
+  showSignedIn(t, deps, me);
 }

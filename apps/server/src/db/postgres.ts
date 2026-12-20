@@ -12,13 +12,37 @@ const types: pg.CustomTypesConfig = {
     id === pg.types.builtins.DATE ? keepText : (pg.types.getTypeParser(id, format) as Parser),
 };
 
-export function createPool(
-  connectionString: string,
-  max = 10,
-  options: Pick<pg.PoolConfig, "connectionTimeoutMillis" | "statement_timeout" | "query_timeout"> = {},
-) {
+type Limits = Pick<
+  pg.PoolConfig,
+  "connectionTimeoutMillis" | "statement_timeout" | "lock_timeout" | "idle_in_transaction_session_timeout" | "query_timeout"
+>;
+
+export function createPool(connectionString: string, max = 10, options: Limits = {}) {
   return new pg.Pool({ connectionString, max, types, ...options });
 }
+
+// Without limits one hanging query or one lock holds a connection for ever,
+// and with all ten held the app stops answering. With them only that request
+// fails. A connection from the pool within 5 seconds; Postgres cuts off a
+// query after 10, a wait for a lock after 5, and ends a transaction that sits
+// open without work after 15; and the app stops listening after 15 to a
+// database that says nothing at all.
+export const appLimits = {
+  connectionTimeoutMillis: 5_000,
+  statement_timeout: 10_000,
+  lock_timeout: 5_000,
+  idle_in_transaction_session_timeout: 15_000,
+  query_timeout: 15_000,
+} as const satisfies Limits;
+
+// The pool of the app, as turfer_app.
+export const createAppPool = (connectionString: string) => createPool(connectionString, 10, appLimits);
+
+// The migration job waits at most 10 seconds for a lock that the running app
+// holds, and then stops without changing anything: the queries of the app
+// must not queue up behind a migration that waits. A migration itself may
+// take as long as it needs.
+export const migrationLimits = { connectionTimeoutMillis: 15_000, lock_timeout: 10_000 } as const satisfies Limits;
 
 // Every request of a signed-in user runs in one transaction that first names
 // its profile. Row security then shows only that profile's rows. The setting

@@ -6,11 +6,16 @@ import {
   ClockTime,
   Day,
   errorCodes,
+  firstRideDay,
+  LineColorWrite,
   locales,
   Me,
+  MeWrite,
   RideWrite,
+  ruleOf,
   themeChoices,
   themes,
+  WalletItemWrite,
 } from "@turfer/core";
 import { z } from "zod";
 import { routes } from "../apps/server/src/api/openapi.ts";
@@ -39,6 +44,110 @@ describe("shared schemas", () => {
     expect(themes).toEqual(["light", "dark"]);
     expect(themeChoices).toEqual(["system", ...themes]);
     expect(Me.shape.theme.options).toEqual(themeChoices);
+  });
+});
+
+// A ride as a device writes it, on made-up ids.
+const ride = {
+  service_date: "2026-12-14",
+  line_id: "0190c8a0-0000-7000-8000-000000000001",
+  route_id: null,
+  from_stop_id: "0190c8a0-0000-7000-8000-000000000002",
+  to_stop_id: "0190c8a0-0000-7000-8000-000000000003",
+  planned_departure: "07:42",
+  planned_arrival: "08:05",
+  departure_delay_min: 2,
+  arrival_delay_min: null,
+  distance_m: 6400,
+  detour: false,
+  vehicle_number: "2318",
+  wallet_item_id: null,
+  note: null,
+  base_version: 0,
+};
+
+const issuesOf = (result: { success: boolean; error?: z.ZodError }) => result.error?.issues ?? [];
+
+describe("the rules for a ride", () => {
+  // A fixed line, not a setting: the database holds the same one.
+  it("start on 1 December 2026: the day before is refused with a rule of its own", () => {
+    expect(firstRideDay).toBe("2026-12-01");
+    expect(RideWrite.safeParse({ ...ride, service_date: "2026-12-01" }).success).toBe(true);
+
+    const before = RideWrite.safeParse({ ...ride, service_date: "2026-11-30", planned_departure: "23:59" });
+    expect(before.success).toBe(false);
+    expect(issuesOf(before).map((issue) => [issue.path.join("."), ruleOf(issue)])).toEqual([
+      ["service_date", "ride_before_first_day"],
+    ]);
+  });
+
+  it("know only real rule codes, each one also an error code of the API", () => {
+    const plain = RideWrite.safeParse({ ...ride, distance_m: -1 });
+    expect(issuesOf(plain).map(ruleOf)).toEqual([undefined]);
+    expect(errorCodes).toEqual(
+      expect.arrayContaining(["ride_before_first_day", "ride_in_future", "ride_departure_taken", "ride_day_full"]),
+    );
+  });
+
+  it("take a vehicle number as short text, or none", () => {
+    for (const number of ["2318", "H2318", "x".repeat(20), null]) {
+      expect(RideWrite.safeParse({ ...ride, vehicle_number: number }).success, String(number)).toBe(true);
+    }
+    for (const number of ["", "x".repeat(21), 2318]) {
+      expect(RideWrite.safeParse({ ...ride, vehicle_number: number }).success, String(number)).toBe(false);
+    }
+  });
+
+  // Short on purpose: a note is a remark, not a diary, and less text is
+  // less to lose.
+  it("keep a note to 30 characters, and an empty note is no note", () => {
+    expect(RideWrite.safeParse({ ...ride, note: "x".repeat(30) }).success).toBe(true);
+    expect(RideWrite.safeParse({ ...ride, note: "x".repeat(31) }).success).toBe(false);
+    expect(RideWrite.safeParse({ ...ride, note: "" }).success).toBe(false);
+  });
+
+  it("refuse a ride that gets off where it got on", () => {
+    expect(RideWrite.safeParse({ ...ride, to_stop_id: ride.from_stop_id }).success).toBe(false);
+  });
+
+  // Only the server says a distance came from the catalogue.
+  it("let a device say nothing about where the distance comes from", () => {
+    const parsed = RideWrite.parse({ ...ride, distance_source: "catalogue" });
+
+    expect(parsed).not.toHaveProperty("distance_source");
+  });
+});
+
+describe("the rules for settings, line colours and the wallet", () => {
+  it("take a theme from the list, with the version the change builds on", () => {
+    expect(MeWrite.safeParse({ theme: "dark", base_version: 3 }).success).toBe(true);
+    expect(MeWrite.safeParse({ theme: "sepia", base_version: 3 }).success).toBe(false);
+    expect(MeWrite.safeParse({ theme: "dark" }).success).toBe(false);
+  });
+
+  it("take a line colour as six capital hex digits", () => {
+    expect(LineColorWrite.safeParse({ color: "#FFD800", base_version: 0 }).success).toBe(true);
+    for (const color of ["#ffd800", "#FFD80", "FFD800", "yellow"]) {
+      expect(LineColorWrite.safeParse({ color, base_version: 0 }).success, color).toBe(false);
+    }
+  });
+
+  const pass = { name: "Winterpas", price_cents: 3100, first_day: "2026-12-06", last_day: "2027-01-05", minimum_rides: 10, base_version: 0 };
+
+  it("take a pass of your own with a name, a price in cents, its days and a goal of 1 to 40 rides", () => {
+    expect(WalletItemWrite.safeParse(pass).success).toBe(true);
+    expect(WalletItemWrite.safeParse({ ...pass, last_day: pass.first_day, price_cents: 0 }).success).toBe(true);
+    for (const wrong of [
+      { last_day: "2026-12-05" },
+      { minimum_rides: 0 },
+      { minimum_rides: 41 },
+      { price_cents: -1 },
+      { price_cents: 31.5 },
+      { name: "" },
+      { name: "x".repeat(61) },
+    ]) {
+      expect(WalletItemWrite.safeParse({ ...pass, ...wrong }).success, JSON.stringify(wrong)).toBe(false);
+    }
   });
 });
 

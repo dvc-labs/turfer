@@ -3,7 +3,7 @@
 // and the answer carries only the fields of its schema, so a column the
 // client must not see cannot slip out. The OpenAPI description is built from
 // the same specs, and the IDOR coverage test reads them.
-import type { FieldIssue } from "@turfer/core";
+import { type FieldIssue, type RuleCode, ruleOf } from "@turfer/core";
 import type { FastifyBaseLogger, FastifyInstance, FastifyReply, FastifyRequest, RawServerDefault } from "fastify";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
@@ -110,14 +110,33 @@ function withApp(instance: object): object[] {
   return owners;
 }
 
-function check(where: FieldIssue["in"], schema: z.ZodType | undefined, value: unknown, issues: FieldIssue[]) {
+interface Issues {
+  fields: FieldIssue[];
+  // The rules of Turfer among them, such as the first day for rides.
+  rules: RuleCode[];
+  // Input that is simply wrong, such as a field of the wrong type.
+  plain: number;
+}
+
+function check(where: FieldIssue["in"], schema: z.ZodType | undefined, value: unknown, issues: Issues) {
   if (!schema) return undefined;
   const result = schema.safeParse(value ?? {});
   if (result.success) return result.data;
   for (const issue of result.error.issues) {
-    issues.push({ in: where, path: issue.path.join("."), issue: issue.code });
+    const broken = ruleOf(issue);
+    if (broken) issues.rules.push(broken);
+    else issues.plain++;
+    issues.fields.push({ in: where, path: issue.path.join("."), issue: broken ?? issue.code });
   }
   return undefined;
+}
+
+// A broken rule of Turfer is answered with its own code, so that the client
+// knows which rule. Input that is wrong in another way as well comes first:
+// validation_failed, with every field.
+function refusal(issues: Issues) {
+  const code = issues.plain === 0 && issues.rules[0] ? issues.rules[0] : "validation_failed";
+  return new ApiError(400, code, issues.fields);
 }
 
 export function addRoute<S extends RouteSpec, L extends FastifyBaseLogger>(app: AnyApp<L>, spec: S, handler: Handler<S>): void {
@@ -133,12 +152,12 @@ export function addRoute<S extends RouteSpec, L extends FastifyBaseLogger>(app: 
     url: fastifyUrl(spec.path),
     config: { [viaAddRoute]: true },
     handler: async (request, reply) => {
-      const issues: FieldIssue[] = [];
+      const issues: Issues = { fields: [], rules: [], plain: 0 };
       const params = check("params", spec.params, request.params, issues);
       const query = check("query", spec.query, request.query, issues);
       const body = check("body", spec.body, request.body, issues);
-      if (issues.length > 0) {
-        throw new ApiError(400, "validation_failed", issues);
+      if (issues.fields.length > 0) {
+        throw refusal(issues);
       }
       const answer = await handler({ params, query, body, request, reply } as RouteInput<S>);
       return spec.response.parse(answer);

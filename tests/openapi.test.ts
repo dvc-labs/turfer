@@ -4,6 +4,7 @@ import { execFileSync } from "node:child_process";
 import { describe, expect, it } from "vitest";
 import { errorCodes } from "@turfer/core";
 import { buildOpenApi, routes } from "../apps/server/src/api/openapi.ts";
+import { sessionCookie } from "../apps/server/src/auth/auth.ts";
 
 interface Operation {
   responses: Record<string, { content?: unknown }>;
@@ -19,6 +20,22 @@ describe("OpenAPI skeleton", () => {
     expect(routes.length).toBeGreaterThanOrEqual(4);
     for (const path of Object.keys(spec.paths)) expect(path).toMatch(/^\/v1\//);
     for (const r of routes) expect(operation(r.path, r.method)).toBeDefined();
+  });
+
+  // A route on a profile's data needs the session cookie; a tool that reads
+  // the description knows so, and sends it.
+  it("asks for the session cookie on every route on a profile's data, and on no other", () => {
+    expect(spec.components.securitySchemes).toEqual({
+      session: { type: "apiKey", in: "cookie", name: sessionCookie },
+    });
+    for (const r of routes) {
+      const security = (spec.paths[r.path]?.[r.method] as { security?: unknown } | undefined)?.security;
+      expect([r.operationId, security]).toEqual([r.operationId, r.access === "profile" ? [{ session: [] }] : []]);
+    }
+  });
+
+  it("names the cookie that sign-in really sets", () => {
+    expect(sessionCookie).toBe("__Host-turfer.session_token");
   });
 
   it("names no server, host or address", () => {

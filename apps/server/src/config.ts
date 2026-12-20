@@ -21,6 +21,29 @@ const port = z
 // `openssl rand -base64 48`. Spaces or a short value mean it was typed by hand.
 const key = z.string().regex(/^[A-Za-z0-9+/=_-]{32,512}$/);
 
+// The keys that encrypt the notes of rides, each with its version, as
+// "1:<key>" or, while a new key takes over, "2:<new key>,1:<old key>". The
+// highest version writes; every version listed reads, so that the notes of an
+// old key stay readable until none is left.
+export interface NoteKeys {
+  current: number;
+  keys: Map<number, string>;
+}
+
+const noteKeys = z.string().transform((list, context): NoteKeys => {
+  const keys = new Map<number, string>();
+  for (const entry of list.split(",")) {
+    const match = /^([1-9]\d{0,5}):(.*)$/.exec(entry);
+    const version = Number(match?.[1]);
+    if (!match || keys.has(version) || !key.safeParse(match[2]).success) {
+      context.addIssue({ code: "custom", message: "Not a list of version:key" });
+      return z.NEVER;
+    }
+    keys.set(version, match[2] ?? "");
+  }
+  return { current: Math.max(...keys.keys()), keys };
+});
+
 // Google's name for one account (its "sub"): printable ASCII, at most 255.
 const googleSub = z.string().regex(/^[\x21-\x7e]{1,255}$/);
 
@@ -64,13 +87,19 @@ function schemaFor(production: boolean) {
       AUTH_SERVER_SECRET: key,
       // Hashes the codes and identifiers that Better Auth stores, with HMAC.
       AUTH_HMAC_KEY: key,
+      // Encrypt the notes of rides.
+      NOTE_KEYS: noteKeys,
       TRUSTED_PROXIES: proxies,
     })
     // Each key has one job, so that replacing one leaves the other's work alone.
     .refine((config) => config.AUTH_HMAC_KEY !== config.AUTH_SERVER_SECRET, {
       path: ["AUTH_HMAC_KEY"],
       message: "Equal to AUTH_SERVER_SECRET",
-    });
+    })
+    .refine(
+      (config) => [...config.NOTE_KEYS.keys.values()].every((value) => value !== config.AUTH_SERVER_SECRET && value !== config.AUTH_HMAC_KEY),
+      { path: ["NOTE_KEYS"], message: "Equal to a key of sign-in" },
+    );
 }
 
 export type Config = z.infer<ReturnType<typeof schemaFor>>;

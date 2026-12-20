@@ -15,6 +15,7 @@ export const inventedEnv = {
   GOOGLE_ALLOWED_SUB: "100000000000000000001",
   AUTH_SERVER_SECRET: "invented-server-secret-0123456789abcdefghijklmnop",
   AUTH_HMAC_KEY: "invented-hmac-key-0123456789abcdefghijklmnopqrstu",
+  NOTE_KEYS: "1:invented-note-key-0123456789abcdefghijklmnopq",
 } as const;
 
 export function testConfig(overrides: Partial<Record<keyof typeof inventedEnv, string>> = {}): Config {

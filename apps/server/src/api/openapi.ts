@@ -1,9 +1,24 @@
-// The OpenAPI skeleton for /v1, built in memory from the same zod schemas that
-// will validate requests. It is never written to a file: the description
-// belongs in turfer-ops, not in this public repository. The routes below are
-// the first contract; the steps that build them fill in the rest.
-import { ApiErrorBody, Changes, Day, Me, Ride, RideWrite, SessionState, Uuid } from "@turfer/core";
+// The OpenAPI description of /v1, built in memory from the same zod schemas
+// that validate requests: the app adds each route below with addRoute. It is
+// never written to a file: the description belongs in turfer-ops, not in this
+// public repository.
+import {
+  ApiErrorBody,
+  Changes,
+  Day,
+  LineColor,
+  LineColorWrite,
+  Me,
+  MeWrite,
+  Ride,
+  RideWrite,
+  SessionState,
+  Uuid,
+  WalletItem,
+  WalletItemWrite,
+} from "@turfer/core";
 import { z } from "zod";
+import { sessionCookie } from "../auth/auth.ts";
 import type { RouteSpec } from "../http/routes.ts";
 
 export const sessionRoute = {
@@ -15,43 +30,132 @@ export const sessionRoute = {
   response: SessionState,
 } as const satisfies RouteSpec;
 
+// A wipe names the version it builds on, as every write does.
+const wipe = z.object({ base_version: z.coerce.number().int().min(1) });
+const byId = z.object({ id: Uuid });
+
+export const getMeRoute = { method: "get", path: "/v1/me", operationId: "getMe", access: "profile", response: Me } as const satisfies RouteSpec;
+
+export const putMeRoute = {
+  method: "put",
+  path: "/v1/me",
+  operationId: "putMe",
+  access: "profile",
+  body: MeWrite,
+  response: Me,
+} as const satisfies RouteSpec;
+
+export const listRidesRoute = {
+  method: "get",
+  path: "/v1/rides",
+  operationId: "listRides",
+  access: "profile",
+  query: z.object({ from: Day, to: Day }).refine((period) => period.to >= period.from, { path: ["to"] }),
+  response: z.array(Ride),
+} as const satisfies RouteSpec;
+
+export const putRideRoute = {
+  method: "put",
+  path: "/v1/rides/{id}",
+  operationId: "putRide",
+  access: "profile",
+  params: byId,
+  body: RideWrite,
+  response: Ride,
+} as const satisfies RouteSpec;
+
+export const deleteRideRoute = {
+  method: "delete",
+  path: "/v1/rides/{id}",
+  operationId: "deleteRide",
+  access: "profile",
+  params: byId,
+  query: wipe,
+  response: Ride,
+} as const satisfies RouteSpec;
+
+export const listChangesRoute = {
+  method: "get",
+  path: "/v1/changes",
+  operationId: "listChanges",
+  access: "profile",
+  query: z.object({ since: z.coerce.number().int().min(0) }),
+  response: Changes,
+} as const satisfies RouteSpec;
+
+// A line colour is addressed by its line: one colour per line and account.
+const byLine = z.object({ line_id: Uuid });
+
+export const listLineColorsRoute = {
+  method: "get",
+  path: "/v1/line-colors",
+  operationId: "listLineColors",
+  access: "profile",
+  response: z.array(LineColor),
+} as const satisfies RouteSpec;
+
+export const putLineColorRoute = {
+  method: "put",
+  path: "/v1/line-colors/{line_id}",
+  operationId: "putLineColor",
+  access: "profile",
+  params: byLine,
+  body: LineColorWrite,
+  response: LineColor,
+} as const satisfies RouteSpec;
+
+export const deleteLineColorRoute = {
+  method: "delete",
+  path: "/v1/line-colors/{line_id}",
+  operationId: "deleteLineColor",
+  access: "profile",
+  params: byLine,
+  query: wipe,
+  response: LineColor,
+} as const satisfies RouteSpec;
+
+export const listWalletRoute = {
+  method: "get",
+  path: "/v1/wallet",
+  operationId: "listWallet",
+  access: "profile",
+  response: z.array(WalletItem),
+} as const satisfies RouteSpec;
+
+export const putWalletItemRoute = {
+  method: "put",
+  path: "/v1/wallet/{id}",
+  operationId: "putWalletItem",
+  access: "profile",
+  params: byId,
+  body: WalletItemWrite,
+  response: WalletItem,
+} as const satisfies RouteSpec;
+
+export const deleteWalletItemRoute = {
+  method: "delete",
+  path: "/v1/wallet/{id}",
+  operationId: "deleteWalletItem",
+  access: "profile",
+  params: byId,
+  query: wipe,
+  response: WalletItem,
+} as const satisfies RouteSpec;
+
 export const routes: RouteSpec[] = [
   sessionRoute,
-  { method: "get", path: "/v1/me", operationId: "getMe", access: "profile", response: Me },
-  {
-    method: "get",
-    path: "/v1/rides",
-    operationId: "listRides",
-    access: "profile",
-    query: z.object({ from: Day, to: Day }),
-    response: z.array(Ride),
-  },
-  {
-    method: "put",
-    path: "/v1/rides/{id}",
-    operationId: "putRide",
-    access: "profile",
-    params: z.object({ id: Uuid }),
-    body: RideWrite,
-    response: Ride,
-  },
-  {
-    method: "delete",
-    path: "/v1/rides/{id}",
-    operationId: "deleteRide",
-    access: "profile",
-    params: z.object({ id: Uuid }),
-    query: z.object({ base_version: z.coerce.number().int().min(1) }),
-    response: Ride,
-  },
-  {
-    method: "get",
-    path: "/v1/changes",
-    operationId: "listChanges",
-    access: "profile",
-    query: z.object({ since: z.coerce.number().int().min(0) }),
-    response: Changes,
-  },
+  getMeRoute,
+  putMeRoute,
+  listRidesRoute,
+  putRideRoute,
+  deleteRideRoute,
+  listChangesRoute,
+  listLineColorsRoute,
+  putLineColorRoute,
+  deleteLineColorRoute,
+  listWalletRoute,
+  putWalletItemRoute,
+  deleteWalletItemRoute,
 ];
 
 // The routes of the app that this description lacks, or knows under another
@@ -93,6 +197,8 @@ export function buildOpenApi() {
     paths[r.path] ??= {};
     paths[r.path]![r.method] = {
       operationId: r.operationId,
+      // A route on a profile's data needs the session cookie; any other none.
+      security: r.access === "profile" ? [{ session: [] }] : [],
       parameters: [...parameters("path", r.params), ...parameters("query", r.query)],
       ...(r.body ? { requestBody: { required: true, content: { "application/json": { schema: schemaOf(r.body, "input") } } } } : {}),
       responses: {
@@ -109,5 +215,10 @@ export function buildOpenApi() {
     };
   }
   // No servers: addresses come from the environment and stay out of the description.
-  return { openapi: "3.1.0", info: { title: "Turfer API", version: "0.1.0" }, paths };
+  return {
+    openapi: "3.1.0",
+    info: { title: "Turfer API", version: "0.1.0" },
+    components: { securitySchemes: { session: { type: "apiKey", in: "cookie", name: sessionCookie } } },
+    paths,
+  };
 }

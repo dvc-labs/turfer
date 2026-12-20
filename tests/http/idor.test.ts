@@ -39,9 +39,30 @@ function notesApp({ leaky }: { leaky: boolean }) {
     return Promise.resolve({ id, text: body.text });
   });
 
+  // A list answers everyone, each with their own notes. The leaky one
+  // forgets whose they are.
+  addRoute(app, { method: "get", path: "/v1/notes", operationId: "listNotes", access: "profile", response: z.array(Note) },
+    ({ request }) =>
+      Promise.resolve(
+        [...notes].filter(([, note]) => leaky || note.owner === userOf(request)).map(([id, note]) => ({ id, text: note.text })),
+      ));
+
   const id = randomUUID();
   notes.set(id, { owner: "a", text: "A's note" });
+  notes.set(randomUUID(), { owner: "b", text: "B's note" });
   return { app, id };
+}
+
+function listSetup(leaky: boolean): IdorSetup {
+  const { app, id } = notesApp({ leaky });
+  return {
+    app,
+    owner: { headers: { "x-test-user": "a" } },
+    other: { headers: { "x-test-user": "b" } },
+    request: { method: "GET", url: "/v1/notes" },
+    ownerMarks: [id],
+    close: () => app.close(),
+  };
 }
 
 function setup(leaky: boolean, method: "GET" | "PUT"): IdorSetup {
@@ -65,6 +86,23 @@ describe("the IDOR template", () => {
     await expect(checkIdor(setup(true, method))).rejects.toThrow(/another user's request/);
   });
 
+  // A list answers the other user too, with that user's own rows: 200, and
+  // not one mark of the owner's in it. The owner still sees all of theirs.
+  idorSuite("listNotes", () => Promise.resolve(listSetup(false)));
+
+  it("fails a list that shows another user the owner's rows", async () => {
+    await expect(checkIdor(listSetup(true))).rejects.toThrow(/another user's list/);
+  });
+
+  it("fails a list that leaves out the owner's own rows", async () => {
+    const context = listSetup(false);
+    await expect(checkIdor({ ...context, ownerMarks: [randomUUID()] })).rejects.toThrow(/owner's own list/);
+  });
+
+  it("fails a list form without a mark to look for, as it would prove nothing", async () => {
+    await expect(checkIdor({ ...listSetup(true), ownerMarks: [] })).rejects.toThrow(/mark/);
+  });
+
   it("fails a route that refuses the owner too", async () => {
     const context = setup(false, "GET");
     await expect(checkIdor({ ...context, owner: context.other })).rejects.toThrow(/owner's own request/);
@@ -76,10 +114,12 @@ describe("IDOR coverage", () => {
     const routes = [
       { operationId: "getNote", access: "profile" },
       { operationId: "putNote", access: "profile" },
+      { operationId: "listNotes", access: "profile" },
       { operationId: "getDashboard", access: "public" },
     ] as const;
 
-    expect(uncoveredRoutes(routes, ['idorSuite("getNote", setup)'])).toEqual(["putNote"]);
+    // The list form is the same idorSuite, so the check knows no other name.
+    expect(uncoveredRoutes(routes, ['idorSuite("getNote", setup); idorSuite("listNotes", listSetup)'])).toEqual(["putNote"]);
   });
 
   // A suite that does not run proves nothing. The lint refuses .skip and

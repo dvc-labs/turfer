@@ -120,6 +120,50 @@ describe("configuration", () => {
     expect(failure.message).not.toContain(local["AUTH_SERVER_SECRET"]);
   });
 
+  // The key of the notes is a list of versions, so that a new key can join
+  // while the notes written with the old one stay readable.
+  describe("NOTE_KEYS", () => {
+    const one = "invented-note-key-0123456789abcdefghijklmnopq";
+    const two = "invented-second-note-key-0123456789abcdefghij";
+
+    it("takes one key with its version", () => {
+      const { NOTE_KEYS } = loadConfig({ ...local, NOTE_KEYS: `1:${one}` });
+
+      expect(NOTE_KEYS.current).toBe(1);
+      expect([...NOTE_KEYS.keys]).toEqual([[1, one]]);
+    });
+
+    it("takes several, and writes with the highest version", () => {
+      const { NOTE_KEYS } = loadConfig({ ...local, NOTE_KEYS: `1:${one},2:${two}` });
+
+      expect(NOTE_KEYS.current).toBe(2);
+      expect(NOTE_KEYS.keys.get(1)).toBe(one);
+      expect(NOTE_KEYS.keys.get(2)).toBe(two);
+    });
+
+    it.each([
+      ["a key without a version", one],
+      ["version 0", `0:${one}`],
+      ["a version that is no whole number", `1.5:${one}`],
+      ["the same version twice", `1:${one},1:${two}`],
+      ["a short key", "1:too-short"],
+      ["a key with spaces", `1:${one} typed by hand`],
+      ["an empty entry", `1:${one},`],
+    ])("refuses %s, without showing the value", (_case, value) => {
+      const failure = failureOf({ ...local, NOTE_KEYS: value });
+
+      expect(failure.invalid).toEqual(["NOTE_KEYS"]);
+      expect(failure.message).not.toContain(one);
+    });
+
+    it.each(["AUTH_SERVER_SECRET", "AUTH_HMAC_KEY"])("refuses a key that is also %s", (name) => {
+      const failure = failureOf({ ...local, NOTE_KEYS: `1:${local[name] ?? ""}` });
+
+      expect(failure.invalid).toEqual(["NOTE_KEYS"]);
+      expect(failure.message).not.toContain(local[name]);
+    });
+  });
+
   // The library also reads names of its own from the environment. Turfer's
   // names differ, so only config.ts decides what Better Auth gets.
   it("uses no name that Better Auth reads by itself", () => {

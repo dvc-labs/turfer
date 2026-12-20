@@ -14,7 +14,8 @@
       "system": "Systeem",
       "light": "Licht",
       "dark": "Donker"
-    }
+    },
+    "notSaved": "Je thema is niet in je account bewaard."
   },
   "signIn": {
     "title": "Turfer · aanmelden",

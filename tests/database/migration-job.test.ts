@@ -5,6 +5,7 @@ import { spawn } from "node:child_process";
 import { readdir } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
+import { migrateDownOne } from "../../apps/server/src/db/migrate.ts";
 import { type Env, type Role, freshDatabase } from "./harness.ts";
 
 const root = fileURLToPath(new URL("../..", import.meta.url));
@@ -124,6 +125,40 @@ describe("the migration job", () => {
     expect(output).toContain("Nothing was changed");
     expect(await tablesIn(env)).toEqual(before);
     expectNoAddress(env, "turfer_migrate", output);
+  });
+
+  // The running app may hold a lock on a table that a migration changes. The
+  // job waits for it 10 seconds at most and then stops, so the queries of the
+  // app never queue up behind a migration that waits. Nothing is changed, and
+  // the rollout can be tried again.
+  it("gives up on a table that stays locked, and changes nothing", async () => {
+    env = await freshDatabase();
+    const names = await migrationNames();
+    await migrateDownOne(env.db("turfer_migrate"));
+    const ran = async () =>
+      (await env!.owner.query<{ name: string }>("select name from migration.kysely_migration order by name")).rows.map(
+        (row) => row.name,
+      );
+    expect(await ran()).toEqual(names.slice(0, -1));
+
+    const app = await env.owner.connect();
+    let result: { status: number | null; output: string };
+    const started = Date.now();
+    try {
+      await app.query("begin");
+      await app.query("lock table app.ride in access share mode");
+      result = await runAs(env, "turfer_migrate");
+    } finally {
+      await app.query("rollback");
+      app.release();
+    }
+
+    expect(result.status, result.output).toBe(1);
+    expect(result.output).toContain("55P03");
+    expect(result.output).toContain("Nothing was changed");
+    expect(Date.now() - started).toBeLessThan(30_000);
+    expect(await ran()).toEqual(names.slice(0, -1));
+    expectNoAddress(env, "turfer_migrate", result.output);
   });
 
   it("stops without MIGRATE_DATABASE_URL and names it", async () => {
