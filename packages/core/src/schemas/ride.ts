@@ -20,6 +20,7 @@ export const Ride = z.object({
   version: z.int(),
   deleted: z.boolean(),
 });
+export type Ride = z.infer<typeof Ride>;
 
 // A write names the version it builds on: 0 for a new ride. A device with an
 // older version gets version_conflict and never overwrites a newer ride.

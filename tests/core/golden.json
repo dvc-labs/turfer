@@ -1,0 +1,154 @@
+{
+  "about": "Recorded once by running the artefact's own code (its copy of 2026-12-14, with ticket validity at 0, which counts every boarding as a ride as the artefact does since 2026-12-16) on tests/core/fixture.ts in Chromium. Money in euros and decimals as the artefact computes them, rounded to two decimals; ridesPerWeekShown and shown as the artefact displays them.",
+  "statistics": {
+    "ridesInPass": 29,
+    "rides": 29,
+    "timedRides": 26,
+    "minutes": 735,
+    "averageMinutes": 28.27,
+    "measuredRides": 26,
+    "km": 174.1,
+    "averageKm": 6.7,
+    "speed": {"km": 162.85, "minutes": 691, "kmPerHour": 14.14},
+    "longest": {"rideId": "g22", "minutes": 75},
+    "farthest": {"rideId": "g22", "km": 18.45},
+    "delay": {"known": 17, "late": 13, "lateMinutes": 67, "onTimePercent": 24, "averageLateMinutes": 5.15, "averageDelayMinutes": 3.94, "worst": {"rideId": "g12", "minutes": 12}},
+    "lines": [
+      {"name": "3", "rides": 9, "delayKnown": 5, "late": 3},
+      {"name": "19", "rides": 6, "delayKnown": 3, "late": 3},
+      {"name": "5a", "rides": 5, "delayKnown": 3, "late": 2},
+      {"name": "70", "rides": 4, "delayKnown": 3, "late": 3},
+      {"name": "42", "rides": 3, "delayKnown": 2, "late": 2},
+      {"name": "T2", "rides": 2, "delayKnown": 1, "late": 0}
+    ],
+    "topLines": [
+      {"name": "3", "rides": 9},
+      {"name": "19", "rides": 6},
+      {"name": "5a", "rides": 5},
+      {"name": "70", "rides": 4},
+      {"name": "42", "rides": 3}
+    ],
+    "topStops": [
+      {"name": "Marktplein", "visits": 12},
+      {"name": "Station Zuid", "visits": 12},
+      {"name": "Haven", "visits": 10},
+      {"name": "Park Oost", "visits": 9},
+      {"name": "Kerkplein", "visits": 4}
+    ],
+    "punctuality": [
+      {"name": "19", "late": 3, "known": 3},
+      {"name": "70", "late": 3, "known": 3},
+      {"name": "42", "late": 2, "known": 2},
+      {"name": "5a", "late": 2, "known": 3},
+      {"name": "3", "late": 3, "known": 5},
+      {"name": "T2", "late": 0, "known": 1}
+    ],
+    "days": {"2026-12-05": 2, "2026-12-06": 3, "2026-12-07": 1, "2026-12-08": 2, "2026-12-09": 1, "2026-12-10": 1, "2026-12-11": 1, "2026-12-12": 2, "2026-12-13": 1, "2026-12-15": 1, "2026-12-16": 1, "2026-12-18": 1, "2026-12-19": 1, "2026-12-20": 1, "2026-12-21": 1, "2026-12-22": 1, "2026-12-23": 1, "2026-12-24": 1, "2026-12-27": 1, "2026-12-28": 1, "2026-12-30": 1, "2027-01-02": 1, "2027-01-03": 2},
+    "shown": {"Totale reistijd": "12 u 15 min", "Totale afstand": "174,1 km", "Gemiddelde rit": "28 min", "Langste rit": "1 u 15 min", "Langste afstand": "18,5 km", "Gemiddelde snelheid": "14 km/u", "Op tijd": "24%", "Gemiddelde vertraging": "+5,2 min", "Totale vertraging": "1 u 7 min", "Meest genomen lijn": "Lijn 3"}
+  },
+  "payback": {
+    "basic": {
+      "breakEven": 12,
+      "breakEvenSingle": 10,
+      "singleShown": true,
+      "routeStops": 15,
+      "minimum": 8,
+      "views": [
+        {"rides": 0, "stage": {"kind": "start"}, "valueEuros": 0, "singleValueEuros": 0, "costPerRideEuros": null, "beatsRideCard": false},
+        {"rides": 1, "stage": {"kind": "to_minimum", "ridesLeft": 7}, "valueEuros": 2.38, "singleValueEuros": 2.9, "costPerRideEuros": 27.5, "beatsRideCard": false},
+        {"rides": 2, "stage": {"kind": "to_minimum", "ridesLeft": 6}, "valueEuros": 4.75, "singleValueEuros": 5.8, "costPerRideEuros": 13.75, "beatsRideCard": false},
+        {"rides": 3, "stage": {"kind": "to_minimum", "ridesLeft": 5}, "valueEuros": 7.13, "singleValueEuros": 8.7, "costPerRideEuros": 9.17, "beatsRideCard": false},
+        {"rides": 4, "stage": {"kind": "to_minimum", "ridesLeft": 4}, "valueEuros": 9.5, "singleValueEuros": 11.6, "costPerRideEuros": 6.88, "beatsRideCard": false},
+        {"rides": 5, "stage": {"kind": "to_minimum", "ridesLeft": 3}, "valueEuros": 11.88, "singleValueEuros": 14.5, "costPerRideEuros": 5.5, "beatsRideCard": false},
+        {"rides": 6, "stage": {"kind": "to_minimum", "ridesLeft": 2}, "valueEuros": 14.25, "singleValueEuros": 17.4, "costPerRideEuros": 4.58, "beatsRideCard": false},
+        {"rides": 7, "stage": {"kind": "to_minimum", "ridesLeft": 1}, "valueEuros": 16.63, "singleValueEuros": 20.3, "costPerRideEuros": 3.93, "beatsRideCard": false},
+        {"rides": 8, "stage": {"kind": "minimum_reached", "ridesToSingle": 2, "ridesToBreakEven": 4}, "valueEuros": 19, "singleValueEuros": 23.2, "costPerRideEuros": 3.44, "beatsRideCard": false},
+        {"rides": 9, "stage": {"kind": "minimum_reached", "ridesToSingle": 1, "ridesToBreakEven": 3}, "valueEuros": 21.38, "singleValueEuros": 26.1, "costPerRideEuros": 3.06, "beatsRideCard": false},
+        {"rides": 10, "stage": {"kind": "cheaper_than_single", "ridesToBreakEven": 2}, "valueEuros": 23.75, "singleValueEuros": 29, "costPerRideEuros": 2.75, "beatsRideCard": false},
+        {"rides": 11, "stage": {"kind": "cheaper_than_single", "ridesToBreakEven": 1}, "valueEuros": 26.13, "singleValueEuros": 31.9, "costPerRideEuros": 2.5, "beatsRideCard": false},
+        {"rides": 12, "stage": {"kind": "paid_back"}, "valueEuros": 28.5, "singleValueEuros": 34.8, "costPerRideEuros": 2.29, "beatsRideCard": true},
+        {"rides": 13, "stage": {"kind": "bonus", "bonusRides": 1, "profitEuros": 3.38}, "valueEuros": 30.88, "singleValueEuros": 37.7, "costPerRideEuros": 2.12, "beatsRideCard": true},
+        {"rides": 14, "stage": {"kind": "bonus", "bonusRides": 2, "profitEuros": 5.75}, "valueEuros": 33.25, "singleValueEuros": 40.6, "costPerRideEuros": 1.96, "beatsRideCard": true},
+        {"rides": 15, "stage": {"kind": "bonus", "bonusRides": 3, "profitEuros": 8.13}, "valueEuros": 35.63, "singleValueEuros": 43.5, "costPerRideEuros": 1.83, "beatsRideCard": true},
+        {"rides": 16, "stage": {"kind": "bonus", "bonusRides": 4, "profitEuros": 10.5}, "valueEuros": 38, "singleValueEuros": 46.4, "costPerRideEuros": 1.72, "beatsRideCard": true},
+        {"rides": 17, "stage": {"kind": "bonus", "bonusRides": 5, "profitEuros": 12.88}, "valueEuros": 40.38, "singleValueEuros": 49.3, "costPerRideEuros": 1.62, "beatsRideCard": true}
+      ]
+    },
+    "cheap": {
+      "breakEven": 6,
+      "breakEvenSingle": 5,
+      "singleShown": true,
+      "routeStops": 10,
+      "minimum": 10,
+      "views": [
+        {"rides": 0, "stage": {"kind": "start"}, "valueEuros": 0, "singleValueEuros": 0, "costPerRideEuros": null, "beatsRideCard": false},
+        {"rides": 1, "stage": {"kind": "to_minimum", "ridesLeft": 9}, "valueEuros": 2, "singleValueEuros": 2.5, "costPerRideEuros": 10, "beatsRideCard": false},
+        {"rides": 2, "stage": {"kind": "to_minimum", "ridesLeft": 8}, "valueEuros": 4, "singleValueEuros": 5, "costPerRideEuros": 5, "beatsRideCard": false},
+        {"rides": 3, "stage": {"kind": "to_minimum", "ridesLeft": 7}, "valueEuros": 6, "singleValueEuros": 7.5, "costPerRideEuros": 3.33, "beatsRideCard": false},
+        {"rides": 4, "stage": {"kind": "to_minimum", "ridesLeft": 6}, "valueEuros": 8, "singleValueEuros": 10, "costPerRideEuros": 2.5, "beatsRideCard": false},
+        {"rides": 5, "stage": {"kind": "to_minimum", "ridesLeft": 5}, "valueEuros": 10, "singleValueEuros": 12.5, "costPerRideEuros": 2, "beatsRideCard": false},
+        {"rides": 6, "stage": {"kind": "to_minimum", "ridesLeft": 4}, "valueEuros": 12, "singleValueEuros": 15, "costPerRideEuros": 1.67, "beatsRideCard": true},
+        {"rides": 7, "stage": {"kind": "to_minimum", "ridesLeft": 3}, "valueEuros": 14, "singleValueEuros": 17.5, "costPerRideEuros": 1.43, "beatsRideCard": true},
+        {"rides": 8, "stage": {"kind": "to_minimum", "ridesLeft": 2}, "valueEuros": 16, "singleValueEuros": 20, "costPerRideEuros": 1.25, "beatsRideCard": true},
+        {"rides": 9, "stage": {"kind": "to_minimum", "ridesLeft": 1}, "valueEuros": 18, "singleValueEuros": 22.5, "costPerRideEuros": 1.11, "beatsRideCard": true},
+        {"rides": 10, "stage": {"kind": "bonus", "bonusRides": 4, "profitEuros": 10}, "valueEuros": 20, "singleValueEuros": 25, "costPerRideEuros": 1, "beatsRideCard": true},
+        {"rides": 11, "stage": {"kind": "bonus", "bonusRides": 5, "profitEuros": 12}, "valueEuros": 22, "singleValueEuros": 27.5, "costPerRideEuros": 0.91, "beatsRideCard": true},
+        {"rides": 12, "stage": {"kind": "bonus", "bonusRides": 6, "profitEuros": 14}, "valueEuros": 24, "singleValueEuros": 30, "costPerRideEuros": 0.83, "beatsRideCard": true}
+      ]
+    },
+    "even": {
+      "breakEven": 11,
+      "breakEvenSingle": 11,
+      "singleShown": false,
+      "routeStops": 15,
+      "minimum": 5,
+      "views": [
+        {"rides": 0, "stage": {"kind": "start"}, "valueEuros": 0, "singleValueEuros": null, "costPerRideEuros": null, "beatsRideCard": false},
+        {"rides": 1, "stage": {"kind": "to_minimum", "ridesLeft": 4}, "valueEuros": 2, "singleValueEuros": null, "costPerRideEuros": 20, "beatsRideCard": false},
+        {"rides": 2, "stage": {"kind": "to_minimum", "ridesLeft": 3}, "valueEuros": 4, "singleValueEuros": null, "costPerRideEuros": 10, "beatsRideCard": false},
+        {"rides": 3, "stage": {"kind": "to_minimum", "ridesLeft": 2}, "valueEuros": 6, "singleValueEuros": null, "costPerRideEuros": 6.67, "beatsRideCard": false},
+        {"rides": 4, "stage": {"kind": "to_minimum", "ridesLeft": 1}, "valueEuros": 8, "singleValueEuros": null, "costPerRideEuros": 5, "beatsRideCard": false},
+        {"rides": 5, "stage": {"kind": "minimum_reached", "ridesToSingle": null, "ridesToBreakEven": 6}, "valueEuros": 10, "singleValueEuros": null, "costPerRideEuros": 4, "beatsRideCard": false},
+        {"rides": 6, "stage": {"kind": "minimum_reached", "ridesToSingle": null, "ridesToBreakEven": 5}, "valueEuros": 12, "singleValueEuros": null, "costPerRideEuros": 3.33, "beatsRideCard": false},
+        {"rides": 7, "stage": {"kind": "minimum_reached", "ridesToSingle": null, "ridesToBreakEven": 4}, "valueEuros": 14, "singleValueEuros": null, "costPerRideEuros": 2.86, "beatsRideCard": false},
+        {"rides": 8, "stage": {"kind": "minimum_reached", "ridesToSingle": null, "ridesToBreakEven": 3}, "valueEuros": 16, "singleValueEuros": null, "costPerRideEuros": 2.5, "beatsRideCard": false},
+        {"rides": 9, "stage": {"kind": "minimum_reached", "ridesToSingle": null, "ridesToBreakEven": 2}, "valueEuros": 18, "singleValueEuros": null, "costPerRideEuros": 2.22, "beatsRideCard": false},
+        {"rides": 10, "stage": {"kind": "minimum_reached", "ridesToSingle": null, "ridesToBreakEven": 1}, "valueEuros": 20, "singleValueEuros": null, "costPerRideEuros": 2, "beatsRideCard": false},
+        {"rides": 11, "stage": {"kind": "paid_back"}, "valueEuros": 22, "singleValueEuros": null, "costPerRideEuros": 1.82, "beatsRideCard": true},
+        {"rides": 12, "stage": {"kind": "bonus", "bonusRides": 1, "profitEuros": 4}, "valueEuros": 24, "singleValueEuros": null, "costPerRideEuros": 1.67, "beatsRideCard": true},
+        {"rides": 13, "stage": {"kind": "bonus", "bonusRides": 2, "profitEuros": 6}, "valueEuros": 26, "singleValueEuros": null, "costPerRideEuros": 1.54, "beatsRideCard": true},
+        {"rides": 14, "stage": {"kind": "bonus", "bonusRides": 3, "profitEuros": 8}, "valueEuros": 28, "singleValueEuros": null, "costPerRideEuros": 1.43, "beatsRideCard": true},
+        {"rides": 15, "stage": {"kind": "bonus", "bonusRides": 4, "profitEuros": 10}, "valueEuros": 30, "singleValueEuros": null, "costPerRideEuros": 1.33, "beatsRideCard": true},
+        {"rides": 16, "stage": {"kind": "bonus", "bonusRides": 5, "profitEuros": 12}, "valueEuros": 32, "singleValueEuros": null, "costPerRideEuros": 1.25, "beatsRideCard": true},
+        {"rides": 17, "stage": {"kind": "bonus", "bonusRides": 6, "profitEuros": 14}, "valueEuros": 34, "singleValueEuros": null, "costPerRideEuros": 1.18, "beatsRideCard": true}
+      ]
+    }
+  },
+  "milestones": {
+    "basic": [null, null, null, null, null, null, null, "minimum", null, "cheaper_than_single", null, "paid_back", null, null, null, null, null],
+    "cheap": [null, null, null, null, "cheaper_than_single", "paid_back", null, null, null, "minimum", null, null],
+    "even": [null, null, null, null, "minimum", null, null, null, null, null, "paid_back", null, null, null, null, null, null]
+  },
+  "days": [
+    {"today": "2026-12-01", "rides": 0, "state": "upcoming", "daysToStart": 4},
+    {"today": "2026-12-01", "rides": 4, "state": "upcoming", "daysToStart": 4},
+    {"today": "2026-12-01", "rides": 12, "state": "upcoming", "daysToStart": 4},
+    {"today": "2026-12-01", "rides": 20, "state": "upcoming", "daysToStart": 4},
+    {"today": "2026-12-05", "rides": 0, "state": "running", "daysLeft": 30, "ridesPerWeekShown": "2,8"},
+    {"today": "2026-12-05", "rides": 4, "state": "running", "daysLeft": 30, "ridesPerWeekShown": "1,9"},
+    {"today": "2026-12-05", "rides": 12, "state": "running", "daysLeft": 30, "ridesPerWeekShown": null},
+    {"today": "2026-12-05", "rides": 20, "state": "running", "daysLeft": 30, "ridesPerWeekShown": null},
+    {"today": "2026-12-20", "rides": 0, "state": "running", "daysLeft": 15, "ridesPerWeekShown": "5,6"},
+    {"today": "2026-12-20", "rides": 4, "state": "running", "daysLeft": 15, "ridesPerWeekShown": "3,7"},
+    {"today": "2026-12-20", "rides": 12, "state": "running", "daysLeft": 15, "ridesPerWeekShown": null},
+    {"today": "2026-12-20", "rides": 20, "state": "running", "daysLeft": 15, "ridesPerWeekShown": null},
+    {"today": "2027-01-03", "rides": 0, "state": "running", "daysLeft": 1, "ridesPerWeekShown": "84"},
+    {"today": "2027-01-03", "rides": 4, "state": "running", "daysLeft": 1, "ridesPerWeekShown": "56"},
+    {"today": "2027-01-03", "rides": 12, "state": "running", "daysLeft": 1, "ridesPerWeekShown": null},
+    {"today": "2027-01-03", "rides": 20, "state": "running", "daysLeft": 1, "ridesPerWeekShown": null},
+    {"today": "2027-01-04", "rides": 0, "state": "ended"},
+    {"today": "2027-01-04", "rides": 4, "state": "ended"},
+    {"today": "2027-01-04", "rides": 12, "state": "ended"},
+    {"today": "2027-01-04", "rides": 20, "state": "ended"}
+  ]
+}

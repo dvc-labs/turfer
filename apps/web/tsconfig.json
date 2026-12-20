@@ -1,7 +1,9 @@
 {
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
-    "lib": ["es2024", "dom", "dom.iterable"],
+    // Temporal: packages/core counts travel time with it. Chromium, Firefox
+    // and WebKit all have it; e2e/core.spec.ts checks it in each of them.
+    "lib": ["es2024", "esnext.temporal", "dom", "dom.iterable"],
     // Lets TypeScript know the stylesheets that Vite imports.
     "types": ["vite/client"],
     "module": "esnext",
