@@ -35,6 +35,7 @@ const settings: Record<string, string> = {
   // A key must look random and long enough, so these carry the marker inside.
   AUTH_SERVER_SECRET: `${marker}-server-0123456789abcdefghij`,
   AUTH_HMAC_KEY: `${marker}-hmac-0123456789abcdefghijkl`,
+  NOTE_KEYS: `1:${marker}-notes-0123456789abcdefghij`,
   HOST_PORT: "18099",
 };
 const settingNames = [...variableNames, ...migrationVariableNames].filter((name) => name !== "NODE_ENV");

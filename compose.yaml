@@ -29,6 +29,7 @@ services:
       GOOGLE_ALLOWED_SUB: ${GOOGLE_ALLOWED_SUB}
       AUTH_SERVER_SECRET: ${AUTH_SERVER_SECRET}
       AUTH_HMAC_KEY: ${AUTH_HMAC_KEY}
+      NOTE_KEYS: ${NOTE_KEYS}
       TRUSTED_PROXIES: ${TRUSTED_PROXIES}
     # Node itself asks the app, so the image needs no other tool for it.
     healthcheck:
