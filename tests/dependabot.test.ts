@@ -7,7 +7,7 @@ interface Update {
   directory?: string;
   directories?: string[];
   cooldown?: { "default-days": number };
-  groups?: Record<string, { patterns?: string[] }>;
+  groups?: Record<string, { patterns?: string[]; "exclude-patterns"?: string[] }>;
   ignore?: { "dependency-name": string; "update-types"?: string[] }[];
 }
 
@@ -61,6 +61,23 @@ describe("Dependabot", () => {
       "dependency-name": "typescript",
       "update-types": ["version-update:semver-major"],
     });
+  });
+
+  // The conditions for Better Auth: an update of the library is a pull request of
+  // its own, read against its changelog, never part of a group. The same for
+  // Kysely, which it uses: in 0.x a minor version may break.
+  it("proposes Better Auth and Kysely each on their own", () => {
+    const grouped = update("npm")?.groups?.["minor-and-patch"];
+
+    expect(grouped?.["exclude-patterns"]).toEqual(["better-auth", "@better-auth/*", "kysely"]);
+  });
+
+  it("finds Better Auth pinned to one exact version", () => {
+    const server = JSON.parse(readFileSync(new URL("../apps/server/package.json", import.meta.url), "utf8")) as {
+      dependencies: Record<string, string>;
+    };
+
+    expect(server.dependencies["better-auth"]).toMatch(/^\d+\.\d+\.\d+$/);
   });
 
   // The local and CI databases are pinned to a minor version and a digest, so

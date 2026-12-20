@@ -5,3 +5,4 @@ export * from "./schemas/common.ts";
 export * from "./schemas/errors.ts";
 export * from "./schemas/me.ts";
 export * from "./schemas/ride.ts";
+export * from "./schemas/session.ts";

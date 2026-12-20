@@ -5,6 +5,7 @@ import { fastify } from "fastify";
 import { afterEach, describe, expect, it } from "vitest";
 import { z } from "zod";
 import { buildApp } from "../../apps/server/src/app.ts";
+import { testConfig } from "../config-fixture.ts";
 import { ApiError, useErrorFormat } from "../../apps/server/src/http/errors.ts";
 import { addRoute, routesOf } from "../../apps/server/src/http/routes.ts";
 import { createLogger } from "../../apps/server/src/logger.ts";
@@ -156,7 +157,7 @@ describe("errors", () => {
   });
 
   it("are the same in the real app", async () => {
-    const app = buildApp({ logger: createLogger({ write: () => undefined }) });
+    const app = buildApp({ logger: createLogger({ write: () => undefined }), config: testConfig() });
     opened.push(app);
     const response = await app.inject({ method: "GET", url: "/v1/anything" });
 

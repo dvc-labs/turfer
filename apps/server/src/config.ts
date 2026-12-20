@@ -17,6 +17,13 @@ const port = z
   .transform(Number)
   .pipe(z.int().min(1).max(65_535));
 
+// A key for sign-in: a random value, such as 48 bytes in base64 from
+// `openssl rand -base64 48`. Spaces or a short value mean it was typed by hand.
+const key = z.string().regex(/^[A-Za-z0-9+/=_-]{32,512}$/);
+
+// Google's name for one account (its "sub"): printable ASCII, at most 255.
+const googleSub = z.string().regex(/^[\x21-\x7e]{1,255}$/);
+
 // The proxies whose headers may name the visitor's address. Without the
 // variable the app trusts no header at all.
 const proxies = z
@@ -37,21 +44,33 @@ function schemaFor(production: boolean) {
   const webAddress = z.url({ protocol: production ? /^https$/ : /^https?$/ });
   const mailLogin = production ? text : text.optional();
 
-  return z.object({
-    NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
-    DATABASE_URL: databaseAddress,
-    AUTH_DATABASE_URL: databaseAddress,
-    APP_URL: webAddress,
-    ADMIN_URL: webAddress,
-    SMTP_HOST: text,
-    SMTP_PORT: port,
-    SMTP_USER: mailLogin,
-    SMTP_PASSWORD: mailLogin,
-    MAIL_FROM: text,
-    GOOGLE_CLIENT_ID: text,
-    GOOGLE_CLIENT_SECRET: text,
-    TRUSTED_PROXIES: proxies,
-  });
+  return z
+    .object({
+      NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
+      DATABASE_URL: databaseAddress,
+      AUTH_DATABASE_URL: databaseAddress,
+      APP_URL: webAddress,
+      ADMIN_URL: webAddress,
+      SMTP_HOST: text,
+      SMTP_PORT: port,
+      SMTP_USER: mailLogin,
+      SMTP_PASSWORD: mailLogin,
+      MAIL_FROM: text,
+      GOOGLE_CLIENT_ID: text,
+      GOOGLE_CLIENT_SECRET: text,
+      // While registration is closed, only this Google account gets in.
+      GOOGLE_ALLOWED_SUB: googleSub,
+      // Signs the session cookies and encrypts what Better Auth encrypts.
+      AUTH_SERVER_SECRET: key,
+      // Hashes the codes and identifiers that Better Auth stores, with HMAC.
+      AUTH_HMAC_KEY: key,
+      TRUSTED_PROXIES: proxies,
+    })
+    // Each key has one job, so that replacing one leaves the other's work alone.
+    .refine((config) => config.AUTH_HMAC_KEY !== config.AUTH_SERVER_SECRET, {
+      path: ["AUTH_HMAC_KEY"],
+      message: "Equal to AUTH_SERVER_SECRET",
+    });
 }
 
 export type Config = z.infer<ReturnType<typeof schemaFor>>;
@@ -95,7 +114,16 @@ function parse<T>(schema: z.ZodType<T>, env: Env): T {
   );
 }
 
+// Names that Better Auth reads from the environment by itself, past this
+// module: BETTER_AUTH_TELEMETRY switches its telemetry on whatever the code
+// says, and a secret or address there would replace Turfer's.
+const readByTheLibrary = /^BETTER_AUTH_|^AUTH_SECRET$/;
+
 export function loadConfig(env: Env = process.env): Config {
+  const bypass = Object.keys(env).filter((name) => readByTheLibrary.test(name) && env[name] !== undefined);
+  if (bypass.length > 0) {
+    throw new ConfigError([], bypass);
+  }
   return parse(schemaFor(env["NODE_ENV"] === "production"), env);
 }
 

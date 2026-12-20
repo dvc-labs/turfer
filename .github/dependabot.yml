@@ -11,6 +11,13 @@ updates:
         update-types:
           - minor
           - patch
+        # Each update of these is a pull request of its own: Better Auth is
+        # read against its changelog first, as the conditions for using it ask,
+        # and Kysely, which it uses, may break in a minor version while in 0.x.
+        exclude-patterns:
+          - better-auth
+          - "@better-auth/*"
+          - kysely
     ignore:
       # The lint setup does not support the next major version yet.
       - dependency-name: typescript

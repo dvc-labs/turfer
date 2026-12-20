@@ -8,6 +8,8 @@ export function securityHeaders(scriptHashes: readonly string[]): Record<string,
     "style-src 'self'",
     "font-src 'self'",
     "img-src 'self'",
+    // The web app calls the API of this site, such as to sign in.
+    "connect-src 'self'",
     "base-uri 'none'",
     "form-action 'none'",
     "frame-ancestors 'none'",

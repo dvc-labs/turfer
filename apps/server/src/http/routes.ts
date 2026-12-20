@@ -4,7 +4,7 @@
 // client must not see cannot slip out. The OpenAPI description is built from
 // the same specs, and the IDOR coverage test reads them.
 import type { FieldIssue } from "@turfer/core";
-import type { FastifyBaseLogger, FastifyInstance, FastifyRequest, RawServerDefault } from "fastify";
+import type { FastifyBaseLogger, FastifyInstance, FastifyReply, FastifyRequest, RawServerDefault } from "fastify";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
 import { ApiError } from "./errors.ts";
@@ -23,7 +23,8 @@ export interface RouteSpec {
   path: `/v1/${string}`;
   operationId: string;
   // "profile": works on the data of the signed-in profile, so it needs an IDOR
-  // test with two users. "public": the same for everyone.
+  // test with two users. "public": reaches no profile's data, such as the
+  // same answer for everyone, or whether this browser is signed in.
   access: "profile" | "public";
   params?: z.ZodObject;
   query?: z.ZodObject;
@@ -38,6 +39,9 @@ export interface RouteInput<S extends RouteSpec> {
   query: Output<S["query"]>;
   body: Output<S["body"]>;
   request: FastifyRequest;
+  // For headers only, such as a renewed session cookie. The answer itself is
+  // what the handler returns.
+  reply: FastifyReply;
 }
 
 export type Handler<S extends RouteSpec> = (input: RouteInput<S>) => Promise<z.input<S["response"]>>;
@@ -128,7 +132,7 @@ export function addRoute<S extends RouteSpec, L extends FastifyBaseLogger>(app: 
     method: spec.method.toUpperCase(),
     url: fastifyUrl(spec.path),
     config: { [viaAddRoute]: true },
-    handler: async (request) => {
+    handler: async (request, reply) => {
       const issues: FieldIssue[] = [];
       const params = check("params", spec.params, request.params, issues);
       const query = check("query", spec.query, request.query, issues);
@@ -136,7 +140,7 @@ export function addRoute<S extends RouteSpec, L extends FastifyBaseLogger>(app: 
       if (issues.length > 0) {
         throw new ApiError(400, "validation_failed", issues);
       }
-      const answer = await handler({ params, query, body, request } as RouteInput<S>);
+      const answer = await handler({ params, query, body, request, reply } as RouteInput<S>);
       return spec.response.parse(answer);
     },
   });

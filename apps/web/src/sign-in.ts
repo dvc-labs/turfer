@@ -1,0 +1,101 @@
+// The page of the app at /app. Step 3.1 brings sign-in with Google, a clear
+// answer when the account may not get in, and sign out. The rides follow in
+// later steps.
+import { SessionState, SignInStart, signInRefused } from "@turfer/core";
+import type { Translator } from "@turfer/i18n";
+import { button } from "./components/button.ts";
+import { notice } from "./components/notice.ts";
+import { el } from "./dom.ts";
+import { renderPage } from "./layout.ts";
+
+type T = Translator["t"];
+
+export interface AppPageDeps {
+  fetch: typeof fetch;
+  // Leaves for another site, such as Google.
+  navigate: (url: string) => void;
+  // The query of the address, where sign-in puts its error code.
+  search: string;
+  // Takes that code out of the address, so a reload does not show it again.
+  forgetSearch: () => void;
+}
+
+const browserDeps = (): AppPageDeps => ({
+  fetch: (input, init) => window.fetch(input, init),
+  navigate: (url) => {
+    window.location.assign(url);
+  },
+  search: window.location.search,
+  forgetSearch: () => {
+    window.history.replaceState(null, "", window.location.pathname);
+  },
+});
+
+// The title, then one text or one message, then one button: short enough for
+// a phone turned sideways.
+function render(t: T, text: Node, action?: HTMLButtonElement) {
+  renderPage(t, [el("h1", {}, t("app.name")), text, ...(action ? [action] : [])]);
+}
+
+async function sessionState(deps: AppPageDeps) {
+  const response = await deps.fetch("/v1/session", { headers: { accept: "application/json" } });
+  if (!response.ok) throw new Error(`session ${String(response.status)}`);
+  return SessionState.parse(await response.json());
+}
+
+function showSignedOut(t: T, deps: AppPageDeps, message?: Node) {
+  const start = button({
+    label: t("signIn.google"),
+    onClick: () => {
+      start.disabled = true;
+      void (async () => {
+        try {
+          const response = await deps.fetch("/v1/auth/sign-in/social", { method: "POST" });
+          if (!response.ok) throw new Error(`sign-in ${String(response.status)}`);
+          deps.navigate(SignInStart.parse(await response.json()).url);
+        } catch {
+          showSignedOut(t, deps, notice({ kind: "error", text: t("signIn.failed") }));
+        }
+      })();
+    },
+  });
+  // A message takes the place of the introduction.
+  render(t, message ?? el("p", {}, t("signIn.intro")), start);
+}
+
+function showSignedIn(t: T, deps: AppPageDeps) {
+  const out = button({
+    label: t("signIn.signOut"),
+    onClick: () => {
+      out.disabled = true;
+      void (async () => {
+        try {
+          const response = await deps.fetch("/v1/auth/sign-out", { method: "POST" });
+          if (!response.ok) throw new Error(`sign-out ${String(response.status)}`);
+          showSignedOut(t, deps, notice({ kind: "success", text: t("signIn.signedOut") }));
+        } catch {
+          out.disabled = false;
+          render(t, notice({ kind: "error", text: t("signIn.unreachable") }), out);
+        }
+      })();
+    },
+  });
+  render(t, el("p", {}, t("signIn.signedIn")), out);
+}
+
+export async function showAppPage(t: T, deps: AppPageDeps = browserDeps()): Promise<void> {
+  const error = new URLSearchParams(deps.search).get("error");
+  if (error !== null) deps.forgetSearch();
+  const refusal =
+    error === null ? undefined : notice({ kind: "error", text: t(error === signInRefused ? "signIn.refused" : "signIn.failed") });
+
+  let state;
+  try {
+    state = await sessionState(deps);
+  } catch {
+    render(t, notice({ kind: "error", text: t("signIn.unreachable") }));
+    return;
+  }
+  if (state.signed_in) showSignedIn(t, deps);
+  else showSignedOut(t, deps, refusal);
+}

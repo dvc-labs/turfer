@@ -11,8 +11,8 @@
 import type { FastifyInstance, InjectOptions } from "fastify";
 import { expect, it } from "vitest";
 
-// How a request is made as one user. Sign-in (step 3.1) fills in the headers,
-// such as the session cookie.
+// How a request is made as one user: the headers of a signed-in browser, such
+// as its session cookie. tests/database/google.ts signs two users in.
 export interface Actor {
   headers: Record<string, string>;
 }
