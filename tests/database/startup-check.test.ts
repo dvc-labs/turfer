@@ -33,24 +33,37 @@ describe("the start check against the database", () => {
   });
 
   // Before the migration job ran its first migration there is no
-  // bookkeeping at all; before 0010 the app may not read it yet. Both mean
-  // that the migrations of this version have not run.
-  it("finds an empty database behind", async () => {
+  // bookkeeping at all: the app says it cannot read the list, with the code.
+  it("finds no list in an empty database", async () => {
     env = await freshDatabase({ migrate: false });
-    const own = await ownMigrations();
 
-    expect(await checkDatabase(env.db("turfer_app"), own)).toEqual({ kind: "behind", missing: own });
+    expect(await checkDatabase(env.db("turfer_app"), await ownMigrations())).toEqual({
+      kind: "unlisted",
+      reason: "42P01",
+    });
   });
 
-  it("finds a database without the last migration behind", async () => {
+  // Without 0010 the app may not read the list, even though the database
+  // has every other migration. It must not claim that all of them are missing.
+  it("finds no list it may read in a database without 0010", async () => {
     env = await freshDatabase();
     await migrateDownOne(env.db("turfer_migrate"));
+
+    expect(await checkDatabase(env.db("turfer_app"), await ownMigrations())).toEqual({
+      kind: "unlisted",
+      reason: "42501",
+    });
+  });
+
+  // Once the app may read the list, a missing migration is named.
+  it("names the migration a readable list lacks", async () => {
+    env = await freshDatabase();
     const own = await ownMigrations();
 
-    const state = await checkDatabase(env.db("turfer_app"), own);
-
-    expect(state.kind).toBe("behind");
-    expect(state.kind === "behind" && state.missing).toContain(own.at(-1));
+    expect(await checkDatabase(env.db("turfer_app"), [...own, "9999_next"])).toEqual({
+      kind: "behind",
+      missing: ["9999_next"],
+    });
   });
 
   it("finds a database with a migration it does not know ahead", async () => {

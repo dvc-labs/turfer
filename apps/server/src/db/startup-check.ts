@@ -13,6 +13,7 @@ export type MigrationState =
   | { kind: "ready" }
   | { kind: "behind"; missing: string[] }
   | { kind: "ahead"; unknown: string[] }
+  | { kind: "unlisted"; reason: string }
   | { kind: "unreachable"; reason: string };
 
 // The migrations of this version: the files in its own image.
@@ -29,9 +30,11 @@ export function compareMigrations(own: readonly string[], applied: readonly stri
   return missing.length > 0 ? { kind: "behind", missing } : { kind: "ready" };
 }
 
-// No bookkeeping yet (an empty database), or none the app may read yet
-// (before 0010): the migrations of this version have not run.
-const notMigrated = new Set(["42P01", "3F000", "42501"]);
+// No list of migrations yet (an empty database: 42P01, 3F000), or none the
+// app may read yet (before 0010: 42501). Some migrations of this version are
+// missing, but which ones, and whether any ran, is unknown: the log gives
+// the code instead of naming them all.
+const unlistedCodes = new Set(["42P01", "3F000", "42501"]);
 
 // Only a code: the message of a failed connection may name the address.
 function reasonOf(error: unknown) {
@@ -58,7 +61,7 @@ export async function checkDatabase(db: Kysely<unknown>, own: readonly string[])
     );
   } catch (error) {
     const reason = reasonOf(error);
-    return notMigrated.has(reason) ? { kind: "behind", missing: [...own] } : { kind: "unreachable", reason };
+    return unlistedCodes.has(reason) ? { kind: "unlisted", reason } : { kind: "unreachable", reason };
   }
 }
 
@@ -83,12 +86,39 @@ function describe(state: Exclude<MigrationState, { kind: "ready" }>) {
   switch (state.kind) {
     case "behind":
       return `The database lacks ${count(state.missing)} of this version ${list(state.missing)}. Waiting for the migration job.`;
+    case "unlisted":
+      return (
+        `The list of migrations cannot be read (${state.reason}), so which migrations ran is unknown. ` +
+        "Waiting for the migration job."
+      );
     case "unreachable":
       return `The database cannot be read (${state.reason}). Trying again.`;
     case "ahead":
       return (
         `The database has ${count(state.unknown)} this version does not know ${list(state.unknown)}. ` +
         "This version is older than the database and does not start."
+      );
+  }
+}
+
+// Why the app stops after waiting. A list it may not read counts as behind:
+// the migration job is what fixes both.
+function givingUp(state: Exclude<MigrationState, { kind: "ready" | "ahead" }>, minutes: number) {
+  switch (state.kind) {
+    case "behind":
+      return new StartupError(
+        "database_behind",
+        `The database still lacks ${count(state.missing)} of this version ${list(state.missing)} after ${minutes} minutes. Has the migration job run?`,
+      );
+    case "unlisted":
+      return new StartupError(
+        "database_behind",
+        `The list of migrations still cannot be read (${state.reason}) after ${minutes} minutes. Has the migration job run?`,
+      );
+    case "unreachable":
+      return new StartupError(
+        "database_unreachable",
+        `The database could not be read for ${minutes} minutes (${state.reason}).`,
       );
   }
 }
@@ -130,16 +160,7 @@ export async function waitForDatabase({
     }
     const waited = clock.now().since(start).total("milliseconds");
     if (waited >= timeoutMs) {
-      const minutes = Math.round(timeoutMs / 60_000);
-      throw state.kind === "behind"
-        ? new StartupError(
-            "database_behind",
-            `The database still lacks ${count(state.missing)} of this version ${list(state.missing)} after ${minutes} minutes. Has the migration job run?`,
-          )
-        : new StartupError(
-            "database_unreachable",
-            `The database could not be read for ${minutes} minutes (${state.reason}).`,
-          );
+      throw givingUp(state, Math.round(timeoutMs / 60_000));
     }
     await sleep(intervalMs);
   }

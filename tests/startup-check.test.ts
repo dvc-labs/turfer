@@ -63,6 +63,7 @@ function scenario(states: MigrationState[]) {
 
 const behind: MigrationState = { kind: "behind", missing: ["0003_more"] };
 const unreachable: MigrationState = { kind: "unreachable", reason: "ECONNREFUSED" };
+const unlisted: MigrationState = { kind: "unlisted", reason: "42501" };
 
 async function failure(run: Promise<unknown>) {
   try {
@@ -96,6 +97,32 @@ describe("waiting for the database at the start", () => {
       "warn The database lacks 1 migration of this version (0003_more). Waiting for the migration job.",
       "info The database has the migrations of this version.",
     ]);
+  });
+
+  // An empty database has no list yet, and before 0010 the app may not read
+  // it. Either way the migrations of this version have not run; the log says
+  // so with the code, instead of naming every migration as missing.
+  it("waits while it may not read the list of migrations, and says so", async () => {
+    const s = scenario([unlisted, unlisted, { kind: "ready" }]);
+
+    await waitForDatabase(s.options);
+
+    expect(s.calls()).toBe(3);
+    expect(s.lines).toEqual([
+      "warn The list of migrations cannot be read (42501), so which migrations ran is unknown. Waiting for the migration job.",
+      "info The database has the migrations of this version.",
+    ]);
+  });
+
+  it("gives up after five minutes without a list it may read, as behind", async () => {
+    const s = scenario([unlisted]);
+
+    const error = await failure(waitForDatabase(s.options));
+
+    expect((error as StartupError).code).toBe("database_behind");
+    expect((error as StartupError).message).toBe(
+      "The list of migrations still cannot be read (42501) after 5 minutes. Has the migration job run?",
+    );
   });
 
   it("waits while the database cannot be reached, and starts once it answers", async () => {
