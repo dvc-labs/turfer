@@ -1,29 +1,57 @@
-// A small set of choices shown side by side, such as the theme: one of them
-// is always on. Real radio buttons under Turfer's own style, so the keyboard
-// and screen readers work as everywhere, and no browser draws its own list.
+// A small set of choices shown side by side: one of them is always on. As
+// segments (the theme), as line badges (pick a line quickly) or as dots of
+// colour (the colour of a line). Real radio buttons under Turfer's own style,
+// so the keyboard and screen readers work as everywhere, and no browser draws
+// its own list.
 import { el, uniqueId } from "../dom.ts";
+import { lineBadge, paintLine } from "./line-badge.ts";
 
 export interface ChoiceGroupOptions<V extends string> {
   legend: string;
   name: string;
-  options: readonly { value: V; label: string }[];
-  value: V;
+  // For lines the value is what the badge shows; the colour is the line's.
+  options: readonly { value: V; label: string; colour?: string }[];
+  value: V | null;
   onChange: (value: V) => void;
+  look?: "segments" | "lines" | "swatches";
+  // The legend is always read; it shows only when asked.
+  legendShown?: boolean;
 }
 
-export function choiceGroup<V extends string>({ legend, name, options, value, onChange }: ChoiceGroupOptions<V>): HTMLFieldSetElement {
+export function choiceGroup<V extends string>({
+  legend,
+  name,
+  options,
+  value,
+  onChange,
+  look = "segments",
+  legendShown = false,
+}: ChoiceGroupOptions<V>): HTMLFieldSetElement {
+  const face = (option: { value: V; label: string; colour?: string }): (Node | string)[] => {
+    if (look === "lines") return [lineBadge({ line: option.value, name: option.label, colour: option.colour })];
+    if (look === "swatches") {
+      const dot = el("span", { class: "swatch" });
+      paintLine(dot, option.colour);
+      return [dot, el("span", { class: "visually-hidden" }, option.label)];
+    }
+    return [option.label];
+  };
   return el(
     "fieldset",
-    { class: "choice-group" },
-    el("legend", { class: "visually-hidden" }, legend),
-    ...options.map((option) => {
-      const id = uniqueId(name);
-      const radio = el("input", {
-        class: "visually-hidden",
-        attrs: { type: "radio", id, name, value: option.value, ...(option.value === value ? { checked: "" } : {}) },
-        on: { change: () => onChange(option.value) },
-      });
-      return el("span", { class: "choice-group__option" }, radio, el("label", { attrs: { for: id } }, option.label));
-    }),
+    { class: look === "segments" ? "choice-group" : `choice-group choice-group--${look}` },
+    el("legend", { class: legendShown ? "choice-group__legend" : "visually-hidden" }, legend),
+    el(
+      "div",
+      { class: "choice-group__options" },
+      ...options.map((option) => {
+        const id = uniqueId(name);
+        const radio = el("input", {
+          class: "visually-hidden",
+          attrs: { type: "radio", id, name, value: option.value, ...(option.value === value ? { checked: "" } : {}) },
+          on: { change: () => onChange(option.value) },
+        });
+        return el("span", { class: "choice-group__option" }, radio, el("label", { attrs: { for: id } }, ...face(option)));
+      }),
+    ),
   );
 }

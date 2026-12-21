@@ -1,0 +1,104 @@
+// A list to pick one thing from, such as the place of a stop in a route. A
+// button shows the choice and opens the list under it, in Turfer's own style.
+// The list holds real radio buttons, so the arrow keys and screen readers
+// work as everywhere; the browser draws no list of its own.
+import { el, uniqueId } from "../dom.ts";
+import { popup } from "./popup.ts";
+
+export interface SelectOptions<V extends string> {
+  label: string;
+  name: string;
+  options: readonly { value: V; label: string }[];
+  value: V;
+  hint?: string;
+  onChange?: (value: V) => void;
+}
+
+export interface Select<V extends string> {
+  root: HTMLElement;
+  button: HTMLButtonElement;
+  value: () => V;
+  setValue: (value: V) => void;
+}
+
+export function select<V extends string>({ label, name, options, value, hint, onChange }: SelectOptions<V>): Select<V> {
+  const id = uniqueId(name);
+  const labelId = `${id}-label`;
+  const valueId = `${id}-value`;
+  const listId = `${id}-list`;
+  let current = value;
+  const labelOf = (wanted: V) => options.find((option) => option.value === wanted)?.label ?? "";
+
+  const shown = el("span", { class: "select__value", attrs: { id: valueId } }, labelOf(current));
+  const radios = new Map<V, HTMLInputElement>();
+  const list = el(
+    "fieldset",
+    { class: "select__options", attrs: { id: listId } },
+    el("legend", { class: "visually-hidden" }, label),
+    ...options.map((option) => {
+      const radioId = uniqueId(name);
+      const radio = el("input", {
+        class: "visually-hidden",
+        attrs: { type: "radio", id: radioId, name: id, value: option.value, ...(option.value === current ? { checked: "" } : {}) },
+        on: {
+          change: () => {
+            current = option.value;
+            shown.textContent = option.label;
+            onChange?.(option.value);
+          },
+        },
+      });
+      radios.set(option.value, radio);
+      return el("span", { class: "select__option" }, radio, el("label", { attrs: { for: radioId } }, option.label));
+    }),
+  );
+  const opener = el(
+    "button",
+    {
+      class: "select__button",
+      attrs: { type: "button", "aria-controls": listId, "aria-labelledby": `${labelId} ${valueId}` },
+      on: {
+        click: () => {
+          if (panel.isOpen()) {
+            panel.close();
+            return;
+          }
+          panel.open();
+          (radios.get(current) ?? [...radios.values()][0])?.focus();
+        },
+      },
+    },
+    shown,
+  );
+  const control = el("div", { class: "field__control" }, opener, list);
+  const panel = popup({ root: control, panel: list, opener });
+
+  // A tap picks and closes: after this click, so the radio button under the
+  // label is still there to take it. The arrow keys also click a radio
+  // button, without a pointer: the list then stays open for the next arrow.
+  list.addEventListener("click", (event) => {
+    if (event.detail > 0) setTimeout(() => panel.close({ focus: true }));
+  });
+  list.addEventListener("keydown", (event) => {
+    if (event.key !== "Enter") return;
+    event.preventDefault();
+    panel.close({ focus: true });
+  });
+
+  return {
+    root: el(
+      "div",
+      { class: "field select" },
+      el("span", { class: "field__label", attrs: { id: labelId } }, label),
+      control,
+      hint ? el("p", { class: "hint" }, hint) : null,
+    ),
+    button: opener,
+    value: () => current,
+    setValue(next) {
+      current = next;
+      shown.textContent = labelOf(next);
+      for (const [key, radio] of radios) radio.checked = key === next;
+    },
+  };
+}

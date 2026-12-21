@@ -45,6 +45,12 @@ describe("el()", () => {
     expect(() => el("iframe", { attrs: { SrcDoc: "<p>text</p>" } })).toThrow();
   });
 
+  // The Content Security Policy refuses it too; a look comes from a class.
+  it("refuses a style of its own", () => {
+    expect(() => el("p", { attrs: { style: "padding: 13px" } })).toThrow(/style/);
+    expect(() => el("p", { attrs: { STYLE: "color: red" } })).toThrow(/style/);
+  });
+
   it.each(["javascript:alert(1)", " JavaScript:alert(1)", "java\tscript:alert(1)", "data:text/html,x", "vbscript:x"])(
     "refuses the link %s",
     (href) => {

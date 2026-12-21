@@ -1,11 +1,9 @@
 // Entry point of the web app, in the visitor's language and theme: the
 // coming-soon page, and at /app the page of the app with sign-in.
-import "./styles/tokens.css";
-import "./styles/fonts.css";
-import "./styles/base.css";
+import "./components/styles.ts";
 import { createTranslator, pickLocale } from "@turfer/i18n";
-import { el } from "./dom.ts";
-import { renderPage } from "./layout.ts";
+import { renderPage } from "./components/page.ts";
+import { text } from "./components/text.ts";
 import { showAppPage } from "./sign-in.ts";
 import { applyTheme, followSystem } from "./theme.ts";
 
@@ -20,9 +18,9 @@ if (window.location.pathname === "/app") {
   void showAppPage(t);
 } else {
   document.title = t("comingSoon.title");
-  renderPage(t, [
-    el("p", { class: "label" }, t("comingSoon.label")),
-    el("h1", {}, t("app.name")),
-    el("p", {}, t("comingSoon.tagline")),
-  ]);
+  renderPage(t, {
+    title: { text: t("app.name"), label: t("comingSoon.label"), display: true },
+    content: [text(t("comingSoon.tagline"))],
+    centred: true,
+  });
 }

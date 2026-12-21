@@ -3,11 +3,11 @@
 // of the account. The rides follow in later steps.
 import { Me, SessionState, SignInStart, type ThemeChoice, signInRefused } from "@turfer/core";
 import type { Translator } from "@turfer/i18n";
-import { button } from "./components/button.ts";
+import { setBusy } from "./components/button.ts";
 import { notice } from "./components/notice.ts";
+import { type PageOptions, renderPage } from "./components/page.ts";
+import { text } from "./components/text.ts";
 import { showToast } from "./components/toast.ts";
-import { el } from "./dom.ts";
-import { type PageOptions, renderPage } from "./layout.ts";
 import { chooseTheme } from "./theme.ts";
 
 type T = Translator["t"];
@@ -33,10 +33,10 @@ const browserDeps = (): AppPageDeps => ({
   },
 });
 
-// The title, then one text or one message, then one button: short enough for
-// a phone turned sideways.
-function render(t: T, text: Node, action?: HTMLButtonElement, options: PageOptions = {}) {
-  renderPage(t, [el("h1", {}, t("app.name")), text, ...(action ? [action] : [])], options);
+// The name, then one text or one message, and at most one main action: short
+// enough for a phone turned sideways. Sign out has its place in the header.
+function render(t: T, message: Node, options: Partial<PageOptions> = {}) {
+  renderPage(t, { title: { text: t("app.name"), display: true }, content: [message], centred: true, ...options });
 }
 
 const json = { accept: "application/json" };
@@ -93,30 +93,30 @@ async function sessionState(deps: AppPageDeps) {
 }
 
 function showSignedOut(t: T, deps: AppPageDeps, message?: Node) {
-  const start = button({
-    label: t("signIn.google"),
-    onClick: () => {
-      start.disabled = true;
-      void (async () => {
-        try {
-          const response = await deps.fetch("/v1/auth/sign-in/social", { method: "POST" });
-          if (!response.ok) throw new Error(`sign-in ${String(response.status)}`);
-          deps.navigate(SignInStart.parse(await response.json()).url);
-        } catch {
-          showSignedOut(t, deps, notice({ kind: "error", text: t("signIn.failed") }));
-        }
-      })();
+  // A message takes the place of the introduction.
+  render(t, message ?? text(t("signIn.intro")), {
+    mainAction: {
+      label: t("signIn.google"),
+      onClick: (start) => {
+        setBusy(start, true);
+        void (async () => {
+          try {
+            const response = await deps.fetch("/v1/auth/sign-in/social", { method: "POST" });
+            if (!response.ok) throw new Error(`sign-in ${String(response.status)}`);
+            deps.navigate(SignInStart.parse(await response.json()).url);
+          } catch {
+            showSignedOut(t, deps, notice({ kind: "error", text: t("signIn.failed") }));
+          }
+        })();
+      },
     },
   });
-  // A message takes the place of the introduction.
-  render(t, message ?? el("p", {}, t("signIn.intro")), start);
 }
 
 function showSignedIn(t: T, deps: AppPageDeps, me: Me | null) {
-  const out = button({
-    label: t("signIn.signOut"),
-    onClick: () => {
-      out.disabled = true;
+  const options: Partial<PageOptions> = {
+    signOut: (out) => {
+      setBusy(out, true);
       void (async () => {
         try {
           const response = await deps.fetch("/v1/auth/sign-out", { method: "POST" });
@@ -124,13 +124,13 @@ function showSignedIn(t: T, deps: AppPageDeps, me: Me | null) {
           showSignedOut(t, deps);
           showToast({ text: t("signIn.signedOut") });
         } catch {
-          out.disabled = false;
-          render(t, notice({ kind: "error", text: t("signIn.unreachable") }), out);
+          render(t, notice({ kind: "error", text: t("signIn.unreachable") }), options);
         }
       })();
     },
-  });
-  render(t, el("p", {}, t("signIn.signedIn")), out, me ? { onThemeChosen: keepInAccount(t, deps, me) } : {});
+    ...(me ? { onThemeChosen: keepInAccount(t, deps, me) } : {}),
+  };
+  render(t, text(t("signIn.signedIn")), options);
 }
 
 export async function showAppPage(t: T, deps: AppPageDeps = browserDeps()): Promise<void> {

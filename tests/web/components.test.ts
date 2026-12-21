@@ -12,7 +12,8 @@ import { emptyState } from "../../apps/web/src/components/empty-state.ts";
 import { field } from "../../apps/web/src/components/field.ts";
 import { notice } from "../../apps/web/src/components/notice.ts";
 import { showToast } from "../../apps/web/src/components/toast.ts";
-import { renderPage } from "../../apps/web/src/layout.ts";
+import { renderPage } from "../../apps/web/src/components/page.ts";
+import { text } from "../../apps/web/src/components/text.ts";
 import { createTranslator } from "@turfer/i18n";
 
 describe("button", () => {
@@ -84,6 +85,13 @@ describe("confirmation dialog", () => {
     expect(document.querySelector("dialog")).toBeNull();
   });
 
+  // The main action comes first, on every screen and in every dialog.
+  it("puts its answer first and the way out after it", () => {
+    void ask();
+
+    expect([...document.querySelectorAll("dialog button")].map((choice) => choice.textContent)).toEqual(["Wissen", "Annuleren"]);
+  });
+
   it("answers no when closed with Escape", async () => {
     const result = ask();
     document.querySelector("dialog")?.dispatchEvent(new Event("cancel", { cancelable: true }));
@@ -151,6 +159,12 @@ describe("toast", () => {
     expect(toasts()[0]?.classList.contains("toast--shown")).toBe(false);
   });
 
+  it("offers its action as the shared text button", () => {
+    showToast({ text: "Rit gewist", action: { label: "Ongedaan maken", onClick: vi.fn() } });
+
+    expect(toasts()[0]?.querySelector("button")?.className).toBe("button button--text button--compact");
+  });
+
   it("stays longer when it offers an action", () => {
     showToast({ text: "Rit gewist", action: { label: "Ongedaan maken", onClick: vi.fn() } });
     vi.advanceTimersByTime(5_000);
@@ -213,10 +227,14 @@ describe("choice group", () => {
   });
 });
 
-describe("the page skeleton", () => {
+// The layout of every screen: the same zones in the same order, so the same
+// thing sits in the same place everywhere.
+describe("the page", () => {
+  const { t } = createTranslator("nl");
+  const zones = () => [...(document.querySelector("main")?.children ?? [])].map((zone) => zone.className);
+
   it("has a skip link, a header with the theme choice, the content and the footnote about De Lijn", () => {
-    const { t } = createTranslator("nl");
-    renderPage(t, [document.createTextNode("Inhoud")]);
+    renderPage(t, { title: { text: "Ritten" }, content: [text("Inhoud")] });
 
     const skip = document.querySelector("a");
     expect(skip?.getAttribute("href")).toBe("#main");
@@ -227,7 +245,7 @@ describe("the page skeleton", () => {
       [...document.querySelectorAll<HTMLInputElement>("header input[type=radio]")].map((radio) => radio.labels?.[0]?.textContent),
     ).toEqual(["Systeem", "Licht", "Donker"]);
     expect(document.querySelector("main")?.id).toBe("main");
-    expect(document.querySelector("main")?.textContent).toBe("Inhoud");
+    expect(document.querySelector("main .page-content")?.textContent).toBe("Inhoud");
     expect(document.querySelector("footer")?.textContent).toBe("Niet van of verbonden aan De Lijn.");
     // The name in the header leads back to the home page.
     expect(document.querySelector("header .brand")?.tagName).toBe("A");
@@ -236,11 +254,72 @@ describe("the page skeleton", () => {
   });
 
   it("changes the theme when the visitor picks one", () => {
-    const { t } = createTranslator("nl");
-    renderPage(t, []);
+    renderPage(t, { title: { text: "Ritten" } });
     document.querySelector<HTMLInputElement>("header input[value=light]")?.click();
 
     expect(document.documentElement.dataset["theme"]).toBe("light");
     expect(localStorage.getItem("turfer.theme")).toBe("light");
+  });
+
+  it("puts back, the title, the content and the main action in that order", () => {
+    renderPage(t, {
+      title: { text: "Nieuwe rit", label: "Ritten" },
+      content: [text("Inhoud")],
+      back: vi.fn(),
+      mainAction: { label: "Rit opslaan", onClick: vi.fn() },
+    });
+
+    expect(zones()).toEqual(["page-back", "title-block", "page-content", "page-action"]);
+    expect(document.querySelectorAll("h1")).toHaveLength(1);
+    expect(document.querySelector("h1")?.textContent).toBe("Nieuwe rit");
+  });
+
+  it("leaves out the zones a screen does not use", () => {
+    renderPage(t, { title: { text: "Turfer", display: true } });
+
+    expect(zones()).toEqual(["title-block"]);
+    expect(document.querySelector("header button")).toBeNull();
+  });
+
+  it("offers back as a text button, always under the header", () => {
+    const back = vi.fn();
+    renderPage(t, { title: { text: "Nieuwe rit" }, back });
+    const control = document.querySelector<HTMLButtonElement>("main > .page-back button");
+    control?.click();
+
+    expect(control?.textContent).toBe("Terug");
+    expect(control?.className).toBe("button button--text button--compact");
+    expect(back).toHaveBeenCalledOnce();
+  });
+
+  it("has one main action, the only primary button, and hands it over to switch it off while it works", () => {
+    const onClick = vi.fn();
+    renderPage(t, { title: { text: "Turfer" }, mainAction: { label: "Aanmelden met Google", onClick } });
+    const primary = [...document.querySelectorAll<HTMLButtonElement>(".button--primary")];
+    primary[0]?.click();
+
+    expect(primary).toHaveLength(1);
+    expect(primary[0]?.parentElement?.parentElement?.className).toBe("page-action");
+    expect(onClick).toHaveBeenCalledWith(primary[0]);
+  });
+
+  it("offers sign out in the header, as a text button, only when signed in", () => {
+    const signOut = vi.fn();
+    renderPage(t, { title: { text: "Ritten" }, signOut });
+    const control = document.querySelector<HTMLButtonElement>("header button");
+    control?.click();
+
+    expect(control?.textContent).toBe("Afmelden");
+    expect(control?.className).toBe("button button--text button--compact");
+    expect(signOut).toHaveBeenCalledWith(control);
+  });
+
+  // A short screen, such as sign-in, sits in the middle; a list begins at the top.
+  it("centres a short screen", () => {
+    renderPage(t, { title: { text: "Turfer" }, centred: true });
+    expect(document.querySelector("main")?.className).toBe("page-main page-main--centred");
+
+    renderPage(t, { title: { text: "Ritten" } });
+    expect(document.querySelector("main")?.className).toBe("page-main");
   });
 });

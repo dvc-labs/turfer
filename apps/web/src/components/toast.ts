@@ -2,6 +2,7 @@
 // bewaard", "Je bent afgemeld.". A flat block at the bottom of the screen,
 // one at a time. A failure that needs reading stays in the page as a notice.
 import { el } from "../dom.ts";
+import { button } from "./button.ts";
 
 export interface ToastOptions {
   text: string;
@@ -22,20 +23,15 @@ export function showToast({ text, action }: ToastOptions): HTMLElement {
     toast.classList.remove("toast--shown");
   };
   const undo = action
-    ? el(
-        "button",
-        {
-          class: "toast__action",
-          attrs: { type: "button" },
-          on: {
-            click: () => {
-              hide();
-              action.onClick();
-            },
-          },
+    ? button({
+        label: action.label,
+        kind: "text",
+        size: "compact",
+        onClick: () => {
+          hide();
+          action.onClick();
         },
-        action.label,
-      )
+      })
     : null;
   const toast = el("div", { class: "toast", attrs: { role: "status", "aria-live": "polite" } }, el("span", {}, text), undo);
   document.body.append(toast);

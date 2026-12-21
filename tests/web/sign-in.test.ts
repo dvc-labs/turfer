@@ -114,11 +114,16 @@ describe("the page of the app, signed out", () => {
 });
 
 describe("the page of the app, signed in", () => {
-  it("says so and offers to sign out", async () => {
+  const headerButtons = () => [...document.querySelectorAll<HTMLButtonElement>("header button")];
+
+  // Sign out has its fixed place in the header, so the one main action of a
+  // screen stays free for the screen itself.
+  it("says so and offers to sign out, in the header", async () => {
     await open({ "GET /v1/session": signedInAnswer });
 
     expect(document.querySelector("main")?.textContent).toContain("Je bent aangemeld.");
-    expect([...document.querySelectorAll("main button")].map((button) => button.textContent)).toEqual(["Afmelden"]);
+    expect(headerButtons().map((button) => button.textContent)).toEqual(["Afmelden"]);
+    expect(document.querySelectorAll("main button")).toHaveLength(0);
   });
 
   it("signs out, and then offers to sign in again", async () => {
@@ -127,14 +132,28 @@ describe("the page of the app, signed in", () => {
       "POST /v1/auth/sign-out": () => Response.json({ success: true }),
     });
 
-    document.querySelector<HTMLButtonElement>("main button")?.click();
+    headerButtons()[0]?.click();
     await settle();
 
     expect(calls).toContainEqual({ url: "/v1/auth/sign-out", method: "POST" });
     expect(document.querySelector("[role=status]")?.textContent).toBe("Je bent afgemeld.");
+    expect(headerButtons()).toHaveLength(0);
     expect([...document.querySelectorAll("main button")].map((button) => button.textContent)).toEqual([
       "Aanmelden met Google",
     ]);
+  });
+
+  it("says so when signing out did not work, and offers it again", async () => {
+    await open({
+      "GET /v1/session": signedInAnswer,
+      "POST /v1/auth/sign-out": () => Response.json({ code: "unavailable" }, { status: 503 }),
+    });
+
+    headerButtons()[0]?.click();
+    await settle();
+
+    expect(document.querySelector("[role=alert]")?.textContent).toBe("Turfer is nu niet bereikbaar. Probeer het later.");
+    expect(headerButtons().map((button) => [button.textContent, button.disabled])).toEqual([["Afmelden", false]]);
   });
 });
 

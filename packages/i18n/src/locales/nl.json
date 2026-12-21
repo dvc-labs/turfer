@@ -3,6 +3,9 @@
     "name": "Turfer",
     "skipToContent": "Naar de inhoud"
   },
+  "nav": {
+    "back": "Terug"
+  },
   "comingSoon": {
     "title": "Turfer · binnenkort",
     "label": "Binnenkort",
@@ -27,6 +30,18 @@
     "signedIn": "Je bent aangemeld. Je ritten komen hier in een volgende versie.",
     "signOut": "Afmelden",
     "signedOut": "Je bent afgemeld."
+  },
+  "date": {
+    "open": "Kalender openen",
+    "previousMonth": "Vorige maand",
+    "nextMonth": "Volgende maand",
+    "placeholder": "dd/mm/jjjj"
+  },
+  "time": {
+    "placeholder": "uu:mm"
+  },
+  "list": {
+    "show": "Toon de lijst"
   },
   "footer": {
     "notAffiliated": "Niet van of verbonden aan De Lijn."

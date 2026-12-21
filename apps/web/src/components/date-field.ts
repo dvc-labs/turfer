@@ -1,0 +1,121 @@
+// A date: a text field that shows the day the Belgian way, 21/12/2026, with a
+// button that opens the month grid. Typing works as well as picking. Turfer
+// draws the grid itself; the browser's own date picker is not used.
+import type { Locale } from "@turfer/core";
+import { el } from "../dom.ts";
+import { field, type Field } from "./field.ts";
+import { monthGrid } from "./month-grid.ts";
+import { popup } from "./popup.ts";
+
+export interface DateFieldOptions {
+  label: string;
+  name: string;
+  // Days as 2026-12-21.
+  value?: string;
+  today: string;
+  // The first and the last day the grid offers. A day outside them can still
+  // be typed: the screen then explains why it cannot be kept.
+  min?: string;
+  max?: string;
+  locale: Locale;
+  labels: { open: string; previousMonth: string; nextMonth: string };
+  hint?: string;
+  placeholder?: string;
+  onChange?: (day: string | null) => void;
+}
+
+export interface DateField extends Field {
+  value: () => string | null;
+  setValue: (day: string | null) => void;
+}
+
+// A day as someone types it: 21/12/2026, 3-12-2026, 3.1.2027, 21/12/26 or
+// 2026-12-21. Null when it is no day that exists.
+export function parseDay(typed: string): string | null {
+  const text = typed.trim();
+  const iso = /^(\d{4})-(\d{2})-(\d{2})$/.exec(text);
+  const local = /^(\d{1,2})\s*[/.\- ]\s*(\d{1,2})\s*[/.\- ]\s*(\d{2}|\d{4})$/.exec(text);
+  const parts = iso ? [iso[1], iso[2], iso[3]] : local ? [local[3], local[2], local[1]] : null;
+  if (!parts) return null;
+  const [year, month, day] = parts.map(Number) as [number, number, number];
+  try {
+    return Temporal.PlainDate.from({ year: year < 100 ? 2000 + year : year, month, day }, { overflow: "reject" }).toString();
+  } catch {
+    return null;
+  }
+}
+
+export function dateField({
+  label,
+  name,
+  value,
+  today,
+  min,
+  max,
+  locale,
+  labels,
+  hint,
+  placeholder,
+  onChange,
+}: DateFieldOptions): DateField {
+  const shown = new Intl.DateTimeFormat(`${locale}-BE`, { day: "2-digit", month: "2-digit", year: "numeric", timeZone: "UTC" });
+  const show = (day: string | null) => (day ? shown.format(new Date(`${day}T12:00:00Z`)) : "");
+
+  const base = field({
+    label,
+    name,
+    type: "number",
+    autocomplete: "off",
+    ...(hint ? { hint } : {}),
+    ...(placeholder ? { placeholder } : {}),
+  });
+  const { input, control } = base;
+  input.value = show(value ?? null);
+
+  const current = () => parseDay(input.value);
+  const setValue = (day: string | null) => {
+    input.value = show(day);
+  };
+  const grid = monthGrid({
+    month: (value ?? today).slice(0, 7),
+    today,
+    selected: value,
+    min,
+    max,
+    locale,
+    labels,
+    onPick: (day) => {
+      setValue(day);
+      panel.close({ focus: true });
+      onChange?.(day);
+    },
+  });
+  const opener = el("button", {
+    class: "field__toggle",
+    attrs: { type: "button", "aria-label": labels.open },
+    on: {
+      click: () => {
+        if (panel.isOpen()) {
+          panel.close();
+          return;
+        }
+        const day = current();
+        grid.show((day ?? today).slice(0, 7), day ?? undefined);
+        panel.open();
+        grid.focus();
+      },
+    },
+  });
+  const sheet = el("div", { attrs: { role: "dialog", "aria-label": labels.open } }, grid.root);
+  control.classList.add("field__control--toggle");
+  control.append(opener, sheet);
+  const panel = popup({ root: control, panel: sheet, opener });
+
+  input.addEventListener("change", () => {
+    const day = current();
+    if (day) setValue(day);
+    onChange?.(day);
+  });
+
+  return { ...base, value: current, setValue };
+}

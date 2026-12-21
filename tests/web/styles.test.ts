@@ -11,7 +11,8 @@ describe("styles across browsers", () => {
   // On iOS, 100vh counts the address bar that slides away, so the footnote
   // about De Lijn fell just below the screen. dvh is the height you see.
   it("make the page as tall as the visible screen", () => {
-    expect(rule(read("base.css"), "body")).toMatch(/min-height:\s*100dvh/);
+    expect(rule(read("base.css"), "body")).toMatch(/min-height:\s*var\(--screen\)/);
+    expect(read("scale.css")).toMatch(/--screen:\s*100dvh;/);
   });
 
   // iOS enlarges text by itself when a phone is turned sideways.
@@ -23,23 +24,24 @@ describe("styles across browsers", () => {
   // so its colour is a variable on ::backdrop itself.
   it("give the backdrop of a dialog a colour of its own", () => {
     expect(rule(read("tokens.css"), "::backdrop")).toMatch(/--backdrop:\s*#[0-9a-f]{6}/i);
-    expect(rule(read("base.css"), ".dialog::backdrop")).toMatch(/background:\s*var\(--backdrop\)/);
+    expect(rule(read("components.css"), ".dialog::backdrop")).toMatch(/background:\s*var\(--backdrop\)/);
   });
 
   // A coloured stripe along one side of a box reads as generic, made by a
   // machine. Messages are flat blocks, as in the prototype.
   it("draw a message without a stripe along its side, and without a shadow", () => {
-    const base = read("base.css");
+    const blocks = read("components.css");
 
-    expect(base).not.toMatch(/border-left(-color)?\s*:/);
-    expect(rule(base, ".toast")).not.toMatch(/shadow|gradient/);
-    expect(rule(base, ".notice")).not.toMatch(/shadow|gradient/);
+    expect(blocks).not.toMatch(/border-(left|inline-start)(-color)?\s*:/);
+    expect(rule(blocks, ".toast")).not.toMatch(/shadow|gradient/);
+    expect(rule(blocks, ".notice")).toMatch(/border:/);
+    expect(rule(blocks, ".notice")).not.toMatch(/shadow|gradient/);
   });
 
   // As in the prototype: the colours of the page turned around, so it stands
   // out in either theme without a colour of its own.
   it("draw the toast as a dark block on light, and a light one on dark", () => {
-    const toast = rule(read("base.css"), ".toast");
+    const toast = rule(read("components.css"), ".toast");
 
     expect(toast).toMatch(/background:\s*var\(--text\)/);
     expect(toast).toMatch(/color:\s*var\(--background\)/);
@@ -47,10 +49,44 @@ describe("styles across browsers", () => {
   });
 
   it("draw the big title flat: dark letters on a yellow block, no outline or shadow", () => {
-    const h1 = rule(read("base.css"), "h1");
+    const h1 = rule(read("components.css"), ".title--display");
 
     expect(h1).toMatch(/background:\s*var\(--title\)/);
     expect(h1).toMatch(/color:\s*var\(--on-title\)/);
     expect(h1).not.toMatch(/text-stroke|text-shadow|box-shadow|gradient/);
+  });
+});
+
+// The same look for the same thing, whatever the block.
+describe("styles of the shared blocks", () => {
+  const blocks = read("components.css");
+
+  it("show what is chosen as a block in the accent, in every list", () => {
+    for (const selector of [
+      ".choice-group__option input:checked + label",
+      ".select__option input:checked + label,\n.combobox__list li[aria-selected=\"true\"]",
+      ".month-grid__day--chosen,\n.month-grid__day--marked",
+    ]) {
+      expect(rule(blocks, selector), selector).toMatch(/background:\s*var\(--accent\)/);
+      expect(rule(blocks, selector), selector).toMatch(/color:\s*var\(--on-accent\)/);
+    }
+  });
+
+  it("make a button and a field equally tall, and a compact control never too small to tap", () => {
+    expect(rule(blocks, ".button")).toMatch(/min-height:\s*var\(--control\)/);
+    expect(rule(blocks, ".field input,\n.select__button")).toMatch(/min-height:\s*var\(--control\)/);
+    expect(rule(blocks, ".button--compact")).toMatch(/min-height:\s*var\(--control-compact\)/);
+    expect(rule(blocks, ".button--compact::after,\n.choice-group__option label::after")).toMatch(/var\(--touch\)/);
+  });
+
+  it("show that a button is off", () => {
+    expect(rule(blocks, ".button:disabled")).toMatch(/opacity:\s*var\(--faded\)/);
+  });
+
+  // The triangle of a details element and the box of a checkbox differ per
+  // browser: Turfer draws its own.
+  it("draw the mark of a disclosure and the switch itself", () => {
+    expect(rule(blocks, ".disclosure summary")).toMatch(/list-style:\s*none/);
+    expect(rule(blocks, ".toggle__input")).toMatch(/appearance:\s*none/);
   });
 });

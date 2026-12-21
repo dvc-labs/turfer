@@ -1,7 +1,7 @@
 /*
- * Layout and components. Spacing on a grid of 8 pixels; titles in Barlow
- * Condensed, text in Barlow 17 px. Colours only through the variables of
- * tokens.css.
+ * The ground under every block: the page, the letters and what the browser
+ * would otherwise decide. Colours only through the variables of tokens.css,
+ * sizes only through those of scale.css.
  */
 html {
   background: var(--background);
@@ -9,22 +9,22 @@ html {
   /* iOS enlarges text by itself when a phone is turned sideways. */
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
+  /* Keeps room for the scrollbar on a short page too, so the header does
+     not shift between a short screen and a long one. */
+  scrollbar-gutter: stable;
 }
 
 body {
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
-  /* dvh is the height you see: on iOS, vh also counts the address bar
-     that slides away, which pushed the footnote off the screen. */
-  min-height: 100vh;
-  min-height: 100dvh;
+  min-height: var(--screen);
   margin: 0;
   background: var(--background);
-  font-family: "Barlow", sans-serif;
-  font-size: 17px;
-  font-weight: 400;
-  line-height: 1.5;
+  font-family: var(--font-text);
+  font-size: var(--text-m);
+  font-weight: var(--weight-regular);
+  line-height: var(--leading-text);
 }
 
 *,
@@ -33,363 +33,61 @@ body {
   box-sizing: inherit;
 }
 
+/* A block that is hidden stays hidden, whatever its class lays out. */
+[hidden] {
+  display: none !important;
+}
+
+/* Space comes from the block around a thing, never from the thing itself. */
+p,
+h1,
+h2,
+h3,
+ul,
+ol,
+dl,
+dd,
+fieldset,
+legend {
+  margin: 0;
+  padding: 0;
+}
+
+fieldset {
+  min-width: 0;
+  border: 0;
+}
+
 button,
-input,
-select {
+input {
   color: inherit;
   font: inherit;
 }
 
 :focus-visible {
-  outline: 3px solid var(--focus);
-  outline-offset: 2px;
+  outline: var(--focus-ring) solid var(--focus);
+  outline-offset: var(--focus-gap);
 }
 
 h1,
 h2,
 h3 {
-  margin: 0;
   color: var(--heading);
-  font-family: "Barlow Condensed", sans-serif;
-  line-height: 1.15;
+  font-family: var(--font-title);
+  font-weight: var(--weight-title);
+  line-height: var(--leading-title);
   text-wrap: balance;
-}
-
-/* The big title: flat, dark letters on a block of Turfer's yellow. The
-   padding and corners grow with the letters. */
-h1 {
-  display: inline-block;
-  padding: 0.06em 0.16em 0.02em;
-  border-radius: 0.08em;
-  background: var(--title);
-  color: var(--on-title);
-  /* As wide as the screen allows, but on a phone turned sideways the
-     height is short: the title then follows the height instead. */
-  font-size: clamp(3rem, min(18vw, 24dvh), 9rem);
-  font-weight: 700;
-  letter-spacing: 0.02em;
-  line-height: 1;
-  text-transform: uppercase;
-}
-
-.label {
-  margin: 0 0 8px;
-  color: var(--text-soft);
-  font-family: "Barlow Condensed", sans-serif;
-  font-weight: 600;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-}
-
-/* Page skeleton */
-
-.skip-link {
-  position: absolute;
-  top: 8px;
-  left: 8px;
-  padding: 8px 16px;
-  border-radius: 8px;
-  background: var(--accent);
-  color: var(--on-accent);
-  font-weight: 600;
-  transform: translateY(-200%);
-}
-
-.skip-link:focus {
-  transform: none;
-}
-
-.page-header {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 16px;
-  align-items: center;
-  justify-content: space-between;
-  padding: 16px 24px;
-}
-
-.brand,
-.brand:visited {
-  color: inherit;
-  text-decoration: none;
-}
-
-.brand {
-  font-family: "Barlow Condensed", sans-serif;
-  font-size: 24px;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
 }
 
 /* Hidden from sight, still read by screen readers and reachable by keyboard. */
 .visually-hidden {
   position: absolute;
-  width: 1px;
-  height: 1px;
+  width: var(--hidden);
+  height: var(--hidden);
+  margin: 0;
+  padding: 0;
+  border: 0;
   overflow: hidden;
   clip-path: inset(50%);
   white-space: nowrap;
-}
-
-/* Choice group: options side by side, the chosen one in the accent. */
-.choice-group {
-  display: inline-flex;
-  margin: 0;
-  padding: 2px;
-  border: 1px solid var(--muted);
-  border-radius: 8px;
-  background: var(--surface);
-}
-
-/* Keeps the hidden radio button where its label is, so focus does not jump. */
-.choice-group__option {
-  position: relative;
-}
-
-.choice-group__option label {
-  display: block;
-  padding: 4px 12px;
-  border-radius: 6px;
-  color: var(--text-soft);
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.choice-group__option input:checked + label {
-  background: var(--accent);
-  color: var(--on-accent);
-}
-
-.choice-group__option input:focus-visible + label {
-  outline: 3px solid var(--focus);
-  outline-offset: 2px;
-}
-
-input {
-  min-height: 40px;
-  padding: 4px 8px;
-  border: 1px solid var(--muted);
-  border-radius: 8px;
-  background: var(--surface);
-}
-
-main {
-  margin: auto;
-  padding: 24px;
-  max-width: 40rem;
-}
-
-main:focus {
-  outline: none;
-}
-
-main p,
-main .notice {
-  margin-block: 16px;
-}
-
-.page-footer {
-  margin: 0 24px;
-  padding: 16px 0 24px;
-  border-top: 1px solid var(--line);
-  color: var(--text-soft);
-  font-size: 14px;
-  text-align: center;
-}
-
-.page-footer p {
-  margin: 0;
-}
-
-/* Button */
-
-.button {
-  min-height: 44px;
-  padding: 8px 24px;
-  border: 1px solid var(--accent);
-  border-radius: 8px;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.button--primary {
-  background: var(--accent);
-  color: var(--on-accent);
-}
-
-.button--primary:hover {
-  border-color: var(--accent-strong);
-  background: var(--accent-strong);
-}
-
-.button--secondary {
-  border-color: var(--muted);
-  background: none;
-}
-
-.button--danger {
-  border-color: var(--error);
-  background: none;
-  color: var(--error);
-}
-
-/* Form field */
-
-.field {
-  display: grid;
-  gap: 8px;
-}
-
-.field label {
-  font-weight: 600;
-}
-
-.field__error {
-  margin: 0;
-  min-height: 1.5em;
-  color: var(--error);
-}
-
-.field input[aria-invalid="true"] {
-  border-color: var(--error);
-}
-
-/* Dialog */
-
-.dialog {
-  max-width: min(32rem, calc(100vw - 32px));
-  padding: 24px;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  background: var(--surface);
-  color: var(--text);
-}
-
-.dialog::backdrop {
-  background: var(--backdrop);
-  opacity: 0.7;
-}
-
-.dialog__actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  justify-content: flex-end;
-}
-
-/* Notice */
-
-/* A message in the page: a flat block, the same line all round. An error or
-   a warning colours that line, never a stripe along one side. */
-.notice {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 16px;
-  align-items: center;
-  justify-content: space-between;
-  padding: 16px;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  background: var(--surface);
-}
-
-.notice p {
-  margin: 0;
-}
-
-.notice--warning {
-  border-color: var(--warning);
-}
-
-.notice--error {
-  border-color: var(--error);
-}
-
-/* A short message, as in the prototype: the colours of the page turned
-   around, at the bottom in the middle, gone after a few seconds. Hidden, it
-   is invisible to screen readers too, until the next message. */
-.toast {
-  position: fixed;
-  bottom: 20px;
-  left: 50%;
-  z-index: 10;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 16px;
-  align-items: center;
-  max-width: calc(100% - 32px);
-  padding: 10px 16px;
-  border-radius: 12px;
-  background: var(--text);
-  color: var(--background);
-  font-weight: 600;
-  transform: translate(-50%, 0);
-  visibility: hidden;
-  opacity: 0;
-}
-
-.toast--shown {
-  visibility: visible;
-  opacity: 1;
-}
-
-.toast__action {
-  min-height: 44px;
-  padding: 8px 16px;
-  border: 1px solid currentColor;
-  border-radius: 8px;
-  background: none;
-  color: inherit;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-/* Empty state */
-
-.empty-state {
-  display: grid;
-  gap: 8px;
-  justify-items: start;
-  padding: 24px;
-  border: 1px dashed var(--line);
-  border-radius: 12px;
-}
-
-.empty-state p {
-  margin: 0;
-  color: var(--text-soft);
-}
-
-/* A phone turned sideways has little height: less room above and below,
-   so the page fits without scrolling. */
-@media (max-height: 480px) {
-  .page-header {
-    padding-block: 8px;
-  }
-
-  main {
-    padding-block: 8px;
-  }
-
-  main p,
-  main .notice {
-    margin-block: 8px;
-  }
-
-  .page-footer {
-    padding-block: 8px;
-  }
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .toast {
-    transition:
-      opacity 0.2s ease-out,
-      visibility 0.2s ease-out;
-  }
-
-  .skip-link {
-    transition: transform 0.15s ease-out;
-  }
 }
