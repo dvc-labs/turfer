@@ -1,13 +1,19 @@
-// Pure logic shared by server and app: the rules for input, the statistics
-// and the payback screen, and later the export. The browser checks a form
+// Pure logic shared by server and app: the rules for input, how lines share
+// stops and segments, the statistics and the payback screen, and later the export. The browser checks a form
 // with the same schemas as the server checks a request.
+export * from "./network/segments.ts";
+export * from "./network/stops.ts";
 export * from "./schemas/changes.ts";
 export * from "./schemas/common.ts";
 export * from "./schemas/errors.ts";
 export * from "./schemas/line-color.ts";
+export * from "./schemas/line.ts";
 export * from "./schemas/me.ts";
 export * from "./schemas/ride.ts";
+export * from "./schemas/route.ts";
+export * from "./schemas/segment.ts";
 export * from "./schemas/session.ts";
+export * from "./schemas/stop.ts";
 export * from "./schemas/wallet.ts";
 export * from "./stats/payback.ts";
 export * from "./stats/statistics.ts";

@@ -5,84 +5,32 @@
 // never overwrites a newer one. All data is made up.
 import { randomUUID } from "node:crypto";
 import type { LightMyRequestResponse } from "fastify";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { type App, buildApp } from "../../apps/server/src/app.ts";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import type { App } from "../../apps/server/src/app.ts";
 import { TestClock } from "../../apps/server/src/clock.ts";
-import { installOutgoingFetch } from "../../apps/server/src/http/outgoing.ts";
 import { routesOf } from "../../apps/server/src/http/routes.ts";
-import { createLogger } from "../../apps/server/src/logger.ts";
-import { testConfig } from "../config-fixture.ts";
 import { type IdorSetup, idorSuite } from "../http/idor.ts";
-import { Browser, type FakeGoogle, fakeGoogle, origin, signIn } from "./google.ts";
-import { type Env, freshDatabase } from "./harness.ts";
+import { origin } from "./google.ts";
+import type { Env } from "./harness.ts";
+import { type Method, type Turfer, type Turfers, codeOf, startTurfers } from "./turfers.ts";
 
+let world: Turfers;
 let env: Env;
-let google: FakeGoogle;
 let line: string;
 let stops: [string, string, string];
-const apps: App[] = [];
-const logLines: string[] = [];
+let logLines: string[];
+const turfer = () => world.turfer();
 
 // 11:00 on 20 December 2026 in Brussels.
 const clock = new TestClock("2026-12-20T10:00:00Z");
 const today = "2026-12-20";
 
 beforeAll(async () => {
-  env = await freshDatabase();
-  google = fakeGoogle();
-  vi.stubGlobal("fetch", google.base);
-  installOutgoingFetch();
-  ({ line, stops } = await env.catalogue());
+  world = await startTurfers(clock);
+  ({ env, line, stops, logLines } = world);
 });
 
-afterAll(async () => {
-  for (const app of apps) await app.close();
-  await shared?.close();
-  vi.unstubAllGlobals();
-  await env.drop();
-});
-
-type Method = "GET" | "PUT" | "DELETE";
-
-interface Turfer {
-  app: App;
-  browser: Browser;
-  profileId: string;
-  headers: () => Record<string, string>;
-  call: (method: Method, url: string, payload?: object) => Promise<LightMyRequestResponse>;
-}
-
-function appFor(sub: string) {
-  const config = testConfig({ DATABASE_URL: env.url("turfer_app"), AUTH_DATABASE_URL: env.url("turfer_auth"), GOOGLE_ALLOWED_SUB: sub });
-  return buildApp({ logger: createLogger({ write: (text) => void logLines.push(text) }), config, clock });
-}
-
-// The app every Turfer talks to after signing in.
-let shared: App | undefined;
-const sharedApp = () => {
-  shared ??= appFor("200000000000000000000");
-  return shared;
-};
-
-// Registration is closed: an app lets one Google account in. Each Turfer
-// signs in through an app of its own, on the one database, and closes it
-// again; the shared app accepts every session.
-let turfers = 0;
-async function turfer(): Promise<Turfer> {
-  turfers++;
-  const sub = `2000000000000000${String(turfers).padStart(5, "0")}`;
-  const email = `turfer${String(turfers)}@example.test`;
-  const door = appFor(sub);
-  const { browser } = await signIn(door, google, { sub, email, name: "Invented Turfer" }).finally(() => door.close());
-  const app = sharedApp();
-  const headers = () => browser.headers({ origin });
-  const call = (method: Method, url: string, payload?: object) =>
-    app.inject({ method, url, headers: headers(), ...(payload === undefined ? {} : { payload }) });
-  // The profile is made on first use.
-  expect((await call("GET", "/v1/me")).statusCode).toBe(200);
-  const user = await env.owner.query<{ profileId: string }>(`select "profileId" from auth."user" where email = $1`, [email]);
-  return { app, browser, headers, call, profileId: user.rows[0]?.profileId ?? "" };
-}
+afterAll(() => world.close());
 
 const rideBody = (overrides: Record<string, unknown> = {}) => ({
   service_date: "2026-12-14",
@@ -125,13 +73,9 @@ const passBody = (overrides: Record<string, unknown> = {}) => ({
   ...overrides,
 });
 
-const codeOf = (response: LightMyRequestResponse) => [response.statusCode, response.json<{ code?: string }>().code];
-
 describe("without a session", () => {
   it("every route on a profile's data answers unauthenticated, and makes nothing", async () => {
-    const config = testConfig({ DATABASE_URL: env.url("turfer_app"), AUTH_DATABASE_URL: env.url("turfer_auth") });
-    const app = buildApp({ logger: createLogger({ write: () => undefined }), config, clock });
-    apps.push(app);
+    const app = world.appWith();
     // Valid input for every route, so that only the missing session counts.
     const valid: Record<string, { url: string; payload?: object }> = {
       getMe: { url: "/v1/me" },
@@ -147,6 +91,21 @@ describe("without a session", () => {
       listWallet: { url: "/v1/wallet" },
       putWalletItem: { url: `/v1/wallet/${randomUUID()}`, payload: passBody() },
       deleteWalletItem: { url: `/v1/wallet/${randomUUID()}?base_version=1` },
+      listLines: { url: "/v1/lines" },
+      putLine: { url: `/v1/lines/${randomUUID()}`, payload: { public_number: "70a", mode: "bus", base_version: 0 } },
+      deleteLine: { url: `/v1/lines/${randomUUID()}?base_version=1` },
+      listStops: { url: "/v1/stops" },
+      putStop: { url: `/v1/stops/${randomUUID()}`, payload: { name: "Teststad Brug", municipality: null, base_version: 0 } },
+      deleteStop: { url: `/v1/stops/${randomUUID()}?base_version=1` },
+      listRoutes: { url: "/v1/routes" },
+      putRoute: { url: `/v1/routes/${randomUUID()}`, payload: { line_id: line, stop_ids: stops, base_version: 0 } },
+      deleteRoute: { url: `/v1/routes/${randomUUID()}?base_version=1` },
+      listSegments: { url: "/v1/segments" },
+      putSegment: {
+        url: `/v1/segments/${stops[0]}/${stops[1]}`,
+        payload: { distance_m: 600, duration_s: 120, base_version: 0 },
+      },
+      deleteSegment: { url: `/v1/segments/${stops[0]}/${stops[1]}?base_version=1` },
     };
     const profiles = await env.owner.query<{ n: number }>("select count(*)::int as n from app.profile");
 
@@ -627,17 +586,7 @@ describe("a note the server cannot open", () => {
   const otherKey = "invented-other-note-key-0123456789abcdefghijk";
 
   // The same database and sessions, with other note keys.
-  function appWithNoteKeys(keys: string) {
-    const config = testConfig({
-      DATABASE_URL: env.url("turfer_app"),
-      AUTH_DATABASE_URL: env.url("turfer_auth"),
-      GOOGLE_ALLOWED_SUB: "200000000000000000000",
-      NOTE_KEYS: keys,
-    });
-    const app = buildApp({ logger: createLogger({ write: (text) => void logLines.push(text) }), config, clock });
-    apps.push(app);
-    return app;
-  }
+  const appWithNoteKeys = (keys: string) => world.appWith({ GOOGLE_ALLOWED_SUB: "200000000000000000000", NOTE_KEYS: keys });
 
   const via = (app: App, t: Turfer, method: Method, url: string, payload?: object) =>
     app.inject({ method, url, headers: t.headers(), ...(payload === undefined ? {} : { payload }) });
@@ -738,7 +687,7 @@ describe("changes since a cursor", () => {
     expect(changes.cursor).toBeGreaterThan(start.cursor);
 
     const none = (await t.call("GET", `/v1/changes?since=${String(changes.cursor)}`)).json<unknown>();
-    expect(none).toEqual({ cursor: changes.cursor, me: null, rides: [], line_colors: [], wallet: [] });
+    expect(none).toEqual({ cursor: changes.cursor, me: null, rides: [], line_colors: [], wallet: [], lines: [], stops: [], routes: [], segments: [] });
   });
 
   it("brings a changed theme to the other devices", async () => {

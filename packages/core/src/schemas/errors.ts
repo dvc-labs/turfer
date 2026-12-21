@@ -17,6 +17,16 @@ export const errorCodes = [
   "ride_in_future",
   "ride_departure_taken",
   "ride_day_full",
+  // Lines, stops, routes and segments of one's own. in_use: a ride or a route
+  // still points at it.
+  "in_use",
+  "stop_name_taken",
+  "route_stop_twice",
+  "route_too_long",
+  "line_limit_reached",
+  "stop_limit_reached",
+  "route_limit_reached",
+  "segment_limit_reached",
   "payload_too_large",
   "unsupported_media_type",
   "internal_error",
@@ -39,7 +49,7 @@ export type FieldIssue = z.infer<typeof FieldIssue>;
 // rides. Its issue carries the error code, so the server answers with that
 // code instead of validation_failed, and a form shows a message for that very
 // rule. Use it as the second argument of refine.
-export const ruleCodes = ["ride_before_first_day"] as const satisfies readonly ErrorCode[];
+export const ruleCodes = ["ride_before_first_day", "route_stop_twice"] as const satisfies readonly ErrorCode[];
 export type RuleCode = (typeof ruleCodes)[number];
 
 export const rule = (code: RuleCode) => ({ params: { rule: code } });

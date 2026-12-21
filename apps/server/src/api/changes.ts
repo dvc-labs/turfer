@@ -2,14 +2,18 @@
 // device saw last, wiped rows as tombstones. Each write of a profile takes
 // the next number from its one clock, in the order of the commits, so a
 // device that asks for everything above its number misses nothing.
-import type { LineColor, WalletItem } from "@turfer/core";
+import type { Line, LineColor, Route, Segment, Stop, WalletItem } from "@turfer/core";
 import type { FastifyBaseLogger } from "fastify";
 import { sql } from "kysely";
 import { type AnyApp, addRoute } from "../http/routes.ts";
+import { routeColumns } from "./line-routes.ts";
+import { lineColumns } from "./lines.ts";
 import { type ProfileRow, meOf, profileColumns } from "./me.ts";
 import { listChangesRoute } from "./openapi.ts";
 import { type Api, forProfile, one } from "./profile.ts";
 import { type RideRow, rideColumns, rideOf } from "./rides.ts";
+import { segmentColumns } from "./segments.ts";
+import { stopColumns } from "./stops.ts";
 import { walletColumns } from "./wallet.ts";
 
 export function addChangesRoutes<L extends FastifyBaseLogger>(app: AnyApp<L>, api: Api): void {
@@ -30,6 +34,12 @@ export function addChangesRoutes<L extends FastifyBaseLogger>(app: AnyApp<L>, ap
         from app.line_color where ${window} order by version`.execute(trx);
       const wallet = await sql<WalletItem>`select ${walletColumns} from app.wallet_item
         where product_kind = 'own' and ${window} order by version`.execute(trx);
+      // The Turfer's own: the catalogue has no owner and no place on this clock.
+      const own = sql`profile_id = ${turfer.profileId} and ${window}`;
+      const lines = await sql<Line>`select ${lineColumns} from app.line where ${own} order by version`.execute(trx);
+      const stops = await sql<Stop>`select ${stopColumns} from app.stop where ${own} order by version`.execute(trx);
+      const routes = await sql<Route>`select ${routeColumns} from app.route where ${own} order by version`.execute(trx);
+      const segments = await sql<Segment>`select ${segmentColumns} from app.segment where ${own} order by version`.execute(trx);
 
       return {
         cursor,
@@ -37,6 +47,10 @@ export function addChangesRoutes<L extends FastifyBaseLogger>(app: AnyApp<L>, ap
         rides: await Promise.all(rides.rows.map((row) => rideOf(row, api))),
         line_colors: lineColors.rows,
         wallet: wallet.rows,
+        lines: lines.rows,
+        stops: stops.rows,
+        routes: routes.rows,
+        segments: segments.rows,
       };
     }),
   );

@@ -6,7 +6,9 @@ import { z } from "zod";
 // Set once here, where every schema comes from, for browser and server alike.
 z.config({ jitless: true });
 
-export const Uuid = z.uuid();
+// In small letters, as Postgres writes an id: an id typed in capitals is the
+// same id, also where two are compared as text.
+export const Uuid = z.uuid().toLowerCase();
 
 // A ride's day and times are as on the clock in Brussels: 2026-12-14 and
 // 07:42. Nothing to convert, so nothing can shift.

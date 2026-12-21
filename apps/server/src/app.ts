@@ -4,10 +4,14 @@ import { Kysely, PostgresDialect } from "kysely";
 import type { Logger } from "pino";
 import { addChangesRoutes } from "./api/changes.ts";
 import { addLineColorRoutes } from "./api/line-colors.ts";
+import { addLineRouteRoutes } from "./api/line-routes.ts";
+import { addLineRoutes } from "./api/lines.ts";
 import { addMeRoutes } from "./api/me.ts";
 import { sessionRoute } from "./api/openapi.ts";
 import type { Api } from "./api/profile.ts";
 import { addRideRoutes } from "./api/rides.ts";
+import { addSegmentRoutes } from "./api/segments.ts";
+import { addStopRoutes } from "./api/stops.ts";
 import { addWalletRoutes } from "./api/wallet.ts";
 import { appPath, createAuth } from "./auth/auth.ts";
 import { addAuthRoutes, sessionOf } from "./auth/routes.ts";
@@ -83,6 +87,10 @@ export function buildApp({ logger, config, clock = systemClock }: { logger: Logg
   addChangesRoutes(app, api);
   addLineColorRoutes(app, api);
   addWalletRoutes(app, api);
+  addLineRoutes(app, api);
+  addStopRoutes(app, api);
+  addLineRouteRoutes(app, api);
+  addSegmentRoutes(app, api);
 
   return app;
 }
