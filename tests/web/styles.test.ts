@@ -34,8 +34,7 @@ describe("styles across browsers", () => {
 
     expect(blocks).not.toMatch(/border-(left|inline-start)(-color)?\s*:/);
     expect(rule(blocks, ".toast")).not.toMatch(/shadow|gradient/);
-    expect(rule(blocks, ".notice")).toMatch(/border:/);
-    expect(rule(blocks, ".notice")).not.toMatch(/shadow|gradient/);
+    expect(blocks).not.toMatch(/\.notice/);
   });
 
   // As in the prototype: the colours of the page turned around, so it stands
@@ -88,9 +87,24 @@ describe("styles of the shared blocks", () => {
     expect(rule(layout, ".page-header")).toMatch(/max-width:\s*var\(--page-width\)/);
     expect(rule(layout, ".page-main--centred")).toMatch(/max-width:\s*var\(--content-width\)/);
     expect(rule(blocks, ".columns")).toMatch(/repeat\(auto-fit,\s*minmax\(min\(100%,\s*var\(--column-width\)\),\s*1fr\)\)/);
-    expect(rule(blocks, ".text,\n.hint,\n.title-block__subtitle,\n.form,\n.notice,\n.empty-state")).toMatch(
+    expect(rule(blocks, ".text,\n.hint,\n.title-block__subtitle,\n.form,\n.empty-state")).toMatch(
       /max-width:\s*var\(--content-width\)/,
     );
+  });
+
+  // A message that stays takes room at the end of the page and sticks to
+  // the bottom of the screen: it covers nothing, as the one that goes away
+  // by itself does for a few seconds.
+  it("keep a message that stays from covering the page", () => {
+    expect(rule(blocks, ".toast--stays")).toMatch(/position:\s*sticky/);
+    expect(rule(blocks, ".toast--stays")).toMatch(/bottom:\s*var\(--space-5\)/);
+    expect(rule(blocks, ".toast")).toMatch(/bottom:\s*var\(--space-5\)/);
+  });
+
+  // The cross is drawn by Turfer: two lines, the same in every theme.
+  it("draw the cross that closes a message", () => {
+    expect(rule(blocks, ".button--close::before,\n.button--close::after")).toMatch(/background:\s*currentColor/);
+    expect(rule(blocks, ".button--close")).toMatch(/width:\s*var\(--touch\)/);
   });
 
   it("show that a button is off", () => {

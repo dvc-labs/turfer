@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 // The basic components every screen builds on: button, form field with its
-// error, confirmation dialog, notice, toast and empty state, and the page
+// error, confirmation dialog, message and empty state, and the page
 // skeleton.
 // Each one is accessible: a role, a name, and the link between a field and
 // its error.
@@ -10,7 +10,6 @@ import { choiceGroup } from "../../apps/web/src/components/choice-group.ts";
 import { confirmDialog } from "../../apps/web/src/components/dialog.ts";
 import { emptyState } from "../../apps/web/src/components/empty-state.ts";
 import { field } from "../../apps/web/src/components/field.ts";
-import { notice } from "../../apps/web/src/components/notice.ts";
 import { showToast } from "../../apps/web/src/components/toast.ts";
 import { renderPage } from "../../apps/web/src/components/page.ts";
 import { text } from "../../apps/web/src/components/text.ts";
@@ -100,26 +99,11 @@ describe("confirmation dialog", () => {
   });
 });
 
-describe("notice", () => {
-  it("is announced politely, and an error at once", () => {
-    expect(notice({ kind: "success", text: "Rit bewaard." }).getAttribute("role")).toBe("status");
-    expect(notice({ kind: "error", text: "Dat lukte niet." }).getAttribute("role")).toBe("alert");
-  });
-
-  it("can carry one action, such as undo", () => {
-    const undo = vi.fn();
-    const shown = notice({ kind: "info", text: "Rit gewist.", action: { label: "Ongedaan maken", onClick: undo } });
-    shown.querySelector("button")?.click();
-
-    expect(shown.className).toBe("notice notice--info");
-    expect(undo).toHaveBeenCalledOnce();
-  });
-});
-
-// A short message, as in the prototype: a flat dark block at the bottom of
-// the screen that goes away by itself. Screen readers hear it without being
-// interrupted.
-describe("toast", () => {
+// One system for every message about what just happened, as in the prototype:
+// a flat block at the bottom of the screen, the colours of the page turned
+// around. Good news goes away by itself; a warning or an error stays until it
+// is closed. Every message has the same cross to close it.
+describe("message", () => {
   beforeEach(() => {
     vi.useFakeTimers();
     document.body.replaceChildren();
@@ -129,47 +113,111 @@ describe("toast", () => {
   });
 
   const toasts = () => [...document.querySelectorAll<HTMLElement>(".toast")];
+  const shown = () => toasts().filter((toast) => toast.classList.contains("toast--shown"));
+  const cross = () => toasts()[0]?.querySelector<HTMLButtonElement>(".button--close");
 
   it("says its text politely, and goes away after a few seconds", () => {
-    showToast({ text: "Je bent afgemeld." });
+    showToast({ text: "Je bent afgemeld.", close: "Sluiten" });
 
     expect(toasts()).toHaveLength(1);
     expect(toasts()[0]?.getAttribute("role")).toBe("status");
     expect(toasts()[0]?.textContent).toBe("Je bent afgemeld.");
-    expect(toasts()[0]?.classList.contains("toast--shown")).toBe(true);
+    expect(shown()).toHaveLength(1);
 
     vi.advanceTimersByTime(5_000);
 
-    expect(toasts()[0]?.classList.contains("toast--shown")).toBe(false);
+    expect(shown()).toHaveLength(0);
   });
 
   it("shows one message at a time: a new one takes the place of the last", () => {
-    showToast({ text: "Rit bewaard" });
-    showToast({ text: "Instellingen bewaard" });
+    showToast({ text: "Rit bewaard", close: "Sluiten" });
+    showToast({ kind: "error", text: "Dat lukte niet.", close: "Sluiten" });
+    showToast({ text: "Instellingen bewaard", close: "Sluiten" });
 
     expect(toasts().map((toast) => toast.textContent)).toEqual(["Instellingen bewaard"]);
   });
 
   it("can carry one action, such as undo, and goes away when it is used", () => {
     const undo = vi.fn();
-    showToast({ text: "Rit gewist", action: { label: "Ongedaan maken", onClick: undo } });
+    showToast({ text: "Rit gewist", action: { label: "Ongedaan maken", onClick: undo }, close: "Sluiten" });
     toasts()[0]?.querySelector("button")?.click();
 
     expect(undo).toHaveBeenCalledOnce();
-    expect(toasts()[0]?.classList.contains("toast--shown")).toBe(false);
+    expect(shown()).toHaveLength(0);
   });
 
   it("offers its action as the shared text button", () => {
-    showToast({ text: "Rit gewist", action: { label: "Ongedaan maken", onClick: vi.fn() } });
+    showToast({ text: "Rit gewist", action: { label: "Ongedaan maken", onClick: vi.fn() }, close: "Sluiten" });
 
     expect(toasts()[0]?.querySelector("button")?.className).toBe("button button--text button--compact");
   });
 
   it("stays longer when it offers an action", () => {
-    showToast({ text: "Rit gewist", action: { label: "Ongedaan maken", onClick: vi.fn() } });
+    showToast({ text: "Rit gewist", action: { label: "Ongedaan maken", onClick: vi.fn() }, close: "Sluiten" });
     vi.advanceTimersByTime(5_000);
 
-    expect(toasts()[0]?.classList.contains("toast--shown")).toBe(true);
+    expect(shown()).toHaveLength(1);
+  });
+
+  // The same cross on every message, whatever its kind: the last thing in
+  // it, a real button with a name.
+  it.each(["info", "success", "warning", "error"] as const)("has a cross to close it, also as %s", (kind) => {
+    showToast({ kind, text: "Een bericht", action: { label: "Opnieuw", onClick: vi.fn() }, close: "Sluiten" });
+
+    expect(toasts()[0]?.lastElementChild).toBe(cross());
+    expect(cross()?.type).toBe("button");
+    expect(cross()?.getAttribute("aria-label")).toBe("Sluiten");
+    expect(cross()?.className).toBe("button button--close");
+
+    cross()?.click();
+    expect(shown()).toHaveLength(0);
+  });
+
+  // Who looked away for three seconds would never know what went wrong.
+  it.each([
+    ["error", "alert"],
+    ["warning", "status"],
+  ] as const)("keeps a message of the kind %s until it is closed, announced as %s", (kind, role) => {
+    showToast({ kind, text: "Aanmelden is niet gelukt.", close: "Sluiten" });
+    vi.advanceTimersByTime(600_000);
+
+    expect(shown()).toHaveLength(1);
+    expect(toasts()[0]?.getAttribute("role")).toBe(role);
+    expect(toasts()[0]?.className).toBe(`toast toast--${kind} toast--stays toast--shown`);
+
+    cross()?.click();
+    // It took room at the end of the page; closed, it gives that room back.
+    expect(toasts()).toHaveLength(0);
+  });
+
+  it("says good news politely, and lets it go by itself", () => {
+    showToast({ kind: "success", text: "Rit bewaard", close: "Sluiten" });
+
+    expect(toasts()[0]?.className).toBe("toast toast--success toast--shown");
+    expect(toasts()[0]?.getAttribute("role")).toBe("status");
+    vi.advanceTimersByTime(5_000);
+    expect(shown()).toHaveLength(0);
+  });
+
+  // Time to read it, or to reach its button with the keyboard.
+  it("waits while the pointer or the focus is on it", () => {
+    showToast({ text: "Rit gewist", action: { label: "Ongedaan maken", onClick: vi.fn() }, close: "Sluiten" });
+    const toast = toasts()[0];
+
+    toast?.dispatchEvent(new MouseEvent("mouseenter"));
+    vi.advanceTimersByTime(60_000);
+    expect(shown()).toHaveLength(1);
+    toast?.dispatchEvent(new MouseEvent("mouseleave"));
+    vi.advanceTimersByTime(7_000);
+    expect(shown()).toHaveLength(0);
+
+    showToast({ text: "Rit gewist", action: { label: "Ongedaan maken", onClick: vi.fn() }, close: "Sluiten" });
+    toasts()[0]?.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
+    vi.advanceTimersByTime(60_000);
+    expect(shown()).toHaveLength(1);
+    toasts()[0]?.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+    vi.advanceTimersByTime(7_000);
+    expect(shown()).toHaveLength(0);
   });
 });
 

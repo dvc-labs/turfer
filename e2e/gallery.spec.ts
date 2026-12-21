@@ -192,11 +192,13 @@ test("opens the list to pick from, a toast and the dialogs inside the screen", a
   await expect(place).toHaveText("Aan het begin");
   await expect(place).toBeFocused();
 
-  // A toast, at the bottom and inside the screen.
-  await page.getByRole("button", { name: "Toon een toast met actie" }).click();
+  // A message with an action, at the bottom and inside the screen. It has
+  // the cross that every message has.
+  await page.getByRole("button", { name: "Toon een melding met actie" }).click();
   const toast = page.locator(".toast");
   await expectInside(page, toast);
   await expect(toast).toHaveText("Rit gewistOngedaan maken");
+  await expect(toast.getByRole("button", { name: "Sluiten" })).toBeVisible();
   await toast.getByRole("button", { name: "Ongedaan maken" }).click();
   await expect(toast).toBeHidden();
 
@@ -215,6 +217,62 @@ test("opens the list to pick from, a toast and the dialogs inside the screen", a
   await expectInside(page, message);
   await message.getByRole("button", { name: "Begrepen" }).click();
   await expect(message).toBeHidden();
+  expect(errors).toEqual([]);
+});
+
+// One system for messages. Good news goes away by itself; an error stays
+// until it is closed, in the same place, and covers nothing: it takes room
+// at the end of the page instead of lying over it.
+test("lets good news go by itself, and keeps an error until it is closed, without covering the page", async ({ page }) => {
+  const errors = errorsOf(page);
+  await page.clock.install();
+  await page.goto(galleryUrl);
+  const toast = page.locator(".toast");
+
+  await page.getByRole("button", { name: "Toon een bevestiging" }).click();
+  await expect(toast).toHaveText("Rit bewaard");
+  await expect(page.getByRole("status").filter({ hasText: "Rit bewaard" })).toBeVisible();
+  const good = await toast.boundingBox();
+  await page.clock.fastForward(5_000);
+  await expect(toast).toBeHidden();
+
+  await page.getByRole("button", { name: "Toon een fout" }).click();
+  await expect(toast).toHaveText("Aanmelden is niet gelukt. Probeer het opnieuw.Opnieuw");
+  // Announced at once, unlike good news.
+  await expect(toast).toHaveAttribute("role", "alert");
+  await expectInside(page, toast);
+  await page.clock.fastForward(600_000);
+  await expect(toast).toBeVisible();
+
+  // The same place and the same look as the one that went away: the bottom
+  // of the screen, in the middle, the colours of the page turned around.
+  const bad = await toast.boundingBox();
+  const height = page.viewportSize()?.height ?? 0;
+  expect(Math.round((bad?.y ?? 0) + (bad?.height ?? 0))).toBe(Math.round((good?.y ?? 0) + (good?.height ?? 0)));
+  expect((bad?.y ?? 0) + (bad?.height ?? 0)).toBeLessThanOrEqual(height);
+  expect(
+    await toast.evaluate((element) => {
+      const style = getComputedStyle(element);
+      return [style.backgroundColor, style.color, style.boxShadow];
+    }),
+  ).toEqual([
+    await page.evaluate(() => getComputedStyle(document.body).color),
+    await page.evaluate(() => getComputedStyle(document.body).backgroundColor),
+    "none",
+  ]);
+
+  // At the end of the page it lies over nothing: the footnote stands above it.
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  const footer = await page.getByRole("contentinfo").boundingBox();
+  const atEnd = await toast.boundingBox();
+  expect((footer?.y ?? 0) + (footer?.height ?? 0)).toBeLessThanOrEqual((atEnd?.y ?? 0) + 0.5);
+
+  // The cross, drawn by Turfer and large enough for a finger, closes it.
+  const cross = toast.getByRole("button", { name: "Sluiten" });
+  const size = await cross.boundingBox();
+  expect([Math.round(size?.width ?? 0), Math.round(size?.height ?? 0)]).toEqual([44, 44]);
+  await cross.click();
+  await expect(toast).toHaveCount(0);
   expect(errors).toEqual([]);
 });
 

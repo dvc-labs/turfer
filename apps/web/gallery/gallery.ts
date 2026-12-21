@@ -19,7 +19,6 @@ import { lineBadge } from "../src/components/line-badge.ts";
 import { list, listRow } from "../src/components/list.ts";
 import { loadingState } from "../src/components/loading-state.ts";
 import { monthGrid } from "../src/components/month-grid.ts";
-import { notice } from "../src/components/notice.ts";
 import { renderPage } from "../src/components/page.ts";
 import { badge, pill } from "../src/components/pill.ts";
 import { subheading } from "../src/components/section.ts";
@@ -200,22 +199,31 @@ function blocks(): Node[] {
       }).root,
     ],
   });
+  const close = t("message.close");
   const messages = card({
     title: "Meldingen",
     children: [
-      notice({ kind: "info", text: "Een melding." }),
-      notice({ kind: "success", text: "Rit bewaard." }),
-      notice({ kind: "warning", text: "Je bent offline. Je ritten worden later bewaard." }),
-      notice({ kind: "error", text: "Dat lukte niet.", action: { label: "Opnieuw", onClick: nothing } }),
-      emptyState({ title: "Nog geen ritten", text: "Turf je eerste rit.", action: { label: "Rit toevoegen", onClick: nothing } }),
-      loadingState("Ritten laden…"),
+      text("Eén systeem voor elke melding: onderaan, met een kruisje. Goed nieuws gaat vanzelf weg; een waarschuwing of een fout blijft tot je ze sluit."),
       row([
-        button({ label: "Toon een toast", kind: "secondary", onClick: () => void showToast({ text: "Rit bewaard" }) }),
+        button({ label: "Toon een bevestiging", kind: "secondary", onClick: () => void showToast({ kind: "success", text: "Rit bewaard", close }) }),
         button({
-          label: "Toon een toast met actie",
+          label: "Toon een melding met actie",
           kind: "secondary",
-          onClick: () => void showToast({ text: "Rit gewist", action: { label: "Ongedaan maken", onClick: nothing } }),
+          onClick: () => void showToast({ text: "Rit gewist", action: { label: "Ongedaan maken", onClick: nothing }, close }),
         }),
+        button({
+          label: "Toon een waarschuwing",
+          kind: "secondary",
+          onClick: () => void showToast({ kind: "warning", text: "Je thema is niet in je account bewaard.", close }),
+        }),
+        button({
+          label: "Toon een fout",
+          kind: "secondary",
+          onClick: () => void showToast({ kind: "error", text: "Aanmelden is niet gelukt. Probeer het opnieuw.", action: { label: "Opnieuw", onClick: nothing }, close }),
+        }),
+      ]),
+      subheading("Vensters"),
+      row([
         button({
           label: "Vraag om bevestiging",
           kind: "secondary",
@@ -227,6 +235,9 @@ function blocks(): Node[] {
           onClick: () => void messageDialog({ title: "Te vroeg", text: "Turfer telt ritten vanaf 1 december 2026.", close: "Begrepen" }),
         }),
       ]),
+      subheading("Toestanden"),
+      emptyState({ title: "Nog geen ritten", text: "Turf je eerste rit.", action: { label: "Rit toevoegen", onClick: nothing } }),
+      loadingState("Ritten laden…"),
     ],
   });
   const folded = card({

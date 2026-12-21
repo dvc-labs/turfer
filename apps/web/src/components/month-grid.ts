@@ -67,9 +67,14 @@ export function monthGrid({ month, today, selected, min, max, locale, labels, on
     const start = shown.toPlainDate({ day: 1 });
     const inMonth = (day: Temporal.PlainDate | null): day is Temporal.PlainDate =>
       day !== null && day.year === shown.year && day.month === shown.month;
-    if (!inMonth(current)) {
-      const all = Array.from({ length: shown.daysInMonth }, (_, index) => start.add({ days: index }));
-      current = (inMonth(chosen) ? chosen : null) ?? all.find(allowed) ?? start;
+    // The Tab key reaches a day of this month that can be picked: a day
+    // that is off takes no focus, and the grid could not be reached at all.
+    // Typed past the last day, the nearest day that can be picked takes over.
+    if (!inMonth(current) || !allowed(current)) {
+      const open = Array.from({ length: shown.daysInMonth }, (_, index) => start.add({ days: index })).filter(allowed);
+      const wanted = inMonth(current) ? current : inMonth(chosen) ? chosen : null;
+      const apart = (day: Temporal.PlainDate) => (wanted ? Math.abs(day.until(wanted).days) : 0);
+      current = open.reduce<Temporal.PlainDate | null>((best, day) => (best && apart(best) <= apart(day) ? best : day), null) ?? start;
     }
     title.textContent = monthName.format(atNoon(start));
     previous.disabled = first !== null && PlainDate.compare(start.subtract({ days: 1 }), first) < 0;

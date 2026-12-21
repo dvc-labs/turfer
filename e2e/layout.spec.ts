@@ -2,8 +2,9 @@
 // iPhone SE, upright and turned sideways.
 import { expect, test } from "@playwright/test";
 
-// The coming-soon page, the page of the app, and the app with a message, its
-// tallest state so far: the refusal of another Google account, and a failure.
+// The coming-soon page, the page of the app, and the app with a message that
+// stays, its tallest state so far: the refusal of another Google account, and
+// a failure.
 for (const path of ["/", "/app", "/app?error=account_not_allowed", "/app?error=state_mismatch"]) {
   test(`fits the screen, upright and sideways, at ${path}`, async ({ page }) => {
     await page.goto(path);
@@ -28,7 +29,32 @@ for (const path of ["/", "/app", "/app?error=account_not_allowed", "/app?error=s
     expect(layout.themeRight).toBeLessThanOrEqual(layout.width);
     // Sideways, the title must not eat the screen: at most a third of it.
     expect(layout.title).toBeLessThanOrEqual(layout.height / 3);
-    // The whole page fits, so the footnote about De Lijn shows without scrolling.
-    await expect(page.getByRole("contentinfo")).toBeInViewport({ ratio: 1 });
+    if (!path.includes("error=")) {
+      // The whole page fits, so the footnote about De Lijn shows without scrolling.
+      await expect(page.getByRole("contentinfo")).toBeInViewport({ ratio: 1 });
+      return;
+    }
+    // With a message that stays, the page may need a little scrolling on a
+    // phone turned sideways: the message takes room at the end of the page,
+    // so it lies over neither the main action nor the footnote.
+    await expect(page.getByRole("alert")).toBeVisible();
+    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+    const ends = await page.evaluate(() => {
+      const edge = (selector: string, side: "top" | "bottom") => {
+        const element = document.querySelector(selector);
+        if (!element) throw new Error(`No ${selector}`);
+        return element.getBoundingClientRect()[side];
+      };
+      return {
+        message: edge(".toast", "top"),
+        messageEnd: edge(".toast", "bottom"),
+        action: edge("main .button--primary", "bottom"),
+        footnote: edge("footer", "bottom"),
+        height: window.innerHeight,
+      };
+    });
+    expect(ends.action).toBeLessThanOrEqual(ends.message);
+    expect(ends.footnote).toBeLessThanOrEqual(ends.message + 0.5);
+    expect(ends.messageEnd).toBeLessThanOrEqual(ends.height);
   });
 }

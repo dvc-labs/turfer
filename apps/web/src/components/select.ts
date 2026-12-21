@@ -26,6 +26,8 @@ export function select<V extends string>({ label, name, options, value, hint, on
   const labelId = `${id}-label`;
   const valueId = `${id}-value`;
   const listId = `${id}-list`;
+  const hintId = `${id}-hint`;
+  const described = hint ? { "aria-describedby": hintId } : {};
   let current = value;
   const labelOf = (wanted: V) => options.find((option) => option.value === wanted)?.label ?? "";
 
@@ -33,13 +35,14 @@ export function select<V extends string>({ label, name, options, value, hint, on
   const radios = new Map<V, HTMLInputElement>();
   const list = el(
     "fieldset",
-    { class: "select__options", attrs: { id: listId } },
+    { class: "select__options", attrs: { id: listId, ...described } },
     el("legend", { class: "visually-hidden" }, label),
     ...options.map((option) => {
       const radioId = uniqueId(name);
       const radio = el("input", {
         class: "visually-hidden",
-        attrs: { type: "radio", id: radioId, name: id, value: option.value, ...(option.value === current ? { checked: "" } : {}) },
+        // Under the name the screen gave, so a form reads the choice there.
+        attrs: { type: "radio", id: radioId, name, value: option.value, ...(option.value === current ? { checked: "" } : {}) },
         on: {
           change: () => {
             current = option.value;
@@ -56,7 +59,7 @@ export function select<V extends string>({ label, name, options, value, hint, on
     "button",
     {
       class: "select__button",
-      attrs: { type: "button", "aria-controls": listId, "aria-labelledby": `${labelId} ${valueId}` },
+      attrs: { type: "button", "aria-controls": listId, "aria-labelledby": `${labelId} ${valueId}`, ...described },
       on: {
         click: () => {
           if (panel.isOpen()) {
@@ -91,7 +94,7 @@ export function select<V extends string>({ label, name, options, value, hint, on
       { class: "field select" },
       el("span", { class: "field__label", attrs: { id: labelId } }, label),
       control,
-      hint ? el("p", { class: "hint" }, hint) : null,
+      hint ? el("p", { class: "hint", attrs: { id: hintId } }, hint) : null,
     ),
     button: opener,
     value: () => current,

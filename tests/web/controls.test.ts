@@ -216,6 +216,21 @@ describe("month grid", () => {
     expect(title()).toBe("december 2026");
   });
 
+  // A day outside the first and the last one can still be typed in the date
+  // field. The grid then must not hand the Tab key to that day, which is
+  // off: nobody could reach the days with the keyboard.
+  it("gives the Tab key to the nearest day that can be picked when the chosen day cannot", () => {
+    const grid = build({ min: "2026-12-01", max: "2026-12-21", selected: "2026-12-25" });
+    const stops = () => days().filter((candidate) => candidate.tabIndex === 0);
+
+    expect(stops().map((candidate) => [candidate.textContent, candidate.disabled])).toEqual([["21", false]]);
+    grid.focus();
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("maandag 21 december 2026");
+
+    grid.show("2026-12", "2026-11-28");
+    expect(stops().map((candidate) => [candidate.textContent, candidate.disabled])).toEqual([["1", false]]);
+  });
+
   it("turns the page with its two buttons", () => {
     build();
     const [previous, next] = [...document.querySelectorAll<HTMLButtonElement>(".month-grid__head button")];
@@ -331,6 +346,15 @@ describe("date field", () => {
     expect(document.activeElement).toBe(opener());
   });
 
+  it("opens on a day that can be picked when the typed day lies past the last one", () => {
+    const date = build();
+    type(date.input, "25/12/2026", "change");
+    opener()?.click();
+
+    expect(date.value()).toBe("2026-12-25");
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("maandag 21 december 2026");
+  });
+
   it("closes with Escape and gives the focus back", () => {
     const date = build();
     opener()?.click();
@@ -396,6 +420,29 @@ describe("list to pick from", () => {
     expect(radios().map((radio) => radio.labels?.[0]?.textContent)).toEqual(places.map((place) => place.label));
     expect(new Set(radios().map((radio) => radio.name)).size).toBe(1);
     expect(radios().map((radio) => radio.checked)).toEqual([false, false, true]);
+  });
+
+  // A form reads the choice under the name the screen gave, as for any field.
+  it("is in its form under its own name", () => {
+    const place = build();
+    const around = document.createElement("form");
+    around.append(place.root);
+    document.body.append(around);
+
+    expect(new Set(radios().map((radio) => radio.name))).toEqual(new Set(["place"]));
+    expect(new FormData(around).get("place")).toBe("last");
+
+    radios()[0]?.click();
+    expect(new FormData(around).get("place")).toBe("first");
+  });
+
+  it("says its hint with the button and with the list", () => {
+    const place = select({ label: "Op deze plek", name: "place", options: places, value: "last", hint: "Waar de halte in de route komt." });
+    document.body.append(place.root);
+
+    expect(described(place.button)).toEqual(["Waar de halte in de route komt."]);
+    expect(described(options() as Element)).toEqual(["Waar de halte in de route komt."]);
+    expect(build().button.getAttribute("aria-describedby")).toBeNull();
   });
 
   it("opens on its choice", () => {

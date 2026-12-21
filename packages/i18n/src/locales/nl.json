@@ -6,6 +6,9 @@
   "nav": {
     "back": "Terug"
   },
+  "message": {
+    "close": "Sluiten"
+  },
   "comingSoon": {
     "title": "Turfer · binnenkort",
     "label": "Binnenkort",

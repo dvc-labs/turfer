@@ -1,13 +1,21 @@
-// A short message that goes away by itself, as in the prototype: "Rit
-// bewaard", "Je bent afgemeld.". A flat block at the bottom of the screen,
-// one at a time. A failure that needs reading stays in the page as a notice.
+// The one system for every message about what just happened, as in the
+// prototype: "Rit bewaard", "Je bent afgemeld.", "Aanmelden is niet gelukt.".
+// A flat block at the bottom of the screen, one at a time, with the colours
+// of the page turned around. Good news goes away by itself; a warning or an
+// error stays until it is closed, so nobody misses it by looking away. Every
+// message has the same cross to close it. What is wrong with one field
+// stands with that field, and a question is a dialog.
 import { el } from "../dom.ts";
-import { button } from "./button.ts";
+import { button, closeButton } from "./button.ts";
 
 export interface ToastOptions {
   text: string;
+  // A warning or an error stays until it is closed.
+  kind?: "info" | "success" | "warning" | "error";
   // At most one action, such as undo. The message then stays a little longer.
   action?: { label: string; onClick: () => void };
+  // The name of the cross: "Sluiten".
+  close: string;
 }
 
 const shownMs = 2_600;
@@ -15,12 +23,17 @@ const withActionMs = 6_000;
 
 let timer: ReturnType<typeof setTimeout> | undefined;
 
-export function showToast({ text, action }: ToastOptions): HTMLElement {
+export function showToast({ text, kind = "info", action, close }: ToastOptions): HTMLElement {
   clearTimeout(timer);
   document.querySelector(".toast")?.remove();
 
+  const stays = kind === "warning" || kind === "error";
   const hide = () => {
+    clearTimeout(timer);
     toast.classList.remove("toast--shown");
+    // A message that stays takes room at the end of the page: closed, it
+    // gives that room back.
+    if (stays) toast.remove();
   };
   const undo = action
     ? button({
@@ -33,9 +46,32 @@ export function showToast({ text, action }: ToastOptions): HTMLElement {
         },
       })
     : null;
-  const toast = el("div", { class: "toast", attrs: { role: "status", "aria-live": "polite" } }, el("span", {}, text), undo);
+  const toast = el(
+    "div",
+    {
+      class: ["toast", kind === "info" ? null : `toast--${kind}`, stays ? "toast--stays" : null].filter(Boolean).join(" "),
+      // An error is announced at once; the rest when the reader is ready.
+      attrs: kind === "error" ? { role: "alert" } : { role: "status", "aria-live": "polite" },
+    },
+    el("span", { class: "toast__text" }, text),
+    undo,
+    closeButton({ name: close, onClick: hide }),
+  );
   document.body.append(toast);
   toast.classList.add("toast--shown");
-  timer = setTimeout(hide, action ? withActionMs : shownMs);
+
+  if (!stays) {
+    const wait = () => {
+      clearTimeout(timer);
+      timer = setTimeout(hide, action ? withActionMs : shownMs);
+    };
+    // Time to read it, or to reach its button with the keyboard.
+    const hold = () => clearTimeout(timer);
+    toast.addEventListener("mouseenter", hold);
+    toast.addEventListener("focusin", hold);
+    toast.addEventListener("mouseleave", wait);
+    toast.addEventListener("focusout", wait);
+    wait();
+  }
   return toast;
 }
