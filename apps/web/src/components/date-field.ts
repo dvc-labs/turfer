@@ -1,5 +1,5 @@
-// A date: a text field that shows the day the Belgian way, 21/12/2026, with a
-// button that opens the month grid. Typing works as well as picking. Turfer
+// A date: a text field that shows the day as the language writes it,
+// 21/12/2026 (21.12.2026 in German), with a button that opens the month grid. Typing works as well as picking. Turfer
 // draws the grid itself; the browser's own date picker is not used.
 import type { Locale } from "@turfer/core";
 import { el } from "../dom.ts";
@@ -58,6 +58,9 @@ export function dateField({
   placeholder,
   onChange,
 }: DateFieldOptions): DateField {
+  // The day as the language writes it in Belgium, always day, month, year
+  // with two, two and four digits: 21/12/2026 in Dutch, French and English,
+  // 21.12.2026 in German.
   const shown = new Intl.DateTimeFormat(`${locale}-BE`, { day: "2-digit", month: "2-digit", year: "numeric", timeZone: "UTC" });
   const show = (day: string | null) => (day ? shown.format(new Date(`${day}T12:00:00Z`)) : "");
 
