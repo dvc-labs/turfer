@@ -1,0 +1,191 @@
+// One month as a grid of days, from Monday on. The date field opens it to
+// pick a day, and the calendar of the rides shows the same grid. One stop for
+// the Tab key; the arrow keys walk the days, Page Up and Page Down the
+// months, and a click (or Enter, or the space bar) picks. Days are plain
+// calendar days, as on the clock in Brussels: no time zone can move them.
+import type { Locale } from "@turfer/core";
+import { el, uniqueId } from "../dom.ts";
+import { button } from "./button.ts";
+
+export interface MonthGridOptions {
+  // The month to show first: 2026-12.
+  month: string;
+  today: string;
+  selected?: string | undefined;
+  // The first and the last day that can be picked.
+  min?: string | undefined;
+  max?: string | undefined;
+  locale: Locale;
+  labels: { previousMonth: string; nextMonth: string };
+  onPick: (day: string) => void;
+  // What a day shows under its number, such as its rides, and how that is
+  // said. A marked day stands out.
+  cell?: (day: string) => { detail?: string; name?: string; marked?: boolean } | undefined;
+}
+
+export interface MonthGrid {
+  root: HTMLElement;
+  show: (month: string, selected?: string) => void;
+  // Puts the focus on the day that the Tab key would reach.
+  focus: () => void;
+}
+
+const { PlainDate, PlainYearMonth } = Temporal;
+const atNoon = (day: Temporal.PlainDate) => new Date(`${day.toString()}T12:00:00Z`);
+
+export function monthGrid({ month, today, selected, min, max, locale, labels, onPick, cell }: MonthGridOptions): MonthGrid {
+  const format = (options: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat(locale, { ...options, timeZone: "UTC" });
+  const monthName = format({ month: "long", year: "numeric" });
+  const dayName = format({ weekday: "long", day: "numeric", month: "long", year: "numeric" });
+  const weekdayName = format({ weekday: "short" });
+  const first = min ? PlainDate.from(min) : null;
+  const last = max ? PlainDate.from(max) : null;
+  const allowed = (day: Temporal.PlainDate) =>
+    (!first || PlainDate.compare(day, first) >= 0) && (!last || PlainDate.compare(day, last) <= 0);
+
+  let shown = PlainYearMonth.from(month);
+  let chosen = selected ? PlainDate.from(selected) : null;
+  // The one day the Tab key reaches.
+  let current = chosen ?? PlainDate.from(today);
+
+  const titleId = uniqueId("month");
+  const title = el("p", { class: "month-grid__title", attrs: { id: titleId, "aria-live": "polite" } });
+  const previous = button({ label: "‹", kind: "secondary", size: "compact", name: labels.previousMonth, onClick: () => turn(-1) });
+  const next = button({ label: "›", kind: "secondary", size: "compact", name: labels.nextMonth, onClick: () => turn(1) });
+  const days = el("div", { class: "month-grid__days", attrs: { role: "group", "aria-labelledby": titleId } });
+  // 1 January 2024 was a Monday.
+  const monday = PlainDate.from("2024-01-01");
+  const weekdays = el(
+    "div",
+    { class: "month-grid__weekdays", attrs: { "aria-hidden": "true" } },
+    ...[0, 1, 2, 3, 4, 5, 6].map((offset) =>
+      el("span", { class: "month-grid__weekday" }, weekdayName.format(atNoon(monday.add({ days: offset })))),
+    ),
+  );
+
+  const monthOf = (day: Temporal.PlainDate) => PlainYearMonth.from({ year: day.year, month: day.month });
+
+  function draw() {
+    // A month wholly outside the first and the last day has no day to stand
+    // on, so the keyboard could not reach the grid: show the nearest month
+    // that has one instead.
+    const asked = shown.toPlainDate({ day: 1 });
+    const range = !first || !last || PlainDate.compare(first, last) <= 0;
+    if (range && last && PlainDate.compare(asked, last) > 0) {
+      shown = monthOf(last);
+      current = last;
+    } else if (range && first && PlainDate.compare(asked.add({ months: 1 }).subtract({ days: 1 }), first) < 0) {
+      shown = monthOf(first);
+      current = first;
+    }
+    const start = shown.toPlainDate({ day: 1 });
+    const inMonth = (day: Temporal.PlainDate | null): day is Temporal.PlainDate =>
+      day !== null && day.year === shown.year && day.month === shown.month;
+    // The Tab key reaches a day of this month that can be picked: a day
+    // that is off takes no focus, and the grid could not be reached at all.
+    // Typed past the last day, the nearest day that can be picked takes over.
+    if (!inMonth(current) || !allowed(current)) {
+      const open = Array.from({ length: shown.daysInMonth }, (_, index) => start.add({ days: index })).filter(allowed);
+      const wanted = inMonth(current) ? current : inMonth(chosen) ? chosen : null;
+      const apart = (day: Temporal.PlainDate) => (wanted ? Math.abs(day.until(wanted).days) : 0);
+      current = open.reduce<Temporal.PlainDate | null>((best, day) => (best && apart(best) <= apart(day) ? best : day), null) ?? start;
+    }
+    title.textContent = monthName.format(atNoon(start));
+    previous.disabled = first !== null && PlainDate.compare(start.subtract({ days: 1 }), first) < 0;
+    next.disabled = last !== null && PlainDate.compare(start.add({ months: 1 }), last) > 0;
+
+    const blanks = Array.from({ length: start.dayOfWeek - 1 }, () => el("span", { class: "month-grid__blank" }));
+    const buttons = Array.from({ length: shown.daysInMonth }, (_, index) => {
+      const day = start.add({ days: index });
+      const iso = day.toString();
+      const extra = cell?.(iso);
+      const isChosen = chosen !== null && day.equals(chosen);
+      const classes = [
+        "month-grid__day",
+        isChosen && "month-grid__day--chosen",
+        iso === today && "month-grid__day--today",
+        extra?.marked && "month-grid__day--marked",
+      ];
+      const name = dayName.format(atNoon(day));
+      return el(
+        "button",
+        {
+          class: classes.filter(Boolean).join(" "),
+          attrs: {
+            type: "button",
+            tabindex: day.equals(current) ? "0" : "-1",
+            "data-day": iso,
+            "aria-label": extra?.name ? `${name}, ${extra.name}` : name,
+            "aria-pressed": isChosen ? "true" : "false",
+            ...(iso === today ? { "aria-current": "date" } : {}),
+            ...(allowed(day) ? {} : { disabled: "" }),
+          },
+          on: { click: () => onPick(iso) },
+        },
+        String(day.day),
+        extra?.detail ? el("span", { class: "month-grid__detail" }, extra.detail) : null,
+      );
+    });
+    days.replaceChildren(...blanks, ...buttons);
+  }
+
+  const focus = () => days.querySelector<HTMLButtonElement>('[tabindex="0"]')?.focus();
+
+  function go(day: Temporal.PlainDate) {
+    current = day;
+    shown = monthOf(day);
+    draw();
+    focus();
+  }
+
+  function turn(months: number) {
+    // The days are drawn anew. A day that had the focus is gone then, and
+    // the focus would fall to the page, where the arrow keys do nothing: it
+    // goes to a day of the new month. So it does when the button that was
+    // used is switched off, since such a button cannot hold the focus.
+    const onDay = days.contains(document.activeElement);
+    shown = shown.add({ months });
+    draw();
+    const active = document.activeElement;
+    if (onDay || (active instanceof HTMLButtonElement && active.disabled)) focus();
+  }
+
+  const steps: Record<string, { days?: number; months?: number }> = {
+    ArrowLeft: { days: -1 },
+    ArrowRight: { days: 1 },
+    ArrowUp: { days: -7 },
+    ArrowDown: { days: 7 },
+    PageUp: { months: -1 },
+    PageDown: { months: 1 },
+  };
+  days.addEventListener("keydown", (event) => {
+    const step = steps[event.key];
+    const target =
+      event.key === "Home"
+        ? current.subtract({ days: current.dayOfWeek - 1 })
+        : event.key === "End"
+          ? current.add({ days: 7 - current.dayOfWeek })
+          : step
+            ? current.add(step)
+            : null;
+    if (!target) return;
+    event.preventDefault();
+    if (allowed(target)) go(target);
+    // A whole month further may fall outside: then as far as it goes.
+    else if (step?.months && first && PlainDate.compare(target, first) < 0) go(first);
+    else if (step?.months && last && PlainDate.compare(target, last) > 0) go(last);
+  });
+
+  draw();
+
+  return {
+    root: el("div", { class: "month-grid" }, el("div", { class: "month-grid__head" }, previous, title, next), weekdays, days),
+    show(nextMonth, nextSelected) {
+      shown = PlainYearMonth.from(nextMonth);
+      chosen = nextSelected ? PlainDate.from(nextSelected) : null;
+      if (chosen) current = chosen;
+      draw();
+    },
+    focus,
+  };
+}

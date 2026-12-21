@@ -1,0 +1,140 @@
+/*
+ * The layout of every screen: the header, then back, the title, the content
+ * and the main action, and the footnote. The zones are the same on every
+ * screen, so the same thing sits in the same place.
+ */
+:root {
+  --page-edge: var(--space-4);
+  --page-gap: var(--space-4);
+  --flow: var(--space-4);
+}
+
+/* A phone turned sideways has little height: less room above and below,
+   so a short screen fits without scrolling. */
+@media (max-height: 480px) {
+  :root {
+    --page-gap: var(--space-2);
+    --flow: var(--space-2);
+  }
+}
+
+.skip-link {
+  position: absolute;
+  top: var(--space-2);
+  left: var(--space-2);
+  padding: var(--space-2) var(--space-4);
+  border-radius: var(--radius-small);
+  background: var(--accent);
+  color: var(--on-accent);
+  font-weight: var(--weight-strong);
+  transform: translateY(-200%);
+}
+
+.skip-link:focus {
+  transform: none;
+}
+
+/* On a narrow phone the header has two rows: the name with sign out, then
+   the theme. On a wider screen everything stands on one row, the theme
+   always at the far end. Each row is as tall as a compact control, so the
+   theme does not move when sign out appears. */
+.page-header {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  grid-auto-rows: minmax(var(--control-compact), auto);
+  gap: var(--space-2) var(--space-4);
+  align-items: center;
+  width: 100%;
+  max-width: var(--page-width);
+  margin-inline: auto;
+  padding: var(--page-gap) var(--page-edge);
+}
+
+.page-header__account {
+  grid-row: 1;
+  grid-column: 2;
+}
+
+.page-header__theme {
+  grid-row: 2;
+  grid-column: 1 / -1;
+  justify-self: end;
+}
+
+@media (min-width: 560px) {
+  .page-header {
+    grid-template-columns: 1fr auto auto;
+  }
+
+  .page-header__theme {
+    grid-row: 1;
+    grid-column: 3;
+  }
+}
+
+.brand,
+.brand:visited {
+  color: inherit;
+  text-decoration: none;
+}
+
+.brand {
+  justify-self: start;
+  font-family: var(--font-title);
+  font-size: var(--text-xl);
+  font-weight: var(--weight-title);
+  letter-spacing: var(--tracking-title);
+  line-height: var(--leading-title);
+  text-transform: uppercase;
+}
+
+.page-main {
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
+  gap: var(--flow);
+  width: 100%;
+  max-width: var(--page-width);
+  margin-inline: auto;
+  padding: var(--page-gap) var(--page-edge);
+}
+
+/* A short screen, such as sign-in, sits in the middle of what is left, as
+   wide as a line of text reads well. */
+.page-main--centred {
+  flex: 0 0 auto;
+  max-width: var(--content-width);
+  margin-block: auto;
+}
+
+.page-main:focus {
+  outline: none;
+}
+
+/* The text of the button lines up with the edge of the content. */
+.page-back {
+  margin-inline-start: calc(-1 * var(--space-3));
+}
+
+.page-content {
+  display: flex;
+  flex-direction: column;
+  gap: var(--flow);
+}
+
+.page-footer {
+  width: calc(100% - 2 * var(--page-edge));
+  max-width: calc(var(--page-width) - 2 * var(--page-edge));
+  margin-inline: auto;
+  padding-block: var(--page-gap);
+  border-top: var(--border) solid var(--line);
+  color: var(--text-soft);
+  font-size: var(--text-s);
+  text-align: center;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .skip-link {
+    transition: transform var(--duration) ease-out;
+  }
+}

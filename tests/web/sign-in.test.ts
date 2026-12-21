@@ -89,12 +89,36 @@ describe("the page of the app, signed out", () => {
     expect(document.querySelector("[role=alert]")?.textContent).toBe("Aanmelden is niet gelukt. Probeer het opnieuw.");
   });
 
+  // One system for messages: the failure is a message at the bottom that
+  // stays until it is closed. The page keeps its place, and the button works
+  // again for a second try.
+  it("keeps the page as it was when sign-in fails, with the button ready again", async () => {
+    await open({
+      "GET /v1/session": signedOut,
+      "POST /v1/auth/sign-in/social": () => Response.json({ code: "unavailable" }, { status: 503 }),
+    });
+    const start = document.querySelector<HTMLButtonElement>("main button");
+    start?.click();
+    await settle();
+
+    expect(document.querySelector("[role=alert]")?.className).toBe("toast toast--error toast--stays toast--shown");
+    expect(document.querySelector("main")?.textContent).toContain("Meld je aan om je ritten te turven.");
+    expect(document.querySelector("main button")).toBe(start);
+    expect(start?.disabled).toBe(false);
+
+    document.querySelector<HTMLButtonElement>(".toast .button--close")?.click();
+    expect(document.querySelector(".toast")).toBeNull();
+  });
+
   it("says so plainly when the Google account may not get in, and forgets the code in the address", async () => {
     const { forget } = await open({ "GET /v1/session": signedOut }, "?error=account_not_allowed&error_description=x");
 
     expect(document.querySelector("[role=alert]")?.textContent).toBe(
       "Dit Google-account heeft geen toegang tot Turfer.",
     );
+    // The page itself still explains what to do and offers the button.
+    expect(document.querySelector("main")?.textContent).toContain("Meld je aan om je ritten te turven.");
+    expect(document.querySelectorAll("main button")).toHaveLength(1);
     expect(forget).toHaveBeenCalledOnce();
   });
 
@@ -104,21 +128,28 @@ describe("the page of the app, signed out", () => {
     expect(document.querySelector("[role=alert]")?.textContent).toBe("Aanmelden is niet gelukt. Probeer het opnieuw.");
   });
 
+  // Not something that just happened but what this screen is: it stands in
+  // the page, where it stays, and there is nothing to sign in with.
   it("tells when Turfer cannot be reached", async () => {
     await open({ "GET /v1/session": () => Response.json({ code: "internal_error" }, { status: 500 }) });
 
-    expect(document.querySelector("[role=alert]")?.textContent).toBe(
-      "Turfer is nu niet bereikbaar. Probeer het later.",
-    );
+    expect(document.querySelector("main .page-content")?.textContent).toBe("Turfer is nu niet bereikbaar. Probeer het later.");
+    expect(document.querySelectorAll("main button")).toHaveLength(0);
+    expect(document.querySelector(".toast")).toBeNull();
   });
 });
 
 describe("the page of the app, signed in", () => {
-  it("says so and offers to sign out", async () => {
+  const headerButtons = () => [...document.querySelectorAll<HTMLButtonElement>("header button")];
+
+  // Sign out has its fixed place in the header, so the one main action of a
+  // screen stays free for the screen itself.
+  it("says so and offers to sign out, in the header", async () => {
     await open({ "GET /v1/session": signedInAnswer });
 
     expect(document.querySelector("main")?.textContent).toContain("Je bent aangemeld.");
-    expect([...document.querySelectorAll("main button")].map((button) => button.textContent)).toEqual(["Afmelden"]);
+    expect(headerButtons().map((button) => button.textContent)).toEqual(["Afmelden"]);
+    expect(document.querySelectorAll("main button")).toHaveLength(0);
   });
 
   it("signs out, and then offers to sign in again", async () => {
@@ -127,14 +158,28 @@ describe("the page of the app, signed in", () => {
       "POST /v1/auth/sign-out": () => Response.json({ success: true }),
     });
 
-    document.querySelector<HTMLButtonElement>("main button")?.click();
+    headerButtons()[0]?.click();
     await settle();
 
     expect(calls).toContainEqual({ url: "/v1/auth/sign-out", method: "POST" });
     expect(document.querySelector("[role=status]")?.textContent).toBe("Je bent afgemeld.");
+    expect(headerButtons()).toHaveLength(0);
     expect([...document.querySelectorAll("main button")].map((button) => button.textContent)).toEqual([
       "Aanmelden met Google",
     ]);
+  });
+
+  it("says so when signing out did not work, and offers it again", async () => {
+    await open({
+      "GET /v1/session": signedInAnswer,
+      "POST /v1/auth/sign-out": () => Response.json({ code: "unavailable" }, { status: 503 }),
+    });
+
+    headerButtons()[0]?.click();
+    await settle();
+
+    expect(document.querySelector("[role=alert]")?.textContent).toBe("Turfer is nu niet bereikbaar. Probeer het later.");
+    expect(headerButtons().map((button) => [button.textContent, button.disabled])).toEqual([["Afmelden", false]]);
   });
 });
 

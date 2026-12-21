@@ -117,3 +117,67 @@ describe("lint: the environment", () => {
     expect(await brokenRules(read, "apps/server/src/config.ts")).toEqual([]);
   });
 });
+
+// A screen is built from the shared blocks in apps/web/src/components, so the
+// same thing looks and works the same on every screen. Only a block makes an
+// element; a screen that makes its own button, field, list or dialog, or
+// restyles a block, fails here.
+describe("lint: screens build with the shared blocks", () => {
+  const screens = ["apps/web/src/rides.ts", "apps/web/src/screens/rides.ts", "apps/web/gallery/gallery.ts"];
+  const block = "apps/web/src/components/probe.ts";
+
+  it.each([
+    ["a button of its own", 'import { el } from "./dom.ts";\nexport const save = el("button", {}, "Opslaan");', "no-restricted-imports"],
+    ["a field of its own", 'import { el } from "../dom.ts";\nexport const name = el("input");', "no-restricted-imports"],
+    ["the helper under another name", 'import * as dom from "./dom";\nexport const list = dom.el("select");', "no-restricted-imports"],
+    ["the helper loaded later", 'export const dom = await import("./dom.ts");', "no-restricted-syntax"],
+    ["a dialog made on the document", 'export const ask = document.createElement("dialog");', "no-restricted-syntax"],
+    ["an element made with bracket access", 'export const list = document["createElement"]("select");', "no-restricted-syntax"],
+    ["an element in another namespace", 'export const icon = document.createElementNS("http://www.w3.org/2000/svg", "svg");', "no-restricted-syntax"],
+    ["a copy of an element", "export const copy = document.body.cloneNode(true);", "no-restricted-syntax"],
+    ["a size of its own", 'document.body.style.padding = "13px";', "no-restricted-syntax"],
+    ["a size through bracket access", 'document.body["style"].padding = "13px";', "no-restricted-syntax"],
+    ["a class of its own", 'document.body.className = "mine";', "no-restricted-syntax"],
+    ["a class added later", 'document.body.classList.add("mine");', "no-restricted-syntax"],
+    ["a class as an attribute", 'document.body.setAttribute("class", "mine");', "no-restricted-syntax"],
+    ["a stylesheet of its own", "document.adoptedStyleSheets = [new CSSStyleSheet()];", "no-restricted-syntax"],
+    ["a stylesheet it brings along", 'import "./rides.css";', "no-restricted-imports"],
+  ])("rejects %s in a screen", async (_name, code, rule) => {
+    for (const screen of screens) {
+      expect(await brokenRules(code, screen), screen).toContain(rule);
+    }
+  });
+
+  it("accepts a screen made of blocks", async () => {
+    const code = [
+      'import { button } from "./components/button.ts";',
+      'export const save = button({ label: "Opslaan" });',
+      "save.disabled = true;",
+    ].join("\n");
+
+    expect(await brokenRules(code, "apps/web/src/rides.ts")).toEqual([]);
+  });
+
+  it("lets a block use the helper, a class and a colour that is data", async () => {
+    const code = [
+      'import { el } from "../dom.ts";',
+      'export const badge = el("span", { class: "line-badge" }, "34");',
+      'badge.style.setProperty("--line-colour", "#0090D7");',
+      'badge.classList.add("line-badge--small");',
+    ].join("\n");
+
+    expect(await brokenRules(code, block)).toEqual([]);
+  });
+
+  // Even a block makes its elements with the helper, which refuses HTML,
+  // listeners as attributes and script links.
+  it("rejects an element made without the helper, in a block too", async () => {
+    expect(await brokenRules('export const ask = document.createElement("dialog");', block)).toContain("no-restricted-syntax");
+  });
+
+  // One module brings in every stylesheet, so no screen can add one.
+  it("lets the blocks bring in the stylesheets", async () => {
+    expect(await brokenRules('import "../styles/base.css";', "apps/web/src/components/styles.ts")).toEqual([]);
+    expect(await brokenRules('import "./styles/base.css";', "apps/web/src/main.ts")).toContain("no-restricted-imports");
+  });
+});

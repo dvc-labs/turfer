@@ -32,6 +32,9 @@ export function el<K extends keyof HTMLElementTagNameMap>(
     if (name.toLowerCase() === "srcdoc") {
       throw new Error("Refused srcdoc: it turns text into HTML");
     }
+    if (name.toLowerCase() === "style") {
+      throw new Error("Refused style: a look comes from a class, a size from the scale");
+    }
     if (linkAttributes.has(name.toLowerCase()) && isScriptLink(value)) {
       throw new Error(`Refused a script link in ${name}`);
     }

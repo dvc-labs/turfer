@@ -1,0 +1,907 @@
+// @vitest-environment happy-dom
+// The controls of a form, each in Turfer's own style over a real form
+// element: the field with its kinds, the date with its month grid, the time,
+// the list to pick from, the list to type in, the choice group and the
+// switch. Each test checks the role, the name and the keyboard.
+import { locales } from "@turfer/core";
+import { createTranslator } from "@turfer/i18n";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { button } from "../../apps/web/src/components/button.ts";
+import { choiceGroup } from "../../apps/web/src/components/choice-group.ts";
+import { combobox } from "../../apps/web/src/components/combobox.ts";
+import { dateField, parseDay } from "../../apps/web/src/components/date-field.ts";
+import { field, parseClockTime } from "../../apps/web/src/components/field.ts";
+import { monthGrid } from "../../apps/web/src/components/month-grid.ts";
+import { select } from "../../apps/web/src/components/select.ts";
+import { toggle } from "../../apps/web/src/components/toggle.ts";
+
+beforeEach(() => document.body.replaceChildren());
+
+const press = (target: Element | null, key: string) => {
+  const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true });
+  target?.dispatchEvent(event);
+  return event;
+};
+const type = (input: HTMLInputElement, value: string, event = "input") => {
+  input.value = value;
+  input.dispatchEvent(new Event(event, { bubbles: true }));
+};
+// A click with a mouse or a finger; the keyboard gives a click without one.
+const tap = (target: Element | null) => target?.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 }));
+const described = (input: Element) =>
+  (input.getAttribute("aria-describedby") ?? "")
+    .split(" ")
+    .filter(Boolean)
+    .map((id) => document.getElementById(id)?.textContent);
+
+describe("form field", () => {
+  it("asks a phone for the keyboard with digits, without the arrows of a number field", () => {
+    const count = field({ label: "Ritten op die kaart", name: "count", type: "number" });
+    const distance = field({ label: "Afstand in km", name: "distance", type: "decimal" });
+
+    expect([count.input.type, count.input.inputMode]).toEqual(["text", "numeric"]);
+    expect([distance.input.type, distance.input.inputMode]).toEqual(["text", "decimal"]);
+  });
+
+  it("links its hint, and its error beside it", () => {
+    const distance = field({ label: "Afstand in km", name: "distance", type: "decimal", hint: "Bijvoorbeeld 6,5." });
+    document.body.append(distance.root);
+
+    expect(described(distance.input)).toEqual(["Bijvoorbeeld 6,5."]);
+
+    distance.setError("Vul een afstand in.");
+    expect(described(distance.input)).toEqual(["Bijvoorbeeld 6,5.", "Vul een afstand in."]);
+
+    distance.setError(null);
+    expect(described(distance.input)).toEqual(["Bijvoorbeeld 6,5."]);
+  });
+
+  it("says in its label that it may stay empty", () => {
+    const note = field({ label: "Notitie", name: "note", optional: "optioneel", value: "Omleiding", maxLength: 30 });
+
+    expect(note.root.querySelector("label")?.textContent).toBe("Notitie (optioneel)");
+    expect(note.input.required).toBe(false);
+    expect(note.input.value).toBe("Omleiding");
+    expect(note.input.maxLength).toBe(30);
+  });
+
+  it("takes small buttons beside it, such as now", () => {
+    const now = button({ label: "nu", kind: "secondary", size: "compact" });
+    const departure = field({ label: "Gepland vertrek", name: "departure", type: "time", actions: [now] });
+
+    expect(departure.root.querySelector(".field__control")?.lastElementChild).toBe(now);
+  });
+});
+
+// What an empty field shows: the two ways of writing, as a visitor reads them.
+describe("the forms of a day and a time", () => {
+  it("are dd/mm/jjjj and uu:mm", () => {
+    const { t } = createTranslator("nl");
+
+    expect(t("date.placeholder")).toBe("dd/mm/jjjj");
+    expect(t("time.placeholder")).toBe("uu:mm");
+  });
+});
+
+describe("time field", () => {
+  it.each([
+    ["07:42", "07:42"],
+    ["7:42", "07:42"],
+    ["742", "07:42"],
+    ["0742", "07:42"],
+    ["7u42", "07:42"],
+    ["7.42", "07:42"],
+    ["19 05", "19:05"],
+    ["23:59", "23:59"],
+    ["00:00", "00:00"],
+  ])("reads %s as %s", (typed, time) => {
+    expect(parseClockTime(typed)).toBe(time);
+  });
+
+  it.each(["", "7", "24:00", "12:60", "half acht", "1:2:3"])("reads %j as no time", (typed) => {
+    expect(parseClockTime(typed)).toBeNull();
+  });
+
+  // A field of Turfer's own: the browser draws no clock.
+  it("is a text field with digits that tidies what was typed", () => {
+    const departure = field({ label: "Gepland vertrek", name: "departure", type: "time" });
+    type(departure.input, "742", "change");
+
+    expect([departure.input.type, departure.input.inputMode]).toEqual(["text", "numeric"]);
+    expect(departure.input.value).toBe("07:42");
+  });
+
+  // One way to write a time: uu:mm, two digits each, on a clock of 24 hours.
+  it.each([
+    ["7.05", "07:05"],
+    ["1942", "19:42"],
+    ["0:07", "00:07"],
+  ])("shows %s as uu:mm, %s", (typed, time) => {
+    const departure = field({ label: "Gepland vertrek", name: "departure", type: "time" });
+    type(departure.input, typed, "change");
+
+    expect(departure.input.value).toBe(time);
+    expect(departure.input.value).toMatch(/^\d{2}:\d{2}$/);
+  });
+
+  it("leaves what it cannot read, for the screen to explain", () => {
+    const departure = field({ label: "Gepland vertrek", name: "departure", type: "time" });
+    type(departure.input, "half acht", "change");
+
+    expect(departure.input.value).toBe("half acht");
+  });
+});
+
+const calendar = { open: "Kalender openen", previousMonth: "Vorige maand", nextMonth: "Volgende maand" };
+
+describe("month grid", () => {
+  const build = (options: Partial<Parameters<typeof monthGrid>[0]> = {}) => {
+    const grid = monthGrid({
+      month: "2026-12",
+      today: "2026-12-21",
+      locale: "nl",
+      labels: calendar,
+      onPick: vi.fn(),
+      ...options,
+    });
+    document.body.append(grid.root);
+    return grid;
+  };
+  const days = () => [...document.querySelectorAll<HTMLButtonElement>(".month-grid__day")];
+  const day = (name: string) => days().find((candidate) => candidate.getAttribute("aria-label") === name);
+  const title = () => document.querySelector(".month-grid__title")?.textContent;
+
+  it("shows a month from Monday on, with every day named in full", () => {
+    build();
+
+    expect(title()).toBe("december 2026");
+    expect([...document.querySelectorAll(".month-grid__weekday")].map((weekday) => weekday.textContent)).toEqual([
+      "ma",
+      "di",
+      "wo",
+      "do",
+      "vr",
+      "za",
+      "zo",
+    ]);
+    expect(days()).toHaveLength(31);
+    // 1 December 2026 is a Tuesday: one empty place before it.
+    expect(document.querySelectorAll(".month-grid__blank")).toHaveLength(1);
+    expect(days()[0]?.getAttribute("aria-label")).toBe("dinsdag 1 december 2026");
+    expect(days()[0]?.textContent).toBe("1");
+  });
+
+  it("marks today and the chosen day, not only by colour", () => {
+    build({ selected: "2026-12-03" });
+
+    expect(day("maandag 21 december 2026")?.getAttribute("aria-current")).toBe("date");
+    expect(day("donderdag 3 december 2026")?.getAttribute("aria-pressed")).toBe("true");
+    expect(days().filter((candidate) => candidate.getAttribute("aria-pressed") === "true")).toHaveLength(1);
+  });
+
+  it("is one stop for the Tab key: the chosen day, else today", () => {
+    build({ selected: "2026-12-03" });
+    expect(days().filter((candidate) => candidate.tabIndex === 0).map((candidate) => candidate.textContent)).toEqual(["3"]);
+
+    document.body.replaceChildren();
+    build();
+    expect(days().filter((candidate) => candidate.tabIndex === 0).map((candidate) => candidate.textContent)).toEqual(["21"]);
+  });
+
+  it("moves with the arrow keys, a day or a week at a time", () => {
+    const grid = build({ selected: "2026-12-03" });
+    grid.focus();
+
+    press(document.activeElement, "ArrowRight");
+    expect(document.activeElement?.textContent).toBe("4");
+    press(document.activeElement, "ArrowDown");
+    expect(document.activeElement?.textContent).toBe("11");
+    press(document.activeElement, "ArrowLeft");
+    press(document.activeElement, "ArrowUp");
+    expect(document.activeElement?.textContent).toBe("3");
+    expect(days().filter((candidate) => candidate.tabIndex === 0)).toHaveLength(1);
+  });
+
+  it("goes on into the next month, and back", () => {
+    const grid = build({ selected: "2026-12-31" });
+    grid.focus();
+
+    press(document.activeElement, "ArrowRight");
+    expect(title()).toBe("januari 2027");
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("vrijdag 1 januari 2027");
+
+    press(document.activeElement, "PageUp");
+    expect(title()).toBe("december 2026");
+    expect(document.activeElement?.textContent).toBe("1");
+  });
+
+  it("picks a day with a click, which is also Enter and the space bar on a button", () => {
+    const onPick = vi.fn();
+    build({ onPick });
+    day("donderdag 3 december 2026")?.click();
+
+    expect(onPick).toHaveBeenCalledWith("2026-12-03");
+  });
+
+  // The date picker of step 3.5 begins on 1 December 2026 and ends today.
+  it("offers no day before the first or after the last one", () => {
+    const grid = build({ min: "2026-12-01", max: "2026-12-21", selected: "2026-12-21" });
+    grid.focus();
+    const [previous, next] = [...document.querySelectorAll<HTMLButtonElement>(".month-grid__head button")];
+
+    expect(previous?.getAttribute("aria-label")).toBe("Vorige maand");
+    expect(next?.getAttribute("aria-label")).toBe("Volgende maand");
+    expect([previous?.disabled, next?.disabled]).toEqual([true, true]);
+    expect(day("dinsdag 22 december 2026")?.disabled).toBe(true);
+    expect(day("maandag 21 december 2026")?.disabled).toBe(false);
+
+    press(document.activeElement, "ArrowRight");
+    expect(document.activeElement?.textContent).toBe("21");
+    press(document.activeElement, "PageUp");
+    expect(title()).toBe("december 2026");
+  });
+
+  // A day outside the first and the last one can still be typed in the date
+  // field. The grid then must not hand the Tab key to that day, which is
+  // off: nobody could reach the days with the keyboard.
+  it("gives the Tab key to the nearest day that can be picked when the chosen day cannot", () => {
+    const grid = build({ min: "2026-12-01", max: "2026-12-21", selected: "2026-12-25" });
+    const stops = () => days().filter((candidate) => candidate.tabIndex === 0);
+
+    expect(stops().map((candidate) => [candidate.textContent, candidate.disabled])).toEqual([["21", false]]);
+    grid.focus();
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("maandag 21 december 2026");
+
+    grid.show("2026-12", "2026-11-28");
+    expect(stops().map((candidate) => [candidate.textContent, candidate.disabled])).toEqual([["1", false]]);
+  });
+
+  // A whole month outside the first and the last day has no day to stand
+  // on. The grid then shows the nearest month that has one, so the keyboard
+  // still reaches the days.
+  it("shows the nearest month with a day that can be picked when asked for a month without one", () => {
+    const grid = build({ min: "2026-12-01", max: "2026-12-21" });
+    const stops = () => days().filter((candidate) => candidate.tabIndex === 0);
+
+    grid.show("2027-03", "2027-03-15");
+    expect(title()).toBe("december 2026");
+    expect(stops().map((candidate) => [candidate.textContent, candidate.disabled])).toEqual([["21", false]]);
+    grid.focus();
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("maandag 21 december 2026");
+    press(document.activeElement, "ArrowLeft");
+    expect(document.activeElement?.textContent).toBe("20");
+
+    grid.show("2026-09", "2026-09-10");
+    expect(title()).toBe("december 2026");
+    expect(stops().map((candidate) => [candidate.textContent, candidate.disabled])).toEqual([["1", false]]);
+  });
+
+  it("opens on the month asked for when no first or last day is set", () => {
+    const grid = build();
+    grid.show("2027-03", "2027-03-15");
+
+    expect(title()).toBe("maart 2027");
+  });
+
+  // A press on a month button inside the open date field keeps the focus on
+  // the day (the field does that, so its panel stays open). The days are
+  // then drawn anew: the focus must land on a day again, or the arrow keys
+  // would do nothing.
+  it("keeps the focus on a day when the month is turned while a day has it", () => {
+    const grid = build({ selected: "2026-12-03" });
+    grid.focus();
+    const [previous, next] = [...document.querySelectorAll<HTMLButtonElement>(".month-grid__head button")];
+
+    next?.click();
+    expect(title()).toBe("januari 2027");
+    expect(document.activeElement?.classList.contains("month-grid__day")).toBe(true);
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("vrijdag 1 januari 2027");
+    press(document.activeElement, "ArrowRight");
+    expect(document.activeElement?.textContent).toBe("2");
+
+    previous?.click();
+    expect(title()).toBe("december 2026");
+    expect(document.activeElement?.classList.contains("month-grid__day")).toBe(true);
+  });
+
+  it("leaves the focus on a month button that was used with the keyboard", () => {
+    build();
+    const next = [...document.querySelectorAll<HTMLButtonElement>(".month-grid__head button")][1];
+    next?.focus();
+    next?.click();
+
+    expect(document.activeElement).toBe(next);
+  });
+
+  // A button that is switched off cannot hold the focus.
+  it("moves the focus to a day when the month button under it is switched off", () => {
+    build({ min: "2026-11-01", max: "2026-12-21" });
+    const previous = [...document.querySelectorAll<HTMLButtonElement>(".month-grid__head button")][0];
+    previous?.focus();
+    previous?.click();
+
+    expect(title()).toBe("november 2026");
+    expect(previous?.disabled).toBe(true);
+    expect(document.activeElement?.classList.contains("month-grid__day")).toBe(true);
+  });
+
+  it("turns the page with its two buttons", () => {
+    build();
+    const [previous, next] = [...document.querySelectorAll<HTMLButtonElement>(".month-grid__head button")];
+
+    next?.click();
+    expect(title()).toBe("januari 2027");
+    previous?.click();
+    previous?.click();
+    expect(title()).toBe("november 2026");
+    // November 2026 begins on a Sunday: six empty places.
+    expect(document.querySelectorAll(".month-grid__blank")).toHaveLength(6);
+    expect(days()).toHaveLength(30);
+  });
+
+  // The calendar of step 3.5 shows the rides of a day in the same grid.
+  it("can show something on a day, and say it too", () => {
+    build({ cell: (date) => (date === "2026-12-03" ? { detail: "2", name: "2 ritten", marked: true } : undefined) });
+    const third = day("donderdag 3 december 2026, 2 ritten");
+
+    expect(third?.className).toContain("month-grid__day--marked");
+    expect(third?.querySelector(".month-grid__detail")?.textContent).toBe("2");
+  });
+});
+
+describe("date field", () => {
+  it.each([
+    ["21/12/2026", "2026-12-21"],
+    ["3-12-2026", "2026-12-03"],
+    ["3.1.2027", "2027-01-03"],
+    ["2026-12-21", "2026-12-21"],
+    ["21/12/26", "2026-12-21"],
+    [" 21 / 12 / 2026 ", "2026-12-21"],
+    // The keypad of a phone may have digits only: no slash, point or dash.
+    ["21122026", "2026-12-21"],
+    ["03012027", "2027-01-03"],
+    ["211226", "2026-12-21"],
+  ])("reads %s as %s", (typed, date) => {
+    expect(parseDay(typed)).toBe(date);
+  });
+
+  it.each(["", "31/02/2027", "12/21/2026", "gisteren", "21/12", "0/1/2027", "31022027", "2112202", "2112", "211220266"])(
+    "reads %j as no day",
+    (typed) => {
+      expect(parseDay(typed)).toBeNull();
+    },
+  );
+
+  const build = (onChange = vi.fn()) => {
+    const date = dateField({
+      label: "Datum",
+      name: "date",
+      value: "2026-12-21",
+      today: "2026-12-21",
+      min: "2026-12-01",
+      max: "2026-12-21",
+      locale: "nl",
+      labels: calendar,
+      onChange,
+    });
+    document.body.append(date.root);
+    return date;
+  };
+  const opener = () => document.querySelector<HTMLButtonElement>(".field__toggle");
+  const popup = () => document.querySelector<HTMLElement>(".popup");
+
+  // A field of Turfer's own: the browser draws no calendar.
+  it("is a text field with its label that shows the day the Belgian way", () => {
+    const date = build();
+
+    expect(date.input.type).toBe("text");
+    expect(date.input.labels?.[0]?.textContent).toBe("Datum");
+    expect(date.input.value).toBe("21/12/2026");
+    expect(date.value()).toBe("2026-12-21");
+  });
+
+  // The day as the language writes it: day, month, year, with two, two and
+  // four digits. German sets points between them, the others slashes.
+  it.each([
+    ["nl", "03/12/2026", "21/01/2027"],
+    ["fr", "03/12/2026", "21/01/2027"],
+    ["de", "03.12.2026", "21.01.2027"],
+    ["en", "03/12/2026", "21/01/2027"],
+  ] as const)("shows the day as the language %s writes it", (locale, first, second) => {
+    const date = dateField({ label: "Datum", name: "date", value: "2026-12-03", today: "2026-12-21", locale, labels: calendar });
+
+    expect(date.input.value).toBe(first);
+    date.setValue("2027-01-21");
+    expect(date.input.value).toBe(second);
+    // Whatever it shows, a form gets the day as the API takes it.
+    expect(date.value()).toBe("2027-01-21");
+  });
+
+  it("knows every language of Turfer", () => {
+    expect([...locales]).toEqual(["nl", "fr", "de", "en"]);
+  });
+
+  // Whatever the language shows, every way of writing can be typed.
+  it.each(["21.12.2026", "21/12/2026", "21-12-2026"])("takes %s in any language", (typed) => {
+    for (const locale of locales) {
+      const date = dateField({ label: "Datum", name: "date", today: "2026-12-21", locale, labels: calendar });
+      type(date.input, typed, "change");
+
+      expect(date.value(), locale).toBe("2026-12-21");
+    }
+  });
+
+  it("takes a day that was typed, and tidies it", () => {
+    const onChange = vi.fn();
+    const date = build(onChange);
+    type(date.input, "3-12-2026", "change");
+
+    expect(date.value()).toBe("2026-12-03");
+    expect(date.input.value).toBe("03/12/2026");
+    expect(onChange).toHaveBeenCalledWith("2026-12-03");
+  });
+
+  it("has no day while it cannot read what was typed, and leaves the text", () => {
+    const date = build();
+    type(date.input, "31/02/2027", "change");
+
+    expect(date.value()).toBeNull();
+    expect(date.input.value).toBe("31/02/2027");
+  });
+
+  it("opens its month grid from a button, on the chosen day", () => {
+    build();
+
+    expect(opener()?.getAttribute("aria-label")).toBe("Kalender openen");
+    expect(opener()?.getAttribute("aria-expanded")).toBe("false");
+    expect(popup()?.hidden).toBe(true);
+
+    opener()?.click();
+
+    expect(opener()?.getAttribute("aria-expanded")).toBe("true");
+    expect(popup()?.hidden).toBe(false);
+    expect(popup()?.getAttribute("role")).toBe("dialog");
+    expect(popup()?.getAttribute("aria-label")).toBe("Kalender openen");
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("maandag 21 december 2026");
+  });
+
+  it("takes the day that was picked, and closes", () => {
+    const onChange = vi.fn();
+    const date = build(onChange);
+    opener()?.click();
+    [...document.querySelectorAll<HTMLButtonElement>(".month-grid__day")].find((day) => day.textContent === "3")?.click();
+
+    expect(date.value()).toBe("2026-12-03");
+    expect(date.input.value).toBe("03/12/2026");
+    expect(onChange).toHaveBeenCalledWith("2026-12-03");
+    expect(popup()?.hidden).toBe(true);
+    expect(document.activeElement).toBe(opener());
+  });
+
+  it("opens on a day that can be picked when the typed day lies past the last one", () => {
+    const date = build();
+    type(date.input, "25/12/2026", "change");
+    opener()?.click();
+
+    expect(date.value()).toBe("2026-12-25");
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("maandag 21 december 2026");
+  });
+
+  it("opens on a month with a day that can be picked when the typed day lies months past the last one", () => {
+    const date = build();
+    type(date.input, "15/03/2027", "change");
+    opener()?.click();
+
+    expect(document.querySelector(".month-grid__title")?.textContent).toBe("december 2026");
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("maandag 21 december 2026");
+  });
+
+  // A form reads the day under the name of the field as the API takes it,
+  // 2026-12-21, not as it is shown, 21/12/2026.
+  it("is in its form under its name as a day the API takes", () => {
+    const date = build();
+    const around = document.createElement("form");
+    around.append(date.root);
+    document.body.append(around);
+    const sent = () => [...new FormData(around).entries()];
+
+    expect(sent()).toEqual([["date", "2026-12-21"]]);
+
+    type(date.input, "3-12-2026", "change");
+    expect(sent()).toEqual([["date", "2026-12-03"]]);
+
+    opener()?.click();
+    [...document.querySelectorAll<HTMLButtonElement>(".month-grid__day")].find((day) => day.textContent === "5")?.click();
+    expect(sent()).toEqual([["date", "2026-12-05"]]);
+
+    date.setValue("2026-12-07");
+    expect(sent()).toEqual([["date", "2026-12-07"]]);
+
+    // What cannot be read is no day: the form gets nothing to mistake for one.
+    type(date.input, "31/02/2027", "change");
+    expect(sent()).toEqual([["date", ""]]);
+    date.setValue(null);
+    expect(sent()).toEqual([["date", ""]]);
+  });
+
+  it("keeps the label on the field one types in", () => {
+    const date = build();
+
+    expect(date.input.labels?.[0]?.textContent).toBe("Datum");
+    expect(date.input.name).toBe("");
+  });
+
+  it("closes with Escape and gives the focus back", () => {
+    const date = build();
+    opener()?.click();
+    const event = press(document.activeElement, "Escape");
+
+    expect(popup()?.hidden).toBe(true);
+    expect(document.activeElement).toBe(opener());
+    expect(date.value()).toBe("2026-12-21");
+    // The dialog around it must not close too.
+    expect(event.defaultPrevented).toBe(true);
+  });
+
+  it("closes when the focus goes elsewhere", () => {
+    build();
+    opener()?.click();
+    popup()?.dispatchEvent(new FocusEvent("focusout", { bubbles: true, relatedTarget: document.body }));
+
+    expect(popup()?.hidden).toBe(true);
+  });
+
+  it("can be set from the screen, such as to today", () => {
+    const date = build();
+    date.setValue("2026-12-05");
+
+    expect(date.input.value).toBe("05/12/2026");
+    date.setValue(null);
+    expect(date.input.value).toBe("");
+    expect(date.value()).toBeNull();
+  });
+});
+
+describe("list to pick from", () => {
+  const places = [
+    { value: "first", label: "Aan het begin" },
+    { value: "after-1", label: "Na Gent Zuid" },
+    { value: "last", label: "Aan het einde" },
+  ];
+  const build = (onChange = vi.fn()) => {
+    const place = select({ label: "Op deze plek", name: "place", options: places, value: "last", onChange });
+    document.body.append(place.root);
+    return place;
+  };
+  const options = () => document.querySelector<HTMLFieldSetElement>(".select__options");
+  const radios = () => [...document.querySelectorAll<HTMLInputElement>(".select__options input[type=radio]")];
+
+  it("is a button named by its label and its choice, closed at first", () => {
+    const place = build();
+
+    expect(place.button.type).toBe("button");
+    expect(
+      (place.button.getAttribute("aria-labelledby") ?? "").split(" ").map((id) => document.getElementById(id)?.textContent),
+    ).toEqual(["Op deze plek", "Aan het einde"]);
+    expect(place.button.getAttribute("aria-expanded")).toBe("false");
+    expect(options()?.hidden).toBe(true);
+    // No list that the browser draws.
+    expect(place.root.querySelector("select")).toBeNull();
+  });
+
+  it("holds real radio buttons, so the arrow keys work as everywhere", () => {
+    build();
+
+    expect(options()?.querySelector("legend")?.textContent).toBe("Op deze plek");
+    expect(radios().map((radio) => radio.labels?.[0]?.textContent)).toEqual(places.map((place) => place.label));
+    expect(new Set(radios().map((radio) => radio.name)).size).toBe(1);
+    expect(radios().map((radio) => radio.checked)).toEqual([false, false, true]);
+  });
+
+  // A form reads the choice under the name the screen gave, as for any field.
+  it("is in its form under its own name", () => {
+    const place = build();
+    const around = document.createElement("form");
+    around.append(place.root);
+    document.body.append(around);
+
+    expect(new Set(radios().map((radio) => radio.name))).toEqual(new Set(["place"]));
+    expect(new FormData(around).get("place")).toBe("last");
+
+    radios()[0]?.click();
+    expect(new FormData(around).get("place")).toBe("first");
+  });
+
+  it("says its hint with the button and with the list", () => {
+    const place = select({ label: "Op deze plek", name: "place", options: places, value: "last", hint: "Waar de halte in de route komt." });
+    document.body.append(place.root);
+
+    expect(described(place.button)).toEqual(["Waar de halte in de route komt."]);
+    expect(described(options() as Element)).toEqual(["Waar de halte in de route komt."]);
+    expect(build().button.getAttribute("aria-describedby")).toBeNull();
+  });
+
+  it("opens on its choice", () => {
+    const place = build();
+    place.button.click();
+
+    expect(place.button.getAttribute("aria-expanded")).toBe("true");
+    expect(options()?.hidden).toBe(false);
+    expect(document.activeElement).toBe(radios()[2]);
+  });
+
+  it("takes a choice made with the keyboard and stays open for the next arrow", () => {
+    const onChange = vi.fn();
+    const place = build(onChange);
+    place.button.click();
+    radios()[1]?.click();
+
+    expect(onChange).toHaveBeenCalledWith("after-1");
+    expect(place.value()).toBe("after-1");
+    expect(place.button.textContent).toBe("Na Gent Zuid");
+    expect(options()?.hidden).toBe(false);
+  });
+
+  it("closes on a tap, on Enter and on Escape, and gives the focus back", async () => {
+    const place = build();
+
+    // After the tap itself, so the radio button can still take it.
+    place.button.click();
+    tap(radios()[0]?.labels?.[0] ?? null);
+    expect(options()?.hidden).toBe(false);
+    await new Promise((resolve) => setTimeout(resolve));
+    expect(options()?.hidden).toBe(true);
+    expect(document.activeElement).toBe(place.button);
+
+    place.button.click();
+    press(document.activeElement, "Enter");
+    expect(options()?.hidden).toBe(true);
+
+    place.button.click();
+    const escape = press(document.activeElement, "Escape");
+    expect(options()?.hidden).toBe(true);
+    expect(escape.defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(place.button);
+  });
+
+  // A press moves the focus to whatever around it can hold it, such as the
+  // main part of the page, before the click arrives: the list would close
+  // under the finger and the choice would be lost.
+  it("keeps the focus where it is while an option is pressed", () => {
+    const place = build();
+    place.button.click();
+    const press = new MouseEvent("mousedown", { bubbles: true, cancelable: true });
+    radios()[0]?.labels?.[0]?.dispatchEvent(press);
+
+    expect(press.defaultPrevented).toBe(true);
+    expect(options()?.hidden).toBe(false);
+  });
+
+  it("closes when the focus goes elsewhere", () => {
+    const place = build();
+    place.button.click();
+    place.button.dispatchEvent(new FocusEvent("focusout", { bubbles: true, relatedTarget: document.body }));
+
+    expect(options()?.hidden).toBe(true);
+  });
+
+  it("can be set from the screen", () => {
+    const place = build();
+    place.setValue("first");
+
+    expect(place.value()).toBe("first");
+    expect(place.button.textContent).toBe("Aan het begin");
+    expect(radios().map((radio) => radio.checked)).toEqual([true, false, false]);
+  });
+});
+
+describe("list to type in", () => {
+  const stops = ["Gent Zuid", "Gent Korenmarkt", "Gent Sint-Pietersstation", "Zwijnaarde Dorp"];
+  const build = (onChange = vi.fn()) => {
+    const stop = combobox({ label: "Van (halte)", name: "from", options: stops, labels: { toggle: "Toon de lijst" }, heading: "Je haltes", onChange });
+    document.body.append(stop.root);
+    return stop;
+  };
+  const listbox = () => document.querySelector<HTMLElement>("[role=listbox]");
+  const shown = () => [...document.querySelectorAll<HTMLElement>("[role=option]")].map((option) => option.textContent);
+  const active = (input: HTMLInputElement) => document.getElementById(input.getAttribute("aria-activedescendant") ?? "");
+
+  it("is a text field with its label that says it has a list", () => {
+    const stop = build();
+
+    expect(stop.input.labels?.[0]?.textContent).toBe("Van (halte)");
+    expect(stop.input.getAttribute("role")).toBe("combobox");
+    expect(stop.input.getAttribute("aria-autocomplete")).toBe("list");
+    expect(stop.input.getAttribute("aria-expanded")).toBe("false");
+    expect(stop.input.getAttribute("aria-controls")).toBe(listbox()?.id);
+    expect(stop.input.getAttribute("autocomplete")).toBe("off");
+    expect(document.querySelector<HTMLElement>(".popup")?.hidden).toBe(true);
+  });
+
+  it("shows what fits the letters typed, whatever their case", () => {
+    const stop = build();
+    type(stop.input, "KOR");
+
+    expect(stop.input.getAttribute("aria-expanded")).toBe("true");
+    expect(shown()).toEqual(["Gent Korenmarkt"]);
+    expect(document.querySelector(".popup__heading")?.textContent).toBe("Je haltes");
+  });
+
+  it("stays closed when nothing fits, and keeps what was typed", () => {
+    const onChange = vi.fn();
+    const stop = build(onChange);
+    type(stop.input, "Nieuwe halte");
+
+    expect(stop.input.getAttribute("aria-expanded")).toBe("false");
+    expect(stop.input.value).toBe("Nieuwe halte");
+    expect(onChange).toHaveBeenLastCalledWith("Nieuwe halte");
+  });
+
+  it("walks the list with the arrow keys and takes one with Enter", () => {
+    const onChange = vi.fn();
+    const stop = build(onChange);
+    type(stop.input, "gent");
+
+    press(stop.input, "ArrowDown");
+    expect(active(stop.input)?.textContent).toBe("Gent Zuid");
+    expect(active(stop.input)?.getAttribute("aria-selected")).toBe("true");
+    press(stop.input, "ArrowDown");
+    press(stop.input, "ArrowDown");
+    press(stop.input, "ArrowDown");
+    expect(active(stop.input)?.textContent).toBe("Gent Zuid");
+    press(stop.input, "ArrowUp");
+    expect(active(stop.input)?.textContent).toBe("Gent Sint-Pietersstation");
+
+    const enter = press(stop.input, "Enter");
+    expect(stop.input.value).toBe("Gent Sint-Pietersstation");
+    expect(stop.input.getAttribute("aria-expanded")).toBe("false");
+    expect(stop.input.getAttribute("aria-activedescendant")).toBeNull();
+    expect(onChange).toHaveBeenLastCalledWith("Gent Sint-Pietersstation");
+    // The form around it is not sent by the same key.
+    expect(enter.defaultPrevented).toBe(true);
+  });
+
+  it("lets Enter through when the list is closed, so the form can be sent", () => {
+    const stop = build();
+
+    expect(press(stop.input, "Enter").defaultPrevented).toBe(false);
+  });
+
+  it("opens the whole list with the arrow down, or with its button", () => {
+    const stop = build();
+    press(stop.input, "ArrowDown");
+    expect(shown()).toEqual(stops);
+
+    press(stop.input, "Escape");
+    expect(stop.input.getAttribute("aria-expanded")).toBe("false");
+
+    const toggleButton = stop.root.querySelector<HTMLButtonElement>(".field__toggle");
+    expect(toggleButton?.getAttribute("aria-label")).toBe("Toon de lijst");
+    expect(toggleButton?.tabIndex).toBe(-1);
+    toggleButton?.click();
+    expect(shown()).toEqual(stops);
+    toggleButton?.click();
+    expect(stop.input.getAttribute("aria-expanded")).toBe("false");
+  });
+
+  it("takes an option that is tapped", () => {
+    const onChange = vi.fn();
+    const stop = build(onChange);
+    type(stop.input, "zw");
+    document.querySelector<HTMLElement>("[role=option]")?.click();
+
+    expect(stop.input.value).toBe("Zwijnaarde Dorp");
+    expect(stop.input.getAttribute("aria-expanded")).toBe("false");
+    expect(onChange).toHaveBeenLastCalledWith("Zwijnaarde Dorp");
+  });
+
+  it("lets a press on the field itself through, to put the cursor there", () => {
+    const stop = build();
+    const onField = new MouseEvent("mousedown", { bubbles: true, cancelable: true });
+    const onButton = new MouseEvent("mousedown", { bubbles: true, cancelable: true });
+    stop.input.dispatchEvent(onField);
+    stop.root.querySelector(".field__toggle")?.dispatchEvent(onButton);
+
+    expect(onField.defaultPrevented).toBe(false);
+    expect(onButton.defaultPrevented).toBe(true);
+  });
+
+  it("closes with Escape without changing the text, and when the focus goes elsewhere", () => {
+    const stop = build();
+    type(stop.input, "gent");
+    const escape = press(stop.input, "Escape");
+
+    expect(stop.input.value).toBe("gent");
+    expect(stop.input.getAttribute("aria-expanded")).toBe("false");
+    expect(escape.defaultPrevented).toBe(true);
+
+    type(stop.input, "gent");
+    stop.input.dispatchEvent(new FocusEvent("focusout", { bubbles: true, relatedTarget: document.body }));
+    expect(stop.input.getAttribute("aria-expanded")).toBe("false");
+  });
+
+  it("takes a new list, such as the stops of another line", () => {
+    const stop = build();
+    stop.setOptions(["Melle Leeuw"]);
+    press(stop.input, "ArrowDown");
+
+    expect(shown()).toEqual(["Melle Leeuw"]);
+  });
+
+  it("shows its error as any field does", () => {
+    const stop = build();
+    stop.setError("Kies een halte.");
+
+    expect(stop.input.getAttribute("aria-invalid")).toBe("true");
+    expect(described(stop.input)).toEqual(["Kies een halte."]);
+  });
+});
+
+describe("choice group", () => {
+  const lines = [
+    { value: "3", label: "Lijn 3", colour: "#0056A4" },
+    { value: "70a", label: "Lijn 70a" },
+  ];
+
+  it("can show its legend", () => {
+    const group = choiceGroup({ legend: "Lijn snel kiezen", name: "line", options: lines, value: "3", onChange: vi.fn(), legendShown: true });
+
+    expect(group.querySelector("legend")?.className).toBe("choice-group__legend");
+  });
+
+  it("offers lines as their badges, each still a named radio button", () => {
+    const group = choiceGroup({ legend: "Lijn snel kiezen", name: "line", options: lines, value: "3", onChange: vi.fn(), look: "lines" });
+    document.body.append(group);
+    const radios = [...group.querySelectorAll<HTMLInputElement>("input[type=radio]")];
+
+    expect(group.className).toBe("choice-group choice-group--lines");
+    expect(radios.map((radio) => radio.labels?.[0]?.querySelector(".visually-hidden")?.textContent)).toEqual(["Lijn 3", "Lijn 70a"]);
+    expect(radios.map((radio) => radio.labels?.[0]?.querySelector(".line-badge [aria-hidden=true]")?.textContent)).toEqual(["3", "70a"]);
+    expect(radios[0]?.labels?.[0]?.querySelector<HTMLElement>(".line-badge")?.style.getPropertyValue("--line-colour")).toBe("#0056A4");
+  });
+
+  it("offers colours as dots, each with its name", () => {
+    const onChange = vi.fn();
+    const group = choiceGroup({
+      legend: "Kleur van de lijn",
+      name: "colour",
+      options: [
+        { value: "#0056A4", label: "Blauw", colour: "#0056A4" },
+        { value: "#19A070", label: "Groen", colour: "#19A070" },
+      ],
+      value: "#0056A4",
+      onChange,
+      look: "swatches",
+    });
+    document.body.append(group);
+    const radios = [...group.querySelectorAll<HTMLInputElement>("input[type=radio]")];
+
+    expect(group.className).toBe("choice-group choice-group--swatches");
+    expect(radios.map((radio) => radio.labels?.[0]?.textContent)).toEqual(["Blauw", "Groen"]);
+    expect(radios[1]?.labels?.[0]?.querySelector<HTMLElement>(".swatch")?.style.getPropertyValue("--line-colour")).toBe("#19A070");
+
+    radios[1]?.click();
+    expect(onChange).toHaveBeenCalledWith("#19A070");
+  });
+});
+
+describe("switch", () => {
+  it("is a real checkbox that says it is a switch, with its label", () => {
+    const onChange = vi.fn();
+    const detour = toggle({ label: "Omleiding of extra route", name: "detour", onChange, hint: "Die afstand wordt niet hergebruikt." });
+    document.body.append(detour.root);
+
+    expect(detour.input.type).toBe("checkbox");
+    expect(detour.input.getAttribute("role")).toBe("switch");
+    expect(detour.input.labels?.[0]?.textContent).toBe("Omleiding of extra route");
+    expect(detour.input.checked).toBe(false);
+    expect(described(detour.input)).toEqual(["Die afstand wordt niet hergebruikt."]);
+
+    detour.input.click();
+    expect(onChange).toHaveBeenCalledWith(true);
+  });
+
+  it("can start switched on", () => {
+    expect(toggle({ label: "Dashboard delen", name: "share", checked: true }).input.checked).toBe(true);
+  });
+});

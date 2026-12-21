@@ -61,7 +61,7 @@ describe("translation keys", () => {
   });
 
   it("are all in the Dutch file, for every key the web app uses", () => {
-    const files = execFileSync("git", ["ls-files", "--cached", "--others", "--exclude-standard", "apps/web/src"], {
+    const files = execFileSync("git", ["ls-files", "--cached", "--others", "--exclude-standard", "apps/web/src", "apps/web/gallery"], {
       cwd: root,
       encoding: "utf8",
     })

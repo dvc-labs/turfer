@@ -1,0 +1,1159 @@
+/*
+ * The shared blocks, one part per block. Flat: solid blocks and lines, the
+ * same shapes in every theme. What is chosen is a block in the accent, on
+ * every control. Colours only through tokens.css, sizes through scale.css.
+ */
+
+/* Title block, label and text */
+
+.title-block {
+  display: grid;
+  gap: var(--space-1);
+  justify-items: start;
+}
+
+.title {
+  font-size: var(--text-title);
+  font-weight: var(--weight-display);
+  letter-spacing: var(--tracking-title);
+  line-height: var(--leading-tight);
+  text-transform: uppercase;
+}
+
+/* The name Turfer: flat, dark letters on a block of Turfer's yellow. The
+   padding and corners grow with the letters. */
+.title--display {
+  display: inline-block;
+  padding: var(--display-padding);
+  border-radius: var(--display-radius);
+  background: var(--title);
+  color: var(--on-title);
+  font-size: var(--text-display);
+  font-weight: var(--weight-title);
+}
+
+.title-block__subtitle,
+.text--soft {
+  color: var(--text-soft);
+}
+
+.label {
+  color: var(--text-soft);
+  font-family: var(--font-title);
+  font-weight: var(--weight-strong);
+  letter-spacing: var(--tracking-label);
+  text-transform: uppercase;
+}
+
+.hint {
+  color: var(--text-soft);
+  font-size: var(--text-s);
+}
+
+.link,
+.link:visited {
+  color: var(--heading);
+  font-weight: var(--weight-strong);
+  text-decoration: underline;
+  text-underline-offset: var(--space-1);
+}
+
+/* A line of text, a message and a form stay as wide as reads well, also on
+   a wide screen. */
+.text,
+.hint,
+.title-block__subtitle,
+.form,
+.empty-state {
+  max-width: var(--content-width);
+}
+
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+/* Blocks side by side as soon as two of them fit, else under each other:
+   a wide screen is used, a phone keeps one column. */
+.columns {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--column-width)), 1fr));
+  gap: var(--space-4);
+  align-items: start;
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
+  align-items: center;
+}
+
+/* Section header and card */
+
+.section-header {
+  display: flex;
+  gap: var(--space-3);
+  align-items: baseline;
+  justify-content: space-between;
+}
+
+.section-header h2 {
+  font-size: var(--text-xl);
+  font-weight: var(--weight-display);
+  letter-spacing: var(--tracking-title);
+  text-transform: uppercase;
+}
+
+.section-header__count {
+  color: var(--text-soft);
+}
+
+.subheading {
+  margin-block-start: var(--space-2);
+  color: var(--text);
+  font-family: var(--font-text);
+  font-size: var(--text-m);
+  font-weight: var(--weight-strong);
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+  padding: var(--space-4);
+  border: var(--border) solid var(--line);
+  border-radius: var(--radius-large);
+  background: var(--surface);
+}
+
+/* Tile and progress bar */
+
+.tile-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3);
+}
+
+@media (min-width: 560px) {
+  .tile-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+.tile {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+  padding: var(--space-3);
+  border: var(--border) solid var(--line);
+  border-radius: var(--radius-medium);
+  background: var(--surface);
+}
+
+/* On a card a tile takes the colour of the page, to stand apart. */
+.card .tile {
+  border-color: var(--background);
+  background: var(--background);
+}
+
+.tile__label,
+.tile__detail {
+  color: var(--text-soft);
+  font-size: var(--text-s);
+}
+
+.tile__label {
+  font-weight: var(--weight-strong);
+}
+
+.tile__value {
+  font-family: var(--font-title);
+  font-size: var(--text-2xl);
+  font-variant-numeric: tabular-nums;
+  font-weight: var(--weight-display);
+  line-height: var(--leading-title);
+  overflow-wrap: anywhere;
+}
+
+.tile__value--good {
+  color: var(--good);
+}
+
+.tile__of {
+  color: var(--text-soft);
+  font-size: var(--text-l);
+  font-weight: var(--weight-strong);
+}
+
+/* On a card there is less room: a smaller figure, as in the prototype. */
+.card .tile__value {
+  font-size: var(--text-xl);
+}
+
+.card .tile__of {
+  font-size: var(--text-m);
+}
+
+.tile__progress {
+  margin-block-start: var(--space-1);
+}
+
+.progress {
+  height: var(--bar);
+  overflow: hidden;
+  border-radius: var(--radius-round);
+  background: var(--line);
+}
+
+.progress__done {
+  display: block;
+  width: var(--progress);
+  height: 100%;
+  border-radius: inherit;
+  background: var(--accent);
+}
+
+.progress--late .progress__done {
+  background: var(--late);
+}
+
+/* List and its rows */
+
+.list {
+  display: grid;
+  list-style: none;
+}
+
+.list-row {
+  display: grid;
+  grid-template-columns: var(--lead-width) minmax(0, 1fr);
+  gap: var(--space-3);
+  padding-block: var(--space-3);
+  border-top: var(--border) solid var(--line);
+}
+
+.list-row:first-child {
+  padding-block-start: 0;
+  border-top: 0;
+}
+
+.list-row:last-child {
+  padding-block-end: 0;
+}
+
+.list-row__lead {
+  color: var(--text-soft);
+  font-size: var(--text-s);
+  font-variant-numeric: tabular-nums;
+  font-weight: var(--weight-strong);
+  line-height: var(--leading-title);
+  text-align: center;
+}
+
+.list-row__body {
+  grid-column: 2;
+  min-width: 0;
+}
+
+/* A row without a lead takes the whole width. */
+.list-row__body:first-child {
+  grid-column: 1 / -1;
+}
+
+.list-row__title {
+  font-weight: var(--weight-strong);
+  overflow-wrap: anywhere;
+}
+
+.list-row__meta {
+  color: var(--text-soft);
+  font-size: var(--text-s);
+  overflow-wrap: anywhere;
+}
+
+/* The text of the first button lines up with the text above it. */
+.list-row__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-2);
+  margin-inline-start: calc(-1 * var(--space-3));
+}
+
+/* Disclosure: its own mark instead of the triangle each browser draws. */
+
+.disclosure summary {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  min-height: var(--touch);
+  border-radius: var(--radius-small);
+  color: var(--heading);
+  font-weight: var(--weight-strong);
+  list-style: none;
+  cursor: pointer;
+}
+
+.disclosure summary::-webkit-details-marker {
+  display: none;
+}
+
+.disclosure summary::before,
+.field__toggle::before,
+.select__button::after {
+  flex: none;
+  width: var(--space-2);
+  height: var(--space-2);
+  border-block-end: var(--border-strong) solid currentColor;
+  border-inline-end: var(--border-strong) solid currentColor;
+  content: "";
+  transform: rotate(var(--turn));
+}
+
+.disclosure summary::before {
+  transform: rotate(calc(-1 * var(--turn)));
+}
+
+.disclosure[open] summary::before {
+  transform: rotate(var(--turn));
+}
+
+.disclosure__content {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding-block-start: var(--space-2);
+}
+
+/* Line badge, pill and reward badge */
+
+.line-badge {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: var(--line-badge-width);
+  height: var(--line-badge-height);
+  overflow: hidden;
+  border-radius: var(--radius-small);
+  background: var(--line-colour, var(--accent));
+  color: var(--on-line-colour, var(--on-accent));
+  font-size: var(--text-s);
+  font-weight: var(--weight-display);
+  line-height: var(--leading-tight);
+  white-space: nowrap;
+}
+
+.line-badge--small {
+  font-size: var(--text-xs);
+}
+
+.pill {
+  display: inline-flex;
+  align-items: center;
+  padding: var(--space-1) var(--space-3);
+  border: var(--border) solid var(--line);
+  border-radius: var(--radius-small);
+  background: var(--deep);
+  color: var(--heading);
+  font-family: var(--font-title);
+  font-variant-numeric: tabular-nums;
+  font-weight: var(--weight-title);
+  letter-spacing: var(--tracking-label);
+  text-transform: uppercase;
+}
+
+.badge {
+  display: inline-flex;
+  padding: var(--space-1) var(--space-3);
+  border: var(--border) dashed var(--muted);
+  border-radius: var(--radius-round);
+  color: var(--text-soft);
+  font-size: var(--text-s);
+  font-weight: var(--weight-strong);
+}
+
+.badge--earned {
+  border-style: solid;
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+/* Palette: every colour of the blocks, with its value in each theme. */
+
+.palette {
+  display: grid;
+  list-style: none;
+}
+
+.palette__colour {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+  align-items: center;
+  justify-content: space-between;
+  padding-block: var(--space-3);
+  border-top: var(--border) solid var(--line);
+}
+
+.palette__colour:first-child {
+  padding-block-start: 0;
+  border-top: 0;
+}
+
+.palette__colour:last-child {
+  padding-block-end: 0;
+}
+
+.palette__name {
+  font-weight: var(--weight-strong);
+  overflow-wrap: anywhere;
+}
+
+.palette__use,
+.palette__theme {
+  color: var(--text-soft);
+  font-size: var(--text-s);
+}
+
+.palette__values {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+}
+
+.palette__value {
+  display: inline-flex;
+  gap: var(--space-2);
+  align-items: center;
+  font-size: var(--text-s);
+  font-variant-numeric: tabular-nums;
+}
+
+/* A line round the block, so white and black show on any background. */
+.palette__chip {
+  flex: none;
+  width: var(--space-5);
+  height: var(--space-5);
+  border: var(--border) solid var(--muted);
+  border-radius: var(--radius-small);
+  background: var(--line-colour);
+}
+
+/* Button */
+
+.button {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--control);
+  padding: var(--space-2) var(--space-5);
+  border: var(--border) solid transparent;
+  border-radius: var(--radius-medium);
+  background: none;
+  font-weight: var(--weight-strong);
+  text-align: center;
+  cursor: pointer;
+}
+
+.button--primary {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.button--primary:hover {
+  background: var(--accent-strong);
+}
+
+.button--secondary {
+  border-color: var(--muted);
+}
+
+.button--secondary:hover {
+  border-color: var(--text);
+}
+
+.button--danger {
+  border-color: var(--error);
+  color: var(--error);
+}
+
+.button--danger:hover {
+  background: var(--error);
+  color: var(--background);
+}
+
+.button--text {
+  padding-inline: var(--space-3);
+  color: var(--heading);
+  text-decoration: underline;
+  text-underline-offset: var(--space-1);
+}
+
+.button--text:hover {
+  text-decoration-thickness: var(--border-strong);
+}
+
+/* Smaller to the eye; the edge for a finger still reaches a full touch. */
+.button--compact {
+  min-height: var(--control-compact);
+  padding-block: var(--space-1);
+  padding-inline: var(--space-3);
+  border-radius: var(--radius-small);
+  font-size: var(--text-s);
+}
+
+.button--compact::after,
+.choice-group__option label::after {
+  position: absolute;
+  inset-block: calc((var(--control-compact) - var(--touch)) / 2);
+  inset-inline: 0;
+  content: "";
+}
+
+.button--wide {
+  width: 100%;
+}
+
+.button:disabled {
+  opacity: var(--faded);
+  cursor: default;
+}
+
+.button[aria-busy="true"] {
+  cursor: progress;
+}
+
+/* The main action first. On a phone it takes the room that is left; on a
+   wider screen it is as wide as its words. */
+.button-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
+.button-row .button--primary {
+  flex: 1 1 auto;
+}
+
+@media (min-width: 560px) {
+  .button-row .button--primary {
+    flex: 0 1 auto;
+  }
+}
+
+/* Form and form field */
+
+.form {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.form__fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+}
+
+.form__wide {
+  display: grid;
+  gap: var(--space-2);
+}
+
+@media (min-width: 560px) {
+  .form__fields {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .form__wide {
+    grid-column: 1 / -1;
+  }
+}
+
+.form__error,
+.field__error {
+  color: var(--error);
+  font-size: var(--text-s);
+  font-weight: var(--weight-strong);
+}
+
+.field {
+  display: grid;
+  gap: var(--space-1);
+  align-content: start;
+  min-width: 0;
+}
+
+.field label,
+.field__label,
+.choice-group__legend {
+  color: var(--text-soft);
+  font-size: var(--text-s);
+  font-weight: var(--weight-strong);
+}
+
+.field__control {
+  position: relative;
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+}
+
+.field input,
+.select__button {
+  flex: 1 1 0;
+  width: 100%;
+  min-width: 0;
+  min-height: var(--control);
+  padding: var(--space-2) var(--space-3);
+  border: var(--border) solid var(--muted);
+  border-radius: var(--radius-medium);
+  background: var(--background);
+}
+
+.field input::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
+
+.field input[aria-invalid="true"] {
+  border-color: var(--error);
+}
+
+/* The button at the end of a field that opens what lies under it. */
+.field__control--toggle input {
+  padding-inline-end: var(--control);
+}
+
+.field__toggle {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-end: 0;
+  display: grid;
+  place-items: center;
+  width: var(--control);
+  height: var(--control);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-medium);
+  background: none;
+  color: var(--text-soft);
+  cursor: pointer;
+}
+
+.field__toggle::before,
+.select__button::after {
+  margin-block-end: var(--space-1);
+}
+
+/* What opens under a control: a line around it, never a shadow. */
+.popup {
+  position: absolute;
+  inset-block-start: calc(100% + var(--space-1));
+  inset-inline: 0;
+  z-index: var(--layer-popup);
+  padding: var(--space-1);
+  border: var(--border-strong) solid var(--muted);
+  border-radius: var(--radius-medium);
+  background: var(--surface);
+}
+
+.popup__heading {
+  padding: var(--space-2) var(--space-3) var(--space-1);
+  color: var(--text-soft);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-strong);
+  letter-spacing: var(--tracking-label);
+  text-transform: uppercase;
+}
+
+/* List to pick from, and list to type in */
+
+.select__button {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  justify-content: space-between;
+  text-align: start;
+  cursor: pointer;
+}
+
+.select__value {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.select__options,
+.combobox__list {
+  max-height: var(--popup-height);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  list-style: none;
+}
+
+.select__options {
+  max-height: calc(var(--popup-height) + 2 * var(--space-1));
+}
+
+.combobox__list {
+  margin: 0;
+  padding: 0;
+}
+
+.select__option {
+  position: relative;
+  display: block;
+}
+
+.select__option label,
+.combobox__list li {
+  display: flex;
+  align-items: center;
+  min-height: var(--touch);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-small);
+  color: var(--text);
+  font-size: var(--text-m);
+  font-weight: var(--weight-strong);
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.select__option label:hover,
+.combobox__list li:hover {
+  background: var(--deep);
+}
+
+.select__option input:checked + label,
+.combobox__list li[aria-selected="true"] {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.select__option input:focus-visible + label,
+.choice-group__option input:focus-visible + label {
+  outline: var(--focus-ring) solid var(--focus);
+  outline-offset: var(--focus-gap);
+}
+
+/* Choice group: options side by side, the chosen one in the accent. */
+
+.choice-group__legend {
+  margin-block-end: var(--space-2);
+}
+
+.choice-group__options {
+  display: inline-flex;
+  min-height: var(--control-compact);
+  padding: var(--border-strong);
+  border: var(--border) solid var(--muted);
+  border-radius: var(--radius-small);
+  background: var(--surface);
+}
+
+/* Keeps the hidden radio button where its label is, so focus does not jump. */
+.choice-group__option {
+  position: relative;
+  display: flex;
+}
+
+.choice-group__option label {
+  display: flex;
+  align-items: center;
+  padding-inline: var(--space-3);
+  border-radius: calc(var(--radius-small) - var(--border-strong));
+  color: var(--text-soft);
+  font-size: var(--text-s);
+  font-weight: var(--weight-strong);
+  cursor: pointer;
+}
+
+.choice-group__option input:checked + label {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+/* Lines and colours: loose blocks, the chosen one with a ring around it. */
+.choice-group--lines .choice-group__options,
+.choice-group--swatches .choice-group__options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  min-height: 0;
+  padding: var(--focus-ring);
+  border: 0;
+  background: none;
+}
+
+.choice-group--lines .choice-group__option label,
+.choice-group--swatches .choice-group__option label {
+  padding: 0;
+  border-radius: var(--radius-small);
+  background: none;
+}
+
+.choice-group--swatches .choice-group__option label {
+  border-radius: var(--radius-round);
+}
+
+.choice-group--lines .choice-group__option label::after,
+.choice-group--swatches .choice-group__option label::after {
+  inset: calc(-1 * var(--space-1));
+}
+
+.choice-group--lines .choice-group__option input:checked + label,
+.choice-group--swatches .choice-group__option input:checked + label {
+  outline: var(--focus-ring) solid var(--text);
+  outline-offset: var(--focus-gap);
+}
+
+.choice-group--lines .choice-group__option input:focus-visible + label,
+.choice-group--swatches .choice-group__option input:focus-visible + label {
+  outline-color: var(--focus);
+}
+
+.swatch {
+  display: block;
+  width: var(--control-compact);
+  height: var(--control-compact);
+  border-radius: var(--radius-round);
+  background: var(--line-colour, var(--accent));
+}
+
+/* Switch: a real checkbox, drawn as a track with a knob. */
+
+.toggle {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--space-1) var(--space-3);
+  align-items: center;
+  min-height: var(--touch);
+}
+
+.toggle .hint {
+  grid-column: 2;
+}
+
+.toggle label {
+  cursor: pointer;
+}
+
+.toggle__input {
+  position: relative;
+  width: var(--switch-width);
+  height: var(--switch-height);
+  margin: 0;
+  border: var(--border) solid var(--muted);
+  border-radius: var(--radius-round);
+  background: var(--background);
+  -webkit-appearance: none;
+  appearance: none;
+  cursor: pointer;
+}
+
+.toggle__input::before {
+  position: absolute;
+  inset-block: var(--space-1);
+  inset-inline-start: var(--space-1);
+  aspect-ratio: 1;
+  border-radius: var(--radius-round);
+  background: var(--muted);
+  content: "";
+}
+
+.toggle__input:checked {
+  background: var(--accent);
+}
+
+.toggle__input:checked::before {
+  inset-inline: auto var(--space-1);
+  background: var(--on-accent);
+}
+
+/* Month grid: seven days wide, from Monday on. */
+
+.month-grid {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-2);
+}
+
+.month-grid__head {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  justify-content: space-between;
+}
+
+.month-grid__title {
+  font-weight: var(--weight-strong);
+}
+
+.month-grid__weekdays,
+.month-grid__days {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: var(--space-1);
+}
+
+.month-grid__weekday {
+  color: var(--text-soft);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-strong);
+  text-align: center;
+}
+
+.month-grid__day {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--touch);
+  padding: 0;
+  border: var(--border) solid var(--line);
+  border-radius: var(--radius-small);
+  background: var(--background);
+  font-size: var(--text-s);
+  font-variant-numeric: tabular-nums;
+  line-height: var(--leading-title);
+  cursor: pointer;
+}
+
+.month-grid__day:disabled {
+  opacity: var(--faded);
+  cursor: default;
+}
+
+.month-grid__day--today {
+  border-width: var(--border-strong);
+  border-color: var(--focus);
+}
+
+.month-grid__day--chosen,
+.month-grid__day--marked {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+  font-weight: var(--weight-display);
+}
+
+.month-grid__detail {
+  font-size: var(--text-xs);
+}
+
+/* Dialog */
+
+.dialog {
+  width: 100%;
+  max-width: min(var(--dialog-width), calc(100% - 2 * var(--space-4)));
+  padding: var(--space-5);
+  border: var(--border) solid var(--line);
+  border-radius: var(--radius-large);
+  background: var(--surface);
+  color: var(--text);
+}
+
+.dialog[open] {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.dialog h2 {
+  font-size: var(--text-xl);
+}
+
+.dialog::backdrop {
+  background: var(--backdrop);
+  opacity: var(--dimmed);
+}
+
+/* Message */
+
+/* The one system for messages, as in the prototype: the colours of the page
+   turned around, at the bottom in the middle, floating over the page. Every
+   part is as tall as a finger needs on the first line, so the mark, the
+   text, an action and the cross stand on one line. Hidden, it is invisible
+   to screen readers too, until the next message. */
+.toast {
+  position: fixed;
+  inset-inline: var(--space-4);
+  bottom: var(--space-5);
+  z-index: var(--layer-toast);
+  display: flex;
+  gap: var(--space-3);
+  align-items: flex-start;
+  width: fit-content;
+  max-width: var(--message-width);
+  margin-inline: auto;
+  padding-block: var(--space-1);
+  padding-inline: var(--space-4) var(--space-1);
+  /* A line all round: neutral for a plain message, the colour of its kind
+     for the others. Never a stripe along one side. */
+  border: var(--border-strong) solid var(--kind, var(--inverse-line));
+  border-radius: var(--radius-medium);
+  background: var(--text);
+  color: var(--background);
+  font-weight: var(--weight-strong);
+  visibility: hidden;
+  opacity: 0;
+}
+
+.toast--shown {
+  visibility: visible;
+  opacity: 1;
+}
+
+/* The signal colours as they read on this block. */
+.toast--success {
+  --kind: var(--inverse-good);
+}
+
+.toast--warning {
+  --kind: var(--inverse-warning);
+}
+
+.toast--error {
+  --kind: var(--inverse-error);
+}
+
+/* The mark before the text: a round sign in the colour of the kind, never
+   colour alone. Its signs are drawn with the same line as the cross. */
+.toast__mark {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: var(--border-strong);
+  align-items: center;
+  justify-content: center;
+  width: var(--space-5);
+  height: var(--space-5);
+  /* With its room above and below it is as tall as the cross. */
+  margin-block: calc((var(--touch) - var(--space-5)) / 2);
+  border-radius: var(--radius-round);
+  background: var(--kind);
+  color: var(--text);
+}
+
+.toast__mark--alert::before,
+.toast__mark--alert::after {
+  width: var(--border-strong);
+  height: var(--border-strong);
+  border-radius: var(--radius-round);
+  background: currentColor;
+  content: "";
+}
+
+.toast__mark--alert::before {
+  height: var(--space-2);
+}
+
+.toast__mark--check::before {
+  width: calc(var(--space-2) - var(--border-strong));
+  height: calc(var(--space-3) - var(--border-strong));
+  margin-block-end: var(--border-strong);
+  border-block-end: var(--border-strong) solid currentColor;
+  border-inline-end: var(--border-strong) solid currentColor;
+  content: "";
+  transform: rotate(var(--turn));
+}
+
+/* The text and its action. The action stands beside a short text, on the
+   same line of writing, and goes under a long one, so the text is never
+   squeezed into a narrow column. */
+.toast__body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  gap: 0 var(--space-3);
+  align-items: baseline;
+  min-width: 0;
+}
+
+/* The first line of the text stands in the middle of the cross. */
+.toast__text {
+  min-width: 0;
+  padding-block: calc((var(--touch) - var(--text-m) * var(--leading-text)) / 2);
+  overflow-wrap: anywhere;
+}
+
+.toast .button {
+  flex: none;
+  color: inherit;
+}
+
+/* The text of the action lines up with the text above it, and an action
+   under the text stands close to it: they belong together. */
+.toast__body .button {
+  margin-block-start: calc(-1 * var(--space-2));
+  margin-inline-start: calc(-1 * var(--space-3));
+}
+
+/* A warning or an error stays until it is closed. It still floats at the
+   bottom of the screen, in the same place; it also takes room at the end of
+   the page, so there it never lies over the main action or the footnote. */
+.toast--stays {
+  position: sticky;
+  bottom: var(--space-5);
+  inset-inline: auto;
+  align-self: center;
+  max-width: min(var(--message-width), calc(100% - 2 * var(--space-4)));
+  margin-block: 0 var(--space-5);
+}
+
+/* The cross: two lines, drawn by Turfer, as large as a finger needs. */
+.button--close {
+  flex: none;
+  width: var(--touch);
+  min-height: var(--touch);
+  padding: 0;
+  border-radius: var(--radius-small);
+}
+
+.button--close::before,
+.button--close::after {
+  position: absolute;
+  width: calc(var(--space-4) - var(--border-strong));
+  height: var(--border-strong);
+  border-radius: var(--radius-round);
+  background: currentColor;
+  content: "";
+  transform: rotate(var(--turn));
+}
+
+.button--close::after {
+  transform: rotate(calc(-1 * var(--turn)));
+}
+
+/* Empty state and loading state */
+
+.empty-state {
+  display: grid;
+  gap: var(--space-2);
+  justify-items: start;
+  padding: var(--space-5);
+  border: var(--border) dashed var(--line);
+  border-radius: var(--radius-medium);
+}
+
+.empty-state h2 {
+  font-size: var(--text-xl);
+}
+
+.empty-state p,
+.loading-state {
+  color: var(--text-soft);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .toast {
+    transition:
+      opacity var(--duration) ease-out,
+      visibility var(--duration) ease-out;
+  }
+}

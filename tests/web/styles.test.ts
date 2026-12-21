@@ -11,7 +11,8 @@ describe("styles across browsers", () => {
   // On iOS, 100vh counts the address bar that slides away, so the footnote
   // about De Lijn fell just below the screen. dvh is the height you see.
   it("make the page as tall as the visible screen", () => {
-    expect(rule(read("base.css"), "body")).toMatch(/min-height:\s*100dvh/);
+    expect(rule(read("base.css"), "body")).toMatch(/min-height:\s*var\(--screen\)/);
+    expect(read("scale.css")).toMatch(/--screen:\s*100dvh;/);
   });
 
   // iOS enlarges text by itself when a phone is turned sideways.
@@ -23,23 +24,23 @@ describe("styles across browsers", () => {
   // so its colour is a variable on ::backdrop itself.
   it("give the backdrop of a dialog a colour of its own", () => {
     expect(rule(read("tokens.css"), "::backdrop")).toMatch(/--backdrop:\s*#[0-9a-f]{6}/i);
-    expect(rule(read("base.css"), ".dialog::backdrop")).toMatch(/background:\s*var\(--backdrop\)/);
+    expect(rule(read("components.css"), ".dialog::backdrop")).toMatch(/background:\s*var\(--backdrop\)/);
   });
 
   // A coloured stripe along one side of a box reads as generic, made by a
   // machine. Messages are flat blocks, as in the prototype.
   it("draw a message without a stripe along its side, and without a shadow", () => {
-    const base = read("base.css");
+    const blocks = read("components.css");
 
-    expect(base).not.toMatch(/border-left(-color)?\s*:/);
-    expect(rule(base, ".toast")).not.toMatch(/shadow|gradient/);
-    expect(rule(base, ".notice")).not.toMatch(/shadow|gradient/);
+    expect(blocks).not.toMatch(/border-(left|inline-start)(-color)?\s*:/);
+    expect(rule(blocks, ".toast")).not.toMatch(/shadow|gradient/);
+    expect(blocks).not.toMatch(/\.notice/);
   });
 
   // As in the prototype: the colours of the page turned around, so it stands
   // out in either theme without a colour of its own.
   it("draw the toast as a dark block on light, and a light one on dark", () => {
-    const toast = rule(read("base.css"), ".toast");
+    const toast = rule(read("components.css"), ".toast");
 
     expect(toast).toMatch(/background:\s*var\(--text\)/);
     expect(toast).toMatch(/color:\s*var\(--background\)/);
@@ -47,10 +48,113 @@ describe("styles across browsers", () => {
   });
 
   it("draw the big title flat: dark letters on a yellow block, no outline or shadow", () => {
-    const h1 = rule(read("base.css"), "h1");
+    const h1 = rule(read("components.css"), ".title--display");
 
     expect(h1).toMatch(/background:\s*var\(--title\)/);
     expect(h1).toMatch(/color:\s*var\(--on-title\)/);
     expect(h1).not.toMatch(/text-stroke|text-shadow|box-shadow|gradient/);
+  });
+});
+
+// The same look for the same thing, whatever the block.
+describe("styles of the shared blocks", () => {
+  const blocks = read("components.css");
+
+  it("show what is chosen as a block in the accent, in every list", () => {
+    for (const selector of [
+      ".choice-group__option input:checked + label",
+      ".select__option input:checked + label,\n.combobox__list li[aria-selected=\"true\"]",
+      ".month-grid__day--chosen,\n.month-grid__day--marked",
+    ]) {
+      expect(rule(blocks, selector), selector).toMatch(/background:\s*var\(--accent\)/);
+      expect(rule(blocks, selector), selector).toMatch(/color:\s*var\(--on-accent\)/);
+    }
+  });
+
+  it("make a button and a field equally tall, and a compact control never too small to tap", () => {
+    expect(rule(blocks, ".button")).toMatch(/min-height:\s*var\(--control\)/);
+    expect(rule(blocks, ".field input,\n.select__button")).toMatch(/min-height:\s*var\(--control\)/);
+    expect(rule(blocks, ".button--compact")).toMatch(/min-height:\s*var\(--control-compact\)/);
+    expect(rule(blocks, ".button--compact::after,\n.choice-group__option label::after")).toMatch(/var\(--touch\)/);
+  });
+
+  // A wide screen is used: the page is wide, blocks stand side by side as
+  // soon as two fit, and a line of text stays as wide as reads well.
+  it("use the width of a wide screen without stretching a line of text", () => {
+    const layout = read("layout.css");
+
+    expect(rule(layout, ".page-main")).toMatch(/max-width:\s*var\(--page-width\)/);
+    expect(rule(layout, ".page-header")).toMatch(/max-width:\s*var\(--page-width\)/);
+    expect(rule(layout, ".page-main--centred")).toMatch(/max-width:\s*var\(--content-width\)/);
+    expect(rule(blocks, ".columns")).toMatch(/repeat\(auto-fit,\s*minmax\(min\(100%,\s*var\(--column-width\)\),\s*1fr\)\)/);
+    expect(rule(blocks, ".text,\n.hint,\n.title-block__subtitle,\n.form,\n.empty-state")).toMatch(
+      /max-width:\s*var\(--content-width\)/,
+    );
+  });
+
+  // A message that stays takes room at the end of the page and sticks to
+  // the bottom of the screen: it covers nothing, as the one that goes away
+  // by itself does for a few seconds.
+  it("keep a message that stays from covering the page", () => {
+    expect(rule(blocks, ".toast--stays")).toMatch(/position:\s*sticky/);
+    expect(rule(blocks, ".toast--stays")).toMatch(/bottom:\s*var\(--space-5\)/);
+    expect(rule(blocks, ".toast")).toMatch(/bottom:\s*var\(--space-5\)/);
+  });
+
+  // A colour accent per kind: a line all round and a mark, in the signal
+  // colours that read on the turned-around block. Never a stripe along one
+  // side.
+  it("give a message of each kind its colour, as a line all round and a mark", () => {
+    for (const kind of ["success", "warning", "error"]) {
+      const colour = kind === "success" ? "good" : kind;
+      expect(rule(blocks, `.toast--${kind}`), kind).toMatch(new RegExp(`--kind:\\s*var\\(--inverse-${colour}\\)`));
+    }
+    // A plain message has the same line, in a neutral colour.
+    expect(rule(blocks, ".toast")).toMatch(/border:\s*var\(--border-strong\) solid var\(--kind, var\(--inverse-line\)\)/);
+    expect(rule(blocks, ".toast__mark")).toMatch(/background:\s*var\(--kind\)/);
+    expect(rule(blocks, ".toast__mark")).toMatch(/color:\s*var\(--text\)/);
+  });
+
+  // The action goes under the text when there is no room beside it, so the
+  // text is never squeezed into a narrow column.
+  // The signs are drawn with the same line as the cross, not typed: a
+  // letter sits where its letter type puts it, never quite in the middle.
+  it("draw the signs of a message with one line width", () => {
+    for (const selector of [".toast__mark--alert::before,\n.toast__mark--alert::after", ".button--close::before,\n.button--close::after"]) {
+      expect(rule(blocks, selector), selector).toMatch(/var\(--border-strong\)/);
+      expect(rule(blocks, selector), selector).not.toMatch(/content:\s*"[^"]/);
+    }
+    expect(rule(blocks, ".toast__mark--check::before")).toMatch(/var\(--border-strong\) solid currentColor/);
+  });
+
+  // Every part of a message is as tall as the cross on the first line, so
+  // the mark, the text, an action and the cross stand on one line.
+  it("set the parts of a message on one line", () => {
+    expect(rule(blocks, ".toast__mark")).toMatch(/margin-block:\s*calc\(\(var\(--touch\) - var\(--space-5\)\) \/ 2\)/);
+    expect(rule(blocks, ".toast__text")).toMatch(/padding-block:\s*calc\(\(var\(--touch\) - var\(--text-m\) \* var\(--leading-text\)\) \/ 2\)/);
+    expect(rule(blocks, ".toast__body")).toMatch(/align-items:\s*baseline/);
+  });
+
+  it("let the action of a message go under its text", () => {
+    expect(rule(blocks, ".toast__body")).toMatch(/flex-wrap:\s*wrap/);
+    expect(rule(blocks, ".toast")).toMatch(/max-width:\s*var\(--message-width\)/);
+    expect(read("scale.css")).toMatch(/--message-width:\s*30rem;/);
+  });
+
+  // The cross is drawn by Turfer: two lines, the same in every theme.
+  it("draw the cross that closes a message", () => {
+    expect(rule(blocks, ".button--close::before,\n.button--close::after")).toMatch(/background:\s*currentColor/);
+    expect(rule(blocks, ".button--close")).toMatch(/width:\s*var\(--touch\)/);
+  });
+
+  it("show that a button is off", () => {
+    expect(rule(blocks, ".button:disabled")).toMatch(/opacity:\s*var\(--faded\)/);
+  });
+
+  // The triangle of a details element and the box of a checkbox differ per
+  // browser: Turfer draws its own.
+  it("draw the mark of a disclosure and the switch itself", () => {
+    expect(rule(blocks, ".disclosure summary")).toMatch(/list-style:\s*none/);
+    expect(rule(blocks, ".toggle__input")).toMatch(/appearance:\s*none/);
   });
 });

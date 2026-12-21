@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 // The basic components every screen builds on: button, form field with its
-// error, confirmation dialog, notice, toast and empty state, and the page
+// error, confirmation dialog, message and empty state, and the page
 // skeleton.
 // Each one is accessible: a role, a name, and the link between a field and
 // its error.
@@ -10,9 +10,9 @@ import { choiceGroup } from "../../apps/web/src/components/choice-group.ts";
 import { confirmDialog } from "../../apps/web/src/components/dialog.ts";
 import { emptyState } from "../../apps/web/src/components/empty-state.ts";
 import { field } from "../../apps/web/src/components/field.ts";
-import { notice } from "../../apps/web/src/components/notice.ts";
 import { showToast } from "../../apps/web/src/components/toast.ts";
-import { renderPage } from "../../apps/web/src/layout.ts";
+import { renderPage } from "../../apps/web/src/components/page.ts";
+import { text } from "../../apps/web/src/components/text.ts";
 import { createTranslator } from "@turfer/i18n";
 
 describe("button", () => {
@@ -84,6 +84,13 @@ describe("confirmation dialog", () => {
     expect(document.querySelector("dialog")).toBeNull();
   });
 
+  // The main action comes first, on every screen and in every dialog.
+  it("puts its answer first and the way out after it", () => {
+    void ask();
+
+    expect([...document.querySelectorAll("dialog button")].map((choice) => choice.textContent)).toEqual(["Wissen", "Annuleren"]);
+  });
+
   it("answers no when closed with Escape", async () => {
     const result = ask();
     document.querySelector("dialog")?.dispatchEvent(new Event("cancel", { cancelable: true }));
@@ -92,26 +99,11 @@ describe("confirmation dialog", () => {
   });
 });
 
-describe("notice", () => {
-  it("is announced politely, and an error at once", () => {
-    expect(notice({ kind: "success", text: "Rit bewaard." }).getAttribute("role")).toBe("status");
-    expect(notice({ kind: "error", text: "Dat lukte niet." }).getAttribute("role")).toBe("alert");
-  });
-
-  it("can carry one action, such as undo", () => {
-    const undo = vi.fn();
-    const shown = notice({ kind: "info", text: "Rit gewist.", action: { label: "Ongedaan maken", onClick: undo } });
-    shown.querySelector("button")?.click();
-
-    expect(shown.className).toBe("notice notice--info");
-    expect(undo).toHaveBeenCalledOnce();
-  });
-});
-
-// A short message, as in the prototype: a flat dark block at the bottom of
-// the screen that goes away by itself. Screen readers hear it without being
-// interrupted.
-describe("toast", () => {
+// One system for every message about what just happened, as in the prototype:
+// a flat block at the bottom of the screen, the colours of the page turned
+// around. Good news goes away by itself; a warning or an error stays until it
+// is closed. Every message has the same cross to close it.
+describe("message", () => {
   beforeEach(() => {
     vi.useFakeTimers();
     document.body.replaceChildren();
@@ -121,41 +113,189 @@ describe("toast", () => {
   });
 
   const toasts = () => [...document.querySelectorAll<HTMLElement>(".toast")];
+  const shown = () => toasts().filter((toast) => toast.classList.contains("toast--shown"));
+  const cross = () => toasts()[0]?.querySelector<HTMLButtonElement>(".button--close");
 
   it("says its text politely, and goes away after a few seconds", () => {
-    showToast({ text: "Je bent afgemeld." });
+    showToast({ text: "Je bent afgemeld.", close: "Sluiten" });
 
     expect(toasts()).toHaveLength(1);
     expect(toasts()[0]?.getAttribute("role")).toBe("status");
     expect(toasts()[0]?.textContent).toBe("Je bent afgemeld.");
-    expect(toasts()[0]?.classList.contains("toast--shown")).toBe(true);
+    expect(shown()).toHaveLength(1);
 
     vi.advanceTimersByTime(5_000);
 
-    expect(toasts()[0]?.classList.contains("toast--shown")).toBe(false);
+    expect(shown()).toHaveLength(0);
   });
 
   it("shows one message at a time: a new one takes the place of the last", () => {
-    showToast({ text: "Rit bewaard" });
-    showToast({ text: "Instellingen bewaard" });
+    showToast({ text: "Rit bewaard", close: "Sluiten" });
+    showToast({ kind: "error", text: "Dat lukte niet.", close: "Sluiten" });
+    showToast({ text: "Instellingen bewaard", close: "Sluiten" });
 
     expect(toasts().map((toast) => toast.textContent)).toEqual(["Instellingen bewaard"]);
   });
 
   it("can carry one action, such as undo, and goes away when it is used", () => {
     const undo = vi.fn();
-    showToast({ text: "Rit gewist", action: { label: "Ongedaan maken", onClick: undo } });
-    toasts()[0]?.querySelector("button")?.click();
+    showToast({ text: "Rit gewist", action: { label: "Ongedaan maken", onClick: undo }, close: "Sluiten" });
+    toasts()[0]?.querySelector<HTMLButtonElement>(".toast__body button")?.click();
 
     expect(undo).toHaveBeenCalledOnce();
-    expect(toasts()[0]?.classList.contains("toast--shown")).toBe(false);
+    expect(shown()).toHaveLength(0);
+  });
+
+  it("offers its action as the shared text button", () => {
+    showToast({ text: "Rit gewist", action: { label: "Ongedaan maken", onClick: vi.fn() }, close: "Sluiten" });
+
+    expect(toasts()[0]?.querySelector("button")?.className).toBe("button button--text button--compact");
   });
 
   it("stays longer when it offers an action", () => {
-    showToast({ text: "Rit gewist", action: { label: "Ongedaan maken", onClick: vi.fn() } });
+    showToast({ text: "Rit gewist", action: { label: "Ongedaan maken", onClick: vi.fn() }, close: "Sluiten" });
     vi.advanceTimersByTime(5_000);
 
-    expect(toasts()[0]?.classList.contains("toast--shown")).toBe(true);
+    expect(shown()).toHaveLength(1);
+  });
+
+  // With the pointer on it and the focus in it, a message waits until both
+  // have left: one of them leaving is not the end of reading.
+  it("waits until both the pointer and the focus have left", () => {
+    showToast({ text: "Rit gewist", action: { label: "Ongedaan maken", onClick: vi.fn() }, close: "Sluiten" });
+    const toast = toasts()[0];
+
+    toast?.dispatchEvent(new MouseEvent("mouseenter"));
+    toast?.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
+    toast?.dispatchEvent(new MouseEvent("mouseleave"));
+    vi.advanceTimersByTime(60_000);
+    expect(shown()).toHaveLength(1);
+
+    toast?.dispatchEvent(new MouseEvent("mouseenter"));
+    toast?.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+    vi.advanceTimersByTime(60_000);
+    expect(shown()).toHaveLength(1);
+
+    toast?.dispatchEvent(new MouseEvent("mouseleave"));
+    vi.advanceTimersByTime(5_000);
+    expect(shown()).toHaveLength(1);
+    vi.advanceTimersByTime(2_000);
+    expect(shown()).toHaveLength(0);
+  });
+
+  // The focus moving from one button of the message to the other has not
+  // left the message.
+  it("keeps waiting while the focus moves inside it", () => {
+    showToast({ text: "Rit gewist", action: { label: "Ongedaan maken", onClick: vi.fn() }, close: "Sluiten" });
+    const toast = toasts()[0];
+    const [action, close] = [...(toast?.querySelectorAll("button") ?? [])];
+
+    action?.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
+    action?.dispatchEvent(new FocusEvent("focusout", { bubbles: true, relatedTarget: close ?? null }));
+    vi.advanceTimersByTime(60_000);
+
+    expect(shown()).toHaveLength(1);
+  });
+
+  // The same cross on every message, whatever its kind: the last thing in
+  // it, a real button with a name.
+  it.each(["info", "success", "warning", "error"] as const)("has a cross to close it, also as %s", (kind) => {
+    showToast({ kind, text: "Een bericht", action: { label: "Opnieuw", onClick: vi.fn() }, close: "Sluiten" });
+
+    expect(toasts()[0]?.lastElementChild).toBe(cross());
+    expect(cross()?.type).toBe("button");
+    expect(cross()?.getAttribute("aria-label")).toBe("Sluiten");
+    expect(cross()?.className).toBe("button button--close");
+
+    cross()?.click();
+    expect(shown()).toHaveLength(0);
+  });
+
+  // Who looked away for three seconds would never know what went wrong.
+  it.each([
+    ["error", "alert"],
+    ["warning", "status"],
+  ] as const)("keeps a message of the kind %s until it is closed, announced as %s", (kind, role) => {
+    showToast({ kind, text: "Aanmelden is niet gelukt.", close: "Sluiten" });
+    vi.advanceTimersByTime(600_000);
+
+    expect(shown()).toHaveLength(1);
+    expect(toasts()[0]?.getAttribute("role")).toBe(role);
+    expect(toasts()[0]?.className).toBe(`toast toast--${kind} toast--stays toast--shown`);
+
+    cross()?.click();
+    // It took room at the end of the page; closed, it gives that room back.
+    expect(toasts()).toHaveLength(0);
+  });
+
+  // A colour accent per kind, never colour alone: a mark with a sign of its
+  // own before the text. A plain message has none.
+  it.each([
+    ["success", "toast__mark toast__mark--check"],
+    ["warning", "toast__mark toast__mark--alert"],
+    ["error", "toast__mark toast__mark--alert"],
+  ] as const)("marks a message of the kind %s", (kind, mark) => {
+    showToast({ kind, text: "Een bericht", close: "Sluiten" });
+    const first = toasts()[0]?.firstElementChild;
+
+    expect(toasts()[0]?.classList.contains(`toast--${kind}`)).toBe(true);
+    expect(first?.className).toBe(mark);
+    // The sign is drawn, so the message reads as its text alone.
+    expect(toasts()[0]?.textContent).toBe("Een bericht");
+    // For the eye only: the text and the way it is announced say it too.
+    expect(first?.getAttribute("aria-hidden")).toBe("true");
+  });
+
+  it("leaves a plain message without a mark", () => {
+    showToast({ text: "Je bent afgemeld.", close: "Sluiten" });
+
+    expect(toasts()[0]?.querySelector(".toast__mark")).toBeNull();
+    expect(toasts()[0]?.className).toBe("toast toast--shown");
+  });
+
+  // The text and the action share one part of the message, where the action
+  // goes under the text when there is no room beside it. The cross stands
+  // apart, always last.
+  it("keeps the text and its action together, apart from the cross", () => {
+    showToast({ kind: "error", text: "Aanmelden is niet gelukt.", action: { label: "Opnieuw", onClick: vi.fn() }, close: "Sluiten" });
+    const body = toasts()[0]?.querySelector(".toast__body");
+
+    expect([...(body?.children ?? [])].map((part) => part.textContent)).toEqual(["Aanmelden is niet gelukt.", "Opnieuw"]);
+    expect([...(toasts()[0]?.children ?? [])].map((part) => part.className)).toEqual([
+      "toast__mark toast__mark--alert",
+      "toast__body",
+      "button button--close",
+    ]);
+  });
+
+  it("says good news politely, and lets it go by itself", () => {
+    showToast({ kind: "success", text: "Rit bewaard", close: "Sluiten" });
+
+    expect(toasts()[0]?.className).toBe("toast toast--success toast--shown");
+    expect(toasts()[0]?.getAttribute("role")).toBe("status");
+    vi.advanceTimersByTime(5_000);
+    expect(shown()).toHaveLength(0);
+  });
+
+  // Time to read it, or to reach its button with the keyboard.
+  it("waits while the pointer or the focus is on it", () => {
+    showToast({ text: "Rit gewist", action: { label: "Ongedaan maken", onClick: vi.fn() }, close: "Sluiten" });
+    const toast = toasts()[0];
+
+    toast?.dispatchEvent(new MouseEvent("mouseenter"));
+    vi.advanceTimersByTime(60_000);
+    expect(shown()).toHaveLength(1);
+    toast?.dispatchEvent(new MouseEvent("mouseleave"));
+    vi.advanceTimersByTime(7_000);
+    expect(shown()).toHaveLength(0);
+
+    showToast({ text: "Rit gewist", action: { label: "Ongedaan maken", onClick: vi.fn() }, close: "Sluiten" });
+    toasts()[0]?.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
+    vi.advanceTimersByTime(60_000);
+    expect(shown()).toHaveLength(1);
+    toasts()[0]?.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+    vi.advanceTimersByTime(7_000);
+    expect(shown()).toHaveLength(0);
   });
 });
 
@@ -213,10 +353,14 @@ describe("choice group", () => {
   });
 });
 
-describe("the page skeleton", () => {
+// The layout of every screen: the same zones in the same order, so the same
+// thing sits in the same place everywhere.
+describe("the page", () => {
+  const { t } = createTranslator("nl");
+  const zones = () => [...(document.querySelector("main")?.children ?? [])].map((zone) => zone.className);
+
   it("has a skip link, a header with the theme choice, the content and the footnote about De Lijn", () => {
-    const { t } = createTranslator("nl");
-    renderPage(t, [document.createTextNode("Inhoud")]);
+    renderPage(t, { title: { text: "Ritten" }, content: [text("Inhoud")] });
 
     const skip = document.querySelector("a");
     expect(skip?.getAttribute("href")).toBe("#main");
@@ -227,7 +371,7 @@ describe("the page skeleton", () => {
       [...document.querySelectorAll<HTMLInputElement>("header input[type=radio]")].map((radio) => radio.labels?.[0]?.textContent),
     ).toEqual(["Systeem", "Licht", "Donker"]);
     expect(document.querySelector("main")?.id).toBe("main");
-    expect(document.querySelector("main")?.textContent).toBe("Inhoud");
+    expect(document.querySelector("main .page-content")?.textContent).toBe("Inhoud");
     expect(document.querySelector("footer")?.textContent).toBe("Niet van of verbonden aan De Lijn.");
     // The name in the header leads back to the home page.
     expect(document.querySelector("header .brand")?.tagName).toBe("A");
@@ -236,11 +380,72 @@ describe("the page skeleton", () => {
   });
 
   it("changes the theme when the visitor picks one", () => {
-    const { t } = createTranslator("nl");
-    renderPage(t, []);
+    renderPage(t, { title: { text: "Ritten" } });
     document.querySelector<HTMLInputElement>("header input[value=light]")?.click();
 
     expect(document.documentElement.dataset["theme"]).toBe("light");
     expect(localStorage.getItem("turfer.theme")).toBe("light");
+  });
+
+  it("puts back, the title, the content and the main action in that order", () => {
+    renderPage(t, {
+      title: { text: "Nieuwe rit", label: "Ritten" },
+      content: [text("Inhoud")],
+      back: vi.fn(),
+      mainAction: { label: "Rit opslaan", onClick: vi.fn() },
+    });
+
+    expect(zones()).toEqual(["page-back", "title-block", "page-content", "page-action"]);
+    expect(document.querySelectorAll("h1")).toHaveLength(1);
+    expect(document.querySelector("h1")?.textContent).toBe("Nieuwe rit");
+  });
+
+  it("leaves out the zones a screen does not use", () => {
+    renderPage(t, { title: { text: "Turfer", display: true } });
+
+    expect(zones()).toEqual(["title-block"]);
+    expect(document.querySelector("header button")).toBeNull();
+  });
+
+  it("offers back as a text button, always under the header", () => {
+    const back = vi.fn();
+    renderPage(t, { title: { text: "Nieuwe rit" }, back });
+    const control = document.querySelector<HTMLButtonElement>("main > .page-back button");
+    control?.click();
+
+    expect(control?.textContent).toBe("Terug");
+    expect(control?.className).toBe("button button--text button--compact");
+    expect(back).toHaveBeenCalledOnce();
+  });
+
+  it("has one main action, the only primary button, and hands it over to switch it off while it works", () => {
+    const onClick = vi.fn();
+    renderPage(t, { title: { text: "Turfer" }, mainAction: { label: "Aanmelden met Google", onClick } });
+    const primary = [...document.querySelectorAll<HTMLButtonElement>(".button--primary")];
+    primary[0]?.click();
+
+    expect(primary).toHaveLength(1);
+    expect(primary[0]?.parentElement?.parentElement?.className).toBe("page-action");
+    expect(onClick).toHaveBeenCalledWith(primary[0]);
+  });
+
+  it("offers sign out in the header, as a text button, only when signed in", () => {
+    const signOut = vi.fn();
+    renderPage(t, { title: { text: "Ritten" }, signOut });
+    const control = document.querySelector<HTMLButtonElement>("header button");
+    control?.click();
+
+    expect(control?.textContent).toBe("Afmelden");
+    expect(control?.className).toBe("button button--text button--compact");
+    expect(signOut).toHaveBeenCalledWith(control);
+  });
+
+  // A short screen, such as sign-in, sits in the middle; a list begins at the top.
+  it("centres a short screen", () => {
+    renderPage(t, { title: { text: "Turfer" }, centred: true });
+    expect(document.querySelector("main")?.className).toBe("page-main page-main--centred");
+
+    renderPage(t, { title: { text: "Ritten" } });
+    expect(document.querySelector("main")?.className).toBe("page-main");
   });
 });

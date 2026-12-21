@@ -3,11 +3,10 @@
 // of the account. The rides follow in later steps.
 import { Me, SessionState, SignInStart, type ThemeChoice, signInRefused } from "@turfer/core";
 import type { Translator } from "@turfer/i18n";
-import { button } from "./components/button.ts";
-import { notice } from "./components/notice.ts";
+import { setBusy } from "./components/button.ts";
+import { type PageOptions, renderPage } from "./components/page.ts";
+import { text } from "./components/text.ts";
 import { showToast } from "./components/toast.ts";
-import { el } from "./dom.ts";
-import { type PageOptions, renderPage } from "./layout.ts";
 import { chooseTheme } from "./theme.ts";
 
 type T = Translator["t"];
@@ -33,11 +32,15 @@ const browserDeps = (): AppPageDeps => ({
   },
 });
 
-// The title, then one text or one message, then one button: short enough for
-// a phone turned sideways.
-function render(t: T, text: Node, action?: HTMLButtonElement, options: PageOptions = {}) {
-  renderPage(t, [el("h1", {}, t("app.name")), text, ...(action ? [action] : [])], options);
+// The name, one text, and at most one main action: short enough for a phone
+// turned sideways. Sign out has its place in the header. What goes wrong is
+// said by the one system for messages, and stays until it is closed.
+function render(t: T, content: Node, options: Partial<PageOptions> = {}) {
+  renderPage(t, { title: { text: t("app.name"), display: true }, content: [content], centred: true, ...options });
 }
+
+const failed = (t: T, key: "signIn.refused" | "signIn.failed" | "signIn.unreachable") =>
+  showToast({ kind: "error", text: t(key), close: t("message.close") });
 
 const json = { accept: "application/json" };
 
@@ -78,7 +81,7 @@ function keepInAccount(t: T, deps: AppPageDeps, me: Me) {
       if (!response.ok) throw new Error(`theme ${String(response.status)}`);
       version = Me.parse(await response.json()).version;
     } catch {
-      showToast({ text: t("theme.notSaved") });
+      showToast({ kind: "warning", text: t("theme.notSaved"), close: t("message.close") });
     }
   };
   return (theme: ThemeChoice) => {
@@ -92,62 +95,63 @@ async function sessionState(deps: AppPageDeps) {
   return SessionState.parse(await response.json());
 }
 
-function showSignedOut(t: T, deps: AppPageDeps, message?: Node) {
-  const start = button({
-    label: t("signIn.google"),
-    onClick: () => {
-      start.disabled = true;
-      void (async () => {
-        try {
-          const response = await deps.fetch("/v1/auth/sign-in/social", { method: "POST" });
-          if (!response.ok) throw new Error(`sign-in ${String(response.status)}`);
-          deps.navigate(SignInStart.parse(await response.json()).url);
-        } catch {
-          showSignedOut(t, deps, notice({ kind: "error", text: t("signIn.failed") }));
-        }
-      })();
+function showSignedOut(t: T, deps: AppPageDeps) {
+  render(t, text(t("signIn.intro")), {
+    mainAction: {
+      label: t("signIn.google"),
+      onClick: (start) => {
+        setBusy(start, true);
+        void (async () => {
+          try {
+            const response = await deps.fetch("/v1/auth/sign-in/social", { method: "POST" });
+            if (!response.ok) throw new Error(`sign-in ${String(response.status)}`);
+            deps.navigate(SignInStart.parse(await response.json()).url);
+          } catch {
+            setBusy(start, false);
+            failed(t, "signIn.failed");
+          }
+        })();
+      },
     },
   });
-  // A message takes the place of the introduction.
-  render(t, message ?? el("p", {}, t("signIn.intro")), start);
 }
 
 function showSignedIn(t: T, deps: AppPageDeps, me: Me | null) {
-  const out = button({
-    label: t("signIn.signOut"),
-    onClick: () => {
-      out.disabled = true;
+  render(t, text(t("signIn.signedIn")), {
+    signOut: (out) => {
+      setBusy(out, true);
       void (async () => {
         try {
           const response = await deps.fetch("/v1/auth/sign-out", { method: "POST" });
           if (!response.ok) throw new Error(`sign-out ${String(response.status)}`);
           showSignedOut(t, deps);
-          showToast({ text: t("signIn.signedOut") });
+          showToast({ text: t("signIn.signedOut"), close: t("message.close") });
         } catch {
-          out.disabled = false;
-          render(t, notice({ kind: "error", text: t("signIn.unreachable") }), out);
+          setBusy(out, false);
+          failed(t, "signIn.unreachable");
         }
       })();
     },
+    ...(me ? { onThemeChosen: keepInAccount(t, deps, me) } : {}),
   });
-  render(t, el("p", {}, t("signIn.signedIn")), out, me ? { onThemeChosen: keepInAccount(t, deps, me) } : {});
 }
 
 export async function showAppPage(t: T, deps: AppPageDeps = browserDeps()): Promise<void> {
   const error = new URLSearchParams(deps.search).get("error");
   if (error !== null) deps.forgetSearch();
-  const refusal =
-    error === null ? undefined : notice({ kind: "error", text: t(error === signInRefused ? "signIn.refused" : "signIn.failed") });
 
   let state;
   try {
     state = await sessionState(deps);
   } catch {
-    render(t, notice({ kind: "error", text: t("signIn.unreachable") }));
+    // Not something that just happened but what this screen is: it stands
+    // in the page.
+    render(t, text(t("signIn.unreachable")));
     return;
   }
   if (!state.signed_in) {
-    showSignedOut(t, deps, refusal);
+    showSignedOut(t, deps);
+    if (error !== null) failed(t, error === signInRefused ? "signIn.refused" : "signIn.failed");
     return;
   }
   // Once signed in, the theme of the account wins, so that it is the same on

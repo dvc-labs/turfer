@@ -1,0 +1,70 @@
+// The layout of every screen, with the same zones in the same order, so the
+// same thing sits in the same place everywhere: a skip link; the header with
+// the name (a link to the home page), sign out and the theme choice; then
+// back, the title, the content and the one main action; and the footnote
+// about De Lijn. A screen fills the zones; it never moves them.
+import { themeChoices } from "@turfer/core";
+import type { Translator } from "@turfer/i18n";
+import { el } from "../dom.ts";
+import { chooseTheme, storedChoice, type ThemeChoice } from "../theme.ts";
+import { button, buttonRow } from "./button.ts";
+import { choiceGroup } from "./choice-group.ts";
+import { titleBlock } from "./title-block.ts";
+
+export interface PageOptions {
+  title: { text: string; label?: string; subtitle?: string; display?: boolean };
+  content?: (Node | null | false)[];
+  // Back to the screen before this one: always left, under the header.
+  back?: () => void;
+  // The one primary button of the screen, after the content. It gets the
+  // button itself, to switch it off while it works.
+  mainAction?: { label: string; onClick: (button: HTMLButtonElement) => void };
+  // Only for someone who is signed in: always in the header.
+  signOut?: (button: HTMLButtonElement) => void;
+  // A short screen, such as sign-in, sits in the middle of the page.
+  centred?: boolean;
+  // After the visitor picks a theme: a signed-in Turfer keeps it in the
+  // account as well, so that it holds on every device.
+  onThemeChosen?: (choice: ThemeChoice) => void;
+}
+
+type T = Translator["t"];
+
+function themeControl(t: T, onThemeChosen: PageOptions["onThemeChosen"]): HTMLElement {
+  return choiceGroup<ThemeChoice>({
+    legend: t("theme.label"),
+    name: "theme",
+    options: themeChoices.map((choice) => ({ value: choice, label: t(`theme.choice.${choice}`) })),
+    value: storedChoice(),
+    onChange: (choice) => {
+      chooseTheme(choice);
+      onThemeChosen?.(choice);
+    },
+  });
+}
+
+export function renderPage(t: T, { title, content = [], back, mainAction, signOut, centred = false, onThemeChosen }: PageOptions): void {
+  const out = signOut ? button({ label: t("signIn.signOut"), kind: "text", size: "compact", onClick: () => signOut(out as HTMLButtonElement) }) : null;
+  const main = mainAction ? button({ label: mainAction.label, onClick: () => mainAction.onClick(main as HTMLButtonElement) }) : null;
+  const shown = content.filter((node): node is Node => Boolean(node));
+
+  document.body.replaceChildren(
+    el("a", { class: "skip-link", attrs: { href: "#main" } }, t("app.skipToContent")),
+    el(
+      "header",
+      { class: "page-header" },
+      el("a", { class: "brand", attrs: { href: "/" } }, t("app.name")),
+      out ? el("div", { class: "page-header__account" }, out) : null,
+      el("div", { class: "page-header__theme" }, themeControl(t, onThemeChosen)),
+    ),
+    el(
+      "main",
+      { class: centred ? "page-main page-main--centred" : "page-main", attrs: { id: "main", tabindex: "-1" } },
+      back ? el("div", { class: "page-back" }, button({ label: t("nav.back"), kind: "text", size: "compact", onClick: back })) : null,
+      titleBlock({ title: title.text, label: title.label, subtitle: title.subtitle, display: title.display }),
+      shown.length > 0 ? el("div", { class: "page-content" }, ...shown) : null,
+      main ? el("div", { class: "page-action" }, buttonRow(main)) : null,
+    ),
+    el("footer", { class: "page-footer" }, el("p", {}, t("footer.notAffiliated"))),
+  );
+}

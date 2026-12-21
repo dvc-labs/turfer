@@ -29,6 +29,34 @@ const htmlSinks = [
   { selector: takenOffDocument, message },
 ];
 
+// Only the DOM helper makes an element: it refuses HTML, listeners as
+// attributes and script links.
+const makers = "/^(createElement|createElementNS|cloneNode|importNode)$/";
+const makerMessage = "Make elements with el() from dom.ts, inside a shared block.";
+const elementMakers = [
+  { selector: `Identifier[name=${makers}]`, message: makerMessage },
+  { selector: `Literal[value=${makers}]`, message: makerMessage },
+  { selector: `TemplateElement[value.cooked=${makers}]`, message: makerMessage },
+];
+
+// A screen is built from the shared blocks in apps/web/src/components. It
+// makes no element of its own and gives no block another look: what is
+// missing becomes a new block in the shared set, with tests.
+const looks = "/^(style|className|classList|setAttribute|setAttributeNS|toggleAttribute|adoptedStyleSheets|attachShadow)$/";
+const blockMessage = "Build a screen from the shared blocks in apps/web/src/components. Add a block there if one is missing.";
+const ownLook = [
+  { selector: `Identifier[name=${looks}]`, message: blockMessage },
+  { selector: `Literal[value=${looks}]`, message: blockMessage },
+  { selector: `TemplateElement[value.cooked=${looks}]`, message: blockMessage },
+  { selector: "ImportExpression", message: blockMessage },
+];
+const ownElements = {
+  patterns: [
+    { regex: "(^|/)dom(\\.ts)?$", message: blockMessage },
+    { regex: "\\.css$", message: blockMessage },
+  ],
+};
+
 // Every environment variable is read, and validated, in one place.
 const envMessage = "Only the configuration module reads the environment.";
 const envImport = { importNames: ["env"], message: envMessage };
@@ -58,6 +86,22 @@ export default defineConfig(
       "no-restricted-imports": [
         "error",
         { paths: ["process", "node:process"].map((name) => ({ name, ...envImport })) },
+      ],
+    },
+  },
+  {
+    files: ["apps/web/**/*.ts"],
+    ignores: ["apps/web/src/dom.ts"],
+    rules: { "no-restricted-syntax": ["error", ...htmlSinks, ...htmlAttribute, ...elementMakers] },
+  },
+  {
+    files: ["apps/web/**/*.ts"],
+    ignores: ["apps/web/src/dom.ts", "apps/web/src/components/**", "apps/web/vite.config.ts"],
+    rules: {
+      "no-restricted-syntax": ["error", ...htmlSinks, ...htmlAttribute, ...elementMakers, ...ownLook],
+      "no-restricted-imports": [
+        "error",
+        { paths: ["process", "node:process"].map((name) => ({ name, ...envImport })), ...ownElements },
       ],
     },
   },

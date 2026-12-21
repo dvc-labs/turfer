@@ -30,4 +30,13 @@ describe("Playwright", () => {
     expect(server?.env).not.toHaveProperty("AUTH_DATABASE_URL");
     expect(server?.gracefulShutdown).toEqual({ signal: "SIGTERM", timeout: 10_000 });
   });
+
+  // The overview of the shared blocks is not a page of Turfer's server.
+  it("serves the overview of the blocks from a server of its own", () => {
+    const servers = Array.isArray(config.webServer) ? config.webServer : [];
+
+    expect(servers.map((server) => server.command)).toEqual(["npm run build && node e2e/server.ts", "node e2e/gallery-server.ts"]);
+    expect(new URL(servers[1]?.url ?? "").port).not.toBe(new URL(servers[0]?.url ?? "").port);
+    expect(servers[1]?.gracefulShutdown).toEqual({ signal: "SIGTERM", timeout: 10_000 });
+  });
 });

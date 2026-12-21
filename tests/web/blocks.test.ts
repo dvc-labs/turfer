@@ -1,0 +1,384 @@
+// @vitest-environment happy-dom
+// The blocks that give a screen its shape and its text: title block, section
+// header, card, tile, list, disclosure, text, link, line badge, pill, reward
+// badge, button row, form, loading state and message dialog. Each one has the
+// role and the name a screen reader needs.
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { themes } from "@turfer/core";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { button, buttonRow, setBusy } from "../../apps/web/src/components/button.ts";
+import { card } from "../../apps/web/src/components/card.ts";
+import { messageDialog } from "../../apps/web/src/components/dialog.ts";
+import { disclosure } from "../../apps/web/src/components/disclosure.ts";
+import { form, formWide } from "../../apps/web/src/components/form.ts";
+import { lineBadge } from "../../apps/web/src/components/line-badge.ts";
+import { list, listRow } from "../../apps/web/src/components/list.ts";
+import { loadingState } from "../../apps/web/src/components/loading-state.ts";
+import { palette, themeColours } from "../../apps/web/src/components/palette.ts";
+import { badge, pill } from "../../apps/web/src/components/pill.ts";
+import { sectionHeader, subheading } from "../../apps/web/src/components/section.ts";
+import { columns, hint, label, link, row, stack, text } from "../../apps/web/src/components/text.ts";
+import { progressBar, tile, tileGrid } from "../../apps/web/src/components/tile.ts";
+import { titleBlock } from "../../apps/web/src/components/title-block.ts";
+import { el } from "../../apps/web/src/dom.ts";
+
+beforeEach(() => document.body.replaceChildren());
+
+describe("title block", () => {
+  it("has the one h1 of the screen, with a label above and a line below", () => {
+    const block = titleBlock({ label: "December 2026", title: "Ritten", subtitle: "12 ritten deze maand" });
+
+    expect(block.querySelectorAll("h1")).toHaveLength(1);
+    expect(block.querySelector("h1")?.textContent).toBe("Ritten");
+    expect(block.querySelector("h1")?.className).toBe("title");
+    expect([...block.children].map((child) => child.textContent)).toEqual(["December 2026", "Ritten", "12 ritten deze maand"]);
+  });
+
+  // The yellow block is for the name Turfer alone.
+  it("draws the name as the yellow block only when asked", () => {
+    expect(titleBlock({ title: "Turfer", display: true }).querySelector("h1")?.className).toBe("title title--display");
+  });
+});
+
+describe("section header", () => {
+  it("is an h2, with a count beside it", () => {
+    const header = sectionHeader({ title: "Ritten", count: "12" });
+
+    expect(header.querySelector("h2")?.textContent).toBe("Ritten");
+    expect(header.querySelector(".section-header__count")?.textContent).toBe("12");
+  });
+
+  it("has an h3 for a part of a section", () => {
+    expect(subheading("Lijnen").tagName).toBe("H3");
+  });
+});
+
+describe("card", () => {
+  it("is a section named by its title", () => {
+    const rides = card({ title: "Ritten", count: "3", children: [text("Inhoud")] });
+    document.body.append(rides);
+
+    expect(rides.tagName).toBe("SECTION");
+    expect(document.getElementById(rides.getAttribute("aria-labelledby") ?? "")?.textContent).toBe("Ritten");
+    expect(rides.querySelector("p.text")?.textContent).toBe("Inhoud");
+  });
+
+  it("is a plain block without a title", () => {
+    expect(card({ children: [] }).tagName).toBe("DIV");
+  });
+});
+
+describe("tile", () => {
+  it("is a term with its figure, and a line of detail", () => {
+    const grid = tileGrid([tile({ label: "Ritten", value: "12", of: "/ 15", detail: "minimum 10" })]);
+
+    expect(grid.tagName).toBe("DL");
+    expect(grid.querySelector("dt")?.textContent).toBe("Ritten");
+    expect([...grid.querySelectorAll("dd")].map((dd) => dd.textContent)).toEqual(["12 / 15", "minimum 10"]);
+  });
+
+  it("can show how far along something is, as a bar with a name and a value", () => {
+    const bar = progressBar({ value: 0.42, label: "Terugverdiend" });
+
+    expect(bar.getAttribute("role")).toBe("progressbar");
+    expect(bar.getAttribute("aria-label")).toBe("Terugverdiend");
+    expect(bar.getAttribute("aria-valuenow")).toBe("42");
+    expect(bar.style.getPropertyValue("--progress")).toBe("42%");
+  });
+
+  it("keeps a bar between empty and full", () => {
+    expect(progressBar({ value: 1.4, label: "x" }).getAttribute("aria-valuenow")).toBe("100");
+    expect(progressBar({ value: -1, label: "x" }).getAttribute("aria-valuenow")).toBe("0");
+  });
+});
+
+describe("list", () => {
+  it("is a real list, ordered when the order matters", () => {
+    const rides = list({ label: "Ritten", ordered: true, items: [listRow({ title: "Gent Zuid naar Korenmarkt" })] });
+
+    expect(rides.tagName).toBe("OL");
+    expect(rides.getAttribute("aria-label")).toBe("Ritten");
+    expect(rides.querySelectorAll("li")).toHaveLength(1);
+    expect(list({ items: [] }).tagName).toBe("UL");
+  });
+
+  it("gives a row a lead, a title, a line of detail and its actions", () => {
+    const wipe = button({ label: "Wis", kind: "text", size: "compact" });
+    const item = listRow({ lead: "21 dec", title: "Gent Zuid naar Korenmarkt", meta: "07:42 · 3,1 km", actions: [wipe] });
+
+    expect(item.tagName).toBe("LI");
+    expect(item.querySelector(".list-row__lead")?.textContent).toBe("21 dec");
+    expect(item.querySelector(".list-row__title")?.textContent).toBe("Gent Zuid naar Korenmarkt");
+    expect(item.querySelector(".list-row__meta")?.textContent).toBe("07:42 · 3,1 km");
+    expect(item.querySelector(".list-row__actions button")).toBe(wipe);
+  });
+});
+
+describe("disclosure", () => {
+  it("is a real details element, closed until asked", () => {
+    const more = disclosure({ summary: "Haltes en afstanden per lijn", children: [text("Inhoud")] });
+
+    expect(more.tagName).toBe("DETAILS");
+    expect(more.open).toBe(false);
+    expect(more.querySelector("summary")?.textContent).toBe("Haltes en afstanden per lijn");
+    expect(disclosure({ summary: "x", children: [], open: true }).open).toBe(true);
+  });
+});
+
+describe("text", () => {
+  it("is a paragraph, soft for what matters less", () => {
+    expect(text("Je ritten turven.").tagName).toBe("P");
+    expect(text("Je ritten turven.").className).toBe("text");
+    expect(text("Minder belangrijk.", { soft: true }).className).toBe("text text--soft");
+  });
+
+  it("has a small label, and a hint that can be announced", () => {
+    expect(label("Binnenkort").className).toBe("label");
+    expect(hint("Leeg laten mag.").getAttribute("role")).toBeNull();
+    expect(hint("3,1 km uit je route.", { live: true }).getAttribute("role")).toBe("status");
+  });
+
+  it("stacks blocks, or sets them side by side", () => {
+    expect(stack([text("a"), text("b")]).children).toHaveLength(2);
+    expect(row([pill("3 dagen")]).className).toBe("row");
+  });
+
+  it("sets whole blocks in columns, in the order they are read", () => {
+    const sides = columns([card({ children: [text("links")] }), card({ children: [text("rechts")] })]);
+
+    expect(sides.className).toBe("columns");
+    expect([...sides.children].map((side) => side.textContent)).toEqual(["links", "rechts"]);
+  });
+});
+
+describe("link", () => {
+  it("is a real link", () => {
+    const home = link({ label: "Naar de startpagina", href: "/" });
+
+    expect(home.tagName).toBe("A");
+    expect(home.getAttribute("href")).toBe("/");
+    expect(home.getAttribute("rel")).toBeNull();
+  });
+
+  it("tells another site nothing about where the visitor came from", () => {
+    expect(link({ label: "De Lijn", href: "https://example.com/", external: true }).getAttribute("rel")).toBe("noopener noreferrer");
+  });
+});
+
+describe("line badge", () => {
+  it("shows the line, and says what it is", () => {
+    const line = lineBadge({ line: "34", name: "Lijn 34" });
+
+    expect(line.querySelector("[aria-hidden=true]")?.textContent).toBe("34");
+    expect(line.querySelector(".visually-hidden")?.textContent).toBe("Lijn 34");
+  });
+
+  it("takes the colour of the line, with letters that stay readable on it", () => {
+    const dark = lineBadge({ line: "3", name: "Lijn 3", colour: "#0056A4" });
+    const light = lineBadge({ line: "5", name: "Lijn 5", colour: "#FFD800" });
+
+    expect(dark.style.getPropertyValue("--line-colour")).toBe("#0056A4");
+    expect(dark.style.getPropertyValue("--on-line-colour")).toBe("var(--on-signal)");
+    expect(light.style.getPropertyValue("--on-line-colour")).toBe("var(--on-accent)");
+  });
+
+  it("refuses a colour that is not one", () => {
+    const line = lineBadge({ line: "3", name: "Lijn 3", colour: "red; background: url(x)" });
+
+    expect(line.style.getPropertyValue("--line-colour")).toBe("");
+  });
+
+  // Every badge is as big as the one of line 34; a long name gets smaller letters.
+  it("keeps its size for a long line name", () => {
+    expect(lineBadge({ line: "70a", name: "Lijn 70a" }).className).toBe("line-badge");
+    expect(lineBadge({ line: "N70a", name: "Lijn N70a" }).className).toBe("line-badge line-badge--small");
+  });
+});
+
+describe("pill and reward badge", () => {
+  it("shows a short fact", () => {
+    expect(pill("12 dagen").className).toBe("pill");
+  });
+
+  it("says whether a reward is earned, not only by its colour", () => {
+    const earned = badge({ label: "Vroege vogel", earned: true, status: "behaald" });
+    const open = badge({ label: "Nachtbraker", earned: false, status: "nog niet behaald" });
+
+    expect(earned.className).toBe("badge badge--earned");
+    expect(earned.textContent).toBe("Vroege vogel, behaald");
+    expect(open.className).toBe("badge");
+    expect(open.querySelector(".visually-hidden")?.textContent).toBe(", nog niet behaald");
+  });
+});
+
+describe("button", () => {
+  it("comes as text alone, compact and as wide as its row", () => {
+    expect(button({ label: "Wis", kind: "text" }).className).toBe("button button--text");
+    expect(button({ label: "nu", kind: "secondary", size: "compact" }).className).toBe("button button--secondary button--compact");
+    expect(button({ label: "Nieuwe rit", wide: true }).className).toBe("button button--primary button--wide");
+  });
+
+  it("can be off, and can have a name that differs from what it shows", () => {
+    const minus = button({ label: "−", kind: "secondary", size: "compact", name: "Een minuut minder", disabled: true });
+
+    expect(minus.disabled).toBe(true);
+    expect(minus.getAttribute("aria-label")).toBe("Een minuut minder");
+  });
+
+  it("says that it is busy, and takes no second click meanwhile", () => {
+    const save = button({ label: "Opslaan" });
+    setBusy(save, true);
+
+    expect(save.disabled).toBe(true);
+    expect(save.getAttribute("aria-busy")).toBe("true");
+
+    setBusy(save, false);
+    expect(save.disabled).toBe(false);
+    expect(save.getAttribute("aria-busy")).toBeNull();
+  });
+});
+
+describe("button row", () => {
+  // The same order on every screen and in every dialog.
+  it("puts the main action first, whatever order it gets", () => {
+    const cancel = button({ label: "Annuleren", kind: "secondary" });
+    const save = button({ label: "Opslaan" });
+    const rowOfButtons = buttonRow(cancel, save);
+
+    expect([...rowOfButtons.children].map((child) => child.textContent)).toEqual(["Opslaan", "Annuleren"]);
+  });
+
+  it("refuses two main actions", () => {
+    expect(() => buttonRow(button({ label: "Opslaan" }), button({ label: "Versturen" }))).toThrow(/one main action/);
+  });
+});
+
+describe("form", () => {
+  const build = (onSubmit = vi.fn()) =>
+    form({
+      name: "Rit toevoegen",
+      children: [formWide(text("Uitleg"))],
+      actions: [button({ label: "Rit opslaan", type: "submit" }), button({ label: "Annuleren", kind: "secondary" })],
+      onSubmit,
+    });
+
+  it("is a named form that the browser does not check or send by itself", () => {
+    const onSubmit = vi.fn();
+    const ride = build(onSubmit);
+    document.body.append(ride.root);
+    const event = new Event("submit", { cancelable: true });
+    ride.root.dispatchEvent(event);
+
+    expect(ride.root.tagName).toBe("FORM");
+    expect(ride.root.getAttribute("aria-label")).toBe("Rit toevoegen");
+    expect(ride.root.noValidate).toBe(true);
+    expect(event.defaultPrevented).toBe(true);
+    expect(onSubmit).toHaveBeenCalledOnce();
+  });
+
+  it("says at once what went wrong, above its buttons", () => {
+    const ride = build();
+    ride.setError("Vul een lijn in.");
+    const alert = ride.root.querySelector("[role=alert]");
+
+    expect(alert?.textContent).toBe("Vul een lijn in.");
+    expect(alert?.nextElementSibling?.className).toBe("button-row");
+
+    ride.setError(null);
+    expect(alert?.textContent).toBe("");
+  });
+
+  it("lets a part take the whole width", () => {
+    expect(formWide(el("p")).className).toBe("form__wide");
+  });
+});
+
+describe("loading state", () => {
+  it("says politely that something is on its way", () => {
+    const loading = loadingState("Ritten laden…");
+
+    expect(loading.getAttribute("role")).toBe("status");
+    expect(loading.textContent).toBe("Ritten laden…");
+  });
+});
+
+// The friendly window of step 3.5: a message that needs reading, with one
+// button. Never alert().
+describe("message dialog", () => {
+  it("is a modal dialog with a title and one button, which has the focus", async () => {
+    const closed = messageDialog({ title: "Te vroeg", text: "Turfer telt ritten vanaf 1 december 2026.", close: "Begrepen" });
+    const dialog = document.querySelector("dialog");
+
+    expect(dialog?.open).toBe(true);
+    expect(document.getElementById(dialog?.getAttribute("aria-labelledby") ?? "")?.textContent).toBe("Te vroeg");
+    expect(dialog?.querySelectorAll("button")).toHaveLength(1);
+    expect(document.activeElement?.textContent).toBe("Begrepen");
+
+    dialog?.querySelector("button")?.click();
+    await closed;
+    expect(document.querySelector("dialog")).toBeNull();
+  });
+
+  it("goes away with Escape", async () => {
+    const closed = messageDialog({ title: "Te vroeg", text: "x", close: "Begrepen" });
+    document.querySelector("dialog")?.dispatchEvent(new Event("cancel", { cancelable: true }));
+
+    await closed;
+    expect(document.querySelector("dialog")).toBeNull();
+  });
+});
+
+// The palette of the shared blocks: every colour a block may use, with its
+// value in each theme. It is read from tokens.css itself, so it cannot drift
+// from what the blocks really get.
+describe("palette", () => {
+  const tokens = readFileSync(join(import.meta.dirname, "../../apps/web/src/styles/tokens.css"), "utf8");
+  // The variables of the dark theme, as the stylesheet has them.
+  const inFile = [...(/\[data-theme="dark"\][^{]*\{([^}]*)\}/.exec(tokens)?.[1] ?? "").matchAll(/(--[\w-]+):\s*(#[0-9A-F]{6})\s*;/g)].map(
+    ([, name = "", value = ""]) => [name, value],
+  );
+  const labels = Object.fromEntries(themes.map((theme) => [theme, `Thema ${theme}`]));
+  const build = () => palette({ label: "Kleuren", css: tokens, themes: labels, uses: { "--accent": "De primaire knop en wat gekozen is." } });
+
+  it("reads every colour of every theme from the stylesheet", () => {
+    const read = themeColours(tokens);
+
+    expect(read.map((entry) => entry.theme).sort()).toEqual([...themes].sort());
+    expect(inFile.length).toBeGreaterThan(15);
+    expect(read.find((entry) => entry.theme === "dark")?.colours).toEqual(inFile);
+    for (const entry of read) {
+      expect(entry.colours.map(([name]) => name), entry.theme).toEqual(inFile.map(([name]) => name));
+    }
+  });
+
+  it("is a named list with a row per colour, by the name a stylesheet uses", () => {
+    const list = build();
+
+    expect(list.tagName).toBe("UL");
+    expect(list.getAttribute("aria-label")).toBe("Kleuren");
+    expect([...list.querySelectorAll(".palette__name")].map((name) => name.textContent)).toEqual(inFile.map(([name]) => name));
+  });
+
+  it("shows the value of a colour in each theme, as a block of that colour and as its code", () => {
+    const list = build();
+    const accent = [...list.querySelectorAll("li")].find((row) => row.querySelector(".palette__name")?.textContent === "--accent");
+    const values = [...(accent?.querySelectorAll(".palette__value") ?? [])];
+
+    expect(values.map((value) => value.querySelector(".palette__theme")?.textContent)).toEqual(themes.map((theme) => `Thema ${theme}`));
+    expect(values.map((value) => value.querySelector(".palette__code")?.textContent)).toEqual(themes.map(() => "#FFD800"));
+    for (const value of list.querySelectorAll(".palette__value")) {
+      const chip = value.querySelector<HTMLElement>(".palette__chip");
+      // For the eye only; the code beside it says the same.
+      expect(chip?.getAttribute("aria-hidden")).toBe("true");
+      expect(chip?.style.getPropertyValue("--line-colour")).toBe(value.querySelector(".palette__code")?.textContent);
+    }
+  });
+
+  it("says what a colour is for", () => {
+    const list = build();
+    const uses = [...list.querySelectorAll(".palette__use")].map((use) => use.textContent);
+
+    expect(uses).toEqual(["De primaire knop en wat gekozen is."]);
+  });
+});
