@@ -19,7 +19,11 @@
     "choice": {
       "system": "Systeem",
       "light": "Licht",
-      "dark": "Donker"
+      "dark": "Donker",
+      "oled": "Donker (OLED)"
+    },
+    "short": {
+      "oled": "OLED"
     },
     "notSaved": "Je thema is niet in je account bewaard."
   },

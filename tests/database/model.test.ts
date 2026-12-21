@@ -1,6 +1,7 @@
 // What the model carries for the later app, the catalogue, the wallet,
 // tariffs, Turfs, languages and the time zone. All data is made up.
 import { randomUUID } from "node:crypto";
+import { themeChoices } from "@turfer/core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { type Env, freshDatabase, outcome } from "./harness.ts";
 
@@ -109,6 +110,18 @@ describe("sync: ids from the client, versions, tombstones", () => {
     const r = await ride(p);
     expect(await outcome(() => env.as(p, (q) => q("update app.ride set id = $1 where id = $2", [randomUUID(), r.id]))))
       .toBe("23514 id_immutable");
+  });
+});
+
+describe("a profile", () => {
+  // The same list as the API: system, light, dark and, since migration 0013,
+  // Dark (OLED).
+  it("takes a theme from the list, and nothing else", async () => {
+    const p = await env.createProfile();
+    const set = (theme: string) => outcome(() => env.owner.query("update app.profile set theme = $1 where id = $2", [theme, p]));
+
+    for (const theme of themeChoices) expect(await set(theme), theme).toBe("ok");
+    expect(await set("sepia")).toMatch(/^23514 .*profile_theme_check/);
   });
 });
 

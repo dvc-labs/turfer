@@ -849,6 +849,24 @@ describe("choice group", () => {
     expect(group.querySelector("legend")?.className).toBe("choice-group__legend");
   });
 
+  it("can show a short form of a long label, and still say the whole label", () => {
+    const group = choiceGroup({
+      legend: "Thema",
+      name: "theme",
+      options: [
+        { value: "dark", label: "Donker" },
+        { value: "oled", label: "Donker (OLED)", short: "OLED" },
+      ],
+      value: "dark",
+      onChange: vi.fn(),
+    });
+    const [dark, oled] = [...group.querySelectorAll("label")];
+
+    expect(dark?.textContent).toBe("Donker");
+    expect(oled?.querySelector("[aria-hidden=true]")?.textContent).toBe("OLED");
+    expect(oled?.querySelector(".visually-hidden")?.textContent).toBe("Donker (OLED)");
+  });
+
   it("offers lines as their badges, each still a named radio button", () => {
     const group = choiceGroup({ legend: "Lijn snel kiezen", name: "line", options: lines, value: "3", onChange: vi.fn(), look: "lines" });
     document.body.append(group);

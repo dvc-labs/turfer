@@ -37,13 +37,21 @@ async function expectInside(page: Page, part: Locator) {
 
 const cards = ["Tekst", "Knoppen", "Velden", "Tegels", "Lijst", "Maandrooster", "Meldingen", "Uitklapblok", "Kleuren"];
 
+// Light and dark follow the system; Dark (OLED) is only ever a choice, kept
+// in the browser.
+async function inTheme(page: Page, theme: "light" | "dark" | "oled") {
+  if (theme === "oled") await page.addInitScript(() => localStorage.setItem("turfer.theme", "oled"));
+  else await page.emulateMedia({ colorScheme: theme });
+}
+
 for (const [theme, background] of [
   ["light", "rgb(246, 243, 234)"],
   ["dark", "rgb(30, 34, 36)"],
+  ["oled", "rgb(0, 0, 0)"],
 ] as const) {
   test(`shows every block in the ${theme} theme, with nothing sticking out`, async ({ page }, testInfo) => {
     const errors = errorsOf(page);
-    await page.emulateMedia({ colorScheme: theme });
+    await inTheme(page, theme);
     await page.goto(galleryUrl);
 
     await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
@@ -450,9 +458,10 @@ for (const [name, opener] of [
 // Flat, and the same in both themes: what is chosen is a block of Turfer's
 // yellow with dark letters, in the theme choice as in any list.
 test("draws what is chosen the same way in every control and theme", async ({ page }) => {
-  for (const theme of ["light", "dark"] as const) {
-    await page.emulateMedia({ colorScheme: theme });
+  for (const theme of ["light", "dark", "oled"] as const) {
+    await inTheme(page, theme);
     await page.goto(galleryUrl);
+    await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
     await page.getByRole("button", { name: "Op deze plek" }).click();
 
     const chosen = await page.evaluate(() =>

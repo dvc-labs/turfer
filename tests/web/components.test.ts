@@ -367,9 +367,22 @@ describe("the page", () => {
     // Three buttons in Turfer's own style, not a list the browser draws.
     expect(document.querySelector("header select")).toBeNull();
     expect(document.querySelector("header legend")?.textContent).toBe("Thema");
-    expect(
-      [...document.querySelectorAll<HTMLInputElement>("header input[type=radio]")].map((radio) => radio.labels?.[0]?.textContent),
-    ).toEqual(["Systeem", "Licht", "Donker"]);
+    const themeLabels = [...document.querySelectorAll<HTMLInputElement>("header input[type=radio]")].map((radio) => radio.labels?.[0]);
+    // What a screen reader says: the whole name of each theme.
+    expect(themeLabels.map((label) => label?.querySelector(".visually-hidden")?.textContent ?? label?.textContent)).toEqual([
+      "Systeem",
+      "Licht",
+      "Donker",
+      "Donker (OLED)",
+    ]);
+    // What the eye sees: the longest name in a short form, so four choices
+    // fit the header of a narrow phone.
+    expect(themeLabels.map((label) => label?.querySelector("[aria-hidden=true]")?.textContent ?? label?.textContent)).toEqual([
+      "Systeem",
+      "Licht",
+      "Donker",
+      "OLED",
+    ]);
     expect(document.querySelector("main")?.id).toBe("main");
     expect(document.querySelector("main .page-content")?.textContent).toBe("Inhoud");
     expect(document.querySelector("footer")?.textContent).toBe("Niet van of verbonden aan De Lijn.");
@@ -385,6 +398,14 @@ describe("the page", () => {
 
     expect(document.documentElement.dataset["theme"]).toBe("light");
     expect(localStorage.getItem("turfer.theme")).toBe("light");
+  });
+
+  it("offers Dark (OLED), a black theme, as a choice like the others", () => {
+    renderPage(t, { title: { text: "Ritten" } });
+    document.querySelector<HTMLInputElement>("header input[value=oled]")?.click();
+
+    expect(document.documentElement.dataset["theme"]).toBe("oled");
+    expect(localStorage.getItem("turfer.theme")).toBe("oled");
   });
 
   it("puts back, the title, the content and the main action in that order", () => {

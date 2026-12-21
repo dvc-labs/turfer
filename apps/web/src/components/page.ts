@@ -34,7 +34,13 @@ function themeControl(t: T, onThemeChosen: PageOptions["onThemeChosen"]): HTMLEl
   return choiceGroup<ThemeChoice>({
     legend: t("theme.label"),
     name: "theme",
-    options: themeChoices.map((choice) => ({ value: choice, label: t(`theme.choice.${choice}`) })),
+    // Four choices have to fit the header of a narrow phone, so the longest
+    // one shows a short form.
+    options: themeChoices.map((choice) => ({
+      value: choice,
+      label: t(`theme.choice.${choice}`),
+      short: choice === "oled" ? t("theme.short.oled") : undefined,
+    })),
     value: storedChoice(),
     onChange: (choice) => {
       chooseTheme(choice);

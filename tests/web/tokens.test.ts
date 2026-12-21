@@ -81,6 +81,21 @@ describe("colour variables", () => {
     expect(tokens).not.toContain("--title-outline");
   });
 
+  // Dark (OLED): pure black, so an OLED screen switches those pixels off.
+  // Cards are a little lighter, to keep the blocks apart; the accents and
+  // the signals are those of the dark theme.
+  it("give the OLED theme a black background, lighter cards and the accents of the dark theme", () => {
+    const [oled, dark] = [themeVariables("oled"), themeVariables("dark")];
+
+    expect(oled.get("--background")).toBe("#000000");
+    expect(contrast(oled.get("--surface") ?? "", "#000000")).toBeGreaterThan(1.1);
+    expect(oled.get("--surface")).not.toBe(dark.get("--surface"));
+    for (const name of ["--text", "--accent", "--on-accent", "--heading", "--focus", "--good", "--warning", "--error", "--late", "--on-time"]) {
+      expect(oled.get(name), name).toBe(dark.get(name));
+    }
+    expect(/\[data-theme="oled"\][^{]*\{\s*color-scheme:\s*dark/.test(tokens)).toBe(true);
+  });
+
   it("give the light theme its soft, warm background", () => {
     expect(themeVariables("light").get("--background")).toBe("#F6F3EA");
   });
