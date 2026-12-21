@@ -4,6 +4,7 @@
 // out. It is a screen like any other: made of blocks alone. Its words are
 // invented sample data, not text of Turfer.
 import "../src/components/styles.ts";
+import { themes } from "@turfer/core";
 import { createTranslator, pickLocale } from "@turfer/i18n";
 import { button, buttonRow, setBusy } from "../src/components/button.ts";
 import { card } from "../src/components/card.ts";
@@ -20,6 +21,7 @@ import { list, listRow } from "../src/components/list.ts";
 import { loadingState } from "../src/components/loading-state.ts";
 import { monthGrid } from "../src/components/month-grid.ts";
 import { renderPage } from "../src/components/page.ts";
+import { palette } from "../src/components/palette.ts";
 import { badge, pill } from "../src/components/pill.ts";
 import { subheading } from "../src/components/section.ts";
 import { select } from "../src/components/select.ts";
@@ -27,6 +29,7 @@ import { columns, hint, label, link, row, stack, text } from "../src/components/
 import { tile, tileGrid } from "../src/components/tile.ts";
 import { showToast } from "../src/components/toast.ts";
 import { toggle } from "../src/components/toggle.ts";
+import { colourTokens } from "../src/components/tokens.ts";
 import { applyTheme, followSystem } from "../src/theme.ts";
 
 const { locale, t } = createTranslator(pickLocale(navigator.languages));
@@ -249,8 +252,47 @@ function blocks(): Node[] {
     ],
   });
 
+  // What each colour is for. The names and the values come from tokens.css.
+  const colours = card({
+    title: "Kleuren",
+    children: [
+      text("Het palet van de bouwstenen: elke kleur die een bouwsteen mag gebruiken, met haar waarde in elk thema. Een stijlbestand gebruikt de naam, nooit de code."),
+      palette({
+        label: "Kleuren",
+        css: colourTokens,
+        themes: Object.fromEntries(themes.map((theme) => [theme, t(`theme.choice.${theme}`)])),
+        uses: {
+          "--background": "De pagina, en een veld of tegel op een kaart.",
+          "--surface": "Kaart, dialoog, keuzelijst.",
+          "--deep": "Pil, een optie onder de muis.",
+          "--line": "Scheidingslijnen, de rand van een kaart.",
+          "--muted": "De rand van een bedieningselement, voorbeeldtekst.",
+          "--text": "Gewone tekst, en het blok van een melding.",
+          "--text-soft": "Labels, hulptekst, details.",
+          "--heading": "Titels, links, tekstknoppen.",
+          "--title": "Het blok achter de naam Turfer.",
+          "--on-title": "De letters op dat blok.",
+          "--accent": "De primaire knop, en wat gekozen is.",
+          "--accent-strong": "De primaire knop onder de muis.",
+          "--on-accent": "Letters op het accent.",
+          "--focus": "De focusrand, en vandaag in het maandrooster.",
+          "--good": "Gelukt, terugverdiend.",
+          "--warning": "Waarschuwing.",
+          "--error": "Fout, gevaar.",
+          "--late": "Te laat (vlak).",
+          "--on-time": "Op tijd (vlak).",
+          "--on-signal": "Letters op zo'n vlak.",
+          "--inverse-good": "Goed nieuws in een melding.",
+          "--inverse-warning": "Een waarschuwing in een melding.",
+          "--inverse-error": "Een fout in een melding.",
+          "--inverse-line": "De lijn rond een gewone melding.",
+        },
+      }),
+    ],
+  });
+
   // Two columns on a wide screen, one under the other on a phone.
-  return [columns([stack([words, buttons, tiles, rides, folded]), stack([fields, month, messages])])];
+  return [columns([stack([words, buttons, tiles, rides, folded, colours]), stack([fields, month, messages])])];
 }
 
 const screen = new URLSearchParams(window.location.search).get("screen");
