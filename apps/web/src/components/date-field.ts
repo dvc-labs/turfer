@@ -30,12 +30,16 @@ export interface DateField extends Field {
 }
 
 // A day as someone types it: 21/12/2026, 3-12-2026, 3.1.2027, 21/12/26 or
-// 2026-12-21. Null when it is no day that exists.
+// 2026-12-21, and with digits alone, 21122026 or 211226, since the keypad of
+// a phone may have no slash, point or dash. Null when it is no day that
+// exists.
 export function parseDay(typed: string): string | null {
   const text = typed.trim();
   const iso = /^(\d{4})-(\d{2})-(\d{2})$/.exec(text);
   const local = /^(\d{1,2})\s*[/.\- ]\s*(\d{1,2})\s*[/.\- ]\s*(\d{2}|\d{4})$/.exec(text);
-  const parts = iso ? [iso[1], iso[2], iso[3]] : local ? [local[3], local[2], local[1]] : null;
+  const digits = /^(\d{2})(\d{2})(\d{2}|\d{4})$/.exec(text);
+  const dayFirst = local ?? digits;
+  const parts = iso ? [iso[1], iso[2], iso[3]] : dayFirst ? [dayFirst[3], dayFirst[2], dayFirst[1]] : null;
   if (!parts) return null;
   const [year, month, day] = parts.map(Number) as [number, number, number];
   try {

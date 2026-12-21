@@ -159,6 +159,44 @@ describe("message", () => {
     expect(shown()).toHaveLength(1);
   });
 
+  // With the pointer on it and the focus in it, a message waits until both
+  // have left: one of them leaving is not the end of reading.
+  it("waits until both the pointer and the focus have left", () => {
+    showToast({ text: "Rit gewist", action: { label: "Ongedaan maken", onClick: vi.fn() }, close: "Sluiten" });
+    const toast = toasts()[0];
+
+    toast?.dispatchEvent(new MouseEvent("mouseenter"));
+    toast?.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
+    toast?.dispatchEvent(new MouseEvent("mouseleave"));
+    vi.advanceTimersByTime(60_000);
+    expect(shown()).toHaveLength(1);
+
+    toast?.dispatchEvent(new MouseEvent("mouseenter"));
+    toast?.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+    vi.advanceTimersByTime(60_000);
+    expect(shown()).toHaveLength(1);
+
+    toast?.dispatchEvent(new MouseEvent("mouseleave"));
+    vi.advanceTimersByTime(5_000);
+    expect(shown()).toHaveLength(1);
+    vi.advanceTimersByTime(2_000);
+    expect(shown()).toHaveLength(0);
+  });
+
+  // The focus moving from one button of the message to the other has not
+  // left the message.
+  it("keeps waiting while the focus moves inside it", () => {
+    showToast({ text: "Rit gewist", action: { label: "Ongedaan maken", onClick: vi.fn() }, close: "Sluiten" });
+    const toast = toasts()[0];
+    const [action, close] = [...(toast?.querySelectorAll("button") ?? [])];
+
+    action?.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
+    action?.dispatchEvent(new FocusEvent("focusout", { bubbles: true, relatedTarget: close ?? null }));
+    vi.advanceTimersByTime(60_000);
+
+    expect(shown()).toHaveLength(1);
+  });
+
   // The same cross on every message, whatever its kind: the last thing in
   // it, a real button with a name.
   it.each(["info", "success", "warning", "error"] as const)("has a cross to close it, also as %s", (kind) => {

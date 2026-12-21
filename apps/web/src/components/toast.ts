@@ -67,16 +67,32 @@ export function showToast({ text, kind = "info", action, close }: ToastOptions):
   toast.classList.add("toast--shown");
 
   if (!stays) {
+    // Time to read it, or to reach its button with the keyboard: it waits
+    // while the pointer is on it or the focus is in it, and counts again
+    // only once both have left.
+    let pointerOn = false;
+    let focusIn = false;
     const wait = () => {
       clearTimeout(timer);
-      timer = setTimeout(hide, action ? withActionMs : shownMs);
+      if (!pointerOn && !focusIn) timer = setTimeout(hide, action ? withActionMs : shownMs);
     };
-    // Time to read it, or to reach its button with the keyboard.
-    const hold = () => clearTimeout(timer);
-    toast.addEventListener("mouseenter", hold);
-    toast.addEventListener("focusin", hold);
-    toast.addEventListener("mouseleave", wait);
-    toast.addEventListener("focusout", wait);
+    toast.addEventListener("mouseenter", () => {
+      pointerOn = true;
+      wait();
+    });
+    toast.addEventListener("mouseleave", () => {
+      pointerOn = false;
+      wait();
+    });
+    toast.addEventListener("focusin", () => {
+      focusIn = true;
+      wait();
+    });
+    toast.addEventListener("focusout", (event) => {
+      // From one button of the message to the other is not leaving it.
+      focusIn = event.relatedTarget instanceof Node && toast.contains(event.relatedTarget);
+      wait();
+    });
     wait();
   }
   return toast;

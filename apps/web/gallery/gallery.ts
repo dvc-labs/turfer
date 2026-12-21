@@ -160,6 +160,8 @@ function blocks(): Node[] {
     children: [
       rideForm(),
       wrong.root,
+      // A date without a first or a last day, as in the settings of a pass.
+      dateField({ label: "Eerste dag", name: "first-day", value: today, today, locale, labels: calendar, placeholder: t("date.placeholder") }).root,
       select({
         label: "Op deze plek",
         name: "place",
