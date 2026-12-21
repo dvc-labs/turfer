@@ -76,10 +76,15 @@ test("keeps the theme, sign out, back, the title and the main action in their pl
   expect(having("back").map(([name]) => name)).toEqual(["sample: list", "sample: form", "sample: blocks"]);
   for (const [name, box] of having("back")) expect(box, name).toEqual(screens["sample: list"]?.back);
 
-  // The title starts at the same edge on every screen, and under back at
-  // the same height.
-  for (const [name, box] of having("title")) expect(box.x, name).toBe(screens["coming soon"]?.title?.x);
-  expect(new Set(["sample: list", "sample: form", "sample: blocks"].map((name) => screens[name]?.title?.y)).size).toBe(1);
+  // The title starts at the same edge on every screen of its kind: a short
+  // screen sits in the middle, as wide as a line of text; a screen of the
+  // app uses the width of the screen. Under back it has the same height.
+  const short = ["coming soon", "sign in", "sample: short", "signed in"];
+  const full = ["sample: list", "sample: form", "sample: blocks"];
+  for (const kind of [short, full]) {
+    expect(new Set(kind.map((name) => screens[name]?.title?.x)).size, kind.join()).toBe(1);
+  }
+  expect(new Set(full.map((name) => screens[name]?.title?.y)).size).toBe(1);
 
   // The main action: at most one primary button per screen, at the edge of
   // the content, as tall everywhere. Alone on its row on a phone it is as
@@ -90,12 +95,17 @@ test("keeps the theme, sign out, back, the title and the main action in their pl
   const mains = having("main").filter(([name]) => name !== "sample: blocks");
   expect(mains.map(([name]) => name)).toEqual(["sign in", "sample: short", "sample: list", "sample: form"]);
   for (const [name, box] of mains) {
-    expect(box.x, name).toBe(screens["coming soon"]?.title?.x);
+    expect(box.x, name).toBe(screens[name]?.title?.x);
     expect(box.height, name).toBe(48);
   }
   const narrow = (page.viewportSize()?.width ?? 0) < 560;
   const alone = mains.filter(([name]) => name !== "sample: form").map(([, box]) => box.width);
   if (narrow) expect(new Set(alone).size).toBe(1);
+
+  // The header is as wide on a short screen as on a full one, and on a wide
+  // screen a screen of the app starts further left than a short one.
+  const width = page.viewportSize()?.width ?? 0;
+  if (width >= 1024) expect(screens["sample: list"]?.title?.x).toBeLessThan(screens["coming soon"]?.title?.x ?? 0);
 
   // A finger finds every one of them: sign out, back and the theme are
   // compact to the eye, 36 pixels, with an edge for the finger around them.

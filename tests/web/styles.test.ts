@@ -79,6 +79,20 @@ describe("styles of the shared blocks", () => {
     expect(rule(blocks, ".button--compact::after,\n.choice-group__option label::after")).toMatch(/var\(--touch\)/);
   });
 
+  // A wide screen is used: the page is wide, blocks stand side by side as
+  // soon as two fit, and a line of text stays as wide as reads well.
+  it("use the width of a wide screen without stretching a line of text", () => {
+    const layout = read("layout.css");
+
+    expect(rule(layout, ".page-main")).toMatch(/max-width:\s*var\(--page-width\)/);
+    expect(rule(layout, ".page-header")).toMatch(/max-width:\s*var\(--page-width\)/);
+    expect(rule(layout, ".page-main--centred")).toMatch(/max-width:\s*var\(--content-width\)/);
+    expect(rule(blocks, ".columns")).toMatch(/repeat\(auto-fit,\s*minmax\(min\(100%,\s*var\(--column-width\)\),\s*1fr\)\)/);
+    expect(rule(blocks, ".text,\n.hint,\n.title-block__subtitle,\n.form,\n.notice,\n.empty-state")).toMatch(
+      /max-width:\s*var\(--content-width\)/,
+    );
+  });
+
   it("show that a button is off", () => {
     expect(rule(blocks, ".button:disabled")).toMatch(/opacity:\s*var\(--faded\)/);
   });

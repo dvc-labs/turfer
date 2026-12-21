@@ -69,6 +69,45 @@ for (const [theme, background] of [
   });
 }
 
+// A wide screen is used: blocks stand side by side as soon as two of them
+// fit. A phone keeps one column, and a line of text never gets wider than
+// reads well.
+test("uses the width of a wide screen, and keeps one column on a phone", async ({ page }) => {
+  await page.goto(galleryUrl);
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+  const layout = await page.evaluate(() => {
+    const box = (element: Element) => {
+      const { left, right, top, bottom, width } = element.getBoundingClientRect();
+      return { left, right, top, bottom, width };
+    };
+    const main = document.querySelector("main");
+    const columns = document.querySelector(".columns");
+    if (!main || !columns) throw new Error("No columns on the page");
+    return {
+      screen: document.documentElement.clientWidth,
+      main: box(main),
+      sides: [...columns.children].map(box),
+      widestText: Math.max(...[...document.querySelectorAll(".text, .hint, .form")].map((element) => box(element).width)),
+    };
+  });
+  const [first, second] = layout.sides;
+  if (!first || !second) throw new Error("The overview has two columns");
+
+  expect(layout.sides).toHaveLength(2);
+  if (layout.screen >= 1024) {
+    // Side by side, and the page takes the screen up to its widest.
+    expect(second.top).toBe(first.top);
+    expect(second.left).toBeGreaterThan(first.right);
+    expect(layout.main.width).toBeGreaterThanOrEqual(Math.min(layout.screen, 1200) - 1);
+  }
+  if (layout.screen <= 860) {
+    expect(second.top).toBeGreaterThan(first.bottom);
+    expect(second.left).toBe(first.left);
+  }
+  expect(layout.main.width).toBeLessThanOrEqual(1200);
+  expect(layout.widestText).toBeLessThanOrEqual(720);
+});
+
 test("opens the month grid and the lists inside the screen, and takes what is picked", async ({ page }) => {
   const errors = errorsOf(page);
   await page.goto(`${galleryUrl}?screen=form`);

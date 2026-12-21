@@ -1,5 +1,5 @@
 // Text and the plainest ways to set blocks together: a paragraph, the small
-// label above a title, a hint, a link, a stack and a row.
+// label above a title, a hint, a link, a stack, columns and a row.
 import { el } from "../dom.ts";
 
 type Content = string | (Node | string)[];
@@ -34,6 +34,12 @@ export function link({ label: content, href, external = false }: LinkOptions): H
 // Blocks under each other, with the same space between them everywhere.
 export function stack(content: (Node | null | false)[]): HTMLDivElement {
   return el("div", { class: "stack" }, ...content);
+}
+
+// Whole blocks side by side as soon as two of them fit, such as a form next
+// to a list: a wide screen is used, a phone keeps one column.
+export function columns(content: (Node | null | false)[]): HTMLDivElement {
+  return el("div", { class: "columns" }, ...content);
 }
 
 // Small blocks side by side, on a new line when the screen is narrow.

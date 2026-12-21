@@ -55,8 +55,12 @@ describe("the scale of sizes", () => {
     ]);
   });
 
-  it("keeps the content as wide as in the prototype", () => {
+  // A screen of the app uses a wide screen; a line of text stays as wide as
+  // in the prototype, which reads well.
+  it("uses the width of a wide screen, and keeps a line of text readable", () => {
+    expect(sizes.get("--page-width")).toBe("75rem");
     expect(sizes.get("--content-width")).toBe("45rem");
+    expect(sizes.get("--column-width")).toBe("26rem");
   });
 });
 

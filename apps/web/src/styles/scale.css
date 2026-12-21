@@ -63,8 +63,13 @@
   --display-padding: 0.06em 0.16em 0.02em;
   --display-radius: 0.08em;
 
-  /* Widths and heights of whole blocks. */
+  /* Widths and heights of whole blocks. A screen of the app uses the width
+     of a wide screen; a line of text, a form and a short screen stay as wide
+     as in the prototype, which reads well. Columns stand side by side as
+     soon as two of them fit. */
+  --page-width: 75rem;
   --content-width: 45rem;
+  --column-width: 26rem;
   --dialog-width: 32rem;
   --popup-height: 16.5rem;
   --lead-width: 3.25rem;

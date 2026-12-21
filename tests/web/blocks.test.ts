@@ -14,7 +14,7 @@ import { list, listRow } from "../../apps/web/src/components/list.ts";
 import { loadingState } from "../../apps/web/src/components/loading-state.ts";
 import { badge, pill } from "../../apps/web/src/components/pill.ts";
 import { sectionHeader, subheading } from "../../apps/web/src/components/section.ts";
-import { hint, label, link, row, stack, text } from "../../apps/web/src/components/text.ts";
+import { columns, hint, label, link, row, stack, text } from "../../apps/web/src/components/text.ts";
 import { progressBar, tile, tileGrid } from "../../apps/web/src/components/tile.ts";
 import { titleBlock } from "../../apps/web/src/components/title-block.ts";
 import { el } from "../../apps/web/src/dom.ts";
@@ -138,6 +138,13 @@ describe("text", () => {
   it("stacks blocks, or sets them side by side", () => {
     expect(stack([text("a"), text("b")]).children).toHaveLength(2);
     expect(row([pill("3 dagen")]).className).toBe("row");
+  });
+
+  it("sets whole blocks in columns, in the order they are read", () => {
+    const sides = columns([card({ children: [text("links")] }), card({ children: [text("rechts")] })]);
+
+    expect(sides.className).toBe("columns");
+    expect([...sides.children].map((side) => side.textContent)).toEqual(["links", "rechts"]);
   });
 });
 

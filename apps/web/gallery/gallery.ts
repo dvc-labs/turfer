@@ -24,7 +24,7 @@ import { renderPage } from "../src/components/page.ts";
 import { badge, pill } from "../src/components/pill.ts";
 import { subheading } from "../src/components/section.ts";
 import { select } from "../src/components/select.ts";
-import { hint, label, link, row, stack, text } from "../src/components/text.ts";
+import { columns, hint, label, link, row, stack, text } from "../src/components/text.ts";
 import { tile, tileGrid } from "../src/components/tile.ts";
 import { showToast } from "../src/components/toast.ts";
 import { toggle } from "../src/components/toggle.ts";
@@ -47,6 +47,8 @@ const lines = [
   { value: "N70a", label: "Lijn N70a", colour: "#E40521" },
 ];
 const stops = ["Gent Zuid", "Gent Korenmarkt", "Gent Sint-Pietersstation", "Zwijnaarde Dorp", "Melle Leeuw"];
+
+const ridesOn = (day: string) => (["2026-12-03", "2026-12-20"].includes(day) ? { detail: "2", name: "2 ritten", marked: true } : undefined);
 
 const rideRows = () => [
   listRow({
@@ -119,123 +121,124 @@ function blocks(): Node[] {
   const wrong = field({ label: "Afstand in km", name: "wrong", type: "decimal", value: "veel" });
   wrong.setError("Vul een afstand in, zoals 6,5.");
 
-  return [
-    card({
-      title: "Tekst",
-      children: [
-        label("Label"),
-        text("Gewone tekst: je ritten turven, op één plek."),
-        text("Zachte tekst, voor wat minder belangrijk is.", { soft: true }),
-        hint("Een hulptekst, klein en zacht."),
-        text([link({ label: "Een link naar de startpagina", href: "/" })]),
-        subheading("Een tussenkop"),
-        row([pill("12 dagen"), badge({ label: "Vroege vogel", earned: true, status: "behaald" }), badge({ label: "Nachtbraker", earned: false, status: "nog niet behaald" })]),
-        row(lines.map((line) => lineBadge({ line: line.value, name: line.label, colour: line.colour }))),
-      ],
-    }),
-    card({
-      title: "Knoppen",
-      children: [
-        row([
-          button({ label: "Primair" }),
-          button({ label: "Secundair", kind: "secondary" }),
-          button({ label: "Gevaar", kind: "danger" }),
-          button({ label: "Alleen tekst", kind: "text" }),
-        ]),
-        row([
-          button({ label: "Compact", kind: "secondary", size: "compact" }),
-          button({ label: "Compacte tekst", kind: "text", size: "compact" }),
-          button({ label: "Uitgeschakeld", disabled: true }),
-          busy,
-        ]),
-        button({ label: "Volle breedte", kind: "secondary", wide: true }),
-        buttonRow(button({ label: "Annuleren", kind: "secondary" }), button({ label: "Opslaan" })),
-      ],
-    }),
-    card({
-      title: "Velden",
-      children: [
-        rideForm(),
-        wrong.root,
-        select({
-          label: "Op deze plek",
-          name: "place",
-          options: [
-            { value: "first", label: "Aan het begin" },
-            { value: "after-1", label: "Na Gent Zuid" },
-            { value: "last", label: "Aan het einde" },
-          ],
-          value: "last",
-        }).root,
-        choiceGroup({
-          legend: "Kleur van de lijn",
-          name: "colour",
-          options: [
-            { value: "#0056A4", label: "Blauw", colour: "#0056A4" },
-            { value: "#19A070", label: "Groen", colour: "#19A070" },
-            { value: "#E40521", label: "Rood", colour: "#E40521" },
-            { value: "#FFD800", label: "Geel", colour: "#FFD800" },
-          ],
-          value: "#19A070",
-          onChange: nothing,
-          look: "swatches",
-          legendShown: true,
+  const words = card({
+    title: "Tekst",
+    children: [
+      label("Label"),
+      text("Gewone tekst: je ritten turven, op één plek."),
+      text("Zachte tekst, voor wat minder belangrijk is.", { soft: true }),
+      hint("Een hulptekst, klein en zacht."),
+      text([link({ label: "Een link naar de startpagina", href: "/" })]),
+      subheading("Een tussenkop"),
+      row([pill("12 dagen"), badge({ label: "Vroege vogel", earned: true, status: "behaald" }), badge({ label: "Nachtbraker", earned: false, status: "nog niet behaald" })]),
+      row(lines.map((line) => lineBadge({ line: line.value, name: line.label, colour: line.colour }))),
+    ],
+  });
+  const buttons = card({
+    title: "Knoppen",
+    children: [
+      row([
+        button({ label: "Primair" }),
+        button({ label: "Secundair", kind: "secondary" }),
+        button({ label: "Gevaar", kind: "danger" }),
+        button({ label: "Alleen tekst", kind: "text" }),
+      ]),
+      row([
+        button({ label: "Compact", kind: "secondary", size: "compact" }),
+        button({ label: "Compacte tekst", kind: "text", size: "compact" }),
+        button({ label: "Uitgeschakeld", disabled: true }),
+        busy,
+      ]),
+      button({ label: "Volle breedte", kind: "secondary", wide: true }),
+      buttonRow(button({ label: "Annuleren", kind: "secondary" }), button({ label: "Opslaan" })),
+    ],
+  });
+  const fields = card({
+    title: "Velden",
+    children: [
+      rideForm(),
+      wrong.root,
+      select({
+        label: "Op deze plek",
+        name: "place",
+        options: [
+          { value: "first", label: "Aan het begin" },
+          { value: "after-1", label: "Na Gent Zuid" },
+          { value: "last", label: "Aan het einde" },
+        ],
+        value: "last",
+      }).root,
+      choiceGroup({
+        legend: "Kleur van de lijn",
+        name: "colour",
+        options: [
+          { value: "#0056A4", label: "Blauw", colour: "#0056A4" },
+          { value: "#19A070", label: "Groen", colour: "#19A070" },
+          { value: "#E40521", label: "Rood", colour: "#E40521" },
+          { value: "#FFD800", label: "Geel", colour: "#FFD800" },
+        ],
+        value: "#19A070",
+        onChange: nothing,
+        look: "swatches",
+        legendShown: true,
+      }),
+      toggle({ label: "Een schakelaar die aan staat", name: "on", checked: true }).root,
+    ],
+  });
+  const tiles = card({ title: "Tegels", children: [rideTiles()] });
+  const rides = card({ title: "Lijst", count: "3", children: [list({ label: "Ritten", ordered: true, items: rideRows() })] });
+  const month = card({
+    title: "Maandrooster",
+    children: [
+      monthGrid({
+        month: "2026-12",
+        today,
+        locale,
+        labels: calendar,
+        onPick: nothing,
+        cell: (day) => (["2026-12-03", "2026-12-20"].includes(day) ? { detail: "2", name: "2 ritten", marked: true } : undefined),
+      }).root,
+    ],
+  });
+  const messages = card({
+    title: "Meldingen",
+    children: [
+      notice({ kind: "info", text: "Een melding." }),
+      notice({ kind: "success", text: "Rit bewaard." }),
+      notice({ kind: "warning", text: "Je bent offline. Je ritten worden later bewaard." }),
+      notice({ kind: "error", text: "Dat lukte niet.", action: { label: "Opnieuw", onClick: nothing } }),
+      emptyState({ title: "Nog geen ritten", text: "Turf je eerste rit.", action: { label: "Rit toevoegen", onClick: nothing } }),
+      loadingState("Ritten laden…"),
+      row([
+        button({ label: "Toon een toast", kind: "secondary", onClick: () => void showToast({ text: "Rit bewaard" }) }),
+        button({
+          label: "Toon een toast met actie",
+          kind: "secondary",
+          onClick: () => void showToast({ text: "Rit gewist", action: { label: "Ongedaan maken", onClick: nothing } }),
         }),
-        toggle({ label: "Een schakelaar die aan staat", name: "on", checked: true }).root,
-      ],
-    }),
-    card({ title: "Tegels", children: [rideTiles()] }),
-    card({ title: "Lijst", count: "3", children: [list({ label: "Ritten", ordered: true, items: rideRows() })] }),
-    card({
-      title: "Maandrooster",
-      children: [
-        monthGrid({
-          month: "2026-12",
-          today,
-          locale,
-          labels: calendar,
-          onPick: nothing,
-          cell: (day) => (["2026-12-03", "2026-12-20"].includes(day) ? { detail: "2", name: "2 ritten", marked: true } : undefined),
-        }).root,
-      ],
-    }),
-    card({
-      title: "Meldingen",
-      children: [
-        notice({ kind: "info", text: "Een melding." }),
-        notice({ kind: "success", text: "Rit bewaard." }),
-        notice({ kind: "warning", text: "Je bent offline. Je ritten worden later bewaard." }),
-        notice({ kind: "error", text: "Dat lukte niet.", action: { label: "Opnieuw", onClick: nothing } }),
-        emptyState({ title: "Nog geen ritten", text: "Turf je eerste rit.", action: { label: "Rit toevoegen", onClick: nothing } }),
-        loadingState("Ritten laden…"),
-        row([
-          button({ label: "Toon een toast", kind: "secondary", onClick: () => void showToast({ text: "Rit bewaard" }) }),
-          button({
-            label: "Toon een toast met actie",
-            kind: "secondary",
-            onClick: () => void showToast({ text: "Rit gewist", action: { label: "Ongedaan maken", onClick: nothing } }),
-          }),
-          button({
-            label: "Vraag om bevestiging",
-            kind: "secondary",
-            onClick: () => void confirmDialog({ title: "Rit wissen?", text: "Je kunt dit even ongedaan maken.", confirm: "Wissen", cancel: "Annuleren" }),
-          }),
-          button({
-            label: "Toon een bericht",
-            kind: "secondary",
-            onClick: () => void messageDialog({ title: "Te vroeg", text: "Turfer telt ritten vanaf 1 december 2026.", close: "Begrepen" }),
-          }),
-        ]),
-      ],
-    }),
-    card({
-      title: "Uitklapblok",
-      children: [
-        disclosure({ summary: "Haltes en afstanden per lijn", children: [text("Dicht tot iemand erom vraagt.")] }),
-        disclosure({ summary: "Een blok dat open staat", children: [text("De inhoud staat eronder.")], open: true }),
-      ],
-    }),
-  ];
+        button({
+          label: "Vraag om bevestiging",
+          kind: "secondary",
+          onClick: () => void confirmDialog({ title: "Rit wissen?", text: "Je kunt dit even ongedaan maken.", confirm: "Wissen", cancel: "Annuleren" }),
+        }),
+        button({
+          label: "Toon een bericht",
+          kind: "secondary",
+          onClick: () => void messageDialog({ title: "Te vroeg", text: "Turfer telt ritten vanaf 1 december 2026.", close: "Begrepen" }),
+        }),
+      ]),
+    ],
+  });
+  const folded = card({
+    title: "Uitklapblok",
+    children: [
+      disclosure({ summary: "Haltes en afstanden per lijn", children: [text("Dicht tot iemand erom vraagt.")] }),
+      disclosure({ summary: "Een blok dat open staat", children: [text("De inhoud staat eronder.")], open: true }),
+    ],
+  });
+
+  // Two columns on a wide screen, one under the other on a phone.
+  return [columns([stack([words, buttons, tiles, rides, folded]), stack([fields, month, messages])])];
 }
 
 const screen = new URLSearchParams(window.location.search).get("screen");
@@ -251,7 +254,13 @@ if (screen === "short") {
 } else if (screen === "list") {
   renderPage(t, {
     title: { text: "Ritten", label: "December 2026", subtitle: "12 ritten deze maand" },
-    content: [rideTiles(), card({ title: "Ritten", count: "3", children: [list({ label: "Ritten", ordered: true, items: rideRows() })] })],
+    content: [
+      rideTiles(),
+      columns([
+        card({ title: "Ritten", count: "3", children: [list({ label: "Ritten", ordered: true, items: rideRows() })] }),
+        card({ title: "Deze maand", children: [monthGrid({ month: "2026-12", today, locale, labels: calendar, onPick: nothing, cell: ridesOn }).root] }),
+      ]),
+    ],
     back: nothing,
     mainAction: { label: "Nieuwe rit", onClick: nothing },
     signOut: nothing,
@@ -262,7 +271,7 @@ if (screen === "short") {
 } else {
   renderPage(t, {
     title: { text: "Bouwstenen", label: "Overzicht", subtitle: "Elke bouwsteen van Turfer, in elke toestand." },
-    content: [stack(blocks())],
+    content: blocks(),
     back: nothing,
     signOut: nothing,
   });
