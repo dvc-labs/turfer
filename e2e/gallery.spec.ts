@@ -252,16 +252,27 @@ test("lets good news go by itself, and keeps an error until it is closed, withou
   // Room to read: the action stands beside the text only when the text
   // fits on one line; else it goes under it, and the text keeps the width.
   const parts = await toast.evaluate((element) => {
-    const box = (selector: string) => {
-      const part = element.querySelector(selector);
-      if (!part) throw new Error(`No ${selector}`);
-      const { top, bottom, left, right, height } = part.getBoundingClientRect();
-      return { top, bottom, left, right, height };
+    const text = element.querySelector(".toast__text");
+    const action = element.querySelector(".toast__body .button");
+    const cross = element.querySelector(".button--close");
+    if (!text?.firstChild || !action || !cross) throw new Error("The message has a text, an action and a cross");
+    const words = document.createRange();
+    words.selectNodeContents(text.firstChild);
+    // One box per line of the text.
+    const lines = [...words.getClientRects()];
+    const box = (part: Element) => {
+      const { top, bottom, left, right } = part.getBoundingClientRect();
+      return { top, bottom, left, right };
     };
-    return { text: box(".toast__text"), action: box(".toast__body .button"), cross: box(".button--close"), line: parseFloat(getComputedStyle(element).lineHeight) };
+    return {
+      lines: lines.length,
+      text: { top: lines[0]?.top ?? 0, bottom: lines.at(-1)?.bottom ?? 0, right: Math.max(...lines.map((line) => line.right)) },
+      action: box(action),
+      cross: box(cross),
+    };
   });
-  const beside = parts.action.top < parts.text.bottom - 1;
-  if (beside) expect(parts.text.height).toBeLessThanOrEqual(parts.line + 1);
+  const beside = parts.action.top < parts.text.bottom - 1 && parts.action.left >= parts.text.right - 1;
+  if (beside) expect(parts.lines).toBe(1);
   else expect(parts.action.top).toBeGreaterThanOrEqual(parts.text.bottom - 1);
   // The cross stands apart from the text and the action.
   expect(parts.cross.left).toBeGreaterThanOrEqual(Math.max(parts.text.right, parts.action.right) - 1);
@@ -303,6 +314,7 @@ test("lets good news go by itself, and keeps an error until it is closed, withou
 // taking it makes Playwright add a style that the Content Security Policy
 // rightly refuses.
 for (const [name, opener] of [
+  ["message-plain", "Toon een gewone melding"],
   ["message-success", "Toon een bevestiging"],
   ["message-action", "Toon een melding met actie"],
   ["message-warning", "Toon een waarschuwing"],
@@ -316,6 +328,45 @@ for (const [name, opener] of [
     const toast = page.locator(".toast");
     await expectInside(page, toast);
     await expect(toast.getByRole("button", { name: "Sluiten" })).toBeVisible();
+
+    // One whole: the mark, the first line of the text, an action beside it
+    // and the cross stand on one line, and every message has a line all
+    // round that shows on its block.
+    const parts = await toast.evaluate((element) => {
+      const middle = (box: DOMRect) => (box.top + box.bottom) / 2;
+      const text = element.querySelector(".toast__text");
+      const cross = element.querySelector(".button--close");
+      const mark = element.querySelector(".toast__mark");
+      const action = element.querySelector(".toast__body .button");
+      if (!text?.firstChild || !cross) throw new Error("A message has a text and a cross");
+      const words = document.createRange();
+      words.selectNodeContents(text.firstChild);
+      const lines = [...words.getClientRects()];
+      const [firstLine, lastLine] = [lines[0], lines.at(-1)];
+      if (!firstLine || !lastLine) throw new Error("The text has no line");
+      const actionBox = action?.getBoundingClientRect();
+      const block = element.getBoundingClientRect();
+      const style = getComputedStyle(element);
+      return {
+        line: middle(firstLine),
+        cross: middle(cross.getBoundingClientRect()),
+        mark: mark ? middle(mark.getBoundingClientRect()) : null,
+        // Only when the action stands beside the text, not under it.
+        action: actionBox && actionBox.top < firstLine.bottom ? middle(actionBox) : null,
+        above: firstLine.top - block.top,
+        // Under the last line of the text, unless the action stands there.
+        below: actionBox && actionBox.top >= lastLine.bottom ? null : block.bottom - lastLine.bottom,
+        border: [style.borderTopColor, style.backgroundColor, style.borderTopWidth],
+      };
+    });
+    expect(Math.abs(parts.cross - parts.line)).toBeLessThanOrEqual(1.5);
+    if (parts.mark !== null) expect(Math.abs(parts.mark - parts.line)).toBeLessThanOrEqual(1.5);
+    if (parts.action !== null) expect(Math.abs(parts.action - parts.line)).toBeLessThanOrEqual(2.5);
+    // As much room under the last line as above the first.
+    if (parts.below !== null) expect(Math.abs(parts.above - parts.below)).toBeLessThanOrEqual(1.5);
+    expect(parts.border[0]).not.toBe(parts.border[1]);
+    expect(parts.border[2]).toBe("2px");
+
     const box = await toast.boundingBox();
     if (!box) throw new Error("No message to take a picture of");
     expect(errors).toEqual([]);

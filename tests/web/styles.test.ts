@@ -109,13 +109,32 @@ describe("styles of the shared blocks", () => {
       const colour = kind === "success" ? "good" : kind;
       expect(rule(blocks, `.toast--${kind}`), kind).toMatch(new RegExp(`--kind:\\s*var\\(--inverse-${colour}\\)`));
     }
-    expect(rule(blocks, ".toast")).toMatch(/border:\s*var\(--border-strong\) solid var\(--kind, var\(--text\)\)/);
+    // A plain message has the same line, in a neutral colour.
+    expect(rule(blocks, ".toast")).toMatch(/border:\s*var\(--border-strong\) solid var\(--kind, var\(--inverse-line\)\)/);
     expect(rule(blocks, ".toast__mark")).toMatch(/background:\s*var\(--kind\)/);
     expect(rule(blocks, ".toast__mark")).toMatch(/color:\s*var\(--text\)/);
   });
 
   // The action goes under the text when there is no room beside it, so the
   // text is never squeezed into a narrow column.
+  // The signs are drawn with the same line as the cross, not typed: a
+  // letter sits where its letter type puts it, never quite in the middle.
+  it("draw the signs of a message with one line width", () => {
+    for (const selector of [".toast__mark--alert::before,\n.toast__mark--alert::after", ".button--close::before,\n.button--close::after"]) {
+      expect(rule(blocks, selector), selector).toMatch(/var\(--border-strong\)/);
+      expect(rule(blocks, selector), selector).not.toMatch(/content:\s*"[^"]/);
+    }
+    expect(rule(blocks, ".toast__mark--check::before")).toMatch(/var\(--border-strong\) solid currentColor/);
+  });
+
+  // Every part of a message is as tall as the cross on the first line, so
+  // the mark, the text, an action and the cross stand on one line.
+  it("set the parts of a message on one line", () => {
+    expect(rule(blocks, ".toast__mark")).toMatch(/margin-block:\s*calc\(\(var\(--touch\) - var\(--space-5\)\) \/ 2\)/);
+    expect(rule(blocks, ".toast__text")).toMatch(/padding-block:\s*calc\(\(var\(--touch\) - var\(--text-m\) \* var\(--leading-text\)\) \/ 2\)/);
+    expect(rule(blocks, ".toast__body")).toMatch(/align-items:\s*baseline/);
+  });
+
   it("let the action of a message go under its text", () => {
     expect(rule(blocks, ".toast__body")).toMatch(/flex-wrap:\s*wrap/);
     expect(rule(blocks, ".toast")).toMatch(/max-width:\s*var\(--message-width\)/);

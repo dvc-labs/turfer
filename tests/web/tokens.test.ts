@@ -36,6 +36,8 @@ const pairs: [string[], string[], number][] = [
   // A message has the colours of the page turned around: its background is
   // the colour of the text. Its accents and the sign on them are read there.
   [["--inverse-good", "--inverse-warning", "--inverse-error", "--background"], ["--text"], 4.5],
+  // The neutral line round a plain message shows on its block.
+  [["--inverse-line"], ["--text"], 3],
 ];
 
 describe("colour variables", () => {

@@ -205,6 +205,7 @@ function blocks(): Node[] {
     children: [
       text("Eén systeem voor elke melding: onderaan, met een kruisje. Goed nieuws gaat vanzelf weg; een waarschuwing of een fout blijft tot je ze sluit."),
       row([
+        button({ label: "Toon een gewone melding", kind: "secondary", onClick: () => void showToast({ text: "Je bent afgemeld.", close }) }),
         button({ label: "Toon een bevestiging", kind: "secondary", onClick: () => void showToast({ kind: "success", text: "Rit bewaard", close }) }),
         button({
           label: "Toon een melding met actie",

@@ -915,9 +915,10 @@
 /* Message */
 
 /* The one system for messages, as in the prototype: the colours of the page
-   turned around, at the bottom in the middle. One that goes away by itself
-   lies over the page for a few seconds. Hidden, it is invisible to screen
-   readers too, until the next message. */
+   turned around, at the bottom in the middle, floating over the page. Every
+   part is as tall as a finger needs on the first line, so the mark, the
+   text, an action and the cross stand on one line. Hidden, it is invisible
+   to screen readers too, until the next message. */
 .toast {
   position: fixed;
   inset-inline: var(--space-4);
@@ -929,8 +930,11 @@
   width: fit-content;
   max-width: var(--message-width);
   margin-inline: auto;
-  padding: var(--space-1) var(--space-1) var(--space-1) var(--space-4);
-  border: var(--border-strong) solid var(--kind, var(--text));
+  padding-block: var(--space-1);
+  padding-inline: var(--space-4) var(--space-1);
+  /* A line all round: neutral for a plain message, the colour of its kind
+     for the others. Never a stripe along one side. */
+  border: var(--border-strong) solid var(--kind, var(--inverse-line));
   border-radius: var(--radius-medium);
   background: var(--text);
   color: var(--background);
@@ -944,9 +948,7 @@
   opacity: 1;
 }
 
-/* A colour accent per kind: a line all round and a mark before the text,
-   in the signal colours as they read on this block. Never a stripe along
-   one side, and never colour alone: the mark has a sign of its own. */
+/* The signal colours as they read on this block. */
 .toast--success {
   --kind: var(--inverse-good);
 }
@@ -959,23 +961,35 @@
   --kind: var(--inverse-error);
 }
 
+/* The mark before the text: a round sign in the colour of the kind, never
+   colour alone. Its signs are drawn with the same line as the cross. */
 .toast__mark {
-  display: grid;
+  display: flex;
   flex: none;
-  place-items: center;
+  flex-direction: column;
+  gap: var(--border-strong);
+  align-items: center;
+  justify-content: center;
   width: var(--space-5);
   height: var(--space-5);
-  margin-block-start: calc((var(--touch) - var(--space-5)) / 2);
+  /* With its room above and below it is as tall as the cross. */
+  margin-block: calc((var(--touch) - var(--space-5)) / 2);
   border-radius: var(--radius-round);
   background: var(--kind);
   color: var(--text);
-  font-size: var(--text-s);
-  font-weight: var(--weight-display);
-  line-height: var(--leading-tight);
+}
+
+.toast__mark--alert::before,
+.toast__mark--alert::after {
+  width: var(--border-strong);
+  height: var(--border-strong);
+  border-radius: var(--radius-round);
+  background: currentColor;
+  content: "";
 }
 
 .toast__mark--alert::before {
-  content: "!";
+  height: var(--space-2);
 }
 
 .toast__mark--check::before {
@@ -988,21 +1002,22 @@
   transform: rotate(var(--turn));
 }
 
-/* The text and its action. The action stands beside a short text and goes
-   under a long one, so the text is never squeezed into a narrow column. */
+/* The text and its action. The action stands beside a short text, on the
+   same line of writing, and goes under a long one, so the text is never
+   squeezed into a narrow column. */
 .toast__body {
   display: flex;
   flex: 1 1 auto;
   flex-wrap: wrap;
   gap: 0 var(--space-3);
-  align-items: center;
+  align-items: baseline;
   min-width: 0;
-  min-height: var(--touch);
-  padding-block: var(--space-2);
 }
 
+/* The first line of the text stands in the middle of the cross. */
 .toast__text {
   min-width: 0;
+  padding-block: calc((var(--touch) - var(--text-m) * var(--leading-text)) / 2);
   overflow-wrap: anywhere;
 }
 
@@ -1011,14 +1026,16 @@
   color: inherit;
 }
 
-/* The text of the action lines up with the text above it. */
+/* The text of the action lines up with the text above it, and an action
+   under the text stands close to it: they belong together. */
 .toast__body .button {
+  margin-block-start: calc(-1 * var(--space-2));
   margin-inline-start: calc(-1 * var(--space-3));
 }
 
-/* A warning or an error stays until it is closed. It takes room at the end
-   of the page and sticks to the bottom of the screen, in the same place, so
-   it never lies over the main action or the footnote. */
+/* A warning or an error stays until it is closed. It still floats at the
+   bottom of the screen, in the same place; it also takes room at the end of
+   the page, so there it never lies over the main action or the footnote. */
 .toast--stays {
   position: sticky;
   bottom: var(--space-5);
@@ -1040,7 +1057,7 @@
 .button--close::before,
 .button--close::after {
   position: absolute;
-  width: var(--space-4);
+  width: calc(var(--space-4) - var(--border-strong));
   height: var(--border-strong);
   border-radius: var(--radius-round);
   background: currentColor;
