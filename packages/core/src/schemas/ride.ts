@@ -39,6 +39,10 @@ export const Ride = z.object({
   // Empty: a single ticket.
   wallet_item_id: Uuid.nullable(),
   note: RideNote.nullable(),
+  // True when the database holds a note that the server cannot open: its key
+  // version is no longer in NOTE_KEYS, or another environment sealed it. The
+  // note is then null in the answer, and a write without a note keeps it.
+  note_unreadable: z.boolean(),
   version: z.int(),
   deleted: z.boolean(),
 });
@@ -46,8 +50,9 @@ export type Ride = z.infer<typeof Ride>;
 
 // A write names the version it builds on: 0 for a new ride. A device with an
 // older version gets version_conflict and never overwrites a newer ride. Where
-// the distance comes from is for the server to say.
-export const RideWrite = Ride.omit({ id: true, version: true, deleted: true, distance_source: true })
+// the distance comes from, and whether a note can be opened, is for the server
+// to say.
+export const RideWrite = Ride.omit({ id: true, version: true, deleted: true, distance_source: true, note_unreadable: true })
   .extend({
     service_date: Day.refine((day) => day >= firstRideDay, rule("ride_before_first_day")),
     base_version: z.int().min(0),
