@@ -70,12 +70,23 @@ export function dateField({
     ...(placeholder ? { placeholder } : {}),
   });
   const { input, control } = base;
-  input.value = show(value ?? null);
+  // A form reads the day under the name of the field as the API takes it,
+  // 2026-12-21, while the field one types in shows it the Belgian way. So
+  // the name goes to a hidden field that holds the day, or nothing while
+  // what was typed is no day.
+  input.removeAttribute("name");
+  const sent = el("input", { attrs: { type: "hidden", name } });
+  base.root.append(sent);
 
   const current = () => parseDay(input.value);
+  const keep = () => {
+    sent.value = current() ?? "";
+  };
   const setValue = (day: string | null) => {
     input.value = show(day);
+    keep();
   };
+  setValue(value ?? null);
   const grid = monthGrid({
     month: (value ?? today).slice(0, 7),
     today,
@@ -114,6 +125,7 @@ export function dateField({
   input.addEventListener("change", () => {
     const day = current();
     if (day) setValue(day);
+    else keep();
     onChange?.(day);
   });
 
