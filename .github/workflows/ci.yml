@@ -146,7 +146,7 @@ jobs:
           packages() {
             sudo env "PATH=$PATH" timeout --kill-after=10 "$1" npx playwright install-deps chromium firefox webkit
           }
-          if ! packages 150; then
+          if ! packages 5; then
             echo "::warning::The nearby Ubuntu mirror failed or was too slow; trying the servers of Ubuntu itself."
             sudo sed -i '/priority:1$/d' /etc/apt/apt-mirrors.txt
             sudo dpkg --configure -a
