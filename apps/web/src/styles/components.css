@@ -457,8 +457,10 @@
   border: var(--border) solid transparent;
   border-radius: var(--radius-medium);
   background: none;
+  color: inherit;
   font-weight: var(--weight-strong);
   text-align: center;
+  text-decoration: none;
   cursor: pointer;
 }
 

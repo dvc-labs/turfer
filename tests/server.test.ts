@@ -93,6 +93,135 @@ describe("the page of the app", () => {
     expect(response.body).toBe((await page()).body);
     expect(response.headers["cache-control"]).toBe("no-store");
   });
+
+  // The web app picks the screen from the address, so that a reload or a link
+  // shows the same screen. An address it does not know gets its own
+  // not-found screen there.
+  it.each(["/app/rides", "/app/rides/new", "/app/stats", "/app/does-not-exist", "/app/Rides", "/app/a/b/c", "/app/rides?month=2026-12"])(
+    "is the same page at %s, never cached",
+    async (url) => {
+      const appPage = (await get("/app")).body;
+      const response = await get(url);
+
+      expect(response.statusCode).toBe(200);
+      expect(response.headers["content-type"]).toBe("text/html; charset=utf-8");
+      expect(response.body).toBe(appPage);
+      expect(response.headers["cache-control"]).toBe("no-store");
+    },
+  );
+
+  it("answers HEAD as GET at an address under /app", async () => {
+    const response = await start().inject({ method: "HEAD", url: "/app/rides" });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.headers["content-type"]).toBe("text/html; charset=utf-8");
+  });
+
+  // An address has no slash at its end: one address per screen.
+  it.each([
+    ["/app/", "/app"],
+    ["/app/?error=account_not_allowed", "/app?error=account_not_allowed"],
+    ["/app/rides/", "/app/rides"],
+    ["/app/rides/new/?month=2026-12&day=1", "/app/rides/new?month=2026-12&day=1"],
+    ["/app//", "/app"],
+    ["/app/rides///", "/app/rides"],
+  ])("sends %s on to %s for good", async (url, location) => {
+    const response = await get(url);
+
+    expect(response.statusCode).toBe(301);
+    expect(response.headers.location).toBe(location);
+    expect(response.headers["cache-control"]).toBe("no-store");
+  });
+
+  // The address it sends on to always starts with /app, so never at another
+  // site, also not as //host, which a browser reads as another site.
+  it.each(["/app//example.com/", "/app/%2F%2Fexample.com/", "/app/\\example.com/"])(
+    "keeps %s on this site",
+    async (url) => {
+      const response = await get(url);
+      const location = String(response.headers.location);
+
+      expect(response.statusCode).toBe(301);
+      expect(location).toMatch(/^\/app(\/|\?|$)/);
+      expect(new URL(location, "https://turfer.test").origin).toBe("https://turfer.test");
+    },
+  );
+
+  // A browser takes the dots out of an address before it asks, and so does
+  // the test client; on the socket they reach the server as they are.
+  it("keeps an address with dots in it on this site", async () => {
+    const server = start();
+    await server.listen({ port: 0, host: "127.0.0.1" });
+    const { port } = server.server.address() as AddressInfo;
+
+    const answer = await new Promise<string>((resolve, reject) => {
+      const socket = connect(port, "127.0.0.1", () =>
+        socket.write("GET /app/..//example.com/ HTTP/1.1\r\nHost: turfer.test\r\nConnection: close\r\n\r\n"),
+      );
+      let received = "";
+      socket.on("data", (chunk) => (received += chunk.toString()));
+      socket.on("close", () => resolve(received));
+      socket.on("error", reject);
+    });
+    const [head = ""] = answer.split("\r\n\r\n");
+    const location = /^location: (.*)$/im.exec(head)?.[1] ?? "";
+
+    expect(head).toMatch(/^HTTP\/1\.1 301 /);
+    expect(location).toBe("/app/..//example.com");
+    expect(new URL(location, "https://turfer.test").origin).toBe("https://turfer.test");
+  });
+
+  it("answers nothing but GET and HEAD under /app", async () => {
+    const origin = new URL(testConfig().APP_URL).origin;
+    const response = await start().inject({ method: "POST", url: "/app/rides", headers: { origin } });
+
+    expect(response.statusCode).toBe(404);
+    expect(response.json()).toEqual({ code: "not_found" });
+  });
+});
+
+// Any other address of the site that has nothing: the same page, which shows
+// its not-found screen, with 404 so that no search engine or link checker
+// takes it for a page.
+describe("an address that has nothing", () => {
+  it.each(["/nope", "/App", "/apple", "/index.html", "/healthz/", "/gallery", "/nope/?x=1"])("is the page with 404 at %s", async (url) => {
+    const appPage = (await get("/app")).body;
+    const response = await get(url);
+
+    expect(response.statusCode).toBe(404);
+    expect(response.headers["content-type"]).toBe("text/html; charset=utf-8");
+    expect(response.body).toBe(appPage);
+    expect(response.headers["cache-control"]).toBe("no-store");
+    expect(response.headers["content-security-policy"]).toContain("default-src");
+  });
+
+  it("is the page with 404 for HEAD too", async () => {
+    const response = await start().inject({ method: "HEAD", url: "/nope" });
+
+    expect(response.statusCode).toBe(404);
+    expect(response.headers["content-type"]).toBe("text/html; charset=utf-8");
+  });
+
+  // The API, the files of the page and every other method answer as the API
+  // does: with a code, never a page.
+  it.each([
+    ["GET", "/v1"],
+    ["GET", "/v1/anything"],
+    ["GET", "/V1/anything"],
+    ["GET", "/v1/auth/callback/unknown"],
+    ["GET", "/assets/missing.js"],
+    ["POST", "/nope"],
+    ["PUT", "/app"],
+    ["DELETE", "/"],
+  ])("is a code for %s %s", async (method, url) => {
+    // With the site's own origin, so that a write gets past that check.
+    const origin = new URL(testConfig().APP_URL).origin;
+    const response = await start().inject({ method: method as "GET", url, headers: { origin } });
+
+    expect(response.statusCode).toBe(404);
+    expect(response.headers["content-type"]).toMatch(/^application\/json/);
+    expect(response.json()).toEqual({ code: "not_found" });
+  });
 });
 
 describe("the coming-soon page", () => {

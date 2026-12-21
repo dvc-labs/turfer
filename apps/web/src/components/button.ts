@@ -38,6 +38,27 @@ export function button({
   );
 }
 
+export interface ButtonLinkOptions {
+  label: string;
+  // An address of this site, such as /app/rides or /.
+  href: string;
+  kind?: "primary" | "secondary" | "text";
+  size?: "regular" | "compact";
+}
+
+// Only an address of this site: a path that starts with one slash. Two
+// slashes, or a backslash, a browser reads as another site.
+const ownAddress = /^\/(?![/\\])[^\s\\]*$/;
+
+// A link that looks like a button: for going to another screen, where a
+// button does something on this one. It stays a real link, so it can be
+// opened in a new tab, and the router shows the screen without a reload.
+export function buttonLink({ label, href, kind = "primary", size = "regular" }: ButtonLinkOptions): HTMLAnchorElement {
+  if (!ownAddress.test(href)) throw new Error(`A button link goes to an address of this site, not ${href}`);
+  const classes = ["button", `button--${kind}`, size === "compact" && "button--compact"];
+  return el("a", { class: classes.filter(Boolean).join(" "), attrs: { href } }, label);
+}
+
 // While a button waits for the server it says so and takes no second click.
 export function setBusy(target: HTMLButtonElement, busy: boolean): void {
   target.disabled = busy;
@@ -52,8 +73,9 @@ export function closeButton({ name, onClick }: { name: string; onClick: () => vo
 }
 
 // Buttons that belong together. The main action always comes first, on every
-// screen and in every dialog, and there is at most one.
-export function buttonRow(...buttons: HTMLButtonElement[]): HTMLElement {
+// screen and in every dialog, and there is at most one. A link that looks
+// like a button counts as one.
+export function buttonRow(...buttons: (HTMLButtonElement | HTMLAnchorElement)[]): HTMLElement {
   const main = buttons.filter((candidate) => candidate.classList.contains("button--primary"));
   if (main.length > 1) throw new Error("A row of buttons has one main action");
   return el("div", { class: "button-row" }, ...main, ...buttons.filter((candidate) => !main.includes(candidate)));

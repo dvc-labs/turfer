@@ -2,23 +2,27 @@
 // same thing sits in the same place everywhere: a skip link; the header with
 // the name (a link to the home page), sign out and the theme choice; then
 // back, the title, the content and the one main action; and the footnote
-// about De Lijn. A screen fills the zones; it never moves them.
+// about De Lijn. A screen fills the zones; it never moves them. Back is a
+// link to the address of the screen before, as is a main action that goes
+// somewhere else.
 import { themeChoices } from "@turfer/core";
 import type { Translator } from "@turfer/i18n";
 import { el } from "../dom.ts";
 import { chooseTheme, storedChoice, type ThemeChoice } from "../theme.ts";
-import { button, buttonRow } from "./button.ts";
+import { button, buttonLink, buttonRow } from "./button.ts";
 import { choiceGroup } from "./choice-group.ts";
 import { titleBlock } from "./title-block.ts";
 
 export interface PageOptions {
   title: { text: string; label?: string; subtitle?: string; display?: boolean };
   content?: (Node | null | false)[];
-  // Back to the screen before this one: always left, under the header.
-  back?: () => void;
+  // The address of the screen before this one, such as /app/rides: always
+  // left, under the header.
+  back?: string;
   // The one primary button of the screen, after the content. It gets the
-  // button itself, to switch it off while it works.
-  mainAction?: { label: string; onClick: (button: HTMLButtonElement) => void };
+  // button itself, to switch it off while it works. A main action that goes
+  // to another address is a link.
+  mainAction?: { label: string; onClick: (button: HTMLButtonElement) => void } | { label: string; href: string };
   // Only for someone who is signed in: always in the header.
   signOut?: (button: HTMLButtonElement) => void;
   // A short screen, such as sign-in, sits in the middle of the page.
@@ -51,7 +55,11 @@ function themeControl(t: T, onThemeChosen: PageOptions["onThemeChosen"]): HTMLEl
 
 export function renderPage(t: T, { title, content = [], back, mainAction, signOut, centred = false, onThemeChosen }: PageOptions): void {
   const out = signOut ? button({ label: t("signIn.signOut"), kind: "text", size: "compact", onClick: () => signOut(out as HTMLButtonElement) }) : null;
-  const main = mainAction ? button({ label: mainAction.label, onClick: () => mainAction.onClick(main as HTMLButtonElement) }) : null;
+  const main = !mainAction
+    ? null
+    : "href" in mainAction
+      ? buttonLink({ label: mainAction.label, href: mainAction.href })
+      : button({ label: mainAction.label, onClick: () => mainAction.onClick(main as HTMLButtonElement) });
   const shown = content.filter((node): node is Node => Boolean(node));
 
   document.body.replaceChildren(
@@ -66,7 +74,7 @@ export function renderPage(t: T, { title, content = [], back, mainAction, signOu
     el(
       "main",
       { class: centred ? "page-main page-main--centred" : "page-main", attrs: { id: "main", tabindex: "-1" } },
-      back ? el("div", { class: "page-back" }, button({ label: t("nav.back"), kind: "text", size: "compact", onClick: back })) : null,
+      back ? el("div", { class: "page-back" }, buttonLink({ label: t("nav.back"), href: back, kind: "text", size: "compact" })) : null,
       titleBlock({ title: title.text, label: title.label, subtitle: title.subtitle, display: title.display }),
       shown.length > 0 ? el("div", { class: "page-content" }, ...shown) : null,
       main ? el("div", { class: "page-action" }, buttonRow(main)) : null,
