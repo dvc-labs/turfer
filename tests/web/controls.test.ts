@@ -3,6 +3,8 @@
 // element: the field with its kinds, the date with its month grid, the time,
 // the list to pick from, the list to type in, the choice group and the
 // switch. Each test checks the role, the name and the keyboard.
+import { locales } from "@turfer/core";
+import { createTranslator } from "@turfer/i18n";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { button } from "../../apps/web/src/components/button.ts";
 import { choiceGroup } from "../../apps/web/src/components/choice-group.ts";
@@ -71,6 +73,16 @@ describe("form field", () => {
   });
 });
 
+// What an empty field shows: the two ways of writing, as a visitor reads them.
+describe("the forms of a day and a time", () => {
+  it("are dd/mm/jjjj and uu:mm", () => {
+    const { t } = createTranslator("nl");
+
+    expect(t("date.placeholder")).toBe("dd/mm/jjjj");
+    expect(t("time.placeholder")).toBe("uu:mm");
+  });
+});
+
 describe("time field", () => {
   it.each([
     ["07:42", "07:42"],
@@ -97,6 +109,19 @@ describe("time field", () => {
 
     expect([departure.input.type, departure.input.inputMode]).toEqual(["text", "numeric"]);
     expect(departure.input.value).toBe("07:42");
+  });
+
+  // One way to write a time: uu:mm, two digits each, on a clock of 24 hours.
+  it.each([
+    ["7.05", "07:05"],
+    ["1942", "19:42"],
+    ["0:07", "00:07"],
+  ])("shows %s as uu:mm, %s", (typed, time) => {
+    const departure = field({ label: "Gepland vertrek", name: "departure", type: "time" });
+    type(departure.input, typed, "change");
+
+    expect(departure.input.value).toBe(time);
+    expect(departure.input.value).toMatch(/^\d{2}:\d{2}$/);
   });
 
   it("leaves what it cannot read, for the screen to explain", () => {
@@ -324,6 +349,37 @@ describe("date field", () => {
     expect(date.input.labels?.[0]?.textContent).toBe("Datum");
     expect(date.input.value).toBe("21/12/2026");
     expect(date.value()).toBe("2026-12-21");
+  });
+
+  // The day as the language writes it: day, month, year, with two, two and
+  // four digits. German sets points between them, the others slashes.
+  it.each([
+    ["nl", "03/12/2026", "21/01/2027"],
+    ["fr", "03/12/2026", "21/01/2027"],
+    ["de", "03.12.2026", "21.01.2027"],
+    ["en", "03/12/2026", "21/01/2027"],
+  ] as const)("shows the day as the language %s writes it", (locale, first, second) => {
+    const date = dateField({ label: "Datum", name: "date", value: "2026-12-03", today: "2026-12-21", locale, labels: calendar });
+
+    expect(date.input.value).toBe(first);
+    date.setValue("2027-01-21");
+    expect(date.input.value).toBe(second);
+    // Whatever it shows, a form gets the day as the API takes it.
+    expect(date.value()).toBe("2027-01-21");
+  });
+
+  it("knows every language of Turfer", () => {
+    expect([...locales]).toEqual(["nl", "fr", "de", "en"]);
+  });
+
+  // Whatever the language shows, every way of writing can be typed.
+  it.each(["21.12.2026", "21/12/2026", "21-12-2026"])("takes %s in any language", (typed) => {
+    for (const locale of locales) {
+      const date = dateField({ label: "Datum", name: "date", today: "2026-12-21", locale, labels: calendar });
+      type(date.input, typed, "change");
+
+      expect(date.value(), locale).toBe("2026-12-21");
+    }
   });
 
   it("takes a day that was typed, and tidies it", () => {
