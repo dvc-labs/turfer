@@ -53,8 +53,14 @@ export function showToast({ text, kind = "info", action, close }: ToastOptions):
       // An error is announced at once; the rest when the reader is ready.
       attrs: kind === "error" ? { role: "alert" } : { role: "status", "aria-live": "polite" },
     },
-    el("span", { class: "toast__text" }, text),
-    undo,
+    // A colour accent per kind, with a sign of its own: a check for good
+    // news, an exclamation mark for a warning or an error. For the eye only:
+    // the text and the way it is announced say it too.
+    kind === "info"
+      ? null
+      : el("span", { class: `toast__mark toast__mark--${kind === "success" ? "check" : "alert"}`, attrs: { "aria-hidden": "true" } }),
+    // The action goes under the text when there is no room beside it.
+    el("div", { class: "toast__body" }, el("span", { class: "toast__text" }, text), undo),
     closeButton({ name: close, onClick: hide }),
   );
   document.body.append(toast);

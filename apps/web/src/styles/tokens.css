@@ -29,6 +29,11 @@
   --late: #E40521;
   --on-time: #0056A4;
   --on-signal: #FFFFFF;
+  /* A message has the colours of the page turned around: its background is
+     the colour of the text. These are the signals as they read there. */
+  --inverse-good: #0B7A52;
+  --inverse-warning: #9A5200;
+  --inverse-error: #B3261E;
 }
 
 :root[data-theme="light"] {
@@ -56,6 +61,9 @@
   --late: #E40521;
   --on-time: #0056A4;
   --on-signal: #FFFFFF;
+  --inverse-good: #19A070;
+  --inverse-warning: #F2A24F;
+  --inverse-error: #FF8074;
 }
 
 /*

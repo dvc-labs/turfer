@@ -140,7 +140,7 @@ describe("message", () => {
   it("can carry one action, such as undo, and goes away when it is used", () => {
     const undo = vi.fn();
     showToast({ text: "Rit gewist", action: { label: "Ongedaan maken", onClick: undo }, close: "Sluiten" });
-    toasts()[0]?.querySelector("button")?.click();
+    toasts()[0]?.querySelector<HTMLButtonElement>(".toast__body button")?.click();
 
     expect(undo).toHaveBeenCalledOnce();
     expect(shown()).toHaveLength(0);
@@ -188,6 +188,46 @@ describe("message", () => {
     cross()?.click();
     // It took room at the end of the page; closed, it gives that room back.
     expect(toasts()).toHaveLength(0);
+  });
+
+  // A colour accent per kind, never colour alone: a mark with a sign of its
+  // own before the text. A plain message has none.
+  it.each([
+    ["success", "toast__mark toast__mark--check"],
+    ["warning", "toast__mark toast__mark--alert"],
+    ["error", "toast__mark toast__mark--alert"],
+  ] as const)("marks a message of the kind %s", (kind, mark) => {
+    showToast({ kind, text: "Een bericht", close: "Sluiten" });
+    const first = toasts()[0]?.firstElementChild;
+
+    expect(toasts()[0]?.classList.contains(`toast--${kind}`)).toBe(true);
+    expect(first?.className).toBe(mark);
+    // The sign is drawn, so the message reads as its text alone.
+    expect(toasts()[0]?.textContent).toBe("Een bericht");
+    // For the eye only: the text and the way it is announced say it too.
+    expect(first?.getAttribute("aria-hidden")).toBe("true");
+  });
+
+  it("leaves a plain message without a mark", () => {
+    showToast({ text: "Je bent afgemeld.", close: "Sluiten" });
+
+    expect(toasts()[0]?.querySelector(".toast__mark")).toBeNull();
+    expect(toasts()[0]?.className).toBe("toast toast--shown");
+  });
+
+  // The text and the action share one part of the message, where the action
+  // goes under the text when there is no room beside it. The cross stands
+  // apart, always last.
+  it("keeps the text and its action together, apart from the cross", () => {
+    showToast({ kind: "error", text: "Aanmelden is niet gelukt.", action: { label: "Opnieuw", onClick: vi.fn() }, close: "Sluiten" });
+    const body = toasts()[0]?.querySelector(".toast__body");
+
+    expect([...(body?.children ?? [])].map((part) => part.textContent)).toEqual(["Aanmelden is niet gelukt.", "Opnieuw"]);
+    expect([...(toasts()[0]?.children ?? [])].map((part) => part.className)).toEqual([
+      "toast__mark toast__mark--alert",
+      "toast__body",
+      "button button--close",
+    ]);
   });
 
   it("says good news politely, and lets it go by itself", () => {

@@ -920,19 +920,21 @@
    readers too, until the next message. */
 .toast {
   position: fixed;
+  inset-inline: var(--space-4);
   bottom: var(--space-5);
-  left: 50%;
   z-index: var(--layer-toast);
   display: flex;
-  gap: var(--space-2) var(--space-3);
-  align-items: center;
-  max-width: calc(100% - 2 * var(--space-4));
+  gap: var(--space-3);
+  align-items: flex-start;
+  width: fit-content;
+  max-width: var(--message-width);
+  margin-inline: auto;
   padding: var(--space-1) var(--space-1) var(--space-1) var(--space-4);
+  border: var(--border-strong) solid var(--kind, var(--text));
   border-radius: var(--radius-medium);
   background: var(--text);
   color: var(--background);
   font-weight: var(--weight-strong);
-  transform: translate(-50%, 0);
   visibility: hidden;
   opacity: 0;
 }
@@ -942,27 +944,88 @@
   opacity: 1;
 }
 
-/* A warning or an error stays until it is closed. It takes room at the end
-   of the page and sticks to the bottom of the screen, in the same place, so
-   it never lies over the main action or the footnote. */
-.toast--stays {
-  position: sticky;
-  bottom: var(--space-5);
-  left: auto;
-  align-self: center;
-  margin-block: 0 var(--space-5);
-  transform: none;
+/* A colour accent per kind: a line all round and a mark before the text,
+   in the signal colours as they read on this block. Never a stripe along
+   one side, and never colour alone: the mark has a sign of its own. */
+.toast--success {
+  --kind: var(--inverse-good);
+}
+
+.toast--warning {
+  --kind: var(--inverse-warning);
+}
+
+.toast--error {
+  --kind: var(--inverse-error);
+}
+
+.toast__mark {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: var(--space-5);
+  height: var(--space-5);
+  margin-block-start: calc((var(--touch) - var(--space-5)) / 2);
+  border-radius: var(--radius-round);
+  background: var(--kind);
+  color: var(--text);
+  font-size: var(--text-s);
+  font-weight: var(--weight-display);
+  line-height: var(--leading-tight);
+}
+
+.toast__mark--alert::before {
+  content: "!";
+}
+
+.toast__mark--check::before {
+  width: calc(var(--space-2) - var(--border-strong));
+  height: calc(var(--space-3) - var(--border-strong));
+  margin-block-end: var(--border-strong);
+  border-block-end: var(--border-strong) solid currentColor;
+  border-inline-end: var(--border-strong) solid currentColor;
+  content: "";
+  transform: rotate(var(--turn));
+}
+
+/* The text and its action. The action stands beside a short text and goes
+   under a long one, so the text is never squeezed into a narrow column. */
+.toast__body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  gap: 0 var(--space-3);
+  align-items: center;
+  min-width: 0;
+  min-height: var(--touch);
+  padding-block: var(--space-2);
 }
 
 .toast__text {
   min-width: 0;
-  padding-block: var(--space-2);
   overflow-wrap: anywhere;
 }
 
 .toast .button {
   flex: none;
   color: inherit;
+}
+
+/* The text of the action lines up with the text above it. */
+.toast__body .button {
+  margin-inline-start: calc(-1 * var(--space-3));
+}
+
+/* A warning or an error stays until it is closed. It takes room at the end
+   of the page and sticks to the bottom of the screen, in the same place, so
+   it never lies over the main action or the footnote. */
+.toast--stays {
+  position: sticky;
+  bottom: var(--space-5);
+  inset-inline: auto;
+  align-self: center;
+  max-width: min(var(--message-width), calc(100% - 2 * var(--space-4)));
+  margin-block: 0 var(--space-5);
 }
 
 /* The cross: two lines, drawn by Turfer, as large as a finger needs. */
