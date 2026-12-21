@@ -91,6 +91,9 @@
   --late: #E40521;
   --on-time: #0056A4;
   --on-signal: #FFFFFF;
+  --inverse-good: #0B7A52;
+  --inverse-warning: #9A5200;
+  --inverse-error: #B3261E;
 }
 
 /*
