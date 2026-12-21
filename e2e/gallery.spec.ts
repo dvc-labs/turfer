@@ -1,0 +1,193 @@
+// The overview of the shared blocks in a real browser, on every device of
+// playwright.config.ts: every block in the light and the dark theme, with
+// nothing sticking out of the screen, and what opens (the month grid, the
+// lists, a dialog, a toast) staying inside it. Served with the headers of the
+// real server, so a block that breaks the Content Security Policy fails here.
+import { expect, test, type Locator, type Page } from "@playwright/test";
+import { galleryUrl } from "./gallery-address.ts";
+
+const errorsOf = (page: Page) => {
+  const errors: string[] = [];
+  page.on("console", (message) => {
+    if (message.type() === "error") errors.push(message.text());
+  });
+  page.on("pageerror", (error) => errors.push(error.message));
+  return errors;
+};
+
+// What sticks out of the screen to the left or the right, by its class.
+const stickingOut = (page: Page) =>
+  page.evaluate(() =>
+    [...document.querySelectorAll<HTMLElement>("body *")]
+      .filter((element) => !element.closest(".visually-hidden, [hidden], .toast"))
+      .filter((element) => {
+        const box = element.getBoundingClientRect();
+        return box.width > 0 && (box.left < -0.5 || box.right > window.innerWidth + 0.5);
+      })
+      .map((element) => `${element.tagName.toLowerCase()}.${element.className}`),
+  );
+
+async function expectInside(page: Page, part: Locator) {
+  await expect(part).toBeVisible();
+  const box = await part.boundingBox();
+  const width = page.viewportSize()?.width ?? 0;
+  expect(box?.x ?? -1).toBeGreaterThanOrEqual(0);
+  expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(width);
+}
+
+const cards = ["Tekst", "Knoppen", "Velden", "Tegels", "Lijst", "Maandrooster", "Meldingen", "Uitklapblok"];
+
+for (const [theme, background] of [
+  ["light", "rgb(246, 243, 234)"],
+  ["dark", "rgb(30, 34, 36)"],
+] as const) {
+  test(`shows every block in the ${theme} theme, with nothing sticking out`, async ({ page }, testInfo) => {
+    const errors = errorsOf(page);
+    await page.emulateMedia({ colorScheme: theme });
+    await page.goto(galleryUrl);
+
+    await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Bouwstenen");
+    for (const card of cards) {
+      await expect(page.getByRole("region", { name: card, exact: true })).toBeVisible();
+    }
+    expect(await page.evaluate(() => getComputedStyle(document.body).backgroundColor)).toBe(background);
+    await page.evaluate(() => document.fonts.ready);
+
+    // Nothing sticks out to the side, so nobody scrolls sideways.
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()?.width ?? 0);
+    expect(await stickingOut(page)).toEqual([]);
+
+    expect(errors).toEqual([]);
+
+    // For the eye: the page in this theme, kept with the test results. The
+    // caret stays as it is: to hide it, Playwright adds a style to the page,
+    // which the Content Security Policy rightly refuses.
+    const picture = testInfo.outputPath(`blocks-${theme}.png`);
+    await page.screenshot({ path: picture, fullPage: true, caret: "initial" });
+    await testInfo.attach(`blocks-${theme}`, { path: picture, contentType: "image/png" });
+  });
+}
+
+test("opens the month grid and the lists inside the screen, and takes what is picked", async ({ page }) => {
+  const errors = errorsOf(page);
+  await page.goto(`${galleryUrl}?screen=form`);
+
+  // The date: Turfer's own grid, not the calendar of the browser.
+  const date = page.getByRole("textbox", { name: "Datum" });
+  await expect(date).toHaveValue("21/12/2026");
+  await page.getByRole("button", { name: "Kalender openen" }).click();
+  const grid = page.getByRole("dialog", { name: "Kalender openen" });
+  await expectInside(page, grid);
+  await expect(grid.getByRole("button", { name: "maandag 21 december 2026" })).toBeFocused();
+  await expect(grid.getByRole("button", { name: "dinsdag 22 december 2026" })).toBeDisabled();
+  await page.keyboard.press("ArrowUp");
+  await expect(grid.getByRole("button", { name: "maandag 14 december 2026" })).toBeFocused();
+  await grid.getByRole("button", { name: "donderdag 3 december 2026" }).click();
+  await expect(grid).toBeHidden();
+  await expect(date).toHaveValue("03/12/2026");
+  expect(await stickingOut(page)).toEqual([]);
+
+  // A stop: type a few letters, walk the list, take one.
+  const from = page.getByRole("combobox", { name: "Van (halte)" });
+  await from.fill("gent");
+  const list = page.getByRole("listbox", { name: "Van (halte)" });
+  await expectInside(page, list);
+  await expect(list.getByRole("option")).toHaveText(["Gent Zuid", "Gent Korenmarkt", "Gent Sint-Pietersstation"]);
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Enter");
+  await expect(from).toHaveValue("Gent Korenmarkt");
+  await expect(list).toBeHidden();
+
+  // A tap on an option takes it too.
+  const to = page.getByRole("combobox", { name: "Naar (halte)" });
+  await to.fill("zw");
+  await page.getByRole("listbox", { name: "Naar (halte)" }).getByRole("option", { name: "Zwijnaarde Dorp" }).click();
+  await expect(to).toHaveValue("Zwijnaarde Dorp");
+
+  // The time tidies itself.
+  const departure = page.getByRole("textbox", { name: "Gepland vertrek" });
+  await departure.fill("742");
+  await departure.blur();
+  await expect(departure).toHaveValue("07:42");
+
+  // A line from its badge, and the switch.
+  await page.getByRole("group", { name: "Lijn snel kiezen" }).locator("label", { hasText: /^70aLijn 70a$/ }).click();
+  await expect(page.getByRole("radio", { name: "Lijn 70a" })).toBeChecked();
+  const detour = page.getByRole("switch", { name: "Omleiding of extra route" });
+  await detour.click();
+  await expect(detour).toBeChecked();
+
+  // The form says what is wrong above its buttons, and is not sent anywhere.
+  await page.getByRole("button", { name: "Rit opslaan" }).click();
+  await expect(page.getByRole("alert")).toHaveText("Vul een lijn in.");
+  expect(new URL(page.url()).search).toBe("?screen=form");
+  expect(errors).toEqual([]);
+});
+
+test("opens the list to pick from, a toast and the dialogs inside the screen", async ({ page }) => {
+  const errors = errorsOf(page);
+  await page.goto(galleryUrl);
+
+  // A list to pick from: real radio buttons under a button.
+  const place = page.getByRole("button", { name: "Op deze plek" });
+  await expect(place).toHaveText("Aan het einde");
+  await place.click();
+  const options = page.getByRole("group", { name: "Op deze plek" });
+  await expectInside(page, options);
+  await expect(options.getByRole("radio", { name: "Aan het einde" })).toBeFocused();
+  await page.keyboard.press("ArrowUp");
+  await expect(place).toHaveText("Na Gent Zuid");
+  await expect(options).toBeVisible();
+  await options.getByText("Aan het begin").click();
+  await expect(options).toBeHidden();
+  await expect(place).toHaveText("Aan het begin");
+  await expect(place).toBeFocused();
+
+  // A toast, at the bottom and inside the screen.
+  await page.getByRole("button", { name: "Toon een toast met actie" }).click();
+  const toast = page.locator(".toast");
+  await expectInside(page, toast);
+  await expect(toast).toHaveText("Rit gewistOngedaan maken");
+  await toast.getByRole("button", { name: "Ongedaan maken" }).click();
+  await expect(toast).toBeHidden();
+
+  // A question: the answer first, the way out after it and in focus.
+  await page.getByRole("button", { name: "Vraag om bevestiging" }).click();
+  const question = page.getByRole("dialog", { name: "Rit wissen?" });
+  await expectInside(page, question);
+  await expect(question.getByRole("button")).toHaveText(["Wissen", "Annuleren"]);
+  await expect(question.getByRole("button", { name: "Annuleren" })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(question).toBeHidden();
+
+  // A message with one button.
+  await page.getByRole("button", { name: "Toon een bericht" }).click();
+  const message = page.getByRole("dialog", { name: "Te vroeg" });
+  await expectInside(page, message);
+  await message.getByRole("button", { name: "Begrepen" }).click();
+  await expect(message).toBeHidden();
+  expect(errors).toEqual([]);
+});
+
+// Flat, and the same in both themes: what is chosen is a block of Turfer's
+// yellow with dark letters, in the theme choice as in any list.
+test("draws what is chosen the same way in every control and theme", async ({ page }) => {
+  for (const theme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme: theme });
+    await page.goto(galleryUrl);
+    await page.getByRole("button", { name: "Op deze plek" }).click();
+
+    const chosen = await page.evaluate(() =>
+      [".page-header input:checked + label", ".select__option input:checked + label", ".month-grid__day--marked"].map((selector) => {
+        const element = document.querySelector(selector);
+        if (!element) throw new Error(`No ${selector}`);
+        const style = getComputedStyle(element);
+        return [style.backgroundColor, style.color, style.boxShadow, style.backgroundImage];
+      }),
+    );
+
+    expect(chosen, theme).toEqual(Array.from({ length: 3 }, () => ["rgb(255, 216, 0)", "rgb(26, 29, 31)", "none", "none"]));
+  }
+});

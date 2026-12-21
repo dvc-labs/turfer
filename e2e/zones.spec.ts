@@ -1,0 +1,105 @@
+// What comes back on every screen sits in the same place and has the same
+// size on every screen, on every device: the theme choice, sign out, back,
+// the title and the main action. The screens of Turfer itself are measured
+// next to the sample screens of the overview, which fill every zone.
+import { expect, test, type Page } from "@playwright/test";
+import { galleryUrl } from "./gallery-address.ts";
+
+interface Box {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+type Measured = Partial<Record<"theme" | "signOut" | "back" | "title" | "main", Box>> & { primaryButtons: number };
+
+// Measured at the top of the page, with the letters loaded.
+async function measure(page: Page): Promise<Measured> {
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
+  return page.evaluate(() => {
+    const box = (element: Element | null | undefined) => {
+      if (!element) return undefined;
+      const { x, y, width, height } = element.getBoundingClientRect();
+      return { x: Math.round(x), y: Math.round(y), width: Math.round(width), height: Math.round(height) };
+    };
+    const named = (name: string, scope: string) =>
+      [...document.querySelectorAll(`${scope} button`)].find((button) => button.textContent === name);
+    const measured = {
+      theme: box(document.querySelector("header fieldset")),
+      signOut: box(named("Afmelden", "header")),
+      back: box(named("Terug", "main")),
+      title: box(document.querySelector("h1")),
+      main: box(document.querySelector("main .button--primary")),
+      primaryButtons: document.querySelectorAll(".button--primary").length,
+    };
+    return Object.fromEntries(Object.entries(measured).filter(([, value]) => value !== undefined)) as Measured;
+  });
+}
+
+async function signedIn(page: Page) {
+  await page.route("**/v1/session", (route) => route.fulfill({ json: { signed_in: true } }));
+  await page.route("**/v1/me", (route) => route.fulfill({ json: { locale: "nl", theme: "system", share_dashboard: false, version: 1 } }));
+}
+
+test("keeps the theme, sign out, back, the title and the main action in their place on every screen", async ({ page }) => {
+  const screens: Record<string, Measured> = {};
+  for (const [name, address] of [
+    ["coming soon", "/"],
+    ["sign in", "/app"],
+    ["sample: short", `${galleryUrl}?screen=short`],
+    ["sample: list", `${galleryUrl}?screen=list`],
+    ["sample: form", `${galleryUrl}?screen=form`],
+    ["sample: blocks", galleryUrl],
+  ] as const) {
+    await page.goto(address);
+    screens[name] = await measure(page);
+  }
+  await signedIn(page);
+  await page.goto("/app");
+  await expect(page.getByRole("button", { name: "Afmelden" })).toBeVisible();
+  screens["signed in"] = await measure(page);
+
+  const all = Object.entries(screens);
+  const having = (zone: keyof Omit<Measured, "primaryButtons">) =>
+    all.flatMap(([name, measured]) => (measured[zone] ? [[name, measured[zone]] as const] : []));
+
+  // The theme choice: on every screen, always in the same place.
+  expect(having("theme").map(([name]) => name)).toEqual(all.map(([name]) => name));
+  for (const [name, box] of having("theme")) expect(box, name).toEqual(screens["coming soon"]?.theme);
+
+  // Sign out: only when signed in, always in the same place of the header.
+  expect(having("signOut").map(([name]) => name)).toEqual(["sample: list", "sample: form", "sample: blocks", "signed in"]);
+  for (const [name, box] of having("signOut")) expect(box, name).toEqual(screens["signed in"]?.signOut);
+
+  // Back: always left, directly under the header.
+  expect(having("back").map(([name]) => name)).toEqual(["sample: list", "sample: form", "sample: blocks"]);
+  for (const [name, box] of having("back")) expect(box, name).toEqual(screens["sample: list"]?.back);
+
+  // The title starts at the same edge on every screen, and under back at
+  // the same height.
+  for (const [name, box] of having("title")) expect(box.x, name).toBe(screens["coming soon"]?.title?.x);
+  expect(new Set(["sample: list", "sample: form", "sample: blocks"].map((name) => screens[name]?.title?.y)).size).toBe(1);
+
+  // The main action: at most one primary button per screen, at the edge of
+  // the content, as tall everywhere. Alone on its row on a phone it is as
+  // wide as the content; on a wider screen as wide as its words.
+  for (const [name, measured] of all) {
+    if (name !== "sample: blocks") expect(measured.primaryButtons, name).toBeLessThanOrEqual(1);
+  }
+  const mains = having("main").filter(([name]) => name !== "sample: blocks");
+  expect(mains.map(([name]) => name)).toEqual(["sign in", "sample: short", "sample: list", "sample: form"]);
+  for (const [name, box] of mains) {
+    expect(box.x, name).toBe(screens["coming soon"]?.title?.x);
+    expect(box.height, name).toBe(48);
+  }
+  const narrow = (page.viewportSize()?.width ?? 0) < 560;
+  const alone = mains.filter(([name]) => name !== "sample: form").map(([, box]) => box.width);
+  if (narrow) expect(new Set(alone).size).toBe(1);
+
+  // A finger finds every one of them: sign out, back and the theme are
+  // compact to the eye, 36 pixels, with an edge for the finger around them.
+  expect(screens["signed in"]?.signOut?.height).toBe(36);
+  expect(screens["sample: list"]?.back?.height).toBe(36);
+  expect(screens["coming soon"]?.theme?.height).toBe(36);
+});

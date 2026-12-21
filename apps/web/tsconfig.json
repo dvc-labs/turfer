@@ -9,5 +9,5 @@
     "module": "esnext",
     "moduleResolution": "bundler"
   },
-  "include": ["src", "vite.config.ts"]
+  "include": ["src", "gallery", "vite.config.ts"]
 }
