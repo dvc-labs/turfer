@@ -30,10 +30,12 @@
   --on-time: #0056A4;
   --on-signal: #FFFFFF;
   /* A message has the colours of the page turned around: its background is
-     the colour of the text. These are the signals as they read there. */
+     the colour of the text. These are the signals as they read there, and
+     the neutral line round a plain message. */
   --inverse-good: #0B7A52;
   --inverse-warning: #9A5200;
   --inverse-error: #B3261E;
+  --inverse-line: #444B4F;
 }
 
 :root[data-theme="light"] {
@@ -64,6 +66,7 @@
   --inverse-good: #19A070;
   --inverse-warning: #F2A24F;
   --inverse-error: #FF8074;
+  --inverse-line: #CED2D5;
 }
 
 :root[data-theme="oled"] {
