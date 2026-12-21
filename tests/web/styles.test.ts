@@ -101,6 +101,27 @@ describe("styles of the shared blocks", () => {
     expect(rule(blocks, ".toast")).toMatch(/bottom:\s*var\(--space-5\)/);
   });
 
+  // A colour accent per kind: a line all round and a mark, in the signal
+  // colours that read on the turned-around block. Never a stripe along one
+  // side.
+  it("give a message of each kind its colour, as a line all round and a mark", () => {
+    for (const kind of ["success", "warning", "error"]) {
+      const colour = kind === "success" ? "good" : kind;
+      expect(rule(blocks, `.toast--${kind}`), kind).toMatch(new RegExp(`--kind:\\s*var\\(--inverse-${colour}\\)`));
+    }
+    expect(rule(blocks, ".toast")).toMatch(/border:\s*var\(--border-strong\) solid var\(--kind, var\(--text\)\)/);
+    expect(rule(blocks, ".toast__mark")).toMatch(/background:\s*var\(--kind\)/);
+    expect(rule(blocks, ".toast__mark")).toMatch(/color:\s*var\(--text\)/);
+  });
+
+  // The action goes under the text when there is no room beside it, so the
+  // text is never squeezed into a narrow column.
+  it("let the action of a message go under its text", () => {
+    expect(rule(blocks, ".toast__body")).toMatch(/flex-wrap:\s*wrap/);
+    expect(rule(blocks, ".toast")).toMatch(/max-width:\s*var\(--message-width\)/);
+    expect(read("scale.css")).toMatch(/--message-width:\s*30rem;/);
+  });
+
   // The cross is drawn by Turfer: two lines, the same in every theme.
   it("draw the cross that closes a message", () => {
     expect(rule(blocks, ".button--close::before,\n.button--close::after")).toMatch(/background:\s*currentColor/);

@@ -33,6 +33,9 @@ const pairs: [string[], string[], number][] = [
   [["--on-accent"], ["--accent", "--accent-strong"], 4.5],
   [["--on-signal"], ["--late", "--on-time"], 4.5],
   [["--focus", "--muted", "--good", "--warning", "--error"], ["--background", "--surface"], 3],
+  // A message has the colours of the page turned around: its background is
+  // the colour of the text. Its accents and the sign on them are read there.
+  [["--inverse-good", "--inverse-warning", "--inverse-error", "--background"], ["--text"], 4.5],
 ];
 
 describe("colour variables", () => {

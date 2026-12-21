@@ -225,13 +225,23 @@ test("opens the list to pick from, a toast and the dialogs inside the screen", a
 // at the end of the page instead of lying over it.
 test("lets good news go by itself, and keeps an error until it is closed, without covering the page", async ({ page }) => {
   const errors = errorsOf(page);
+  await page.emulateMedia({ colorScheme: "light" });
   await page.clock.install();
   await page.goto(galleryUrl);
   const toast = page.locator(".toast");
+  // The line all round, the mark, and whether the mark shows.
+  const accent = () =>
+    toast.evaluate((element) => {
+      const mark = element.querySelector(".toast__mark");
+      return [getComputedStyle(element).borderTopColor, mark ? getComputedStyle(mark).backgroundColor : null];
+    });
 
   await page.getByRole("button", { name: "Toon een bevestiging" }).click();
   await expect(toast).toHaveText("Rit bewaard");
   await expect(page.getByRole("status").filter({ hasText: "Rit bewaard" })).toBeVisible();
+  // Good news in green, with a check.
+  expect(await accent()).toEqual(["rgb(25, 160, 112)", "rgb(25, 160, 112)"]);
+  await expect(toast.locator(".toast__mark--check")).toBeVisible();
   const good = await toast.boundingBox();
   await page.clock.fastForward(5_000);
   await expect(toast).toBeHidden();
@@ -243,6 +253,26 @@ test("lets good news go by itself, and keeps an error until it is closed, withou
   await expectInside(page, toast);
   await page.clock.fastForward(600_000);
   await expect(toast).toBeVisible();
+  // An error in red, with an exclamation mark: never colour alone.
+  expect(await accent()).toEqual(["rgb(255, 128, 116)", "rgb(255, 128, 116)"]);
+  await expect(toast.locator(".toast__mark--alert")).toBeVisible();
+
+  // Room to read: the action stands beside the text only when the text
+  // fits on one line; else it goes under it, and the text keeps the width.
+  const parts = await toast.evaluate((element) => {
+    const box = (selector: string) => {
+      const part = element.querySelector(selector);
+      if (!part) throw new Error(`No ${selector}`);
+      const { top, bottom, left, right, height } = part.getBoundingClientRect();
+      return { top, bottom, left, right, height };
+    };
+    return { text: box(".toast__text"), action: box(".toast__body .button"), cross: box(".button--close"), line: parseFloat(getComputedStyle(element).lineHeight) };
+  });
+  const beside = parts.action.top < parts.text.bottom - 1;
+  if (beside) expect(parts.text.height).toBeLessThanOrEqual(parts.line + 1);
+  else expect(parts.action.top).toBeGreaterThanOrEqual(parts.text.bottom - 1);
+  // The cross stands apart from the text and the action.
+  expect(parts.cross.left).toBeGreaterThanOrEqual(Math.max(parts.text.right, parts.action.right) - 1);
 
   // The same place and the same look as the one that went away: the bottom
   // of the screen, in the middle, the colours of the page turned around.
@@ -275,6 +305,34 @@ test("lets good news go by itself, and keeps an error until it is closed, withou
   await expect(toast).toHaveCount(0);
   expect(errors).toEqual([]);
 });
+
+// For the eye: each kind of message, kept with the test results. The page is
+// checked first; the picture is the last thing, as with the overview, since
+// taking it makes Playwright add a style that the Content Security Policy
+// rightly refuses.
+for (const [name, opener] of [
+  ["message-success", "Toon een bevestiging"],
+  ["message-action", "Toon een melding met actie"],
+  ["message-warning", "Toon een waarschuwing"],
+  ["message-error", "Toon een fout"],
+] as const) {
+  test(`shows a message: ${name}`, async ({ page }, testInfo) => {
+    const errors = errorsOf(page);
+    await page.emulateMedia({ colorScheme: "light" });
+    await page.goto(galleryUrl);
+    await page.getByRole("button", { name: opener, exact: true }).click();
+    const toast = page.locator(".toast");
+    await expectInside(page, toast);
+    await expect(toast.getByRole("button", { name: "Sluiten" })).toBeVisible();
+    const box = await toast.boundingBox();
+    if (!box) throw new Error("No message to take a picture of");
+    expect(errors).toEqual([]);
+
+    const path = testInfo.outputPath(`${name}.png`);
+    await page.screenshot({ path, caret: "initial", clip: box });
+    await testInfo.attach(name, { path, contentType: "image/png" });
+  });
+}
 
 // Flat, and the same in both themes: what is chosen is a block of Turfer's
 // yellow with dark letters, in the theme choice as in any list.
