@@ -63,7 +63,21 @@ export function monthGrid({ month, today, selected, min, max, locale, labels, on
     ),
   );
 
+  const monthOf = (day: Temporal.PlainDate) => PlainYearMonth.from({ year: day.year, month: day.month });
+
   function draw() {
+    // A month wholly outside the first and the last day has no day to stand
+    // on, so the keyboard could not reach the grid: show the nearest month
+    // that has one instead.
+    const asked = shown.toPlainDate({ day: 1 });
+    const range = !first || !last || PlainDate.compare(first, last) <= 0;
+    if (range && last && PlainDate.compare(asked, last) > 0) {
+      shown = monthOf(last);
+      current = last;
+    } else if (range && first && PlainDate.compare(asked.add({ months: 1 }).subtract({ days: 1 }), first) < 0) {
+      shown = monthOf(first);
+      current = first;
+    }
     const start = shown.toPlainDate({ day: 1 });
     const inMonth = (day: Temporal.PlainDate | null): day is Temporal.PlainDate =>
       day !== null && day.year === shown.year && day.month === shown.month;
@@ -119,7 +133,7 @@ export function monthGrid({ month, today, selected, min, max, locale, labels, on
 
   function go(day: Temporal.PlainDate) {
     current = day;
-    shown = PlainYearMonth.from({ year: day.year, month: day.month });
+    shown = monthOf(day);
     draw();
     focus();
   }

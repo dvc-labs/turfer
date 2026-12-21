@@ -231,6 +231,33 @@ describe("month grid", () => {
     expect(stops().map((candidate) => [candidate.textContent, candidate.disabled])).toEqual([["1", false]]);
   });
 
+  // A whole month outside the first and the last day has no day to stand
+  // on. The grid then shows the nearest month that has one, so the keyboard
+  // still reaches the days.
+  it("shows the nearest month with a day that can be picked when asked for a month without one", () => {
+    const grid = build({ min: "2026-12-01", max: "2026-12-21" });
+    const stops = () => days().filter((candidate) => candidate.tabIndex === 0);
+
+    grid.show("2027-03", "2027-03-15");
+    expect(title()).toBe("december 2026");
+    expect(stops().map((candidate) => [candidate.textContent, candidate.disabled])).toEqual([["21", false]]);
+    grid.focus();
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("maandag 21 december 2026");
+    press(document.activeElement, "ArrowLeft");
+    expect(document.activeElement?.textContent).toBe("20");
+
+    grid.show("2026-09", "2026-09-10");
+    expect(title()).toBe("december 2026");
+    expect(stops().map((candidate) => [candidate.textContent, candidate.disabled])).toEqual([["1", false]]);
+  });
+
+  it("opens on the month asked for when no first or last day is set", () => {
+    const grid = build();
+    grid.show("2027-03", "2027-03-15");
+
+    expect(title()).toBe("maart 2027");
+  });
+
   it("turns the page with its two buttons", () => {
     build();
     const [previous, next] = [...document.querySelectorAll<HTMLButtonElement>(".month-grid__head button")];
@@ -353,6 +380,50 @@ describe("date field", () => {
 
     expect(date.value()).toBe("2026-12-25");
     expect(document.activeElement?.getAttribute("aria-label")).toBe("maandag 21 december 2026");
+  });
+
+  it("opens on a month with a day that can be picked when the typed day lies months past the last one", () => {
+    const date = build();
+    type(date.input, "15/03/2027", "change");
+    opener()?.click();
+
+    expect(document.querySelector(".month-grid__title")?.textContent).toBe("december 2026");
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("maandag 21 december 2026");
+  });
+
+  // A form reads the day under the name of the field as the API takes it,
+  // 2026-12-21, not as it is shown, 21/12/2026.
+  it("is in its form under its name as a day the API takes", () => {
+    const date = build();
+    const around = document.createElement("form");
+    around.append(date.root);
+    document.body.append(around);
+    const sent = () => [...new FormData(around).entries()];
+
+    expect(sent()).toEqual([["date", "2026-12-21"]]);
+
+    type(date.input, "3-12-2026", "change");
+    expect(sent()).toEqual([["date", "2026-12-03"]]);
+
+    opener()?.click();
+    [...document.querySelectorAll<HTMLButtonElement>(".month-grid__day")].find((day) => day.textContent === "5")?.click();
+    expect(sent()).toEqual([["date", "2026-12-05"]]);
+
+    date.setValue("2026-12-07");
+    expect(sent()).toEqual([["date", "2026-12-07"]]);
+
+    // What cannot be read is no day: the form gets nothing to mistake for one.
+    type(date.input, "31/02/2027", "change");
+    expect(sent()).toEqual([["date", ""]]);
+    date.setValue(null);
+    expect(sent()).toEqual([["date", ""]]);
+  });
+
+  it("keeps the label on the field one types in", () => {
+    const date = build();
+
+    expect(date.input.labels?.[0]?.textContent).toBe("Datum");
+    expect(date.input.name).toBe("");
   });
 
   it("closes with Escape and gives the focus back", () => {
