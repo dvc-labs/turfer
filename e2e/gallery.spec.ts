@@ -35,7 +35,7 @@ async function expectInside(page: Page, part: Locator) {
   expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(width);
 }
 
-const cards = ["Tekst", "Knoppen", "Velden", "Tegels", "Lijst", "Maandrooster", "Meldingen", "Uitklapblok"];
+const cards = ["Tekst", "Knoppen", "Velden", "Tegels", "Lijst", "Maandrooster", "Meldingen", "Uitklapblok", "Kleuren"];
 
 for (const [theme, background] of [
   ["light", "rgb(246, 243, 234)"],
@@ -68,6 +68,49 @@ for (const [theme, background] of [
     await testInfo.attach(`blocks-${theme}`, { path: picture, contentType: "image/png" });
   });
 }
+
+// The palette of the blocks: every colour with its value in each theme, read
+// from the stylesheet. Each block of colour is really the colour its code
+// names, and the colours of the current theme are what the page really uses.
+test("shows the palette of the blocks, true to the stylesheet", async ({ page }) => {
+  const errors = errorsOf(page);
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.goto(galleryUrl);
+  const list = page.getByRole("list", { name: "Kleuren" });
+  await expect(list).toBeVisible();
+
+  const shown = await list.evaluate((element) => {
+    const rgb = (hex: string) => `rgb(${[1, 3, 5].map((start) => String(parseInt(hex.slice(start, start + 2), 16))).join(", ")})`;
+    const used = getComputedStyle(document.documentElement);
+    return [...element.querySelectorAll("li")].map((row) => {
+      const name = row.querySelector(".palette__name")?.textContent ?? "";
+      const values = [...row.querySelectorAll(".palette__value")].map((value) => {
+        const code = value.querySelector(".palette__code")?.textContent ?? "";
+        const chip = value.querySelector(".palette__chip");
+        return { theme: value.querySelector(".palette__theme")?.textContent, code, drawn: chip ? getComputedStyle(chip).backgroundColor : "", asRgb: rgb(code) };
+      });
+      // The build writes a colour in small letters and as short as it can
+      // (#fff); the stylesheet has six capitals.
+      const built = used.getPropertyValue(name).trim().toUpperCase();
+      const whole = built.length === 4 ? `#${[...built.slice(1)].map((digit) => digit + digit).join("")}` : built;
+      return { name, values, used: whole };
+    });
+  });
+
+  expect(shown.length).toBeGreaterThan(20);
+  for (const colour of shown) {
+    expect(colour.values.length, colour.name).toBeGreaterThanOrEqual(2);
+    for (const value of colour.values) {
+      expect(value.code, colour.name).toMatch(/^#[0-9A-F]{6}$/);
+      expect(value.drawn, `${colour.name} in ${value.theme ?? ""}`).toBe(value.asRgb);
+    }
+    // In the dark theme the page uses the value the palette shows for dark.
+    expect(colour.values.find((value) => value.theme === "Donker")?.code, colour.name).toBe(colour.used);
+  }
+  expect(shown.find((colour) => colour.name === "--accent")?.values.map((value) => value.code)).toContain("#FFD800");
+  expect(await stickingOut(page)).toEqual([]);
+  expect(errors).toEqual([]);
+});
 
 // A wide screen is used: blocks stand side by side as soon as two of them
 // fit. A phone keeps one column, and a line of text never gets wider than

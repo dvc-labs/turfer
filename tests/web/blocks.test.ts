@@ -3,6 +3,9 @@
 // header, card, tile, list, disclosure, text, link, line badge, pill, reward
 // badge, button row, form, loading state and message dialog. Each one has the
 // role and the name a screen reader needs.
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { themes } from "@turfer/core";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { button, buttonRow, setBusy } from "../../apps/web/src/components/button.ts";
 import { card } from "../../apps/web/src/components/card.ts";
@@ -12,6 +15,7 @@ import { form, formWide } from "../../apps/web/src/components/form.ts";
 import { lineBadge } from "../../apps/web/src/components/line-badge.ts";
 import { list, listRow } from "../../apps/web/src/components/list.ts";
 import { loadingState } from "../../apps/web/src/components/loading-state.ts";
+import { palette, themeColours } from "../../apps/web/src/components/palette.ts";
 import { badge, pill } from "../../apps/web/src/components/pill.ts";
 import { sectionHeader, subheading } from "../../apps/web/src/components/section.ts";
 import { columns, hint, label, link, row, stack, text } from "../../apps/web/src/components/text.ts";
@@ -322,5 +326,59 @@ describe("message dialog", () => {
 
     await closed;
     expect(document.querySelector("dialog")).toBeNull();
+  });
+});
+
+// The palette of the shared blocks: every colour a block may use, with its
+// value in each theme. It is read from tokens.css itself, so it cannot drift
+// from what the blocks really get.
+describe("palette", () => {
+  const tokens = readFileSync(join(import.meta.dirname, "../../apps/web/src/styles/tokens.css"), "utf8");
+  // The variables of the dark theme, as the stylesheet has them.
+  const inFile = [...(/\[data-theme="dark"\][^{]*\{([^}]*)\}/.exec(tokens)?.[1] ?? "").matchAll(/(--[\w-]+):\s*(#[0-9A-F]{6})\s*;/g)].map(
+    ([, name = "", value = ""]) => [name, value],
+  );
+  const labels = Object.fromEntries(themes.map((theme) => [theme, `Thema ${theme}`]));
+  const build = () => palette({ label: "Kleuren", css: tokens, themes: labels, uses: { "--accent": "De primaire knop en wat gekozen is." } });
+
+  it("reads every colour of every theme from the stylesheet", () => {
+    const read = themeColours(tokens);
+
+    expect(read.map((entry) => entry.theme).sort()).toEqual([...themes].sort());
+    expect(inFile.length).toBeGreaterThan(15);
+    expect(read.find((entry) => entry.theme === "dark")?.colours).toEqual(inFile);
+    for (const entry of read) {
+      expect(entry.colours.map(([name]) => name), entry.theme).toEqual(inFile.map(([name]) => name));
+    }
+  });
+
+  it("is a named list with a row per colour, by the name a stylesheet uses", () => {
+    const list = build();
+
+    expect(list.tagName).toBe("UL");
+    expect(list.getAttribute("aria-label")).toBe("Kleuren");
+    expect([...list.querySelectorAll(".palette__name")].map((name) => name.textContent)).toEqual(inFile.map(([name]) => name));
+  });
+
+  it("shows the value of a colour in each theme, as a block of that colour and as its code", () => {
+    const list = build();
+    const accent = [...list.querySelectorAll("li")].find((row) => row.querySelector(".palette__name")?.textContent === "--accent");
+    const values = [...(accent?.querySelectorAll(".palette__value") ?? [])];
+
+    expect(values.map((value) => value.querySelector(".palette__theme")?.textContent)).toEqual(themes.map((theme) => `Thema ${theme}`));
+    expect(values.map((value) => value.querySelector(".palette__code")?.textContent)).toEqual(themes.map(() => "#FFD800"));
+    for (const value of list.querySelectorAll(".palette__value")) {
+      const chip = value.querySelector<HTMLElement>(".palette__chip");
+      // For the eye only; the code beside it says the same.
+      expect(chip?.getAttribute("aria-hidden")).toBe("true");
+      expect(chip?.style.getPropertyValue("--line-colour")).toBe(value.querySelector(".palette__code")?.textContent);
+    }
+  });
+
+  it("says what a colour is for", () => {
+    const list = build();
+    const uses = [...list.querySelectorAll(".palette__use")].map((use) => use.textContent);
+
+    expect(uses).toEqual(["De primaire knop en wat gekozen is."]);
   });
 });
