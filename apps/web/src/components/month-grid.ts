@@ -139,8 +139,15 @@ export function monthGrid({ month, today, selected, min, max, locale, labels, on
   }
 
   function turn(months: number) {
+    // The days are drawn anew. A day that had the focus is gone then, and
+    // the focus would fall to the page, where the arrow keys do nothing: it
+    // goes to a day of the new month. So it does when the button that was
+    // used is switched off, since such a button cannot hold the focus.
+    const onDay = days.contains(document.activeElement);
     shown = shown.add({ months });
     draw();
+    const active = document.activeElement;
+    if (onDay || (active instanceof HTMLButtonElement && active.disabled)) focus();
   }
 
   const steps: Record<string, { days?: number; months?: number }> = {

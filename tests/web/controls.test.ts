@@ -283,6 +283,48 @@ describe("month grid", () => {
     expect(title()).toBe("maart 2027");
   });
 
+  // A press on a month button inside the open date field keeps the focus on
+  // the day (the field does that, so its panel stays open). The days are
+  // then drawn anew: the focus must land on a day again, or the arrow keys
+  // would do nothing.
+  it("keeps the focus on a day when the month is turned while a day has it", () => {
+    const grid = build({ selected: "2026-12-03" });
+    grid.focus();
+    const [previous, next] = [...document.querySelectorAll<HTMLButtonElement>(".month-grid__head button")];
+
+    next?.click();
+    expect(title()).toBe("januari 2027");
+    expect(document.activeElement?.classList.contains("month-grid__day")).toBe(true);
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("vrijdag 1 januari 2027");
+    press(document.activeElement, "ArrowRight");
+    expect(document.activeElement?.textContent).toBe("2");
+
+    previous?.click();
+    expect(title()).toBe("december 2026");
+    expect(document.activeElement?.classList.contains("month-grid__day")).toBe(true);
+  });
+
+  it("leaves the focus on a month button that was used with the keyboard", () => {
+    build();
+    const next = [...document.querySelectorAll<HTMLButtonElement>(".month-grid__head button")][1];
+    next?.focus();
+    next?.click();
+
+    expect(document.activeElement).toBe(next);
+  });
+
+  // A button that is switched off cannot hold the focus.
+  it("moves the focus to a day when the month button under it is switched off", () => {
+    build({ min: "2026-11-01", max: "2026-12-21" });
+    const previous = [...document.querySelectorAll<HTMLButtonElement>(".month-grid__head button")][0];
+    previous?.focus();
+    previous?.click();
+
+    expect(title()).toBe("november 2026");
+    expect(previous?.disabled).toBe(true);
+    expect(document.activeElement?.classList.contains("month-grid__day")).toBe(true);
+  });
+
   it("turns the page with its two buttons", () => {
     build();
     const [previous, next] = [...document.querySelectorAll<HTMLButtonElement>(".month-grid__head button")];
@@ -315,13 +357,20 @@ describe("date field", () => {
     ["2026-12-21", "2026-12-21"],
     ["21/12/26", "2026-12-21"],
     [" 21 / 12 / 2026 ", "2026-12-21"],
+    // The keypad of a phone may have digits only: no slash, point or dash.
+    ["21122026", "2026-12-21"],
+    ["03012027", "2027-01-03"],
+    ["211226", "2026-12-21"],
   ])("reads %s as %s", (typed, date) => {
     expect(parseDay(typed)).toBe(date);
   });
 
-  it.each(["", "31/02/2027", "12/21/2026", "gisteren", "21/12", "0/1/2027"])("reads %j as no day", (typed) => {
-    expect(parseDay(typed)).toBeNull();
-  });
+  it.each(["", "31/02/2027", "12/21/2026", "gisteren", "21/12", "0/1/2027", "31022027", "2112202", "2112", "211220266"])(
+    "reads %j as no day",
+    (typed) => {
+      expect(parseDay(typed)).toBeNull();
+    },
+  );
 
   const build = (onChange = vi.fn()) => {
     const date = dateField({

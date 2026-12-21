@@ -360,6 +360,33 @@ test("lets good news go by itself, and keeps an error until it is closed, withou
   expect(errors).toEqual([]);
 });
 
+// In the open date field a press on a month button keeps the focus on the
+// day, so the panel stays open. The days are then drawn anew: the focus has
+// to land on a day again, or the arrow keys would do nothing.
+test("keeps the arrow keys working after the month is turned with the pointer", async ({ page }) => {
+  const errors = errorsOf(page);
+  await page.goto(galleryUrl);
+  const field = page.locator(".field", { has: page.getByRole("textbox", { name: "Eerste dag" }) });
+  await field.getByRole("button", { name: "Kalender openen" }).click();
+  const grid = field.getByRole("dialog", { name: "Kalender openen" });
+  await expect(grid.getByRole("button", { name: "maandag 21 december 2026" })).toBeFocused();
+
+  await grid.getByRole("button", { name: "Volgende maand" }).click();
+  await expect(grid.locator(".month-grid__title")).toHaveText("januari 2027");
+  await expect(grid).toBeVisible();
+  await expect(grid.getByRole("button", { name: "vrijdag 1 januari 2027" })).toBeFocused();
+  await page.keyboard.press("ArrowRight");
+  await expect(grid.getByRole("button", { name: "zaterdag 2 januari 2027" })).toBeFocused();
+
+  await grid.getByRole("button", { name: "Vorige maand" }).click();
+  await grid.getByRole("button", { name: "Vorige maand" }).click();
+  await expect(grid.locator(".month-grid__title")).toHaveText("november 2026");
+  await page.keyboard.press("Enter");
+  await expect(grid).toBeHidden();
+  await expect(page.getByRole("textbox", { name: "Eerste dag" })).toHaveValue("01/11/2026");
+  expect(errors).toEqual([]);
+});
+
 // For the eye: each kind of message, kept with the test results. The page is
 // checked first; the picture is the last thing, as with the overview, since
 // taking it makes Playwright add a style that the Content Security Policy
