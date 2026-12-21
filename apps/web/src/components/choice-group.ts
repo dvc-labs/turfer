@@ -10,7 +10,9 @@ export interface ChoiceGroupOptions<V extends string> {
   legend: string;
   name: string;
   // For lines the value is what the badge shows; the colour is the line's.
-  options: readonly { value: V; label: string; colour?: string }[];
+  // A long label can show a short form: the whole label is still what a
+  // screen reader says.
+  options: readonly { value: V; label: string; colour?: string | undefined; short?: string | undefined }[];
   value: V | null;
   onChange: (value: V) => void;
   look?: "segments" | "lines" | "swatches";
@@ -27,12 +29,15 @@ export function choiceGroup<V extends string>({
   look = "segments",
   legendShown = false,
 }: ChoiceGroupOptions<V>): HTMLFieldSetElement {
-  const face = (option: { value: V; label: string; colour?: string }): (Node | string)[] => {
+  const face = (option: ChoiceGroupOptions<V>["options"][number]): (Node | string)[] => {
     if (look === "lines") return [lineBadge({ line: option.value, name: option.label, colour: option.colour })];
     if (look === "swatches") {
       const dot = el("span", { class: "swatch" });
       paintLine(dot, option.colour);
       return [dot, el("span", { class: "visually-hidden" }, option.label)];
+    }
+    if (option.short) {
+      return [el("span", { attrs: { "aria-hidden": "true" } }, option.short), el("span", { class: "visually-hidden" }, option.label)];
     }
     return [option.label];
   };

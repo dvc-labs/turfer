@@ -47,7 +47,7 @@ describe("shared schemas", () => {
 
   it("know the four languages and the themes as lists that can grow", () => {
     expect(locales).toEqual(["nl", "fr", "de", "en"]);
-    expect(themes).toEqual(["light", "dark"]);
+    expect(themes).toEqual(["light", "dark", "oled"]);
     expect(themeChoices).toEqual(["system", ...themes]);
     expect(Me.shape.theme.options).toEqual(themeChoices);
   });
@@ -139,6 +139,7 @@ describe("the rules for a ride", () => {
 describe("the rules for settings, line colours and the wallet", () => {
   it("take a theme from the list, with the version the change builds on", () => {
     expect(MeWrite.safeParse({ theme: "dark", base_version: 3 }).success).toBe(true);
+    expect(MeWrite.safeParse({ theme: "oled", base_version: 3 }).success).toBe(true);
     expect(MeWrite.safeParse({ theme: "sepia", base_version: 3 }).success).toBe(false);
     expect(MeWrite.safeParse({ theme: "dark" }).success).toBe(false);
   });

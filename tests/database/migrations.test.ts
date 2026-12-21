@@ -2,7 +2,7 @@
 import { readdir } from "node:fs/promises";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { migrateDownAll, migrateDownOne, migrateUp, sqlFileProvider } from "../../apps/server/src/db/migrate.ts";
-import { type Env, freshDatabase } from "./harness.ts";
+import { type Env, freshDatabase, outcome } from "./harness.ts";
 
 const ours = ["app", "auth", "ext"];
 
@@ -71,6 +71,27 @@ describe("migrations", () => {
     );
     expect(left.rows[0]?.n).toBe(0);
     await migrateUp(env.db("turfer_migrate"));
+  });
+
+  // Going back before 0013 leaves a list without Dark (OLED): an account
+  // that chose it gets the dark theme, never a value the older app refuses.
+  it("put an account on the dark theme when Dark (OLED) is taken back", async () => {
+    const names = Object.keys(await sqlFileProvider.getMigrations()).sort();
+    const fresh = await freshDatabase();
+    try {
+      const profile = await fresh.createProfile();
+      await fresh.owner.query("update app.profile set theme = 'oled' where id = $1", [profile]);
+      for (let i = names.indexOf("0013_oled_theme"); i < names.length; i++) await migrateDownOne(fresh.db("turfer_migrate"));
+      const theme = async () => (await fresh.owner.query<{ theme: string }>("select theme from app.profile where id = $1", [profile])).rows[0]?.theme;
+
+      expect(names).toContain("0013_oled_theme");
+      expect(await theme()).toBe("dark");
+      expect(await outcome(() => fresh.owner.query("update app.profile set theme = 'oled' where id = $1", [profile]))).toMatch(
+        /^23514 .*profile_theme_check/,
+      );
+    } finally {
+      await fresh.drop();
+    }
   });
 
   it("stop with an error and change nothing when one step fails", async () => {

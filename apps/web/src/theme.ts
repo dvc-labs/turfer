@@ -1,7 +1,8 @@
 // The theme follows the system unless the visitor chose one. A chosen theme
 // stays in localStorage; System stores nothing. The inline script in
 // index.html applies it before the page is drawn; this module changes it.
-// Themes are a list that can grow: Dark (OLED) joins after gate 2.
+// Themes are a list that can grow. Dark (OLED), with a black background, is
+// only ever a choice: the system knows light and dark.
 import { themes, type Theme, type ThemeChoice } from "@turfer/core";
 
 export type { ThemeChoice };

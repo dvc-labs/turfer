@@ -58,6 +58,33 @@
   --on-signal: #FFFFFF;
 }
 
+:root[data-theme="oled"] {
+  color-scheme: dark;
+  /* Dark (OLED): pure black, so an OLED screen switches those pixels off:
+     less light and less power. Cards are a little lighter, to keep the
+     blocks apart. The accents and signals are those of the dark theme. */
+  --background: #000000;
+  --surface: #121516;
+  --deep: #1E2224;
+  --line: #444B4F;
+  --muted: #757D82;
+  --text: #F7F7F9;
+  --text-soft: #CED2D5;
+  --heading: #FFD800;
+  --title: #FFD800;
+  --on-title: #1A1D1F;
+  --accent: #FFD800;
+  --accent-strong: #FEC800;
+  --on-accent: #1A1D1F;
+  --focus: #0090D7;
+  --good: #19A070;
+  --warning: #F2A24F;
+  --error: #FF8074;
+  --late: #E40521;
+  --on-time: #0056A4;
+  --on-signal: #FFFFFF;
+}
+
 /*
  * Behind a modal dialog. Safari before 17.4, Firefox before 120 and Chrome
  * before 122 do not pass variables down to ::backdrop, so it gets its own.

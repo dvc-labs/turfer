@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { type AddressInfo, connect } from "node:net";
 import { readFileSync } from "node:fs";
+import { themes } from "@turfer/core";
 import { afterEach, describe, expect, it } from "vitest";
 import { buildApp, type App } from "../apps/server/src/app.ts";
 import { testConfig } from "./config-fixture.ts";
@@ -190,8 +191,9 @@ describe("the stylesheet", () => {
       })
       .join("}");
 
-    expect(body).toMatch(/\[data-theme="?light"?\][^{]*\{[^}]*--[\w-]+:\s*#/);
-    expect(body).toMatch(/\[data-theme="?dark"?\][^{]*\{[^}]*--[\w-]+:\s*#/);
+    for (const theme of themes) {
+      expect(body, theme).toMatch(new RegExp(`\\[data-theme="?${theme}"?\\][^{]*\\{[^}]*--[\\w-]+:\\s*#`));
+    }
     expect(outsideThemes).not.toMatch(/#[0-9a-f]{3,8}\b/i);
   });
 });

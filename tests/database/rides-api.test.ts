@@ -4,6 +4,7 @@
 // for rides each have their own error code; a device with an old version
 // never overwrites a newer one. All data is made up.
 import { randomUUID } from "node:crypto";
+import { themeChoices } from "@turfer/core";
 import type { LightMyRequestResponse } from "fastify";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { App } from "../../apps/server/src/app.ts";
@@ -144,6 +145,18 @@ describe("the profile and its settings", () => {
     expect(changed.statusCode).toBe(200);
     expect(changed.json()).toMatchObject({ theme: "dark" });
     expect((await t.call("GET", "/v1/me")).json()).toMatchObject({ theme: "dark" });
+  });
+
+  // Every theme of the list fits the account: the database knows the same
+  // list as the API (migration 0013 added Dark (OLED)).
+  it.each([...themeChoices])("keeps the theme %s in the account", async (theme) => {
+    const t = await turfer();
+    const me = (await t.call("GET", "/v1/me")).json<{ version: number }>();
+    await t.call("PUT", "/v1/me", { theme: "light", base_version: me.version });
+    const changed = await t.call("PUT", "/v1/me", { theme, base_version: me.version + 1 });
+
+    expect(changed.statusCode, changed.body).toBe(200);
+    expect((await t.call("GET", "/v1/me")).json()).toMatchObject({ theme });
   });
 
   it("refuses a theme from a device with an older version, and a theme that does not exist", async () => {

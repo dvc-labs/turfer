@@ -19,9 +19,10 @@ export const locales = ["nl", "fr", "de", "en"] as const;
 export const Locale = z.enum(locales);
 export type Locale = z.infer<typeof Locale>;
 
-// The colour themes. A list, not a yes or no for dark: Dark (OLED) joins it
-// after gate 2 without anything else to build.
-export const themes = ["light", "dark"] as const;
+// The colour themes. A list, not a yes or no for dark: "oled" is Dark (OLED),
+// with a black background. The database keeps the same list (the check on
+// app.profile.theme): a new theme needs a migration.
+export const themes = ["light", "dark", "oled"] as const;
 export type Theme = (typeof themes)[number];
 // What a visitor chooses: a theme, or whatever the system uses.
 export const themeChoices = ["system", ...themes] as const;

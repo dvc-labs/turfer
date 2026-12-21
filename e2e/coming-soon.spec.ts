@@ -69,6 +69,40 @@ test("keeps a chosen theme, set before the page is drawn", async ({ page }) => {
   expect(errors).toEqual([]);
 });
 
+// Dark (OLED): a black background, for screens that switch black pixels
+// off. Only ever a choice; the title stays the flat yellow block.
+test("offers Dark (OLED) with a black background, and keeps it", async ({ page }) => {
+  const errors = errorsOf(page);
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.goto("/");
+
+  // A visitor clicks the label, which shows the short form of the name.
+  await page.getByRole("banner").locator("label", { hasText: "OLED" }).click();
+  await expect(page.getByRole("radio", { name: "Donker (OLED)" })).toBeChecked();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "oled");
+  expect(await background(page)).toBe("rgb(0, 0, 0)");
+  expect(
+    await page.getByRole("heading", { level: 1 }).evaluate((h1) => {
+      const style = getComputedStyle(h1);
+      return [style.color, style.backgroundColor];
+    }),
+  ).toEqual(["rgb(26, 29, 31)", "rgb(255, 216, 0)"]);
+
+  // Set before the page is drawn, on the next visit too.
+  await page.addInitScript(() => {
+    document.addEventListener("readystatechange", () => {
+      if (document.readyState === "interactive") {
+        (window as { firstTheme?: string | undefined }).firstTheme = document.documentElement.dataset["theme"];
+      }
+    });
+  });
+  await page.reload();
+  expect(await page.evaluate(() => (window as { firstTheme?: string | undefined }).firstTheme)).toBe("oled");
+  expect(await background(page)).toBe("rgb(0, 0, 0)");
+  await expect(page.getByRole("contentinfo")).toBeInViewport({ ratio: 1 });
+  expect(errors).toEqual([]);
+});
+
 test("gives the backdrop of a dialog its colour", async ({ page }) => {
   await page.goto("/");
   const backdrop = await page.evaluate(() => {

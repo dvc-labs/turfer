@@ -69,6 +69,17 @@ describe("the theme", () => {
     expect(root().dataset["theme"]).toBe("dark");
   });
 
+  // The black theme for OLED screens: a choice, never what the system gives.
+  it("keeps Dark (OLED) when chosen, and never picks it for the system", () => {
+    expect(chooseTheme("oled", system(true))).toBe("oled");
+    expect(root().dataset["theme"]).toBe("oled");
+    expect(localStorage.getItem(storageKey)).toBe("oled");
+    expect(storedChoice()).toBe("oled");
+
+    expect(chooseTheme("system", system(false))).toBe("dark");
+    expect(applyTheme(system(false))).toBe("dark");
+  });
+
   it("ignores a stored value that is not a theme", () => {
     localStorage.setItem(storageKey, "neon");
 
@@ -94,6 +105,9 @@ describe("the script that sets the theme before the page is drawn", () => {
     [null, false, "dark"],
     ["dark", true, "dark"],
     ["light", false, "light"],
+    // Dark (OLED) is only ever a choice: the system knows light and dark.
+    ["oled", true, "oled"],
+    ["oled", false, "oled"],
     ["neon", true, "light"],
   ])("with %s stored and a light system %s, sets %s", (stored, light, theme) => {
     if (stored !== null) localStorage.setItem(storageKey, stored);
