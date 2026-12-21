@@ -505,6 +505,7 @@ describe("a ride", () => {
       base_version: undefined,
       id,
       distance_source: "manual",
+      note_unreadable: false,
       version: expect.any(Number) as number,
       deleted: false,
     });
@@ -616,6 +617,99 @@ describe("a ride", () => {
       request: { method: "DELETE", url: `/v1/rides/${mine.id}?base_version=${String(mine.ride.version)}` },
       read: { method: "GET", url: "/v1/rides?from=2026-12-01&to=2026-12-20" },
     } satisfies IdorSetup;
+  });
+});
+
+// A note whose key version is no longer in NOTE_KEYS, or that a key of
+// another environment sealed (after a restore), cannot be opened. The ride
+// still comes back, without its note, so that one note never breaks a list.
+describe("a note the server cannot open", () => {
+  const otherKey = "invented-other-note-key-0123456789abcdefghijk";
+
+  // The same database and sessions, with other note keys.
+  function appWithNoteKeys(keys: string) {
+    const config = testConfig({
+      DATABASE_URL: env.url("turfer_app"),
+      AUTH_DATABASE_URL: env.url("turfer_auth"),
+      GOOGLE_ALLOWED_SUB: "200000000000000000000",
+      NOTE_KEYS: keys,
+    });
+    const app = buildApp({ logger: createLogger({ write: (text) => void logLines.push(text) }), config, clock });
+    apps.push(app);
+    return app;
+  }
+
+  const via = (app: App, t: Turfer, method: Method, url: string, payload?: object) =>
+    app.inject({ method, url, headers: t.headers(), ...(payload === undefined ? {} : { payload }) });
+
+  const period = "/v1/rides?from=2026-12-01&to=2026-12-20";
+  const listed = async (app: App, t: Turfer) => (await via(app, t, "GET", period)).json<RideAnswer[]>();
+
+  for (const [why, keys] of [
+    ["its key version is gone", `2:${otherKey}`],
+    ["another key has its version", `1:${otherKey}`],
+  ] as const) {
+    it(`lists the ride without its note when ${why}, and logs it without the note`, async () => {
+      const t = await turfer();
+      const noted = await putRide(t, { note: "Ruit stond open in tram" });
+      const plain = await putRide(t, { planned_departure: "08:15" });
+      const other = appWithNoteKeys(keys);
+      const before = logLines.length;
+
+      const rides = await via(other, t, "GET", period);
+      expect(rides.statusCode).toBe(200);
+      const byId = new Map(rides.json<RideAnswer[]>().map((ride) => [ride.id, ride]));
+      expect(byId.get(noted.id)).toMatchObject({ note: null, note_unreadable: true });
+      expect(byId.get(plain.id)).toMatchObject({ note: null, note_unreadable: false });
+
+      const changes = await via(other, t, "GET", "/v1/changes?since=0");
+      expect(changes.statusCode).toBe(200);
+      const changed = changes.json<{ rides: RideAnswer[] }>().rides.find((ride) => ride.id === noted.id);
+      expect(changed).toMatchObject({ note: null, note_unreadable: true });
+
+      const logged = logLines.slice(before).join("\n");
+      expect(logged).toContain(noted.id);
+      expect(logged).toContain("note_unreadable");
+      expect(logged).not.toContain("$ba$");
+      expect(logged).not.toContain("Ruit stond open");
+    });
+  }
+
+  it("keeps the note when a device writes the ride without one, so that the right key still opens it", async () => {
+    const t = await turfer();
+    const { id, ride } = await putRide(t, { note: "Ruit stond open in tram" });
+    const other = appWithNoteKeys(`2:${otherKey}`);
+
+    const changed = await via(other, t, "PUT", `/v1/rides/${id}`, rideBody({ vehicle_number: "4021", base_version: ride.version }));
+    expect(changed.statusCode).toBe(200);
+    expect(changed.json()).toMatchObject({ vehicle_number: "4021", note: null, note_unreadable: true });
+
+    const original = (await listed(t.app, t)).find((r) => r.id === id);
+    expect(original).toMatchObject({ vehicle_number: "4021", note: "Ruit stond open in tram", note_unreadable: false });
+  });
+
+  it("replaces it with a new note, sealed with the key that writes", async () => {
+    const t = await turfer();
+    const { id, ride } = await putRide(t, { note: "Ruit stond open in tram" });
+    const other = appWithNoteKeys(`2:${otherKey}`);
+
+    const renewed = await via(other, t, "PUT", `/v1/rides/${id}`, rideBody({ note: "Nieuwe notitie", base_version: ride.version }));
+    expect(renewed.json()).toMatchObject({ note: "Nieuwe notitie", note_unreadable: false });
+    const stored = await env.owner.query<{ note: string }>("select note from app.ride where id = $1", [id]);
+    expect(stored.rows[0]?.note).toMatch(/^\$ba\$2\$/);
+  });
+
+  it("still lets the ride be wiped and brought back", async () => {
+    const t = await turfer();
+    const { id, ride } = await putRide(t, { note: "Ruit stond open in tram" });
+    const other = appWithNoteKeys(`2:${otherKey}`);
+
+    const wiped = await via(other, t, "DELETE", `/v1/rides/${id}?base_version=${String(ride.version)}`);
+    expect(wiped.statusCode).toBe(200);
+    expect(wiped.json()).toMatchObject({ deleted: true, note: null, note_unreadable: true });
+    const back = await via(other, t, "PUT", `/v1/rides/${id}`, rideBody({ base_version: wiped.json<RideAnswer>().version }));
+    expect(back.json()).toMatchObject({ deleted: false, note_unreadable: true });
+    expect((await listed(t.app, t)).find((r) => r.id === id)).toMatchObject({ note: "Ruit stond open in tram" });
   });
 });
 

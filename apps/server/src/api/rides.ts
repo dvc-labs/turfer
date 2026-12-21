@@ -44,12 +44,31 @@ export const rideColumns = sql`id, service_date, line_id, route_id, from_stop_id
 // Postgres gives a time(0) column as 07:42:00; a ride's time is 07:42.
 const clockTime = (value: string | null) => value?.slice(0, 5) ?? null;
 
+// The key version a stored note names ($ba$<version>$...), never the note.
+const keyVersionOf = (stored: string) => {
+  const version = /^\$ba\$(\d{1,6})\$/.exec(stored)?.[1];
+  return version === undefined ? null : Number(version);
+};
+
+// A note the server cannot open (its key version left NOTE_KEYS, or another
+// environment sealed it) leaves the ride without a note, never the whole
+// answer without rides. The log names the ride and the key version only.
+async function openNote(row: RideRow, api: Api): Promise<Pick<Ride, "note" | "note_unreadable">> {
+  if (row.note === null) return { note: null, note_unreadable: false };
+  try {
+    return { note: await api.notes.open(row.note), note_unreadable: false };
+  } catch {
+    api.log.warn({ ride: row.id, note_key_version: keyVersionOf(row.note) }, "note_unreadable: NOTE_KEYS cannot open this note");
+    return { note: null, note_unreadable: true };
+  }
+}
+
 export async function rideOf(row: RideRow, api: Api): Promise<Ride> {
   return {
     ...row,
     planned_departure: clockTime(row.planned_departure),
     planned_arrival: clockTime(row.planned_arrival),
-    note: row.note === null ? null : await api.notes.open(row.note),
+    ...(await openNote(row, api)),
   };
 }
 
@@ -109,7 +128,10 @@ export function addRideRoutes<L extends FastifyBaseLogger>(app: AnyApp<L>, api: 
           const current = row && (await rideOf(row, api));
           // Only the server says a distance came from the catalogue (step 5.1).
           const source = body.distance_m === null ? null : "manual";
-          const note = body.note === null ? null : await api.notes.seal(body.note);
+          // A write without a note keeps a note the server cannot open, so that
+          // the right key still finds it; a new note replaces it.
+          const kept = current?.note_unreadable ? row!.note : null;
+          const note = body.note === null ? kept : await api.notes.seal(body.note);
           const values = sql`${body.service_date}, ${body.line_id}, ${body.route_id}, ${body.from_stop_id}, ${body.to_stop_id},
             ${body.planned_departure}, ${body.planned_arrival}, ${body.departure_delay_min}, ${body.arrival_delay_min},
             ${body.distance_m}, ${source}, ${body.detour}, ${body.vehicle_number}, ${body.wallet_item_id}, ${note}`;

@@ -11,6 +11,7 @@ import {
   locales,
   Me,
   MeWrite,
+  Ride,
   RideWrite,
   ruleOf,
   themeChoices,
@@ -104,6 +105,18 @@ describe("the rules for a ride", () => {
     expect(RideWrite.safeParse({ ...ride, note: "x".repeat(30) }).success).toBe(true);
     expect(RideWrite.safeParse({ ...ride, note: "x".repeat(31) }).success).toBe(false);
     expect(RideWrite.safeParse({ ...ride, note: "" }).success).toBe(false);
+  });
+
+  // A note whose key is gone stays in the database, but the server cannot
+  // open it. The answer says so, so that one note never breaks a whole list;
+  // a device never claims it.
+  it("say whether their note could be opened, which a write never claims", () => {
+    const answer = { ...ride, id: "0190c8a0-0000-7000-8000-000000000009", distance_source: "manual", version: 1, deleted: false };
+
+    expect(Ride.safeParse({ ...answer, note_unreadable: false }).success).toBe(true);
+    expect(Ride.safeParse({ ...answer, note: null, note_unreadable: true }).success).toBe(true);
+    expect(Ride.safeParse(answer).success).toBe(false);
+    expect(RideWrite.parse({ ...ride, note_unreadable: true })).not.toHaveProperty("note_unreadable");
   });
 
   it("refuse a ride that gets off where it got on", () => {
