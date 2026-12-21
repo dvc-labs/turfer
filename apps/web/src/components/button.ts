@@ -45,6 +45,12 @@ export function setBusy(target: HTMLButtonElement, busy: boolean): void {
   else target.removeAttribute("aria-busy");
 }
 
+// The cross that closes something, such as a message: drawn by Turfer, the
+// same in every theme, with a name for a screen reader.
+export function closeButton({ name, onClick }: { name: string; onClick: () => void }): HTMLButtonElement {
+  return el("button", { class: "button button--close", attrs: { type: "button", "aria-label": name }, on: { click: onClick } });
+}
+
 // Buttons that belong together. The main action always comes first, on every
 // screen and in every dialog, and there is at most one.
 export function buttonRow(...buttons: HTMLButtonElement[]): HTMLElement {
