@@ -8,14 +8,19 @@ import {
   errorCodes,
   firstRideDay,
   LineColorWrite,
+  LineWrite,
   locales,
   Me,
   MeWrite,
   Ride,
   RideWrite,
+  RouteWrite,
   ruleOf,
+  SegmentWrite,
+  StopWrite,
   themeChoices,
   themes,
+  Uuid,
   WalletItemWrite,
 } from "@turfer/core";
 import { z } from "zod";
@@ -188,5 +193,53 @@ describe("error codes", () => {
     ).toBe(true);
     expect(ApiErrorBody.safeParse({ code: "Ride not found" }).success).toBe(false);
     expect(ApiErrorBody.safeParse({ code: "not_found", message: "Ride not found" }).success).toBe(false);
+  });
+});
+
+describe("the rules for lines, stops, routes and segments", () => {
+  const [a, b] = [ride.from_stop_id, ride.to_stop_id];
+
+  it("write an id in small letters, as Postgres does, so that one id is never two", () => {
+    expect(Uuid.parse("0190C8A0-0000-7000-8000-00000000000A")).toBe("0190c8a0-0000-7000-8000-00000000000a");
+  });
+
+  it("ask a line for its number and for bus or tram", () => {
+    expect(LineWrite.parse({ public_number: " 70a ", mode: "bus", base_version: 0 })).toEqual({
+      public_number: "70a",
+      mode: "bus",
+      base_version: 0,
+    });
+    for (const wrong of [{ mode: "bus" }, { public_number: "70a" }, { public_number: " ", mode: "bus" }, { public_number: "70a", mode: "metro" }]) {
+      expect(LineWrite.safeParse({ ...wrong, base_version: 0 }).success, JSON.stringify(wrong)).toBe(false);
+    }
+  });
+
+  it("ask a stop for a name with a letter or a digit in it", () => {
+    const stop = { name: "Teststad Brug", municipality: null, base_version: 0 };
+
+    expect(StopWrite.safeParse(stop).success).toBe(true);
+    for (const name of ["", "   ", "–", "x".repeat(61)]) {
+      expect(StopWrite.safeParse({ ...stop, name }).success, name).toBe(false);
+    }
+  });
+
+  it("take each stop once on a route, with a rule of its own", () => {
+    const route = { line_id: ride.line_id, stop_ids: [a, b], base_version: 0 };
+
+    expect(RouteWrite.safeParse(route).success).toBe(true);
+    expect(RouteWrite.safeParse({ ...route, stop_ids: [] }).success).toBe(false);
+    const twice = RouteWrite.safeParse({ ...route, stop_ids: [a, b, a] });
+    expect(issuesOf(twice).map((issue) => [issue.path.join("."), ruleOf(issue)])).toEqual([["stop_ids", "route_stop_twice"]]);
+  });
+
+  // 0 is what a timetable gives for less than a minute; unknown is null.
+  it("take 0 seconds for a segment, but no distance of 0, and never a segment that knows nothing", () => {
+    const segment = { distance_m: 600, duration_s: 0, base_version: 0 };
+
+    expect(SegmentWrite.safeParse(segment).success).toBe(true);
+    expect(SegmentWrite.safeParse({ ...segment, distance_m: null }).success).toBe(true);
+    for (const wrong of [{ distance_m: 0 }, { duration_s: -60 }, { distance_m: 0.5 }, { distance_m: null, duration_s: null }]) {
+      expect(SegmentWrite.safeParse({ ...segment, ...wrong }).success, JSON.stringify(wrong)).toBe(false);
+    }
   });
 });

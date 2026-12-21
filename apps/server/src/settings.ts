@@ -5,6 +5,7 @@
 // Not on this list, on purpose: everything about sign-in and recovery, the
 // minimum age and the first day for rides. Those change only through a
 // reviewed pull request, never behind a button an attacker would want too.
+import { maxStopsPerRoute } from "@turfer/core";
 import { type Kysely, sql } from "kysely";
 import type { Logger } from "pino";
 import { z } from "zod";
@@ -25,6 +26,12 @@ export const settingDefinitions = {
   turf_window_days: define(z.int().min(0).max(366), 7),
   // Below this many Turfers a reward shows no percentage.
   reward_percentage_min_turfers: define(z.int().min(1).max(100_000), 20),
+  // How much of their own a Turfer may add. The catalogue does not count.
+  own_lines: define(z.int().min(0).max(10_000), 30),
+  own_stops: define(z.int().min(0).max(10_000), 300),
+  own_routes: define(z.int().min(0).max(10_000), 10),
+  own_segments: define(z.int().min(0).max(10_000), 300),
+  stops_per_route: define(z.int().min(1).max(maxStopsPerRoute), 60),
 };
 
 export type SettingKey = keyof typeof settingDefinitions;

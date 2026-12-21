@@ -18,12 +18,22 @@ describe("setting definitions", () => {
       turfs_from_km_per_day: settingDefinitions.turfs_from_km_per_day.default,
       turf_window_days: settingDefinitions.turf_window_days.default,
       reward_percentage_min_turfers: settingDefinitions.reward_percentage_min_turfers.default,
+      own_lines: settingDefinitions.own_lines.default,
+      own_stops: settingDefinitions.own_stops.default,
+      own_routes: settingDefinitions.own_routes.default,
+      own_segments: settingDefinitions.own_segments.default,
+      stops_per_route: settingDefinitions.stops_per_route.default,
     }).toEqual({
       registration: "closed",
       rides_per_day: 10,
       turfs_from_km_per_day: 50,
       turf_window_days: 7,
       reward_percentage_min_turfers: 20,
+      own_lines: 30,
+      own_stops: 300,
+      own_routes: 10,
+      own_segments: 300,
+      stops_per_route: 60,
     });
   });
 

@@ -133,13 +133,15 @@ describe("the migration job", () => {
   // the rollout can be tried again.
   it("gives up on a table that stays locked, and changes nothing", async () => {
     env = await freshDatabase();
+    // Back to before 0011_rides_api, which changes the table of rides.
     const names = await migrationNames();
-    await migrateDownOne(env.db("turfer_migrate"));
+    const before = names.slice(0, names.indexOf("0011_rides_api"));
+    for (let i = before.length; i < names.length; i++) await migrateDownOne(env.db("turfer_migrate"));
     const ran = async () =>
       (await env!.owner.query<{ name: string }>("select name from migration.kysely_migration order by name")).rows.map(
         (row) => row.name,
       );
-    expect(await ran()).toEqual(names.slice(0, -1));
+    expect(await ran()).toEqual(before);
 
     const app = await env.owner.connect();
     let result: { status: number | null; output: string };
@@ -157,7 +159,7 @@ describe("the migration job", () => {
     expect(result.output).toContain("55P03");
     expect(result.output).toContain("Nothing was changed");
     expect(Date.now() - started).toBeLessThan(30_000);
-    expect(await ran()).toEqual(names.slice(0, -1));
+    expect(await ran()).toEqual(before);
     expectNoAddress(env, "turfer_migrate", result.output);
   });
 

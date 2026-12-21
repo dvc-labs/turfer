@@ -112,6 +112,26 @@ describe("sync: ids from the client, versions, tombstones", () => {
   });
 });
 
+describe("a segment", () => {
+  // 0 is what a timetable gives for less than a minute (0 to 59 seconds).
+  it("may take 0 seconds, never fewer, and never a distance of 0", async () => {
+    const p = await env.createProfile();
+    const [a, b] = [stops[0], stops[1]].sort();
+    const write = (distance: number | null, duration: number | null) =>
+      outcome(() =>
+        env.as(p, (q) =>
+          q(`insert into app.segment (profile_id, stop_a_id, stop_b_id, distance_m, duration_s) values ($1, $2, $3, $4, $5)
+             on conflict (profile_id, stop_a_id, stop_b_id) do update set distance_m = excluded.distance_m, duration_s = excluded.duration_s`,
+          [p, a, b, distance, duration]),
+        ),
+      );
+
+    expect(await write(600, 0)).toBe("ok");
+    expect(await write(600, -1)).toMatch(/^23514 .*segment_duration_s_check/);
+    expect(await write(0, 60)).toMatch(/^23514 .*segment_distance_m_check/);
+  });
+});
+
 describe("time: rides as on the clock in Brussels", () => {
   it("what the rider types comes back unchanged, also on the night the clocks change", async () => {
     const p = await env.createProfile();

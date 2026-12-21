@@ -6,13 +6,21 @@ import {
   ApiErrorBody,
   Changes,
   Day,
+  Line,
   LineColor,
   LineColorWrite,
+  LineWrite,
   Me,
   MeWrite,
   Ride,
   RideWrite,
+  Route,
+  RouteWrite,
+  Segment,
+  SegmentWrite,
   SessionState,
+  Stop,
+  StopWrite,
   Uuid,
   WalletItem,
   WalletItemWrite,
@@ -142,6 +150,126 @@ export const deleteWalletItemRoute = {
   response: WalletItem,
 } as const satisfies RouteSpec;
 
+// Lines, stops, routes and segments: the Turfer's own. The catalogue follows
+// in step 5.1.
+export const listLinesRoute = {
+  method: "get",
+  path: "/v1/lines",
+  operationId: "listLines",
+  access: "profile",
+  response: z.array(Line),
+} as const satisfies RouteSpec;
+
+export const putLineRoute = {
+  method: "put",
+  path: "/v1/lines/{id}",
+  operationId: "putLine",
+  access: "profile",
+  params: byId,
+  body: LineWrite,
+  response: Line,
+} as const satisfies RouteSpec;
+
+export const deleteLineRoute = {
+  method: "delete",
+  path: "/v1/lines/{id}",
+  operationId: "deleteLine",
+  access: "profile",
+  params: byId,
+  query: wipe,
+  response: Line,
+} as const satisfies RouteSpec;
+
+export const listStopsRoute = {
+  method: "get",
+  path: "/v1/stops",
+  operationId: "listStops",
+  access: "profile",
+  response: z.array(Stop),
+} as const satisfies RouteSpec;
+
+export const putStopRoute = {
+  method: "put",
+  path: "/v1/stops/{id}",
+  operationId: "putStop",
+  access: "profile",
+  params: byId,
+  body: StopWrite,
+  response: Stop,
+} as const satisfies RouteSpec;
+
+export const deleteStopRoute = {
+  method: "delete",
+  path: "/v1/stops/{id}",
+  operationId: "deleteStop",
+  access: "profile",
+  params: byId,
+  query: wipe,
+  response: Stop,
+} as const satisfies RouteSpec;
+
+export const listRoutesRoute = {
+  method: "get",
+  path: "/v1/routes",
+  operationId: "listRoutes",
+  access: "profile",
+  response: z.array(Route),
+} as const satisfies RouteSpec;
+
+export const putRouteRoute = {
+  method: "put",
+  path: "/v1/routes/{id}",
+  operationId: "putRoute",
+  access: "profile",
+  params: byId,
+  body: RouteWrite,
+  response: Route,
+} as const satisfies RouteSpec;
+
+export const deleteRouteRoute = {
+  method: "delete",
+  path: "/v1/routes/{id}",
+  operationId: "deleteRoute",
+  access: "profile",
+  params: byId,
+  query: wipe,
+  response: Route,
+} as const satisfies RouteSpec;
+
+// A segment is addressed by its two stops, in either order: one per pair and
+// account.
+const byPair = z
+  .object({ stop_id: Uuid, other_stop_id: Uuid })
+  .refine((pair) => pair.stop_id !== pair.other_stop_id, { path: ["other_stop_id"] });
+
+export const listSegmentsRoute = {
+  method: "get",
+  path: "/v1/segments",
+  operationId: "listSegments",
+  access: "profile",
+  response: z.array(Segment),
+} as const satisfies RouteSpec;
+
+export const putSegmentRoute = {
+  method: "put",
+  path: "/v1/segments/{stop_id}/{other_stop_id}",
+  operationId: "putSegment",
+  access: "profile",
+  params: byPair,
+  body: SegmentWrite,
+  response: Segment,
+} as const satisfies RouteSpec;
+
+export const deleteSegmentRoute = {
+  method: "delete",
+  path: "/v1/segments/{stop_id}/{other_stop_id}",
+  operationId: "deleteSegment",
+  access: "profile",
+  params: byPair,
+  query: wipe,
+  response: Segment,
+} as const satisfies RouteSpec;
+
 export const routes: RouteSpec[] = [
   sessionRoute,
   getMeRoute,
@@ -156,6 +284,18 @@ export const routes: RouteSpec[] = [
   listWalletRoute,
   putWalletItemRoute,
   deleteWalletItemRoute,
+  listLinesRoute,
+  putLineRoute,
+  deleteLineRoute,
+  listStopsRoute,
+  putStopRoute,
+  deleteStopRoute,
+  listRoutesRoute,
+  putRouteRoute,
+  deleteRouteRoute,
+  listSegmentsRoute,
+  putSegmentRoute,
+  deleteSegmentRoute,
 ];
 
 // The routes of the app that this description lacks, or knows under another

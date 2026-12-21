@@ -14,7 +14,8 @@ import { ApiError } from "../http/errors.ts";
 import { type AnyApp, addRoute } from "../http/routes.ts";
 import { createSettings } from "../settings.ts";
 import { deleteRideRoute, listRidesRoute, putRideRoute } from "./openapi.ts";
-import { type Api, type Trx, forProfile, forWrite, one, putVersioned, translated, wipeVersioned } from "./profile.ts";
+import { requireLive } from "./own.ts";
+import { type Api, type Trx, type Turfer, forProfile, forWrite, one, putVersioned, translated, wipeVersioned } from "./profile.ts";
 
 export interface RideRow {
   id: string;
@@ -109,6 +110,16 @@ async function enterDay(api: Api, trx: Trx, day: string, except: string) {
   if ((counted?.n ?? 0) >= limit) throw new ApiError(409, "ride_day_full");
 }
 
+// A ride points only at a line and stops that still exist. The route is
+// different: it can be wiped under a ride, and a ride that took it keeps it.
+async function checkPlaces(trx: Trx, turfer: Turfer, body: RideWrite, current?: Ride) {
+  await requireLive(trx, turfer, "app.line", [body.line_id]);
+  await requireLive(trx, turfer, "app.stop", [body.from_stop_id, body.to_stop_id]);
+  if (body.route_id !== null && body.route_id !== current?.route_id) {
+    await requireLive(trx, turfer, "app.route", [body.route_id]);
+  }
+}
+
 export function addRideRoutes<L extends FastifyBaseLogger>(app: AnyApp<L>, api: Api): void {
   addRoute(app, listRidesRoute, ({ query, request, reply }) =>
     forProfile(api, request, reply, async (trx) => {
@@ -142,6 +153,7 @@ export function addRideRoutes<L extends FastifyBaseLogger>(app: AnyApp<L>, api: 
             baseVersion: body.base_version,
             same: (ride) => sameRide(ride, body),
             create: async () => {
+              await checkPlaces(trx, turfer, body);
               await enterDay(api, trx, body.service_date, params.id);
               // An id that is someone else's meets their row: nothing is made.
               return saved(
@@ -157,6 +169,7 @@ export function addRideRoutes<L extends FastifyBaseLogger>(app: AnyApp<L>, api: 
               );
             },
             change: async (ride) => {
+              await checkPlaces(trx, turfer, body, ride);
               if (ride.deleted || ride.service_date !== body.service_date) {
                 await enterDay(api, trx, body.service_date, params.id);
               }
