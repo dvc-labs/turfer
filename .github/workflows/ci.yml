@@ -99,6 +99,8 @@ jobs:
       - name: Scan the images
         run: |
           scanner=$(awk '$4 == "trivy" { print $2 }' .github/tools.Dockerfile)
+          # Docker Hub now and then refuses a download for a moment.
+          docker pull --quiet "$scanner" || { sleep 30; docker pull --quiet "$scanner"; }
           scan() {
             docker run --rm --volume "$RUNNER_TEMP/image.tar:/image.tar:ro" \
               --volume "$PWD/.github/trivy-ignore-backup.yaml:/ignore.yaml:ro" "$scanner" \
@@ -135,11 +137,26 @@ jobs:
           node-version: 26
           cache: npm
       - run: npm ci
+      # The browsers need packages of Ubuntu. The runner asks a mirror nearby
+      # first, and that one can crawl until the job runs out of time. The
+      # second try skips it and goes to Ubuntu's own servers; apt keeps the
+      # packages that are already in. As root, so that timeout can stop apt.
+      - name: Install the system packages of the browsers
+        run: |
+          packages() {
+            sudo env "PATH=$PATH" timeout --kill-after=10 "$1" npx playwright install-deps chromium firefox webkit
+          }
+          if ! packages 150; then
+            echo "::warning::The nearby Ubuntu mirror failed or was too slow; trying the servers of Ubuntu itself."
+            sudo sed -i '/priority:1$/d' /etc/apt/apt-mirrors.txt
+            sudo dpkg --configure -a
+            packages 240
+          fi
       # The browsers come from Playwright itself, in the versions that match
       # the package in package-lock.json: Chromium, Firefox and WebKit, the
       # engine of Safari.
       - name: Install the browsers
-        run: npx playwright install --with-deps chromium firefox webkit
+        run: npx playwright install chromium firefox webkit
       - name: Open the pages
         run: npm run test:e2e
 

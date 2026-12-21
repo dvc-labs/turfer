@@ -1,8 +1,13 @@
-import { readdirSync, readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { parse } from "yaml";
 
 interface Step {
+  name?: string;
   uses?: string;
   run?: string;
   env?: Record<string, string>;
@@ -217,7 +222,8 @@ describe("GitHub workflows", () => {
       .join("\n");
 
     // Chromium, Firefox and WebKit, the engine of Safari.
-    expect(script).toContain("npx playwright install --with-deps chromium firefox webkit");
+    expect(script).toContain("npx playwright install-deps chromium firefox webkit");
+    expect(script).toContain("npx playwright install chromium firefox webkit");
     expect(script).toContain("npm run test:e2e");
   });
 
@@ -227,6 +233,108 @@ describe("GitHub workflows", () => {
     );
 
     expect(init?.with?.["languages"]).toBe("javascript-typescript, actions");
+  });
+});
+
+// A download that fails or crawls once must not fail a run on main: staging
+// would silently miss that commit. These tests run the scripts of ci.yml as
+// the runner does, with stand-ins that write down each call and fail the
+// first times the download is asked for.
+describe("downloads that get a second try", () => {
+  function run(job: string, name: string, commands: string[], download: string, failures: number) {
+    const script = stepsOf("ci.yml", job).find((step) => step.name === name)?.run ?? "exit 99";
+    const bin = mkdtempSync(join(tmpdir(), "turfer-ci-"));
+    try {
+      for (const command of commands) {
+        const standIn = `#!/bin/sh
+echo "${command} $*" >> "${bin}/calls"
+case "${command} $*" in
+  *"${download}"*)
+    echo x >> "${bin}/downloads"
+    [ "$(wc -l < "${bin}/downloads")" -gt ${String(failures)} ] ;;
+esac
+`;
+        writeFileSync(join(bin, command), standIn, { mode: 0o755 });
+      }
+      const { status } = spawnSync("bash", ["-e", "-c", script], {
+        cwd: fileURLToPath(new URL("..", import.meta.url)),
+        env: { PATH: `${bin}:/usr/bin:/bin`, RUNNER_TEMP: bin },
+        encoding: "utf8",
+      });
+      const calls = readFileSync(join(bin, "calls"), "utf8").trim().split("\n");
+      return { status, calls, downloads: calls.filter((call) => call.includes(download)) };
+    } finally {
+      rmSync(bin, { recursive: true });
+    }
+  }
+
+  describe("the system packages of the browsers", () => {
+    const install = (failures: number) =>
+      run("e2e", "Install the system packages of the browsers", ["sudo"], "playwright install-deps", failures);
+    const limitOf = (call: string | undefined) => Number(/timeout --kill-after=10 (\d+) /.exec(call ?? "")?.[1]);
+
+    it("asks once when the nearby mirror answers in time", () => {
+      const { status, calls } = install(0);
+
+      expect(status).toBe(0);
+      expect(calls).toHaveLength(1);
+    });
+
+    // The same mirror would be as slow the second time.
+    it("skips the nearby mirror the second time", () => {
+      const { status, calls, downloads } = install(1);
+
+      expect(status).toBe(0);
+      expect(downloads).toHaveLength(2);
+      const skipped = calls.findIndex((call) => call.includes("priority:1") && call.includes("/etc/apt/apt-mirrors.txt"));
+      expect(skipped).toBeGreaterThan(calls.indexOf(downloads[0] ?? ""));
+      expect(skipped).toBeLessThan(calls.lastIndexOf(downloads[1] ?? ""));
+    });
+
+    it("fails the job when the second try fails too", () => {
+      const { status, downloads } = install(2);
+
+      expect(status).not.toBe(0);
+      expect(downloads).toHaveLength(2);
+    });
+
+    // The rest of the job takes about two minutes.
+    it("leaves the job time for the pages after two slow tries", () => {
+      const { downloads } = install(1);
+      const seconds = downloads.map(limitOf).reduce((sum, limit) => sum + limit, 0);
+
+      expect(seconds).toBeGreaterThan(0);
+      expect(seconds + 120).toBeLessThanOrEqual((workflow("ci.yml").jobs["e2e"]?.["timeout-minutes"] ?? 0) * 60);
+    });
+  });
+
+  describe("the image scanner", () => {
+    const scan = (failures: number) => run("image", "Scan the images", ["docker", "sleep"], "docker pull", failures);
+
+    it("is asked for once when the registry answers", () => {
+      const { status, calls, downloads } = scan(0);
+
+      expect(status).toBe(0);
+      expect(downloads).toHaveLength(1);
+      expect(downloads[0]).toMatch(/aquasec\/trivy:[\d.]+@sha256:[0-9a-f]{64}$/);
+      expect(calls.some((call) => call.startsWith("sleep"))).toBe(false);
+    });
+
+    it("is asked for again after a while when the registry refuses, and then scans", () => {
+      const { status, calls, downloads } = scan(1);
+
+      expect(status).toBe(0);
+      expect(downloads).toHaveLength(2);
+      expect(calls.filter((call) => call.startsWith("sleep"))).toHaveLength(1);
+      expect(calls.filter((call) => call.startsWith("docker run"))).toHaveLength(4);
+    });
+
+    it("fails the job when the registry refuses twice, without a scan", () => {
+      const { status, calls } = scan(2);
+
+      expect(status).not.toBe(0);
+      expect(calls.some((call) => call.startsWith("docker run"))).toBe(false);
+    });
   });
 });
 
