@@ -13,12 +13,14 @@ import { addRoute, routesOf, trackRoutes, untrackedRoutes, type RouteSpec } from
 import { createLogger } from "../../apps/server/src/logger.ts";
 
 // What the server answers outside the API: the page, its files and the health
-// check, the page again at /app, and the three routes of Better Auth that
+// check, the page again at /app and at every address under it, where the web
+// app picks the screen (step 3.4c), and the three routes of Better Auth that
 // Turfer serves (step 3.1). A new line here is a choice to make in review,
 // never a way around addRoute for something that reads or writes data.
 const outsideApi = [
   "GET /",
   "GET /app",
+  "GET /app/*",
   "GET /assets/:name",
   "GET /healthz",
   "GET /v1/auth/callback/google",

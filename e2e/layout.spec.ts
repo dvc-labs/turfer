@@ -2,10 +2,10 @@
 // iPhone SE, upright and turned sideways.
 import { expect, test } from "@playwright/test";
 
-// The coming-soon page, the page of the app, and the app with a message that
-// stays, its tallest state so far: the refusal of another Google account, and
-// a failure.
-for (const path of ["/", "/app", "/app?error=account_not_allowed", "/app?error=state_mismatch"]) {
+// The coming-soon page, the page of the app, the not-found screen under /app
+// and elsewhere, and the app with a message that stays, its tallest state so
+// far: the refusal of another Google account, and a failure.
+for (const path of ["/", "/app", "/app/does-not-exist", "/does-not-exist", "/app?error=account_not_allowed", "/app?error=state_mismatch"]) {
   test(`fits the screen, upright and sideways, at ${path}`, async ({ page }) => {
     await page.goto(path);
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible();

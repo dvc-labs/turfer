@@ -412,7 +412,7 @@ describe("the page", () => {
     renderPage(t, {
       title: { text: "Nieuwe rit", label: "Ritten" },
       content: [text("Inhoud")],
-      back: vi.fn(),
+      back: "/app/rides",
       mainAction: { label: "Rit opslaan", onClick: vi.fn() },
     });
 
@@ -428,15 +428,26 @@ describe("the page", () => {
     expect(document.querySelector("header button")).toBeNull();
   });
 
-  it("offers back as a text button, always under the header", () => {
-    const back = vi.fn();
-    renderPage(t, { title: { text: "Nieuwe rit" }, back });
-    const control = document.querySelector<HTMLButtonElement>("main > .page-back button");
-    control?.click();
+  // A real link, so that it works as every link does: opened in a new tab,
+  // copied, or read out by a screen reader as a link.
+  it("offers back as a link that looks like a text button, always under the header", () => {
+    renderPage(t, { title: { text: "Nieuwe rit" }, back: "/app/rides" });
+    const control = document.querySelector<HTMLAnchorElement>("main > .page-back a");
 
     expect(control?.textContent).toBe("Terug");
+    expect(control?.getAttribute("href")).toBe("/app/rides");
     expect(control?.className).toBe("button button--text button--compact");
-    expect(back).toHaveBeenCalledOnce();
+    expect(document.querySelector("main > .page-back button")).toBeNull();
+  });
+
+  it("can have a link to another page as its main action", () => {
+    renderPage(t, { title: { text: "Niet gevonden" }, mainAction: { label: "Naar de startpagina", href: "/" } });
+    const primary = [...document.querySelectorAll(".button--primary")];
+
+    expect(primary).toHaveLength(1);
+    expect(primary[0]?.tagName).toBe("A");
+    expect(primary[0]?.getAttribute("href")).toBe("/");
+    expect(primary[0]?.parentElement?.parentElement?.className).toBe("page-action");
   });
 
   it("has one main action, the only primary button, and hands it over to switch it off while it works", () => {

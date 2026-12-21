@@ -66,8 +66,18 @@ function bodyOf(error: ApiError) {
   return error.fields ? { code: error.code, fields: error.fields } : { code: error.code };
 }
 
-export function useErrorFormat<L extends FastifyBaseLogger>(app: AnyApp<L>): void {
-  app.setNotFoundHandler(async (_request, reply) => reply.code(404).send({ code: "not_found" }));
+export interface ErrorFormatOptions {
+  // The page for an address that has nothing, when it is one for a browser
+  // rather than for the API: the web app shows its not-found screen there.
+  notFoundPage?: (request: FastifyRequest) => string | undefined;
+}
+
+export function useErrorFormat<L extends FastifyBaseLogger>(app: AnyApp<L>, { notFoundPage }: ErrorFormatOptions = {}): void {
+  app.setNotFoundHandler(async (request, reply) => {
+    const page = notFoundPage?.(request);
+    if (page !== undefined) return reply.code(404).type("text/html; charset=utf-8").send(page);
+    return reply.code(404).send({ code: "not_found" });
+  });
 
   app.setErrorHandler<FastifyError | ApiError>(async (error, request, reply) => {
     if (error instanceof ApiError) {

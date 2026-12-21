@@ -24,7 +24,7 @@ async function measure(page: Page): Promise<Measured> {
       return { x: Math.round(x), y: Math.round(y), width: Math.round(width), height: Math.round(height) };
     };
     const named = (name: string, scope: string) =>
-      [...document.querySelectorAll(`${scope} button`)].find((button) => button.textContent === name);
+      [...document.querySelectorAll(`${scope} button, ${scope} a`)].find((control) => control.textContent === name);
     const measured = {
       theme: box(document.querySelector("header fieldset")),
       signOut: box(named("Afmelden", "header")),
@@ -47,7 +47,9 @@ test("keeps the theme, sign out, back, the title and the main action in their pl
   for (const [name, address] of [
     ["coming soon", "/"],
     ["sign in", "/app"],
+    ["not found", "/app/does-not-exist"],
     ["sample: short", `${galleryUrl}?screen=short`],
+    ["sample: not found", `${galleryUrl}?screen=not-found`],
     ["sample: list", `${galleryUrl}?screen=list`],
     ["sample: form", `${galleryUrl}?screen=form`],
     ["sample: blocks", galleryUrl],
@@ -79,7 +81,7 @@ test("keeps the theme, sign out, back, the title and the main action in their pl
   // The title starts at the same edge on every screen of its kind: a short
   // screen sits in the middle, as wide as a line of text; a screen of the
   // app uses the width of the screen. Under back it has the same height.
-  const short = ["coming soon", "sign in", "sample: short", "signed in"];
+  const short = ["coming soon", "sign in", "not found", "sample: short", "sample: not found", "signed in"];
   const full = ["sample: list", "sample: form", "sample: blocks"];
   for (const kind of [short, full]) {
     expect(new Set(kind.map((name) => screens[name]?.title?.x)).size, kind.join()).toBe(1);
@@ -93,7 +95,7 @@ test("keeps the theme, sign out, back, the title and the main action in their pl
     if (name !== "sample: blocks") expect(measured.primaryButtons, name).toBeLessThanOrEqual(1);
   }
   const mains = having("main").filter(([name]) => name !== "sample: blocks");
-  expect(mains.map(([name]) => name)).toEqual(["sign in", "sample: short", "sample: list", "sample: form"]);
+  expect(mains.map(([name]) => name)).toEqual(["sign in", "not found", "sample: short", "sample: not found", "sample: list", "sample: form"]);
   for (const [name, box] of mains) {
     expect(box.x, name).toBe(screens[name]?.title?.x);
     expect(box.height, name).toBe(48);

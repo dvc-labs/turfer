@@ -1,0 +1,237 @@
+// @vitest-environment happy-dom
+// Every screen of the app has its own address under /app, kept with the
+// History API: a reload, a bookmark or a link shows the same screen, and the
+// back and forward buttons of the browser work. The words are English, lower
+// case, with hyphens, and the same for every language. An address the app
+// does not know shows the not-found screen.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createRouter, type Router } from "../../apps/web/src/components/router.ts";
+import { el } from "../../apps/web/src/dom.ts";
+
+let router: Router | undefined;
+
+beforeEach(() => {
+  document.body.replaceChildren();
+  history.replaceState(null, "", "/app");
+});
+
+afterEach(() => {
+  router?.stop();
+  router = undefined;
+  vi.restoreAllMocks();
+});
+
+// Screens that only say which one was shown, as a screen fills the page.
+function screens() {
+  const shown: string[] = [];
+  const screen = (name: string) => () => {
+    shown.push(name);
+    document.body.replaceChildren(el("main", { attrs: { id: "main", tabindex: "-1" } }, name));
+  };
+  return {
+    shown,
+    options: {
+      screens: { "/app": screen("home"), "/app/rides": screen("rides"), "/app/rides/new": screen("new ride") },
+      notFound: screen("not found"),
+    },
+  };
+}
+
+function start(address: string) {
+  // One router at a time, as on a page.
+  router?.stop();
+  history.replaceState(null, "", address);
+  const { shown, options } = screens();
+  router = createRouter(options);
+  router.start();
+  return shown;
+}
+
+// A link in the page, clicked as a visitor would. Returns whether the
+// browser was left to follow it. The test browser would then really follow
+// it, so the window stops it once the router has had its turn.
+function click(href: string, init: MouseEventInit = {}, attrs: Record<string, string> = {}) {
+  const anchor = el("a", { attrs: { href, ...attrs } }, "link");
+  document.body.append(anchor);
+  let left = false;
+  const stop = (event: Event) => {
+    left = !event.defaultPrevented;
+    event.preventDefault();
+  };
+  window.addEventListener("click", stop);
+  anchor.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, button: 0, ...init }));
+  window.removeEventListener("click", stop);
+  return left;
+}
+
+// What the browser does on its back or forward button: the address changes,
+// then the page hears of it.
+function historyStep(address: string) {
+  history.replaceState(null, "", address);
+  window.dispatchEvent(new PopStateEvent("popstate"));
+}
+
+describe("the router", () => {
+  it("shows the screen of the address it starts at, so a reload gives the same screen", () => {
+    expect(start("/app/rides")).toEqual(["rides"]);
+    expect(start("/app/rides/new")).toEqual(["new ride"]);
+    expect(start("/app")).toEqual(["home"]);
+  });
+
+  it("finds the screen by the path alone, and leaves the query to the screen", () => {
+    expect(start("/app?error=account_not_allowed")).toEqual(["home"]);
+    expect(location.search).toBe("?error=account_not_allowed");
+  });
+
+  it.each(["/app/ritten", "/app/Rides", "/app/rides/", "/app/rides/new/extra", "/app/rides%2fnew", "/app//rides"])(
+    "shows the not-found screen at %s, an address it does not know",
+    (address) => {
+      expect(start(address)).toEqual(["not found"]);
+    },
+  );
+
+  it("goes to the screen of a link under /app without loading the page again", () => {
+    const shown = start("/app");
+    const push = vi.spyOn(history, "pushState");
+
+    expect(click("/app/rides")).toBe(false);
+    expect(shown).toEqual(["home", "rides"]);
+    expect(location.pathname).toBe("/app/rides");
+    expect(push).toHaveBeenCalledOnce();
+  });
+
+  it("keeps the query and the fragment of the link in the address", () => {
+    start("/app");
+    click("/app/rides?month=2026-12#today");
+
+    expect(`${location.pathname}${location.search}${location.hash}`).toBe("/app/rides?month=2026-12#today");
+  });
+
+  it("adds no step to the history for a link to the address it is at", () => {
+    const shown = start("/app/rides");
+    const push = vi.spyOn(history, "pushState");
+
+    expect(click("/app/rides")).toBe(false);
+    expect(push).not.toHaveBeenCalled();
+    expect(shown).toEqual(["rides", "rides"]);
+  });
+
+  it("moves the focus to the content of the new screen, for the keyboard and a screen reader", () => {
+    start("/app");
+    click("/app/rides");
+
+    expect(document.activeElement?.id).toBe("main");
+  });
+
+  it("leaves the focus where it is on the first screen", () => {
+    start("/app/rides");
+
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it.each([
+    ["a new tab", { ctrlKey: true }, {}],
+    ["a new tab on a Mac", { metaKey: true }, {}],
+    ["a new window", { shiftKey: true }, {}],
+    ["a download", { altKey: true }, {}],
+    ["the middle button", { button: 1 }, {}],
+    ["a link that opens elsewhere", {}, { target: "_blank" }],
+    ["a link that downloads", {}, { download: "" }],
+  ] as const)("leaves %s to the browser", (_name, init, attrs) => {
+    const shown = start("/app");
+
+    expect(click("/app/rides", init, attrs)).toBe(true);
+    expect(shown).toEqual(["home"]);
+    expect(location.pathname).toBe("/app");
+  });
+
+  it.each(["/", "/apple", "/v1/session", "https://example.com/app/rides", "//example.com/app/rides", "mailto:turfer@example.com"])(
+    "leaves a link to %s, outside the app, to the browser",
+    (href) => {
+      const shown = start("/app");
+
+      expect(click(href)).toBe(true);
+      expect(shown).toEqual(["home"]);
+    },
+  );
+
+  it("leaves a jump within the screen, such as the skip link, to the browser", () => {
+    const shown = start("/app/rides");
+
+    expect(click("#main")).toBe(true);
+    expect(shown).toEqual(["rides"]);
+  });
+
+  it("leaves a click that a block already handled alone", () => {
+    const shown = start("/app");
+    const anchor = el("a", { attrs: { href: "/app/rides" }, on: { click: (event) => event.preventDefault() } }, "link");
+    document.body.append(anchor);
+    anchor.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, button: 0 }));
+
+    expect(shown).toEqual(["home"]);
+  });
+
+  it("follows a click on something inside a link, such as its words in a span", () => {
+    const shown = start("/app");
+    const words = el("span", {}, "Ritten");
+    document.body.append(el("a", { attrs: { href: "/app/rides" } }, words));
+    words.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, button: 0 }));
+
+    expect(shown).toEqual(["home", "rides"]);
+  });
+
+  it("follows the back and forward buttons of the browser", () => {
+    const shown = start("/app");
+    click("/app/rides");
+    historyStep("/app");
+    historyStep("/app/rides");
+
+    expect(shown).toEqual(["home", "rides", "home", "rides"]);
+  });
+
+  it("draws the screen once for a step back within it, as after the skip link", () => {
+    const shown = start("/app/rides");
+    historyStep("/app/rides#main");
+    historyStep("/app/rides");
+
+    expect(shown).toEqual(["rides"]);
+  });
+
+  it("goes to a screen when a screen asks, as after saving a ride", () => {
+    const shown = start("/app/rides/new");
+    router?.go("/app/rides");
+
+    expect(shown).toEqual(["new ride", "rides"]);
+    expect(location.pathname).toBe("/app/rides");
+  });
+
+  it("goes nowhere outside the app when a screen asks", () => {
+    start("/app");
+
+    for (const address of ["/", "/v1/session", "https://example.com/app", "//example.com/app"]) {
+      expect(() => router?.go(address), address).toThrow(/under \/app/);
+    }
+  });
+
+  it("stops following links and the history once stopped", () => {
+    const shown = start("/app");
+    router?.stop();
+
+    expect(click("/app/rides")).toBe(true);
+    historyStep("/app/rides");
+    expect(shown).toEqual(["home"]);
+  });
+
+  it.each(["/app/rides", "/app/rides/new", "/app/line-colours", "/app/stats-2026"])("takes %s as the address of a screen", (address) => {
+    expect(() => createRouter({ screens: { [address]: () => undefined }, notFound: () => undefined })).not.toThrow();
+  });
+
+  // One address for every language, in the words of the API: never Dutch,
+  // never a capital, never a trailing slash, never a file name or a query.
+  it.each(["/rides", "/app/", "/app/Rides", "/app/rides/", "/app/new_ride", "/app/ritten.html", "/app/rides?new", "/app//rides", "/app/-rides", "/app/rides-", "/app/rides--new"])(
+    "refuses %s as the address of a screen",
+    (address) => {
+      expect(() => createRouter({ screens: { [address]: () => undefined }, notFound: () => undefined })).toThrow(/address of a screen/);
+    },
+  );
+});

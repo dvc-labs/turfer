@@ -38,6 +38,12 @@
     "signOut": "Afmelden",
     "signedOut": "Je bent afgemeld."
   },
+  "notFound": {
+    "title": "Turfer · niet gevonden",
+    "heading": "Niet gevonden",
+    "text": "Dit adres bestaat niet in Turfer.",
+    "home": "Naar de startpagina"
+  },
   "date": {
     "open": "Kalender openen",
     "previousMonth": "Vorige maand",

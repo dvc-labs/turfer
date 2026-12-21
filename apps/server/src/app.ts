@@ -27,13 +27,25 @@ import { securityHeaders } from "./web/security-headers.ts";
 
 // Files with a hash in their name never change.
 const immutable = "public, max-age=31536000, immutable";
+const html = "text/html; charset=utf-8";
+
+// The path of an address, without its query.
+const pathOf = (url: string) => url.split("?", 1)[0] ?? "";
+
+// The API and the files of the page answer an address with nothing with a
+// code. Any other address is one for a browser, which gets the page and its
+// not-found screen. In any spelling, so that no form of /v1 gets a page.
+const answersWithCode = (path: string) => /^\/(v1|assets)(\/|$)/i.test(path);
 
 // A test hands in a clock it can set; the server runs on the system's.
 export function buildApp({ logger, config, clock = systemClock }: { logger: Logger; config: Config; clock?: Clock }) {
   const web = loadWebApp();
   const headers = securityHeaders(web.scriptHashes);
   const app = fastify({ loggerInstance: logger, ...earlyErrors(headers) });
-  useErrorFormat(app);
+  useErrorFormat(app, {
+    notFoundPage: (request) =>
+      (request.method === "GET" || request.method === "HEAD") && !answersWithCode(pathOf(request.url)) ? web.page : undefined,
+  });
   // Before the first route, so that none is added unseen.
   trackRoutes(app);
 
@@ -56,16 +68,22 @@ export function buildApp({ logger, config, clock = systemClock }: { logger: Logg
   app.addHook("onClose", () => db.destroy());
   const api: Api = { auth, db, clock, notes: noteCipher(config.NOTE_KEYS), log: logger };
 
-  app.get("/", async (_request, reply) =>
-    reply
-      .header("cache-control", "public, max-age=300")
-      .type("text/html; charset=utf-8")
-      .send(web.page),
-  );
+  app.get("/", async (_request, reply) => reply.header("cache-control", "public, max-age=300").type(html).send(web.page));
 
   // The same page: the web app shows sign-in here. It depends on who is
   // signed in, so it is never cached.
-  app.get(appPath, async (_request, reply) => reply.type("text/html; charset=utf-8").send(web.page));
+  app.get(appPath, async (_request, reply) => reply.type(html).send(web.page));
+
+  // And at every address under /app: the web app picks the screen from the
+  // address, so a reload or a link shows the same screen, and an address it
+  // does not know its not-found screen. An address has no slash at its end:
+  // the 301 keeps the query, and its path starts with /app, so it stays on
+  // this site.
+  app.get(`${appPath}/*`, async (request, reply) => {
+    const path = pathOf(request.url);
+    if (!path.endsWith("/")) return reply.type(html).send(web.page);
+    return reply.redirect(`${path.replace(/\/+$/, "")}${request.url.slice(path.length)}`, 301);
+  });
 
   app.get("/healthz", (_request, reply) => reply.send({ status: "ok" }));
 

@@ -1,0 +1,102 @@
+// Every screen of the app has its own address under /app, kept with the
+// History API, so that a reload, a bookmark or a link shows the same screen
+// and the back and forward buttons of the browser work. The server gives the
+// same page at every address under /app; this picks the screen.
+//
+// An address is English, lower case, with hyphens between words, as in the
+// API: /app/rides, /app/rides/new. It is the same in every language: the
+// language comes from the browser, never from the address. An address the
+// app does not know shows the not-found screen.
+//
+// Links stay real links, made with the shared blocks. A click on one under
+// /app shows its screen without loading the page again; anything a visitor
+// does to open a link elsewhere (a new tab, a new window, a download) is left
+// to the browser.
+
+export const appBase = "/app";
+
+// /app, then words of lower-case letters and digits, joined by single hyphens.
+const screenAddress = /^\/app(\/[a-z0-9]+(-[a-z0-9]+)*)*$/;
+
+export interface RouterOptions {
+  // What each address shows: a screen fills the page.
+  screens: Record<string, () => void>;
+  notFound: () => void;
+}
+
+export interface Router {
+  // Shows the screen of the address the page was loaded at, and from then on
+  // follows links and the history.
+  start(): void;
+  // Goes to the screen at an address under /app, as after saving something.
+  go(address: string): void;
+  stop(): void;
+}
+
+export const isAppPath = (path: string): boolean => path === appBase || path.startsWith(`${appBase}/`);
+
+export function createRouter({ screens, notFound }: RouterOptions): Router {
+  for (const address of Object.keys(screens)) {
+    if (!screenAddress.test(address)) {
+      throw new Error(`${address} is not the address of a screen: /app and lower-case English words with hyphens`);
+    }
+  }
+  const known = new Map(Object.entries(screens));
+  // The path and query of the screen on show.
+  const here = () => `${window.location.pathname}${window.location.search}`;
+  let shown = "";
+
+  const show = (moved: boolean) => {
+    shown = here();
+    (known.get(window.location.pathname) ?? notFound)();
+    if (!moved) return;
+    // On another screen, the keyboard and a screen reader start at its
+    // content, as after loading a page.
+    window.scrollTo(0, 0);
+    document.getElementById("main")?.focus();
+  };
+
+  const go = (address: string) => {
+    const url = new URL(address, window.location.href);
+    if (url.origin !== window.location.origin || !isAppPath(url.pathname) || !address.startsWith("/") || address.startsWith("//")) {
+      throw new Error(`A screen goes to an address under /app, not ${address}`);
+    }
+    const target = `${url.pathname}${url.search}${url.hash}`;
+    if (target !== `${window.location.pathname}${window.location.search}${window.location.hash}`) {
+      window.history.pushState(null, "", target);
+    }
+    show(true);
+  };
+
+  const onClick = (event: MouseEvent) => {
+    if (event.defaultPrevented || event.button !== 0) return;
+    if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    const anchor = event.target instanceof Element ? event.target.closest("a[href]") : null;
+    if (!(anchor instanceof HTMLAnchorElement)) return;
+    if ((anchor.target !== "" && anchor.target !== "_self") || anchor.hasAttribute("download")) return;
+    const url = new URL(anchor.href, window.location.href);
+    if (url.origin !== window.location.origin || !isAppPath(url.pathname)) return;
+    // A jump within this screen, such as the skip link to the content.
+    if (`${url.pathname}${url.search}` === here() && url.hash !== "") return;
+    event.preventDefault();
+    go(`${url.pathname}${url.search}${url.hash}`);
+  };
+
+  // Back from a jump within the screen stays on the same screen.
+  const onHistory = () => {
+    if (here() !== shown) show(true);
+  };
+
+  return {
+    start() {
+      document.addEventListener("click", onClick);
+      window.addEventListener("popstate", onHistory);
+      show(false);
+    },
+    go,
+    stop() {
+      document.removeEventListener("click", onClick);
+      window.removeEventListener("popstate", onHistory);
+    },
+  };
+}

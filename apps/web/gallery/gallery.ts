@@ -1,12 +1,13 @@
-// The overview of the shared blocks: every block in every state, and three
-// sample screens that fill the zones of the page. It exists for the tests
+// The overview of the shared blocks: every block in every state, three
+// sample screens that fill the zones of the page, and the not-found screen
+// of Turfer itself. It exists for the tests
 // and for `npm run dev` (at /gallery/); the build of the server leaves it
 // out. It is a screen like any other: made of blocks alone. Its words are
 // invented sample data, not text of Turfer.
 import "../src/components/styles.ts";
 import { themes } from "@turfer/core";
 import { createTranslator, pickLocale } from "@turfer/i18n";
-import { button, buttonRow, setBusy } from "../src/components/button.ts";
+import { button, buttonLink, buttonRow, setBusy } from "../src/components/button.ts";
 import { card } from "../src/components/card.ts";
 import { choiceGroup } from "../src/components/choice-group.ts";
 import { combobox } from "../src/components/combobox.ts";
@@ -30,6 +31,7 @@ import { tile, tileGrid } from "../src/components/tile.ts";
 import { showToast } from "../src/components/toast.ts";
 import { toggle } from "../src/components/toggle.ts";
 import { colourTokens } from "../src/components/tokens.ts";
+import { showNotFound } from "../src/not-found.ts";
 import { applyTheme, followSystem } from "../src/theme.ts";
 
 const { locale, t } = createTranslator(pickLocale(navigator.languages));
@@ -153,6 +155,12 @@ function blocks(): Node[] {
       ]),
       button({ label: "Volle breedte", kind: "secondary", wide: true }),
       buttonRow(button({ label: "Annuleren", kind: "secondary" }), button({ label: "Opslaan" })),
+      // Links that look like a button: they go somewhere, as back does.
+      row([
+        buttonLink({ label: "Link als knop", href: "/" }),
+        buttonLink({ label: "Secundaire link", href: "/", kind: "secondary" }),
+        buttonLink({ label: "Terug", href: "/", kind: "text", size: "compact" }),
+      ]),
     ],
   });
   const fields = card({
@@ -298,6 +306,8 @@ function blocks(): Node[] {
 }
 
 const screen = new URLSearchParams(window.location.search).get("screen");
+// Back on a sample screen leads to the overview of the blocks.
+const overview = window.location.pathname;
 
 if (screen === "short") {
   // As the coming-soon page and sign-in: the name, one line, one action.
@@ -317,18 +327,21 @@ if (screen === "short") {
         card({ title: "Deze maand", children: [monthGrid({ month: "2026-12", today, locale, labels: calendar, onPick: nothing, cell: ridesOn }).root] }),
       ]),
     ],
-    back: nothing,
+    back: overview,
     mainAction: { label: "Nieuwe rit", onClick: nothing },
     signOut: nothing,
   });
+} else if (screen === "not-found") {
+  // The screen of Turfer itself, as an address that has nothing shows it.
+  showNotFound(t);
 } else if (screen === "form") {
   // The main action of a form is its own first button.
-  renderPage(t, { title: { text: "Nieuwe rit", label: "Ritten" }, content: [rideForm()], back: nothing, signOut: nothing });
+  renderPage(t, { title: { text: "Nieuwe rit", label: "Ritten" }, content: [rideForm()], back: overview, signOut: nothing });
 } else {
   renderPage(t, {
     title: { text: "Bouwstenen", label: "Overzicht", subtitle: "Elke bouwsteen van Turfer, in elke toestand." },
     content: blocks(),
-    back: nothing,
+    back: overview,
     signOut: nothing,
   });
 }

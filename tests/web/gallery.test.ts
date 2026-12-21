@@ -32,15 +32,21 @@ describe("the overview of the shared blocks", () => {
     expect(readFileSync(new URL("../../Dockerfile", import.meta.url), "utf8")).not.toMatch(/gallery/i);
   });
 
-  it.each(["/gallery", "/gallery/", "/gallery/index.html", "/app/gallery", "/assets/gallery.js"])(
-    "is not what the server answers at %s",
-    async (address) => {
-      const app = buildApp({ logger: createLogger({ write: () => undefined }), config: testConfig() });
-      const response = await app.inject({ method: "GET", url: address });
-      await app.close();
+  // Outside /app an address with nothing is a 404; under /app it is the page
+  // of the app, which shows its not-found screen.
+  it.each([
+    ["/gallery", 404],
+    ["/gallery/", 404],
+    ["/gallery/index.html", 404],
+    ["/app/gallery", 200],
+    ["/assets/gallery.js", 404],
+  ])("is not what the server answers at %s", async (address, status) => {
+    const app = buildApp({ logger: createLogger({ write: () => undefined }), config: testConfig() });
+    const response = await app.inject({ method: "GET", url: address });
+    await app.close();
 
-      expect(response.statusCode).toBe(404);
-      expect(response.body).not.toContain("gallery");
-    },
-  );
+    expect(response.statusCode).toBe(status);
+    expect(response.body).not.toContain("gallery");
+    expect(response.body).not.toContain("Elke bouwsteen van Turfer");
+  });
 });

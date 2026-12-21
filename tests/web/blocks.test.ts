@@ -7,7 +7,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { themes } from "@turfer/core";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { button, buttonRow, setBusy } from "../../apps/web/src/components/button.ts";
+import { button, buttonLink, buttonRow, setBusy } from "../../apps/web/src/components/button.ts";
 import { card } from "../../apps/web/src/components/card.ts";
 import { messageDialog } from "../../apps/web/src/components/dialog.ts";
 import { disclosure } from "../../apps/web/src/components/disclosure.ts";
@@ -239,6 +239,27 @@ describe("button", () => {
   });
 });
 
+// A link that looks like a button: for going somewhere, where a button does
+// something. It stays a real link.
+describe("button link", () => {
+  it("is a real link, in the kinds and sizes of a button", () => {
+    const home = buttonLink({ label: "Naar de startpagina", href: "/" });
+    const back = buttonLink({ label: "Terug", href: "/app", kind: "text", size: "compact" });
+
+    expect(home.tagName).toBe("A");
+    expect(home.getAttribute("href")).toBe("/");
+    expect(home.textContent).toBe("Naar de startpagina");
+    expect(home.className).toBe("button button--primary");
+    expect(back.className).toBe("button button--text button--compact");
+  });
+
+  it("only goes to an address of this site", () => {
+    for (const href of ["https://example.com/", "//example.com/app", "javascript:alert(1)", "app", " /app"]) {
+      expect(() => buttonLink({ label: "Weg", href }), href).toThrow(/address of this site/);
+    }
+  });
+});
+
 describe("button row", () => {
   // The same order on every screen and in every dialog.
   it("puts the main action first, whatever order it gets", () => {
@@ -251,6 +272,14 @@ describe("button row", () => {
 
   it("refuses two main actions", () => {
     expect(() => buttonRow(button({ label: "Opslaan" }), button({ label: "Versturen" }))).toThrow(/one main action/);
+  });
+
+  it("takes a link as its main action, and counts it as one", () => {
+    const home = buttonLink({ label: "Naar de startpagina", href: "/" });
+    const rowOfButtons = buttonRow(button({ label: "Annuleren", kind: "secondary" }), home);
+
+    expect(rowOfButtons.firstElementChild).toBe(home);
+    expect(() => buttonRow(home, button({ label: "Opslaan" }))).toThrow(/one main action/);
   });
 });
 
