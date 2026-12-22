@@ -61,9 +61,12 @@ async function open(app: App, still: Still, editing: boolean): Promise<void> {
     page(loadingState(t("rides.loading")));
     try {
       await client.load();
-    } catch {
+    } catch (error) {
+      if (!still()) return;
+      // Nobody is signed in any more: sign-in, not a screen that cannot load.
+      if (failureOf(error) === "unauthenticated") app.session.expired();
       // Not something that just happened but what this screen is.
-      if (still()) page(text(t("rides.unreachable")));
+      else page(text(t("rides.unreachable")));
       return;
     }
     if (!still()) return;
@@ -113,9 +116,19 @@ function draw(app: App, heading: string, start: Start): HTMLElement {
   const listLabels = { toggle: t("list.show") };
   const kilometres = new Intl.NumberFormat(locale, { maximumFractionDigits: 3, useGrouping: false });
 
+  // Bus or tram, as chosen in the form. It starts as the line the form opens
+  // with.
+  let mode: Mode = book().lines.find((known) => known.id === (editing?.line_id ?? from?.line_id))?.mode ?? "bus";
+
   // Lines and stops, as the fields name them.
   const lineKey = (number: string) => number.trim().toLowerCase();
-  const lineNamed = (number: string) => book().lines.find((line) => lineKey(line.public_number) === lineKey(number));
+  // Two lines may carry one number, a bus and a tram: bus or tram, asked in
+  // the form, then tells them apart.
+  const linesNumbered = (number: string) => book().lines.filter((line) => lineKey(line.public_number) === lineKey(number));
+  const lineNamed = (number: string) => {
+    const same = linesNumbered(number);
+    return same.find((line) => line.mode === mode) ?? same[0];
+  };
   const stopLabel = (stop: Stop) => (stop.municipality === null ? stop.name : `${stop.name} (${stop.municipality})`);
   // A stop typed in another way is the same stop; a name that only one stop
   // has, is that stop, whatever its municipality.
@@ -131,7 +144,10 @@ function draw(app: App, heading: string, start: Start): HTMLElement {
     const stop = book().stops.find((candidate) => candidate.id === id);
     return stop ? stopLabel(stop) : "";
   };
-  const knownLines = [...book().lines].sort((a, b) => a.public_number.localeCompare(b.public_number, locale, { numeric: true }));
+  // Each number once, for the list and the quick choice.
+  const knownLines = [...book().lines]
+    .filter((known, at, all) => all.findIndex((other) => lineKey(other.public_number) === lineKey(known.public_number)) === at)
+    .sort((a, b) => a.public_number.localeCompare(b.public_number, locale, { numeric: true }));
 
   // The ride the form opens with.
   const first = {
@@ -186,11 +202,18 @@ function draw(app: App, heading: string, start: Start): HTMLElement {
           legendShown: true,
         });
 
-  // Bus or tram: only a line that is new needs it.
-  let mode: Mode = "bus";
-  let modeAsked = false;
+  // Bus or tram: asked for a line that is new, and for a number that both
+  // a bus and a tram of the account carry.
+  type ModeNeed = "new" | "both" | null;
+  const modeNeed = (number: string): ModeNeed => {
+    const same = linesNumbered(number);
+    if (number.trim() === "") return null;
+    if (same.length === 0) return "new";
+    return new Set(same.map((known) => known.mode)).size > 1 ? "both" : null;
+  };
+  let modeAsked: ModeNeed = null;
   const modePlace = region();
-  const askMode = (asked: boolean) => {
+  const askMode = (asked: ModeNeed) => {
     if (asked === modeAsked) return;
     modeAsked = asked;
     modePlace.show(
@@ -204,10 +227,12 @@ function draw(app: App, heading: string, start: Start): HTMLElement {
                 value: mode,
                 onChange: (value) => {
                   mode = value;
+                  // Another line of the same number: its colour, its route.
+                  if (modeAsked === "both") lineChanged();
                 },
                 legendShown: true,
               }),
-              hint(t("rideForm.modeHint")),
+              hint(asked === "both" ? t("rideForm.modeHintBoth") : t("rideForm.modeHint")),
             ),
           ]
         : [],
@@ -431,7 +456,7 @@ function draw(app: App, heading: string, start: Start): HTMLElement {
   function lineChanged() {
     const known = lineNamed(line.input.value);
     if (quick) setChoice(quick, known?.public_number ?? null);
-    askMode(line.input.value.trim() !== "" && !known);
+    askMode(modeNeed(line.input.value));
     colour = known ? (book().colours.get(known.id) ?? null) : null;
     setChoice(colours, colour);
     tripChanged();
@@ -459,6 +484,8 @@ function draw(app: App, heading: string, start: Start): HTMLElement {
       case "stop_limit_reached":
         return t("rideForm.error.stopLimit");
       case "unauthenticated":
+        // The form stays, with the ride in it. The next screen hears the
+        // same from the API when it loads, and shows sign-in.
         return t("rideForm.error.signedOut");
       default:
         return t("rideForm.error.notSaved");
@@ -590,6 +617,7 @@ function draw(app: App, heading: string, start: Start): HTMLElement {
 
   // A return starts with the distance of the way there.
   if (!editing) tripChanged();
+  askMode(modeNeed(line.input.value));
   showTravelTime();
   return ride.root;
 }

@@ -196,6 +196,20 @@ describe("the page of the app, signed in", () => {
     expect(asked()).toBe(2);
   });
 
+  // Another tab signed out, or the session ran out: the API then refuses,
+  // and the screen that hears it says so here.
+  it("offers to sign in again once a screen reports that the session is gone", async () => {
+    const { calls, session } = await open({ "GET /v1/session": signedInAnswer });
+    const asked = () => calls.filter((call) => call.url === "/v1/session").length;
+
+    session.expired();
+
+    expect(headerButtons()).toHaveLength(0);
+    expect([...document.querySelectorAll("main button")].map((button) => button.textContent)).toEqual(["Aanmelden met Google"]);
+    await show(session);
+    expect(asked()).toBe(2);
+  });
+
   it("says so when signing out did not work, and offers it again", async () => {
     await open({
       "GET /v1/session": signedInAnswer,

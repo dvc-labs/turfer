@@ -109,6 +109,31 @@ describe("the list of rides", () => {
     expect(toast()).toBeNull();
   });
 
+  // Signed out in another tab, or a session that ran out: not "unreachable"
+  // but sign-in, also the next time a screen opens.
+  it("offers to sign in when the server says the session is gone", async () => {
+    const api = playedApi({ today, ...network, rides: structuredClone(rides) });
+    const { app } = appAround(api);
+    await showRides(app, still);
+    expect(rows()).toHaveLength(3);
+
+    api.state.signedIn = false;
+    await showRides(app, still);
+
+    expect(named("Aanmelden met Google")).toBeTruthy();
+    expect(document.querySelector("main")?.textContent).not.toContain("Je ritten konden niet geladen worden.");
+    expect(rows()).toEqual([]);
+  });
+
+  it("offers to sign in when a ride cannot be wiped because the session is gone", async () => {
+    const { api } = await open();
+    api.state.signedIn = false;
+    named("Wis", rows()[1]).click();
+
+    await vi.waitFor(() => expect(named("Aanmelden met Google")).toBeTruthy());
+    expect(toast()).toBeNull();
+  });
+
   it("draws nothing once another screen is on show", async () => {
     const api = playedApi({ today, ...network, rides: structuredClone(rides) });
     const { app } = appAround(api);

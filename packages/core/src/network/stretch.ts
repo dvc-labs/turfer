@@ -35,25 +35,35 @@ export interface Stretch {
   withoutDuration: [string, string][];
 }
 
-// The first route of the line of a ride that has both its stops. A ride on
-// it can go either way along it.
+// The stops a ride passes along a route, from where it starts to where it
+// ends, whichever way the route was typed in.
+const along = (route: StretchRoute, trip: Trip): string[] => {
+  const from = route.stop_ids.indexOf(trip.from_stop_id);
+  const to = route.stop_ids.indexOf(trip.to_stop_id);
+  return from < to ? route.stop_ids.slice(from, to + 1) : route.stop_ids.slice(to, from + 1).reverse();
+};
+
+// The route of the line of a ride that has both its stops. A line may have
+// several: when they go different ways between the two stops, nobody knows
+// which one the ride took, and there is no route. When they share the way,
+// as the two directions of a line do, it is the one that runs the way the
+// ride went.
 export function routeFor<R extends StretchRoute>(routes: readonly R[], trip: Trip): R | undefined {
   if (trip.from_stop_id === trip.to_stop_id) return undefined;
-  return routes.find(
+  const fitting = routes.filter(
     (route) =>
       !route.deleted && route.line_id === trip.line_id && route.stop_ids.includes(trip.from_stop_id) && route.stop_ids.includes(trip.to_stop_id),
   );
+  if (new Set(fitting.map((route) => along(route, trip).join(" "))).size !== 1) return undefined;
+  return fitting.find((route) => route.stop_ids.indexOf(trip.from_stop_id) < route.stop_ids.indexOf(trip.to_stop_id)) ?? fitting[0];
 }
 
 // The ride along that route: the sum of its segments. Null when the line has
-// no route with both stops.
+// no route with both stops, or more than one way between them.
 export function routeStretch(routes: readonly StretchRoute[], segments: readonly StretchSegment[], trip: Trip): Stretch | null {
   const route = routeFor(routes, trip);
   if (!route) return null;
-  const from = route.stop_ids.indexOf(trip.from_stop_id);
-  const to = route.stop_ids.indexOf(trip.to_stop_id);
-  const along = from < to ? route.stop_ids.slice(from, to + 1) : route.stop_ids.slice(to, from + 1).reverse();
-  const parts = segmentsOnRoute(along, segments);
+  const parts = segmentsOnRoute(along(route, trip), segments);
   const missing = (value: "distance_m" | "duration_s") =>
     parts.filter((part) => (part.segment?.[value] ?? null) === null).map((part): [string, string] => [part.from_stop_id, part.to_stop_id]);
   const sum = (value: "distance_m" | "duration_s") => parts.reduce((total, part) => total + (part.segment?.[value] ?? 0), 0);

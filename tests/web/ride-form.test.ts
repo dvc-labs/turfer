@@ -208,6 +208,62 @@ describe("the line of a ride", () => {
     expect(rideWrites(api)[0]?.body).toMatchObject({ line_id: playedId(901) });
   });
 
+  // A bus and a tram may carry the same number. Bus or tram then tells the
+  // two lines apart, and no third line is made.
+  describe("with a bus and a tram of the same number", () => {
+    const tram = { ...lines.three, id: playedId(19), mode: "tram" as const, version: 9 };
+    const both = { lines: [...network.lines, tram], stops: network.stops };
+
+    it("asks which of the two, and takes that line", async () => {
+      const { api, went } = await open(both);
+      fill();
+
+      expect(texts("form legend")).toContain("Soort voertuig");
+      expect(document.querySelector("form")?.textContent).toContain(t("rideForm.modeHintBoth"));
+      expect(radio("Bus").checked).toBe(true);
+      // Each number once, in the list and in the quick choice.
+      expect(texts(".choice-group--lines label")).toEqual(["3Lijn 3", "70aLijn 70a"]);
+
+      choose("Tram");
+      submit();
+      await vi.waitFor(() => expect(went).toEqual(["/app/rides"]));
+      expect(api.writes()).toEqual([`PUT /v1/rides/${playedId(901)}`]);
+      expect(rideWrites(api)[0]?.body).toMatchObject({ line_id: tram.id });
+    });
+
+    it("takes the bus when nothing else is chosen, and shows the colour of the line that is meant", async () => {
+      const { api, went } = await open({ ...both, lineColors: [{ line_id: tram.id, color: "#E40521", version: 50, deleted: false }] });
+      fill();
+      expect(radio("Rood").checked).toBe(false);
+      choose("Tram");
+      expect(radio("Rood").checked).toBe(true);
+      choose("Bus");
+      expect(radio("Rood").checked).toBe(false);
+
+      submit();
+      await vi.waitFor(() => expect(went).toEqual(["/app/rides"]));
+      expect(rideWrites(api)[0]?.body).toMatchObject({ line_id: lines.three.id });
+    });
+
+    it("opens a ride of the tram on the tram, and keeps it there", async () => {
+      const ride = rideOf(6, { line_id: tram.id });
+      const { api, went } = await open({ ...both, rides: [ride] }, `?id=${ride.id}`, showRideEdit);
+
+      expect(radio("Tram").checked).toBe(true);
+      type(fieldOf("Geplande aankomst"), "7:55");
+      submit();
+      await vi.waitFor(() => expect(went).toEqual(["/app/rides"]));
+      expect(rideWrites(api)[0]?.body).toMatchObject({ line_id: tram.id });
+    });
+
+    it("asks nothing for a number that one line has", async () => {
+      await open(both);
+      type(fieldOf("Lijn"), "70a");
+
+      expect(texts("form legend")).not.toContain("Soort voertuig");
+    });
+  });
+
   it("knows a line whatever the case it is typed in", async () => {
     const { api, went } = await open();
     fill();
@@ -525,6 +581,34 @@ describe("a ride that cannot be kept", () => {
     expect(api.state.lines.filter((line) => line.public_number === "44")).toHaveLength(1);
     expect(api.state.stops.filter((stop) => stop.name === "Teststad Park")).toHaveLength(1);
     expect(api.state.rides).toMatchObject([{ line_id: playedId(901), to_stop_id: playedId(902) }]);
+  });
+
+  // What was filled in is not thrown away for a sign-in screen: the form
+  // says it, and the next screen asks who is there.
+  it("says that the session is gone and keeps the form; the next screen offers to sign in", async () => {
+    const { api, app, went } = await open();
+    fill();
+    api.state.signedIn = false;
+    submit();
+
+    await vi.waitFor(() => expect(formError()).toBe(t("rideForm.error.signedOut")));
+    expect(went).toEqual([]);
+    expect(fieldOf("Lijn").value).toBe("3");
+
+    await showNewRide(app, still);
+    expect(named("Aanmelden met Google")).toBeTruthy();
+  });
+
+  it("offers to sign in when the form cannot load because the session is gone", async () => {
+    const api = playedApi({ today, ...network });
+    const { app } = appAround(api);
+    await showNewRide(app, still);
+    api.state.signedIn = false;
+
+    await showNewRide(app, still);
+
+    expect(named("Aanmelden met Google")).toBeTruthy();
+    expect(document.querySelector("form")).toBeNull();
   });
 
   it("says so too when the server answers with a fault", async () => {

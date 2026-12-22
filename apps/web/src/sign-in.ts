@@ -125,6 +125,9 @@ export type Frame = Pick<PageOptions, "signOut" | "onThemeChosen">;
 export interface Session {
   // Shows the screen to someone who is signed in, and sign-in to anyone else.
   open: (screen: (frame: Frame) => void | Promise<void>) => Promise<void>;
+  // For a screen that hears from the API that nobody is signed in any more,
+  // as after signing out in another tab: sign-in takes its place.
+  expired: () => void;
 }
 
 export function createSession(t: T, deps: AppPageDeps = browserDeps()): Session {
@@ -151,6 +154,10 @@ export function createSession(t: T, deps: AppPageDeps = browserDeps()): Session 
   });
 
   return {
+    expired() {
+      frame = undefined;
+      showSignedOut(t, deps);
+    },
     async open(screen) {
       if (frame) return screen(frame);
       const error = new URLSearchParams(deps.search).get("error");

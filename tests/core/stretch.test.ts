@@ -85,6 +85,29 @@ describe("a ride along a route", () => {
     expect(routeStretch(two, segments, { line_id: line3, from_stop_id: station, to_stop_id: park })).toBeNull();
   });
 
+  // Two routes of one line between the same two stops, along different
+  // stops: which one the ride took is not known, so nothing is filled in.
+  it("knows nothing when two routes of the line go different ways between the stops", () => {
+    const two = [route(line3, [station, market, church]), route(line3, [station, bridge, church])];
+    const known = [...segments, segment(station, bridge, 900, 60), segment(bridge, church, 900, 60)];
+    const trip = { line_id: line3, from_stop_id: station, to_stop_id: church };
+
+    expect(routeFor(two, trip)).toBeUndefined();
+    expect(routeStretch(two, known, trip)).toBeNull();
+    // Where both go the same way, there is no doubt.
+    expect(routeStretch([...two, route(line3, [park, station, market])], known, { ...trip, to_stop_id: market })).toMatchObject({ distance_m: 800 });
+  });
+
+  // The two directions of a line are often two routes over the same stops.
+  it("takes the route that runs in the direction of the ride when two routes share the way", () => {
+    const there = route(line3, [station, market, church]);
+    const back = route(line3, [church, market, station]);
+
+    expect(routeFor([there, back], { line_id: line3, from_stop_id: church, to_stop_id: station })).toBe(back);
+    expect(routeFor([there, back], { line_id: line3, from_stop_id: station, to_stop_id: market })).toBe(there);
+    expect(routeStretch([there, back], segments, { line_id: line3, from_stop_id: church, to_stop_id: station })).toMatchObject({ parts: 2, distance_m: 2000 });
+  });
+
   it("names the route a ride takes, so the ride can point at it", () => {
     const two = [route(line3, [station, market, park], true), route(line7, [station, church]), route(line3, [station, market, church])];
 

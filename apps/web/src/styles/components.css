@@ -387,17 +387,18 @@
   width: var(--line-badge-width);
   height: var(--line-badge-height);
   overflow: hidden;
-  border-radius: var(--radius-small);
+  border-radius: var(--line-badge-radius);
   background: var(--line-colour, var(--accent));
   color: var(--on-line-colour, var(--on-accent));
-  font-size: var(--text-s);
+  font-size: var(--line-badge-text);
   font-weight: var(--weight-display);
   line-height: var(--leading-tight);
   white-space: nowrap;
 }
 
 .line-badge--small {
-  font-size: var(--text-xs);
+  font-size: var(--line-badge-text-small);
+  letter-spacing: var(--line-badge-tracking-small);
 }
 
 .pill {

@@ -77,8 +77,15 @@
   --dialog-width: 32rem;
   --popup-height: 16.5rem;
   --lead-width: 3.25rem;
+  /* The block of a line, as in the prototype to the pixel: its corners and
+     its letters are its own, next to the scale. A name of more than three
+     characters gets smaller letters, closer together. */
   --line-badge-width: 2.125rem;
   --line-badge-height: 1.375rem;
+  --line-badge-radius: 7px;
+  --line-badge-text: 0.82rem;
+  --line-badge-text-small: 0.62rem;
+  --line-badge-tracking-small: -0.02em;
   /* dvh is the height you see: on iOS, vh also counts the address bar that
      slides away, which pushed the footnote off the screen. */
   --screen: 100dvh;

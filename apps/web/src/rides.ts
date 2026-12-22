@@ -46,9 +46,12 @@ export async function showRides(app: App, still: Still): Promise<void> {
     page([loadingState(t("rides.loading"))], false);
     try {
       await client.load();
-    } catch {
+    } catch (error) {
+      if (!still()) return;
+      // Nobody is signed in any more: sign-in, not a screen that cannot load.
+      if (failureOf(error) === "unauthenticated") app.session.expired();
       // Not something that just happened but what this screen is.
-      if (still()) page([text(t("rides.unreachable"))], false);
+      else page([text(t("rides.unreachable"))], false);
       return;
     }
     if (still()) draw(app, frame);
@@ -90,8 +93,10 @@ function draw(app: App, frame: Frame): void {
       redraw();
       showToast({ kind: "success", text: t("rides.restored"), close: t("message.close") });
     } catch (error) {
-      const rule = rideRuleOf(failureOf(error));
+      const code = failureOf(error);
+      const rule = rideRuleOf(code);
       if (rule) await explainRule(app, rule);
+      else if (code === "unauthenticated") app.session.expired();
       else failed("rides.undoFailed");
     }
   }
@@ -106,9 +111,11 @@ function draw(app: App, frame: Frame): void {
         action: { label: t("rides.undo"), onClick: () => void bringBack(tombstone) },
         close: t("message.close"),
       });
-    } catch {
+    } catch (error) {
       setBusy(control, false);
-      failed("rides.wipeFailed");
+      // Nobody is signed in any more: sign-in takes the place of the list.
+      if (failureOf(error) === "unauthenticated") app.session.expired();
+      else failed("rides.wipeFailed");
     }
   }
 

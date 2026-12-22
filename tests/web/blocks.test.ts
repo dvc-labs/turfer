@@ -286,6 +286,29 @@ describe("line badge", () => {
     expect(lineBadge({ line: "70a", name: "Lijn 70a" }).className).toBe("line-badge");
     expect(lineBadge({ line: "N70a", name: "Lijn N70a" }).className).toBe("line-badge line-badge--small");
   });
+
+  // The block of a line is the one of the prototype, to the pixel: 34 by 22,
+  // corners of 7, letters of 0.82rem, and smaller, closer letters for a name
+  // of more than three characters. Its sizes are its own, next to the scale.
+  it("has the sizes of the prototype", () => {
+    const styles = (name: string) => readFileSync(join(import.meta.dirname, "../../apps/web/src/styles", name), "utf8");
+    const scale = styles("scale.css");
+    const size = (name: string) => new RegExp(`${name}:\\s*([^;]+);`).exec(scale)?.[1];
+    const rule = (selector: string) => new RegExp(`\\${selector}\\s*\\{([^}]*)\\}`).exec(styles("components.css"))?.[1] ?? "";
+
+    expect(["width", "height", "radius", "text", "text-small", "tracking-small"].map((name) => size(`--line-badge-${name}`))).toEqual([
+      "2.125rem",
+      "1.375rem",
+      "7px",
+      "0.82rem",
+      "0.62rem",
+      "-0.02em",
+    ]);
+    expect(rule(".line-badge")).toMatch(/border-radius:\s*var\(--line-badge-radius\);/);
+    expect(rule(".line-badge")).toMatch(/font-size:\s*var\(--line-badge-text\);/);
+    expect(rule(".line-badge--small")).toMatch(/font-size:\s*var\(--line-badge-text-small\);/);
+    expect(rule(".line-badge--small")).toMatch(/letter-spacing:\s*var\(--line-badge-tracking-small\);/);
+  });
 });
 
 describe("pill and reward badge", () => {

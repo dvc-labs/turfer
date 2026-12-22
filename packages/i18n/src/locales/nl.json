@@ -123,6 +123,7 @@
       "tram": "Tram"
     },
     "modeHint": "Deze lijn is nieuw: kies of het een bus of een tram is.",
+    "modeHintBoth": "Je hebt een bus en een tram met dit nummer: kies welke je nam.",
     "colour": "Kleur van de lijn",
     "colourHint": "Een gekozen kleur geldt voor alle ritten van deze lijn.",
     "from": "Van (halte)",
