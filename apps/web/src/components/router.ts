@@ -13,6 +13,8 @@
 // does to open a link elsewhere (a new tab, a new window, a download) is left
 // to the browser.
 
+import { clearToast } from "./toast.ts";
+
 export const appBase = "/app";
 
 // /app, then words of lower-case letters and digits, joined by single hyphens.
@@ -29,7 +31,9 @@ export interface Router {
   // follows links and the history.
   start(): void;
   // Goes to the screen at an address under /app, as after saving something.
-  go(address: string): void;
+  // With replace it takes the place of the address it leaves, for an address
+  // that only sends on: back then does not return there.
+  go(address: string, options?: { replace?: boolean }): void;
   stop(): void;
 }
 
@@ -48,6 +52,9 @@ export function createRouter({ screens, notFound }: RouterOptions): Router {
 
   const show = (moved: boolean) => {
     shown = here();
+    // A message is about what just happened on the screen that is left. What
+    // the next screen says, stays.
+    if (moved) clearToast();
     (known.get(window.location.pathname) ?? notFound)();
     if (!moved) return;
     // On another screen, the keyboard and a screen reader start at its
@@ -56,14 +63,15 @@ export function createRouter({ screens, notFound }: RouterOptions): Router {
     document.getElementById("main")?.focus();
   };
 
-  const go = (address: string) => {
+  const go = (address: string, { replace = false }: { replace?: boolean } = {}) => {
     const url = new URL(address, window.location.href);
     if (url.origin !== window.location.origin || !isAppPath(url.pathname) || !address.startsWith("/") || address.startsWith("//")) {
       throw new Error(`A screen goes to an address under /app, not ${address}`);
     }
     const target = `${url.pathname}${url.search}${url.hash}`;
     if (target !== `${window.location.pathname}${window.location.search}${window.location.hash}`) {
-      window.history.pushState(null, "", target);
+      if (replace) window.history.replaceState(null, "", target);
+      else window.history.pushState(null, "", target);
     }
     show(true);
   };

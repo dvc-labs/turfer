@@ -1,5 +1,6 @@
 // Text and the plainest ways to set blocks together: a paragraph, the small
-// label above a title, a hint, a link, a stack, columns and a row.
+// label above a title, a hint, a link, a sign, a stack, columns, a row and a
+// region.
 import { el } from "../dom.ts";
 
 type Content = string | (Node | string)[];
@@ -45,4 +46,26 @@ export function columns(content: (Node | null | false)[]): HTMLDivElement {
 // Small blocks side by side, on a new line when the screen is narrow.
 export function row(content: (Node | null | false)[]): HTMLDivElement {
   return el("div", { class: "row" }, ...content);
+}
+
+export interface Region {
+  root: HTMLDivElement;
+  show: (content: (Node | null | false)[]) => void;
+}
+
+// A place in a screen whose content changes while the screen stays, such as
+// a list that is filtered or a choice that only a new line needs. It has no
+// box of its own: what is in it stands in the layout around it, and an empty
+// one leaves no gap.
+export function region(content: (Node | null | false)[] = []): Region {
+  const root = el("div", { class: "region" });
+  const show = (next: (Node | null | false)[]) => root.replaceChildren(...next.filter((node): node is Node => Boolean(node)));
+  show(content);
+  return { root, show };
+}
+
+// A sign for the eye that a screen reader says in words, such as the arrow
+// between two stops, said as "naar".
+export function sign(shown: string, said: string): HTMLSpanElement {
+  return el("span", {}, el("span", { attrs: { "aria-hidden": "true" } }, shown), el("span", { class: "visually-hidden" }, said));
 }

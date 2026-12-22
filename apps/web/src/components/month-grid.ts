@@ -26,6 +26,8 @@ export interface MonthGridOptions {
 export interface MonthGrid {
   root: HTMLElement;
   show: (month: string, selected?: string) => void;
+  // Draws the month on show anew, as after what a day shows has changed.
+  refresh: () => void;
   // Puts the focus on the day that the Tab key would reach.
   focus: () => void;
 }
@@ -186,6 +188,7 @@ export function monthGrid({ month, today, selected, min, max, locale, labels, on
       if (chosen) current = chosen;
       draw();
     },
+    refresh: draw,
     focus,
   };
 }

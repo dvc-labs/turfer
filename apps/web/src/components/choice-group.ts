@@ -60,3 +60,9 @@ export function choiceGroup<V extends string>({
     ),
   );
 }
+
+// Sets the choice from the screen, as when a field next to the group names
+// another line. Null, or a value the group does not offer, leaves none on.
+export function setChoice(group: HTMLFieldSetElement, value: string | null): void {
+  for (const radio of group.querySelectorAll<HTMLInputElement>("input[type=radio]")) radio.checked = radio.value === value;
+}

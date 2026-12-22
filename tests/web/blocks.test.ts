@@ -18,7 +18,7 @@ import { loadingState } from "../../apps/web/src/components/loading-state.ts";
 import { palette, themeColours } from "../../apps/web/src/components/palette.ts";
 import { badge, pill } from "../../apps/web/src/components/pill.ts";
 import { sectionHeader, subheading } from "../../apps/web/src/components/section.ts";
-import { columns, hint, label, link, row, stack, text } from "../../apps/web/src/components/text.ts";
+import { columns, hint, label, link, region, row, sign, stack, text } from "../../apps/web/src/components/text.ts";
 import { progressBar, tile, tileGrid } from "../../apps/web/src/components/tile.ts";
 import { titleBlock } from "../../apps/web/src/components/title-block.ts";
 import { el } from "../../apps/web/src/dom.ts";
@@ -112,6 +112,27 @@ describe("list", () => {
     expect(item.querySelector(".list-row__title")?.textContent).toBe("Gent Zuid naar Korenmarkt");
     expect(item.querySelector(".list-row__meta")?.textContent).toBe("07:42 · 3,1 km");
     expect(item.querySelector(".list-row__actions button")).toBe(wipe);
+  });
+
+  // A ride has the day of the week above its date, as in the prototype.
+  it("can show its lead on two lines", () => {
+    const item = listRow({ lead: ["ma", "21/12"], title: "Gent Zuid naar Korenmarkt" });
+
+    expect([...(item.querySelector(".list-row__lead")?.children ?? [])].map((line) => [line.tagName, line.textContent])).toEqual([
+      ["SPAN", "ma"],
+      ["SPAN", "21/12"],
+    ]);
+    expect(item.querySelector(".list-row__lead")?.textContent).toBe("ma 21/12");
+  });
+
+  // The actions are a part of the row of their own, so that on a phone they
+  // can take its whole width: three of them then stand on one line.
+  it("keeps its actions as the last part of the row", () => {
+    const item = listRow({ lead: "21 dec", title: "Gent Zuid naar Korenmarkt", actions: [button({ label: "Wis", kind: "text", size: "compact" })] });
+    const css = readFileSync(join(import.meta.dirname, "../../apps/web/src/styles/components.css"), "utf8");
+
+    expect([...item.children].map((part) => part.className)).toEqual(["list-row__lead", "list-row__body", "list-row__actions"]);
+    expect(css).toMatch(/\.list-row__actions\s*\{[^}]*grid-column:\s*1 \/ -1;/);
   });
 });
 
@@ -320,6 +341,57 @@ describe("form", () => {
 
   it("lets a part take the whole width", () => {
     expect(formWide(el("p")).className).toBe("form__wide");
+  });
+
+  // Cancel goes to another screen, so it is a link, after the main action.
+  it("takes a link as the way out", () => {
+    const ride = form({
+      name: "Rit toevoegen",
+      children: [],
+      actions: [buttonLink({ label: "Annuleren", href: "/app/rides", kind: "secondary" }), button({ label: "Rit opslaan", type: "submit" })],
+      onSubmit: vi.fn(),
+    });
+
+    expect([...ride.root.querySelectorAll(".button-row > *")].map((action) => [action.tagName, action.textContent])).toEqual([
+      ["BUTTON", "Rit opslaan"],
+      ["A", "Annuleren"],
+    ]);
+  });
+});
+
+describe("sign", () => {
+  // The arrow between two stops, as in the prototype: for the eye an arrow,
+  // for a screen reader the word.
+  it("shows a sign and says it in words", () => {
+    const arrow = sign("→", "naar");
+
+    expect([...arrow.children].map((part) => [part.textContent, part.getAttribute("aria-hidden"), part.className])).toEqual([
+      ["→", "true", ""],
+      ["naar", null, "visually-hidden"],
+    ]);
+  });
+});
+
+describe("region", () => {
+  it("is a place whose content changes while the screen stays", () => {
+    const place = region([text("Eerst")]);
+    document.body.append(place.root);
+    expect(place.root.textContent).toBe("Eerst");
+
+    place.show([text("Daarna"), null, false]);
+    expect([...place.root.children].map((child) => child.textContent)).toEqual(["Daarna"]);
+
+    place.show([]);
+    expect(place.root.childElementCount).toBe(0);
+  });
+
+  // No box of its own: what is in it stands in the layout around it, and
+  // an empty one leaves no gap.
+  it("has no box of its own", () => {
+    const css = readFileSync(join(import.meta.dirname, "../../apps/web/src/styles/components.css"), "utf8");
+
+    expect(region().root.className).toBe("region");
+    expect(css).toMatch(/\.region\s*\{\s*display:\s*contents;\s*\}/);
   });
 });
 

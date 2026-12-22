@@ -97,3 +97,9 @@ export function showToast({ text, kind = "info", action, close }: ToastOptions):
   }
   return toast;
 }
+
+// Takes the message on show away, as when the visitor goes to another screen.
+export function clearToast(): void {
+  clearTimeout(timer);
+  document.querySelector(".toast")?.remove();
+}

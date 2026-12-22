@@ -1,6 +1,7 @@
-// The page of the app at /app. Step 3.1 brings sign-in with Google, a clear
-// answer when the account may not get in, and sign out; step 3.3 the theme
-// of the account. The rides follow in later steps.
+// The session of the app: every screen under /app opens through it. Someone
+// who is not signed in gets sign-in with Google at that address, with a clear
+// answer when the account may not get in; someone who is gets the screen,
+// with sign out in the header and the theme of the account.
 import { Me, SessionState, SignInStart, type ThemeChoice, signInRefused } from "@turfer/core";
 import type { Translator } from "@turfer/i18n";
 import { setBusy } from "./components/button.ts";
@@ -96,6 +97,7 @@ async function sessionState(deps: AppPageDeps) {
 }
 
 function showSignedOut(t: T, deps: AppPageDeps) {
+  document.title = t("signIn.title");
   render(t, text(t("signIn.intro")), {
     mainAction: {
       label: t("signIn.google"),
@@ -116,14 +118,27 @@ function showSignedOut(t: T, deps: AppPageDeps) {
   });
 }
 
-function showSignedIn(t: T, deps: AppPageDeps, me: Me | null) {
-  render(t, text(t("signIn.signedIn")), {
+// What a screen of someone who is signed in puts in its page: sign out in
+// the header, and the theme that is kept in the account.
+export type Frame = Pick<PageOptions, "signOut" | "onThemeChosen">;
+
+export interface Session {
+  // Shows the screen to someone who is signed in, and sign-in to anyone else.
+  open: (screen: (frame: Frame) => void | Promise<void>) => Promise<void>;
+}
+
+export function createSession(t: T, deps: AppPageDeps = browserDeps()): Session {
+  // Kept once known, so that going from screen to screen asks only once.
+  let frame: Frame | undefined;
+
+  const frameOf = (me: Me | null): Frame => ({
     signOut: (out) => {
       setBusy(out, true);
       void (async () => {
         try {
           const response = await deps.fetch("/v1/auth/sign-out", { method: "POST" });
           if (!response.ok) throw new Error(`sign-out ${String(response.status)}`);
+          frame = undefined;
           showSignedOut(t, deps);
           showToast({ text: t("signIn.signedOut"), close: t("message.close") });
         } catch {
@@ -134,30 +149,34 @@ function showSignedIn(t: T, deps: AppPageDeps, me: Me | null) {
     },
     ...(me ? { onThemeChosen: keepInAccount(t, deps, me) } : {}),
   });
-}
 
-export async function showAppPage(t: T, deps: AppPageDeps = browserDeps()): Promise<void> {
-  const error = new URLSearchParams(deps.search).get("error");
-  if (error !== null) deps.forgetSearch();
+  return {
+    async open(screen) {
+      if (frame) return screen(frame);
+      const error = new URLSearchParams(deps.search).get("error");
+      if (error !== null) deps.forgetSearch();
 
-  let state;
-  try {
-    state = await sessionState(deps);
-  } catch {
-    // Not something that just happened but what this screen is: it stands
-    // in the page.
-    render(t, text(t("signIn.unreachable")));
-    return;
-  }
-  if (!state.signed_in) {
-    showSignedOut(t, deps);
-    if (error !== null) failed(t, error === signInRefused ? "signIn.refused" : "signIn.failed");
-    return;
-  }
-  // Once signed in, the theme of the account wins, so that it is the same on
-  // every device. It is also kept in this browser, which applies it before
-  // the page is drawn the next time.
-  const me = await account(deps);
-  if (me) chooseTheme(me.theme);
-  showSignedIn(t, deps, me);
+      let state;
+      try {
+        state = await sessionState(deps);
+      } catch {
+        // Not something that just happened but what this screen is: it stands
+        // in the page.
+        render(t, text(t("signIn.unreachable")));
+        return;
+      }
+      if (!state.signed_in) {
+        showSignedOut(t, deps);
+        if (error !== null) failed(t, error === signInRefused ? "signIn.refused" : "signIn.failed");
+        return;
+      }
+      // Once signed in, the theme of the account wins, so that it is the same
+      // on every device. It is also kept in this browser, which applies it
+      // before the page is drawn the next time.
+      const me = await account(deps);
+      if (me) chooseTheme(me.theme);
+      frame = frameOf(me);
+      return screen(frame);
+    },
+  };
 }

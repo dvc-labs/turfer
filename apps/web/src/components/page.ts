@@ -62,6 +62,10 @@ export function renderPage(t: T, { title, content = [], back, mainAction, signOu
       : button({ label: mainAction.label, onClick: () => mainAction.onClick(main as HTMLButtonElement) });
   const shown = content.filter((node): node is Node => Boolean(node));
 
+  // A message on show stays, after the page as before: a screen that is
+  // drawn again, such as a list once it has loaded, does not take it away.
+  const message = document.querySelector(".toast");
+
   document.body.replaceChildren(
     el("a", { class: "skip-link", attrs: { href: "#main" } }, t("app.skipToContent")),
     el(
@@ -80,5 +84,6 @@ export function renderPage(t: T, { title, content = [], back, mainAction, signOu
       main ? el("div", { class: "page-action" }, buttonRow(main)) : null,
     ),
     el("footer", { class: "page-footer" }, el("p", {}, t("footer.notAffiliated"))),
+    ...(message ? [message] : []),
   );
 }

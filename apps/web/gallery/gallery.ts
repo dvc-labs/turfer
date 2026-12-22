@@ -26,7 +26,7 @@ import { palette } from "../src/components/palette.ts";
 import { badge, pill } from "../src/components/pill.ts";
 import { subheading } from "../src/components/section.ts";
 import { select } from "../src/components/select.ts";
-import { columns, hint, label, link, row, stack, text } from "../src/components/text.ts";
+import { columns, hint, label, link, row, sign, stack, text } from "../src/components/text.ts";
 import { tile, tileGrid } from "../src/components/tile.ts";
 import { showToast } from "../src/components/toast.ts";
 import { toggle } from "../src/components/toggle.ts";
@@ -56,8 +56,9 @@ const ridesOn = (day: string) => (["2026-12-03", "2026-12-20"].includes(day) ? {
 
 const rideRows = () => [
   listRow({
-    lead: "21 dec",
-    title: [lineBadge({ line: "3", name: "Lijn 3", colour: "#0056A4" }), " Gent Zuid naar Gent Korenmarkt"],
+    // The day of the week above the date, as the rides show it.
+    lead: ["ma", "21/12"],
+    title: [lineBadge({ line: "3", name: "Lijn 3", colour: "#0056A4" }), " Gent Zuid ", sign("→", "naar"), " Gent Korenmarkt"],
     meta: "07:42 tot 07:51 · 9 min · 2,1 km",
     actions: [
       button({ label: "Terugrit", kind: "text", size: "compact" }),
@@ -67,7 +68,7 @@ const rideRows = () => [
   }),
   listRow({
     lead: "20 dec",
-    title: [lineBadge({ line: "70a", name: "Lijn 70a", colour: "#19A070" }), " Zwijnaarde Dorp naar Gent Sint-Pietersstation"],
+    title: [lineBadge({ line: "70a", name: "Lijn 70a", colour: "#19A070" }), " Zwijnaarde Dorp ", sign("→", "naar"), " Gent Sint-Pietersstation"],
     meta: "17:05 tot 17:31 · 26 min · 8,4 km",
     actions: [button({ label: "Bewerk", kind: "text", size: "compact" })],
   }),

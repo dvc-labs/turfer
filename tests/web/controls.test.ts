@@ -7,7 +7,7 @@ import { locales } from "@turfer/core";
 import { createTranslator } from "@turfer/i18n";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { button } from "../../apps/web/src/components/button.ts";
-import { choiceGroup } from "../../apps/web/src/components/choice-group.ts";
+import { choiceGroup, setChoice } from "../../apps/web/src/components/choice-group.ts";
 import { combobox } from "../../apps/web/src/components/combobox.ts";
 import { dateField, parseDay } from "../../apps/web/src/components/date-field.ts";
 import { field, parseClockTime } from "../../apps/web/src/components/field.ts";
@@ -346,6 +346,21 @@ describe("month grid", () => {
 
     expect(third?.className).toContain("month-grid__day--marked");
     expect(third?.querySelector(".month-grid__detail")?.textContent).toBe("2");
+  });
+
+  // After a ride is wiped, its day counts one less: the grid draws the month
+  // it shows anew, and stays on that month.
+  it("can be drawn anew on the month it shows", () => {
+    const rides = new Map([["2026-11-30", 2]]);
+    const grid = build({ cell: (date) => (rides.has(date) ? { detail: String(rides.get(date)) } : undefined) });
+    document.querySelector<HTMLButtonElement>('[aria-label="Vorige maand"]')?.click();
+    expect(day("maandag 30 november 2026")?.querySelector(".month-grid__detail")?.textContent).toBe("2");
+
+    rides.set("2026-11-30", 1);
+    grid.refresh();
+
+    expect(title()).toBe("november 2026");
+    expect(day("maandag 30 november 2026")?.querySelector(".month-grid__detail")?.textContent).toBe("1");
   });
 });
 
@@ -842,6 +857,23 @@ describe("choice group", () => {
     { value: "3", label: "Lijn 3", colour: "#0056A4" },
     { value: "70a", label: "Lijn 70a" },
   ];
+
+  // The quick choice of a line follows what is typed in the field next to it.
+  it("can be set from the screen, and to nothing", () => {
+    const onChange = vi.fn();
+    const group = choiceGroup({ legend: "Lijn snel kiezen", name: "line", options: lines, value: "3", onChange, look: "lines" });
+    const chosen = () => [...group.querySelectorAll<HTMLInputElement>("input")].filter((radio) => radio.checked).map((radio) => radio.value);
+
+    setChoice(group, "70a");
+    expect(chosen()).toEqual(["70a"]);
+
+    setChoice(group, null);
+    expect(chosen()).toEqual([]);
+
+    setChoice(group, "a line that is not offered");
+    expect(chosen()).toEqual([]);
+    expect(onChange).not.toHaveBeenCalled();
+  });
 
   it("can show its legend", () => {
     const group = choiceGroup({ legend: "Lijn snel kiezen", name: "line", options: lines, value: "3", onChange: vi.fn(), legendShown: true });
