@@ -621,6 +621,36 @@ describe("a ride that cannot be kept", () => {
     expect(went).toEqual([]);
   });
 
+  // Someone who left the form while the ride was on its way is on another
+  // screen by the time the answer comes: nothing takes them back, and no
+  // message or window of the form shows there.
+  it("leaves someone who went elsewhere where they are, whatever the answer", async () => {
+    let onShow = true;
+    const api = playedApi({ today, ...network, rides: [rideOf(1, { distance_m: null })] });
+    const { app, went } = appAround(api);
+    await showNewRide(app, () => onShow);
+    fill();
+    type(fieldOf("Gepland vertrek"), "9:00");
+    submit();
+    onShow = false;
+
+    await vi.waitFor(() => expect(api.state.rides).toHaveLength(2));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(went).toEqual([]);
+    expect(toast()).toBeNull();
+
+    // A refusal that comes after they left opens no window either.
+    onShow = true;
+    await showNewRide(app, () => onShow);
+    fill();
+    submit();
+    onShow = false;
+    await vi.waitFor(() => expect(rideWrites(api)).toHaveLength(2));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(dialog()).toBeNull();
+    expect(went).toEqual([]);
+  });
+
   it("switches the button off while the ride is on its way", async () => {
     const { went } = await open();
     fill();
@@ -664,6 +694,31 @@ describe("the form of a ride that exists", () => {
     expect(api.writes()).toEqual([`PUT /v1/rides/${ride.id}`]);
     expect(rideWrites(api)[0]?.body).toMatchObject({ base_version: ride.version, planned_arrival: "07:55", note: null, distance_m: 2100, detour: true });
     expect(api.state.rides).toHaveLength(1);
+  });
+
+  // A ride took the route it took. When that route was wiped since and
+  // another one fits now, changing the note must not move the ride onto it.
+  it("keeps the route of a ride whose line and stops stay as they were", async () => {
+    const route = (n: number, deleted: boolean) => ({ id: playedId(60 + n), line_id: lines.three.id, stop_ids: [stops.station.id, stops.market.id], version: 60 + n, deleted });
+    const [taken, later] = [route(1, true), route(2, false)];
+    const onRoute = { ...ride, route_id: taken.id };
+    const { api, went } = await edit({ rides: [onRoute], routes: [taken, later] }, `?id=${ride.id}`);
+    type(fieldOf("Notitie (optioneel)"), "Rustig");
+    submit();
+
+    await vi.waitFor(() => expect(went).toEqual(["/app/rides"]));
+    expect(rideWrites(api)[0]?.body).toMatchObject({ route_id: taken.id, note: "Rustig" });
+  });
+
+  it("takes the route that fits once the stops of a ride change", async () => {
+    const taken = { id: playedId(61), line_id: lines.three.id, stop_ids: [stops.station.id, stops.market.id], version: 61, deleted: false };
+    const other = { id: playedId(62), line_id: lines.three.id, stop_ids: [stops.station.id, stops.church.id], version: 62, deleted: false };
+    const { api, went } = await edit({ rides: [{ ...ride, route_id: taken.id }], routes: [taken, other] }, `?id=${ride.id}`);
+    type(fieldOf("Naar (halte)"), "Voorbeeldgem Kerk");
+    submit();
+
+    await vi.waitFor(() => expect(went).toEqual(["/app/rides"]));
+    expect(rideWrites(api)[0]?.body).toMatchObject({ route_id: other.id });
   });
 
   it("says so when another device changed the ride in the meantime", async () => {

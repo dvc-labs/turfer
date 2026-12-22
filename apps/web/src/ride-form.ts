@@ -77,11 +77,11 @@ async function open(app: App, still: Still, editing: boolean): Promise<void> {
       return ride && !ride.deleted ? ride : undefined;
     };
     if (!editing) {
-      page(draw(app, heading, { returnOf: rideAt("return") }));
+      page(draw(app, still, heading, { returnOf: rideAt("return") }));
       return;
     }
     const ride = rideAt("id");
-    if (ride) page(draw(app, heading, { ride }));
+    if (ride) page(draw(app, still, heading, { ride }));
     else showNotFound(t);
   });
 }
@@ -106,7 +106,7 @@ function parseDistance(typed: string): number | null | undefined {
   return metres >= 1 && metres <= 1_000_000 ? metres : undefined;
 }
 
-function draw(app: App, heading: string, start: Start): HTMLElement {
+function draw(app: App, still: Still, heading: string, start: Start): HTMLElement {
   const { t, locale, client } = app;
   const today = app.today();
   const editing = start.ride;
@@ -560,8 +560,10 @@ function draw(app: App, heading: string, start: Start): HTMLElement {
       await client.putRide(rideId, {
         service_date: day,
         ...asked,
-        // The route the ride took: a ride keeps a route that was wiped since.
-        route_id: routeFor(book().routes, asked)?.id ?? (same ? (editing?.route_id ?? null) : null),
+        // The route the ride took. A ride whose line and stops stay as they
+        // were keeps its route, also one that was wiped since: another
+        // route that fits now is not the one it took.
+        route_id: (same ? editing?.route_id : null) ?? routeFor(book().routes, asked)?.id ?? null,
         planned_departure: leaves,
         planned_arrival: arrives,
         departure_delay_min: late,
@@ -573,11 +575,15 @@ function draw(app: App, heading: string, start: Start): HTMLElement {
         note: note.input.value.trim() || null,
         base_version: editing?.version ?? 0,
       });
+      // Someone who left the form meanwhile, by Cancel or Back, is on another
+      // screen: the ride is kept, and they stay where they are.
+      if (!still()) return;
       app.go(ridesAddress);
       showToast({ kind: "success", text: t("rides.saved"), close: t("message.close") });
     } catch (error) {
       // Everything that was filled in stays, for another try.
       setBusy(save, false);
+      if (!still()) return;
       const code = failureOf(error);
       const rule = rideRuleOf(code);
       if (rule) await explainRule(app, rule);
