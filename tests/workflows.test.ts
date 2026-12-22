@@ -122,9 +122,13 @@ describe("GitHub workflows", () => {
     }
   });
 
+  // Ten minutes for every job but the one that opens the pages in every
+  // browser and on every phone: that one takes about eight minutes by
+  // itself, and gets twenty.
   it("stops a job that hangs", () => {
     for (const [id, job] of jobs()) {
-      expect(job["timeout-minutes"], id).toBeLessThanOrEqual(10);
+      expect(job["timeout-minutes"], id).toBeGreaterThan(0);
+      expect(job["timeout-minutes"], id).toBeLessThanOrEqual(id === "e2e" ? 20 : 10);
     }
   });
 
@@ -298,13 +302,15 @@ esac
       expect(downloads).toHaveLength(2);
     });
 
-    // The rest of the job takes about two minutes.
+    // The rest of the job takes about ten minutes: one to set up, and the
+    // pages took seven and a half with 747 tests. With two minutes it was
+    // once reckoned, and a slow mirror then ran the job out of time.
     it("leaves the job time for the pages after two slow tries", () => {
       const { downloads } = install(1);
       const seconds = downloads.map(limitOf).reduce((sum, limit) => sum + limit, 0);
 
       expect(seconds).toBeGreaterThan(0);
-      expect(seconds + 120).toBeLessThanOrEqual((workflow("ci.yml").jobs["e2e"]?.["timeout-minutes"] ?? 0) * 60);
+      expect(seconds + 600).toBeLessThanOrEqual((workflow("ci.yml").jobs["e2e"]?.["timeout-minutes"] ?? 0) * 60);
     });
   });
 
