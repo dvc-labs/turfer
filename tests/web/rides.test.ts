@@ -264,6 +264,38 @@ describe("wiping a ride", () => {
     expect(toast()?.querySelector(".toast__text")?.textContent).toBe("Rit teruggezet");
   });
 
+  // The answer to a wipe may come after the visitor went to another screen.
+  // The ride is wiped, but its message and its undo belong to the list they
+  // left: nothing of it shows on the screen they are on.
+  it("shows nothing of a wipe or an undo to someone who went elsewhere meanwhile", async () => {
+    let onShow = true;
+    const api = playedApi({ today, ...network, rides: structuredClone(rides) });
+    const { app } = appAround(api);
+    await showRides(app, () => onShow);
+    named("Wis", rows()[1]).click();
+    onShow = false;
+
+    await vi.waitFor(() => expect(api.state.rides.find((ride) => ride.id === rides[1]?.id)?.deleted).toBe(true));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(toast()).toBeNull();
+    expect(rows()).toHaveLength(3);
+
+    // The same for an undo that is answered late, also when it is refused.
+    onShow = true;
+    await showRides(app, () => onShow);
+    named("Wis", rows()[0]).click();
+    await vi.waitFor(() => expect(toast()?.querySelector(".toast__text")?.textContent).toBe("Rit gewist"));
+    api.hooks.before = (request) => (request.method === "PUT" ? { status: 409, body: { code: "ride_day_full" } } : undefined);
+    named("Ongedaan maken", toast() ?? document).click();
+    onShow = false;
+    await vi.waitFor(() => expect(api.calls.at(-1)?.method).toBe("PUT"));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(dialog()).toBeNull();
+    // The message of the wipe went when its undo was used; no new one came.
+    expect(toast()?.querySelector(".toast__text")?.textContent).toBe("Rit gewist");
+    expect(toast()?.className).not.toContain("toast--shown");
+  });
+
   it("keeps the ride and says so when the server does not answer", async () => {
     const { api } = await open();
     api.hooks.before = (request) => (request.method === "DELETE" ? "offline" : undefined);

@@ -264,6 +264,32 @@ describe("the line of a ride", () => {
     });
   });
 
+  // Two lines of one number and one kind have nothing in the form to tell
+  // them apart. A ride that is on the second of them stays there as long as
+  // its line is not changed: saving a note must not move it to the first.
+  it("keeps a ride on its own line when another line has the same number and kind", async () => {
+    const twin = { ...lines.three, id: playedId(18), version: 8 };
+    const ride = rideOf(7, { line_id: twin.id });
+    const { api, went } = await open({ lines: [...network.lines, twin], stops: network.stops, rides: [ride] }, `?id=${ride.id}`, showRideEdit);
+
+    expect(texts("form legend")).not.toContain("Soort voertuig");
+    type(fieldOf("Notitie (optioneel)"), "Rustig");
+    submit();
+    await vi.waitFor(() => expect(went).toEqual(["/app/rides"]));
+    expect(rideWrites(api)[0]?.body).toMatchObject({ line_id: twin.id, note: "Rustig" });
+  });
+
+  it("keeps the line of the way there for a return, when another line has the same number and kind", async () => {
+    const twin = { ...lines.three, id: playedId(18), version: 8 };
+    const out = rideOf(7, { line_id: twin.id, service_date: "2026-12-18" });
+    const { api, went } = await open({ lines: [...network.lines, twin], stops: network.stops, rides: [out] }, `?return=${out.id}`);
+    type(fieldOf("Gepland vertrek"), "17:05");
+    submit();
+
+    await vi.waitFor(() => expect(went).toEqual(["/app/rides"]));
+    expect(rideWrites(api)[0]?.body).toMatchObject({ line_id: twin.id });
+  });
+
   it("knows a line whatever the case it is typed in", async () => {
     const { api, went } = await open();
     fill();

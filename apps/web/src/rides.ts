@@ -54,11 +54,11 @@ export async function showRides(app: App, still: Still): Promise<void> {
       else page([text(t("rides.unreachable"))], false);
       return;
     }
-    if (still()) draw(app, frame);
+    if (still()) draw(app, frame, still);
   });
 }
 
-function draw(app: App, frame: Frame): void {
+function draw(app: App, frame: Frame, still: Still): void {
   const { t, locale, client } = app;
   const today = app.today();
   // The day picked in the calendar, if any: the list then shows that day.
@@ -90,9 +90,12 @@ function draw(app: App, frame: Frame): void {
     // The same ride on the version of its tombstone: nothing new is made.
     try {
       await client.putRide(tombstone.id, { ...rideValues(tombstone), base_version: tombstone.version });
+      // Someone who went to another screen meanwhile sees nothing of it.
+      if (!still()) return;
       redraw();
       showToast({ kind: "success", text: t("rides.restored"), close: t("message.close") });
     } catch (error) {
+      if (!still()) return;
       const code = failureOf(error);
       const rule = rideRuleOf(code);
       if (rule) await explainRule(app, rule);
@@ -105,6 +108,9 @@ function draw(app: App, frame: Frame): void {
     setBusy(control, true);
     try {
       const tombstone = await client.wipeRide(ride);
+      // The ride is wiped. Its message and its undo belong to this list:
+      // someone who went to another screen meanwhile sees nothing of it.
+      if (!still()) return;
       redraw();
       showToast({
         text: t("rides.wiped"),
@@ -113,6 +119,7 @@ function draw(app: App, frame: Frame): void {
       });
     } catch (error) {
       setBusy(control, false);
+      if (!still()) return;
       // Nobody is signed in any more: sign-in takes the place of the list.
       if (failureOf(error) === "unauthenticated") app.session.expired();
       else failed("rides.wipeFailed");

@@ -125,9 +125,15 @@ function draw(app: App, still: Still, heading: string, start: Start): HTMLElemen
   // Two lines may carry one number, a bus and a tram: bus or tram, asked in
   // the form, then tells them apart.
   const linesNumbered = (number: string) => book().lines.filter((line) => lineKey(line.public_number) === lineKey(number));
+  // Two lines of one number and one kind have nothing to tell them apart
+  // by: the line the form opened with then stays the line, so a ride never
+  // moves to another line while its line is not changed.
+  const opensWith = editing?.line_id ?? from?.line_id;
   const lineNamed = (number: string) => {
     const same = linesNumbered(number);
-    return same.find((line) => line.mode === mode) ?? same[0];
+    const ofKind = same.filter((line) => line.mode === mode);
+    const meant = ofKind.length > 0 ? ofKind : same;
+    return meant.find((line) => line.id === opensWith) ?? meant[0];
   };
   const stopLabel = (stop: Stop) => (stop.municipality === null ? stop.name : `${stop.name} (${stop.municipality})`);
   // A stop typed in another way is the same stop; a name that only one stop
