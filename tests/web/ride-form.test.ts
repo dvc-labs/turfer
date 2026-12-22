@@ -353,6 +353,49 @@ describe("the stops of a ride", () => {
     expect(rideWrites(api)[0]?.body).toMatchObject({ to_stop_id: playedId(901) });
   });
 
+  // "Foo (Bar)" can be the stop Foo in Bar, and "Foo Bar" a stop of that
+  // whole name: two stops, and without capitals and brackets one spelling.
+  describe("with two stops that are spelled alike", () => {
+    const inBar = { id: playedId(31), name: "Foo", municipality: "Bar", version: 31, deleted: false };
+    const fooBar = { id: playedId(32), name: "Foo Bar", municipality: null, version: 32, deleted: false };
+    const alike = { lines: network.lines, stops: [...network.stops, inBar, fooBar] };
+
+    it.each([
+      ["Foo (Bar)", inBar.id],
+      ["Foo Bar", fooBar.id],
+    ])("takes the stop that is written exactly as %s", async (typed, id) => {
+      const { api, went } = await open(alike);
+      fill();
+      type(fieldOf("Naar (halte)"), typed);
+      submit();
+
+      await vi.waitFor(() => expect(went).toEqual(["/app/rides"]));
+      expect(api.writes()).toEqual([`PUT /v1/rides/${playedId(901)}`]);
+      expect(rideWrites(api)[0]?.body).toMatchObject({ to_stop_id: id });
+    });
+
+    it("asks to pick from the list when what is typed fits both, and sends nothing", async () => {
+      const { api } = await open(alike);
+      fill();
+      type(fieldOf("Naar (halte)"), "foo bar");
+      submit();
+
+      expect(errorOf("Naar (halte)")).toBe(t("rideForm.error.stopUnclear"));
+      expect(api.writes()).toEqual([]);
+    });
+
+    it("keeps a ride on its own stop while the stop is not changed", async () => {
+      const ride = rideOf(8, { to_stop_id: fooBar.id });
+      const { api, went } = await open({ ...alike, rides: [ride] }, `?id=${ride.id}`, showRideEdit);
+      expect(fieldOf("Naar (halte)").value).toBe("Foo Bar");
+      type(fieldOf("Notitie (optioneel)"), "Rustig");
+      submit();
+
+      await vi.waitFor(() => expect(went).toEqual(["/app/rides"]));
+      expect(rideWrites(api)[0]?.body).toMatchObject({ to_stop_id: fooBar.id });
+    });
+  });
+
   it("tells two stops of one name apart by their municipality", async () => {
     const twin = { ...stops.market, id: playedId(29), name: "Markt", municipality: "Voorbeeldgem", version: 19 };
     const { api, went } = await open({ stops: [...network.stops, twin, { ...twin, id: playedId(28), municipality: "Teststad", version: 18 }] });
@@ -431,6 +474,29 @@ describe("what the form fills in by itself", () => {
     type(fieldOf("Datum"), "20/12/2026");
     type(fieldOf("Gepland vertrek"), "7:00");
     expect(fieldOf("Afstand in km (optioneel)").value).toBe("");
+  });
+
+  // A detour goes another way than the route: its arrival is not the
+  // departure plus the durations of the route.
+  it("fills in no arrival from the route for a detour, and takes back one it filled in", async () => {
+    const [stop_a_id, stop_b_id] = stopPair(stops.station.id, stops.market.id);
+    const route = { id: playedId(60), line_id: lines.three.id, stop_ids: [stops.station.id, stops.market.id], version: 60, deleted: false };
+    await open({ routes: [route], segments: [{ stop_a_id, stop_b_id, distance_m: 1500, duration_s: 420, version: 61, deleted: false }] });
+    type(fieldOf("Lijn"), "3");
+    type(fieldOf("Van (halte)"), "Teststad Station");
+    type(fieldOf("Naar (halte)"), "Teststad Markt");
+    type(fieldOf("Gepland vertrek"), "7:42");
+    expect(fieldOf("Geplande aankomst").value).toBe("07:49");
+
+    fieldOf("Omleiding of extra route").click();
+    expect(fieldOf("Geplande aankomst").value).toBe("");
+    expect(fieldOf("Afstand in km (optioneel)").value).toBe("");
+    expect(hints().join(" ")).not.toContain("Aankomst ingevuld");
+
+    // An arrival that was typed stays, detour or not.
+    type(fieldOf("Geplande aankomst"), "8:05");
+    fieldOf("Omleiding of extra route").click();
+    expect(fieldOf("Geplande aankomst").value).toBe("08:05");
   });
 
   it("never replaces a distance that was typed", async () => {
@@ -635,6 +701,27 @@ describe("a ride that cannot be kept", () => {
 
     expect(named("Aanmelden met Google")).toBeTruthy();
     expect(document.querySelector("form")).toBeNull();
+  });
+
+  // The server made the line as a bus and its answer got lost; then the
+  // visitor says it is a tram. That is another line: it gets an id of its
+  // own, instead of a write the server refuses for ever.
+  it("makes another line when bus or tram changes between two tries", async () => {
+    const { api, went } = await open();
+    fill();
+    type(fieldOf("Lijn"), "44");
+    api.hooks.after = (request) => (request.method === "PUT" && request.url.startsWith("/v1/lines/") ? "offline" : undefined);
+    submit();
+    await vi.waitFor(() => expect(formError()).toBe(t("rideForm.error.notSaved")));
+
+    delete api.hooks.after;
+    choose("Tram");
+    submit();
+    await vi.waitFor(() => expect(went).toEqual(["/app/rides"]));
+
+    expect(api.writes()).toEqual([`PUT /v1/lines/${playedId(901)}`, `PUT /v1/lines/${playedId(902)}`, `PUT /v1/rides/${playedId(903)}`]);
+    expect(api.state.lines.filter((known) => known.public_number === "44").map((known) => known.mode)).toEqual(["bus", "tram"]);
+    expect(api.state.rides).toMatchObject([{ line_id: playedId(902) }]);
   });
 
   it("says so too when the server answers with a fault", async () => {

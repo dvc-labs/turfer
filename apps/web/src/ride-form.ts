@@ -136,15 +136,25 @@ function draw(app: App, still: Still, heading: string, start: Start): HTMLElemen
     return meant.find((line) => line.id === opensWith) ?? meant[0];
   };
   const stopLabel = (stop: Stop) => (stop.municipality === null ? stop.name : `${stop.name} (${stop.municipality})`);
-  // A stop typed in another way is the same stop; a name that only one stop
-  // has, is that stop, whatever its municipality.
-  const stopNamed = (typed: string) => {
+  // The stop that is meant by what was typed: undefined for a stop that is
+  // new, null when more than one stop fits and nothing tells which. A stop
+  // written exactly as typed comes first; then one that is the same without
+  // capitals and punctuation; then a name that only one stop has, whatever
+  // its municipality. Where several fit, the stop the form opened with stays
+  // the stop, so a ride never moves to another stop while its stop is not
+  // changed.
+  const stopNamed = (typed: string, opened?: string): Stop | null | undefined => {
     const key = nameKey(typed);
     if (key === "") return undefined;
     const stops = book().stops;
+    const exact = stops.filter((stop) => stopLabel(stop) === typed.trim());
+    const alike = exact.length > 0 ? exact : stops.filter((stop) => nameKey(stopLabel(stop)) === key);
+    if (alike.length > 1) return alike.find((stop) => stop.id === opened) ?? null;
+    if (alike.length === 1) return alike[0];
     const named = stops.filter((stop) => nameKey(stop.name) === key);
-    return stops.find((stop) => nameKey(stopLabel(stop)) === key) ?? (named.length === 1 ? named[0] : undefined);
+    return named.length === 1 ? named[0] : undefined;
   };
+  const opened = { from: editing?.from_stop_id ?? from?.to_stop_id, to: editing?.to_stop_id ?? from?.from_stop_id };
   const lineOf = (id: string | undefined) => book().lines.find((line) => line.id === id);
   const stopOf = (id: string | undefined) => {
     const stop = book().stops.find((candidate) => candidate.id === id);
@@ -388,7 +398,7 @@ function draw(app: App, still: Still, heading: string, start: Start): HTMLElemen
 
   // The ride as far as its line and both stops exist already.
   const trip = (): Trip | null => {
-    const [known, a, b] = [lineNamed(line.input.value), stopNamed(fromStop.input.value), stopNamed(toStop.input.value)];
+    const [known, a, b] = [lineNamed(line.input.value), stopNamed(fromStop.input.value, opened.from), stopNamed(toStop.input.value, opened.to)];
     return known && a && b && a.id !== b.id ? { line_id: known.id, from_stop_id: a.id, to_stop_id: b.id } : null;
   };
 
@@ -424,7 +434,8 @@ function draw(app: App, still: Still, heading: string, start: Start): HTMLElemen
   function fillArrival() {
     const typed = arrival.input.value.trim() !== "" && !arrivalFilled;
     const asked = trip();
-    const seconds = asked ? (routeStretch(book().routes, book().segments, asked)?.duration_s ?? null) : null;
+    // A detour goes another way than the route, so it takes another time.
+    const seconds = asked && !detour.input.checked ? (routeStretch(book().routes, book().segments, asked)?.duration_s ?? null) : null;
     const leaves = parseClockTime(departure.input.value);
     if (!typed && seconds !== null && leaves !== null) {
       const minutes = Math.round(seconds / 60);
@@ -513,9 +524,14 @@ function draw(app: App, still: Still, heading: string, start: Start): HTMLElemen
     const number = line.input.value.trim();
     if (number === "") complain(line, t("rideForm.error.line"));
     const [fromName, toName] = [fromStop.input.value.trim(), toStop.input.value.trim()];
+    // The stop each name means: one that exists, or none yet. A name that
+    // fits more than one stop is for the visitor to pick from the list.
+    const [leavesFrom, arrivesAt] = [stopNamed(fromName, opened.from), stopNamed(toName, opened.to)];
     if (nameKey(fromName) === "") complain(fromStop, fromName === "" ? t("rideForm.error.from") : t("rideForm.error.stopName"));
+    else if (leavesFrom === null) complain(fromStop, t("rideForm.error.stopUnclear"));
     if (nameKey(toName) === "") complain(toStop, toName === "" ? t("rideForm.error.to") : t("rideForm.error.stopName"));
-    else if (nameKey(fromName) !== "" && (stopNamed(fromName)?.id ?? nameKey(fromName)) === (stopNamed(toName)?.id ?? nameKey(toName))) {
+    else if (arrivesAt === null) complain(toStop, t("rideForm.error.stopUnclear"));
+    else if (nameKey(fromName) !== "" && leavesFrom !== null && (leavesFrom?.id ?? nameKey(fromName)) === (arrivesAt?.id ?? nameKey(toName))) {
       complain(toStop, t("rideForm.error.sameStop"));
     }
     const time = (where: Field) => {
@@ -553,14 +569,18 @@ function draw(app: App, still: Still, heading: string, start: Start): HTMLElemen
 
     setBusy(save, true);
     try {
-      const known: Line = lineNamed(number) ?? (await client.putLine(idFor(`line ${lineKey(number)}`), { public_number: number, mode, base_version: 0 }));
-      const stop = async (name: string) =>
-        stopNamed(name) ?? (await client.putStop(idFor(`stop ${nameKey(name)}`), { name, municipality: null, base_version: 0 }));
-      const leavesFrom = await stop(fromName);
-      const arrivesAt = await stop(toName);
+      // A bus and a tram of one number are two lines, each with its own id:
+      // a try as a tram after one as a bus is not the same write.
+      const known: Line =
+        lineNamed(number) ?? (await client.putLine(idFor(`line ${lineKey(number)} ${mode}`), { public_number: number, mode, base_version: 0 }));
+      // Looked up again: a stop the first try made may be in the book by now.
+      const stop = async (name: string, was: string | undefined) =>
+        stopNamed(name, was) ?? (await client.putStop(idFor(`stop ${nameKey(name)}`), { name, municipality: null, base_version: 0 }));
+      const startsAt = await stop(fromName, opened.from);
+      const endsAt = await stop(toName, opened.to);
       if (colour !== null && colour !== book().colours.get(known.id)) await client.paintLine(known.id, colour);
 
-      const asked = { line_id: known.id, from_stop_id: leavesFrom.id, to_stop_id: arrivesAt.id };
+      const asked = { line_id: known.id, from_stop_id: startsAt.id, to_stop_id: endsAt.id };
       const same = editing?.line_id === asked.line_id && editing.from_stop_id === asked.from_stop_id && editing.to_stop_id === asked.to_stop_id;
       rideId ??= app.newId();
       await client.putRide(rideId, {
