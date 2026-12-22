@@ -7,7 +7,8 @@ export interface FormOptions {
   // One goal per form, and its name says which.
   name: string;
   children: (Node | null | false)[];
-  actions: HTMLButtonElement[];
+  // A way out that goes to another screen is a link.
+  actions: (HTMLButtonElement | HTMLAnchorElement)[];
   onSubmit: () => void;
 }
 

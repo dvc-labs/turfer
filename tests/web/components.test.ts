@@ -356,6 +356,19 @@ describe("choice group", () => {
 // The layout of every screen: the same zones in the same order, so the same
 // thing sits in the same place everywhere.
 describe("the page", () => {
+  // "Rit bewaard" is said while the list of rides is still loading: the page
+  // that is drawn once the rides are there keeps the message on show.
+  it("keeps the message that is on show when a screen is drawn again", () => {
+    renderPage(t, { title: { text: "Ritten" } });
+    const message = showToast({ kind: "success", text: "Rit bewaard", close: "Sluiten" });
+
+    renderPage(t, { title: { text: "Ritten" }, content: [text("12 ritten")] });
+
+    expect(message.isConnected).toBe(true);
+    expect(document.body.lastElementChild).toBe(message);
+    expect(document.querySelectorAll(".toast")).toHaveLength(1);
+  });
+
   const { t } = createTranslator("nl");
   const zones = () => [...(document.querySelector("main")?.children ?? [])].map((zone) => zone.className);
 

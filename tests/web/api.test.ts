@@ -1,0 +1,136 @@
+// The web app's side of /v1: what the account holds, read once and then only
+// what changed since, the writes of a screen, and a refusal as its code. The
+// server is the played API.
+import { describe, expect, it } from "vitest";
+import { ApiFailure, createClient, failureOf } from "../../apps/web/src/api.ts";
+import { lines, network, rideOf, stops, today } from "./invented.ts";
+import { playedApi, playedFetch, playedId } from "./played-api.ts";
+
+const colour = { line_id: lines.three.id, color: "#0056A4", version: 50, deleted: false };
+
+function start(options: Partial<Parameters<typeof playedApi>[0]> = {}) {
+  const api = playedApi({ today, ...network, rides: [rideOf(1), rideOf(2, { deleted: true, planned_departure: "09:00" })], lineColors: [colour], ...options });
+  return { api, client: createClient(playedFetch(api)) };
+}
+const asked = (api: ReturnType<typeof playedApi>) => api.calls.map((call) => `${call.method} ${call.url}`);
+const codeOf = async (work: Promise<unknown>) => failureOf(await work.catch((error: unknown) => error));
+
+describe("the client of the API", () => {
+  it("reads everything once, and gives what still exists", async () => {
+    const { client } = start();
+    const book = await client.load();
+
+    expect(book.rides.map((ride) => ride.id)).toEqual([rideOf(1).id]);
+    expect(book.lines).toHaveLength(2);
+    expect(book.stops).toHaveLength(3);
+    expect([...book.colours]).toEqual([[lines.three.id, "#0056A4"]]);
+    // A ride that was wiped is still known by its id, for the form to refuse.
+    expect(client.ride(rideOf(2).id)?.deleted).toBe(true);
+    expect(client.ride(playedId(777))).toBeUndefined();
+  });
+
+  it("asks the next time only for what changed since", async () => {
+    const { api, client } = start();
+    await client.load();
+    api.state.rides.push(rideOf(3, { planned_departure: "12:00", version: 900 }));
+    const first = api.state.rides[0];
+    if (first) Object.assign(first, { deleted: true, version: 901 });
+
+    const book = await client.load();
+
+    expect(asked(api)).toEqual(["GET /v1/changes?since=0", "GET /v1/changes?since=102"]);
+    expect(book.rides.map((ride) => ride.id)).toEqual([rideOf(3).id]);
+  });
+
+  it("keeps what a write gave back, and wipes on the version it has", async () => {
+    const { api, client } = start();
+    await client.load();
+    const ride = client.book().rides[0];
+    if (!ride) throw new Error("No ride");
+
+    const tombstone = await client.wipeRide(ride);
+
+    expect(asked(api).at(-1)).toBe(`DELETE /v1/rides/${ride.id}?base_version=101`);
+    expect(tombstone.deleted).toBe(true);
+    expect(client.book().rides).toEqual([]);
+    expect(client.ride(ride.id)?.version).toBe(tombstone.version);
+  });
+
+  // An answer that was slow must not put an older row over a newer one.
+  it("never puts an older version of a row over a newer one", async () => {
+    const { api, client } = start();
+    await client.load();
+    const ride = client.book().rides[0];
+    if (!ride) throw new Error("No ride");
+    const tombstone = await client.wipeRide(ride);
+    // The list of changes as it was before the wipe arrives late.
+    api.hooks.before = (request) =>
+      request.url.startsWith("/v1/changes")
+        ? { status: 200, body: { cursor: 102, me: null, rides: [ride], line_colors: [], wallet: [], lines: [], stops: [], routes: [], segments: [] } }
+        : undefined;
+
+    await client.load();
+
+    expect(client.ride(ride.id)).toEqual(tombstone);
+    expect(client.book().rides).toEqual([]);
+  });
+
+  it("writes the colour of a line on the row the account has, or as a new one", async () => {
+    const { api, client } = start();
+    await client.load();
+
+    await client.paintLine(lines.three.id, "#E40521");
+    await client.paintLine(lines.seventy.id, "#15882E");
+
+    expect(api.calls.filter((call) => call.method === "PUT").map((call) => call.body)).toEqual([
+      { color: "#E40521", base_version: 50 },
+      { color: "#15882E", base_version: 0 },
+    ]);
+    expect([...client.book().colours]).toEqual([
+      [lines.three.id, "#E40521"],
+      [lines.seventy.id, "#15882E"],
+    ]);
+  });
+
+  it("makes a line and a stop, and has them in the book at once", async () => {
+    const { client } = start();
+    await client.load();
+
+    const line = await client.putLine(playedId(901), { public_number: "44", mode: "bus", base_version: 0 });
+    const stop = await client.putStop(playedId(902), { name: "Teststad Park", municipality: null, base_version: 0 });
+
+    expect(client.book().lines).toContainEqual(line);
+    expect(client.book().stops).toContainEqual(stop);
+  });
+});
+
+describe("a refusal of the API", () => {
+  const write = { ...rideOf(1), base_version: 0 };
+
+  it("comes back as the code of the server", async () => {
+    const { client } = start();
+    await client.load();
+
+    expect(await codeOf(client.putRide(playedId(950), { ...write, service_date: "2026-12-22" }))).toBe("ride_in_future");
+    expect(await codeOf(client.putRide(playedId(950), { ...write, to_stop_id: stops.church.id }))).toBe("ride_departure_taken");
+  });
+
+  it("is unreachable when no answer comes at all", async () => {
+    const { api, client } = start();
+    api.hooks.before = () => "offline";
+
+    const error: unknown = await client.load().catch((failure: unknown) => failure);
+
+    expect(error).toBeInstanceOf(ApiFailure);
+    expect(failureOf(error)).toBe("unreachable");
+  });
+
+  it("is a fault of the server when the answer is not what the API gives", async () => {
+    const { api, client } = start();
+    api.hooks.before = () => ({ status: 502, body: "Bad Gateway" });
+    expect(await codeOf(client.load())).toBe("internal_error");
+
+    api.hooks.before = () => ({ status: 200, body: { cursor: "nothing" } });
+    expect(await codeOf(client.load())).toBe("internal_error");
+  });
+});

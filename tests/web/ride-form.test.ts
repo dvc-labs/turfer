@@ -1,0 +1,899 @@
+// @vitest-environment happy-dom
+// The form for a ride at /app/rides/new and /app/rides/edit: what it asks,
+// what it fills in by itself, what it sends, and how it says that a ride
+// cannot be kept. The server is the played API; e2e/rides.spec.ts drives the
+// same form in real browsers.
+import { stopPair } from "@turfer/core";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { showNewRide, showRideEdit } from "../../apps/web/src/ride-form.ts";
+import { appAround, dialog, fieldOf, lines, named, network, rideOf, still, stops, submit, t, texts, toast, today, type } from "./app-fixture.ts";
+import { type PlayedOptions, playedApi, playedId } from "./played-api.ts";
+
+beforeEach(() => {
+  document.body.replaceChildren();
+  localStorage.clear();
+});
+
+async function open(options: Partial<PlayedOptions> = {}, search = "", show = showNewRide) {
+  const api = playedApi({ today, ...network, ...options });
+  const { app, went } = appAround(api, { search });
+  await show(app, still);
+  return { api, app, went };
+}
+const edit = (options: Partial<PlayedOptions>, search: string) => open(options, search, showRideEdit);
+
+const radio = (name: string) => {
+  // A line badge and a dot of colour carry their name for a screen reader.
+  const nameOf = (label: Element | null) => label?.querySelector(".visually-hidden")?.textContent ?? label?.textContent;
+  const found = [...document.querySelectorAll<HTMLInputElement>("input[type=radio]")].find(
+    (candidate) => nameOf(document.querySelector(`label[for="${candidate.id}"]`)) === name,
+  );
+  if (!found) throw new Error(`No choice named ${name}`);
+  return found;
+};
+const choose = (name: string) => {
+  const choice = radio(name);
+  choice.checked = true;
+  choice.dispatchEvent(new Event("change", { bubbles: true }));
+};
+const hints = () => texts("form [role=status]").filter(Boolean);
+const formError = () => document.querySelector(".form__error")?.textContent;
+const errorOf = (label: string) => document.getElementById(`${fieldOf(label).id}-error`)?.textContent;
+const rideWrites = (api: ReturnType<typeof playedApi>) => api.calls.filter((call) => call.method === "PUT" && call.url.startsWith("/v1/rides/"));
+
+// The ride most tests log: line 3 from the station to the market.
+function fill() {
+  type(fieldOf("Lijn"), "3");
+  type(fieldOf("Van (halte)"), "Teststad Station");
+  type(fieldOf("Naar (halte)"), "Teststad Markt");
+  type(fieldOf("Gepland vertrek"), "742");
+  type(fieldOf("Geplande aankomst"), "7:51");
+}
+
+const plain = {
+  service_date: today,
+  line_id: lines.three.id,
+  route_id: null,
+  from_stop_id: stops.station.id,
+  to_stop_id: stops.market.id,
+  planned_departure: "07:42",
+  planned_arrival: "07:51",
+  departure_delay_min: null,
+  arrival_delay_min: null,
+  distance_m: null,
+  detour: false,
+  vehicle_number: null,
+  wallet_item_id: null,
+  note: null,
+  base_version: 0,
+};
+
+describe("the form for a new ride", () => {
+  it("asks for the ride with real labels, and starts on today with a single ticket", async () => {
+    await open();
+
+    expect(document.title).toBe("Turfer · nieuwe rit");
+    expect(document.querySelector("h1")?.textContent).toBe("Nieuwe rit");
+    expect(document.querySelector("form")?.getAttribute("aria-label")).toBe("Nieuwe rit");
+    expect(texts("form label, form legend, form .field__label")).toEqual([
+      "Datum",
+      "Lijn",
+      "Lijn snel kiezen",
+      "3Lijn 3",
+      "70aLijn 70a",
+      "Kleur van de lijn",
+      ...texts(".choice-group--swatches label"),
+      "Van (halte)",
+      "Naar (halte)",
+      "Gepland vertrek",
+      "Geplande aankomst",
+      "Vertraging bij vertrek in minuten (optioneel)",
+      "Vertraging bij aankomst in minuten (optioneel)",
+      "Afstand in km (optioneel)",
+      "Product",
+      "Product",
+      "Los ticket",
+      "Voertuignummer (optioneel)",
+      "Notitie (optioneel)",
+      "Omleiding of extra route",
+    ]);
+    expect(fieldOf("Datum").value).toBe("21/12/2026");
+    expect(radio("Los ticket").checked).toBe(true);
+    expect(texts(".choice-group--swatches label")).toHaveLength(20);
+  });
+
+  // A line gets its colour once; a ride is logged every day.
+  it("keeps the colours of the line folded until someone asks for them", async () => {
+    await open();
+    const folded = document.querySelector("form details");
+
+    expect(folded?.querySelector("summary")?.textContent).toBe("Kleur van de lijn");
+    expect(folded?.hasAttribute("open")).toBe(false);
+    expect(folded?.querySelectorAll("input[type=radio]")).toHaveLength(20);
+  });
+
+  it("has the form's first button as its one main action, a link to cancel and a link back", async () => {
+    await open();
+
+    expect(texts("form .button-row > *")).toEqual(["Rit opslaan", "Annuleren"]);
+    expect(document.querySelectorAll(".button--primary")).toHaveLength(1);
+    expect(named("Annuleren").getAttribute("href")).toBe("/app/rides");
+    expect(named("Terug").getAttribute("href")).toBe("/app/rides");
+  });
+
+  it("asks to sign in when nobody is signed in", async () => {
+    await open({ signedIn: false });
+
+    expect(named("Aanmelden met Google")).toBeTruthy();
+    expect(document.querySelector("form")).toBeNull();
+  });
+
+  it("keeps a ride with one write, goes back to the rides and says it is kept", async () => {
+    const { api, went } = await open();
+    fill();
+    submit();
+
+    await vi.waitFor(() => expect(went).toEqual(["/app/rides"]));
+    expect(api.writes()).toEqual([`PUT /v1/rides/${playedId(901)}`]);
+    expect(rideWrites(api)[0]?.body).toEqual(plain);
+    expect(toast()?.querySelector(".toast__text")?.textContent).toBe("Rit bewaard");
+    expect(toast()?.className).toContain("toast--success");
+  });
+
+  it("sends everything that was filled in", async () => {
+    const pass = { id: playedId(40), kind: "own" as const, name: "Winterpas", price_cents: 3100, first_day: "2026-12-01", last_day: "2027-02-28", minimum_rides: 10, version: 30, deleted: false };
+    const { api, went } = await open({ wallet: [pass] });
+    fill();
+    type(fieldOf("Datum"), "20/12/2026");
+    type(fieldOf("Vertraging bij vertrek in minuten (optioneel)"), "+3");
+    type(fieldOf("Vertraging bij aankomst in minuten (optioneel)"), "-2");
+    type(fieldOf("Afstand in km (optioneel)"), "6,5");
+    type(fieldOf("Voertuignummer (optioneel)"), " 5512 ");
+    type(fieldOf("Notitie (optioneel)"), "Druk");
+    choose("Winterpas");
+    fieldOf("Omleiding of extra route").click();
+    submit();
+
+    await vi.waitFor(() => expect(went).toEqual(["/app/rides"]));
+    expect(rideWrites(api)[0]?.body).toEqual({
+      ...plain,
+      service_date: "2026-12-20",
+      departure_delay_min: 3,
+      arrival_delay_min: -2,
+      distance_m: 6500,
+      vehicle_number: "5512",
+      note: "Druk",
+      wallet_item_id: pass.id,
+      detour: true,
+    });
+  });
+
+  it("limits a note to thirty characters and a line to twelve", async () => {
+    await open();
+
+    expect(fieldOf("Notitie (optioneel)").maxLength).toBe(30);
+    expect(fieldOf("Lijn").maxLength).toBe(12);
+    expect(fieldOf("Van (halte)").maxLength).toBe(60);
+  });
+});
+
+describe("the line of a ride", () => {
+  it("is picked quickly from the lines of the account, and follows what is typed", async () => {
+    await open();
+    choose("Lijn 70a");
+    expect(fieldOf("Lijn").value).toBe("70a");
+
+    type(fieldOf("Lijn"), "3");
+    expect(radio("Lijn 3").checked).toBe(true);
+
+    type(fieldOf("Lijn"), "44");
+    expect(radio("Lijn 3").checked).toBe(false);
+    expect(radio("Lijn 70a").checked).toBe(false);
+  });
+
+  it("asks bus or tram only for a line that is new, and makes that line first", async () => {
+    const { api, went } = await open();
+    expect(document.querySelector("form")?.textContent).not.toContain("Soort voertuig");
+
+    fill();
+    type(fieldOf("Lijn"), "44");
+    expect(texts("form legend")).toContain("Soort voertuig");
+    expect(radio("Bus").checked).toBe(true);
+    choose("Tram");
+    submit();
+
+    await vi.waitFor(() => expect(went).toEqual(["/app/rides"]));
+    expect(api.writes()).toEqual([`PUT /v1/lines/${playedId(901)}`, `PUT /v1/rides/${playedId(902)}`]);
+    expect(api.calls.find((call) => call.url.startsWith("/v1/lines/"))?.body).toEqual({ public_number: "44", mode: "tram", base_version: 0 });
+    expect(rideWrites(api)[0]?.body).toMatchObject({ line_id: playedId(901) });
+  });
+
+  // A bus and a tram may carry the same number. Bus or tram then tells the
+  // two lines apart, and no third line is made.
+  describe("with a bus and a tram of the same number", () => {
+    const tram = { ...lines.three, id: playedId(19), mode: "tram" as const, version: 9 };
+    const both = { lines: [...network.lines, tram], stops: network.stops };
+
+    it("asks which of the two, and takes that line", async () => {
+      const { api, went } = await open(both);
+      fill();
+
+      expect(texts("form legend")).toContain("Soort voertuig");
+      expect(document.querySelector("form")?.textContent).toContain(t("rideForm.modeHintBoth"));
+      expect(radio("Bus").checked).toBe(true);
+      // Each number once, in the list and in the quick choice.
+      expect(texts(".choice-group--lines label")).toEqual(["3Lijn 3", "70aLijn 70a"]);
+
+      choose("Tram");
+      submit();
+      await vi.waitFor(() => expect(went).toEqual(["/app/rides"]));
+      expect(api.writes()).toEqual([`PUT /v1/rides/${playedId(901)}`]);
+      expect(rideWrites(api)[0]?.body).toMatchObject({ line_id: tram.id });
+    });
+
+    it("takes the bus when nothing else is chosen, and shows the colour of the line that is meant", async () => {
+      const { api, went } = await open({ ...both, lineColors: [{ line_id: tram.id, color: "#E40521", version: 50, deleted: false }] });
+      fill();
+      expect(radio("Rood").checked).toBe(false);
+      choose("Tram");
+      expect(radio("Rood").checked).toBe(true);
+      choose("Bus");
+      expect(radio("Rood").checked).toBe(false);
+
+      submit();
+      await vi.waitFor(() => expect(went).toEqual(["/app/rides"]));
+      expect(rideWrites(api)[0]?.body).toMatchObject({ line_id: lines.three.id });
+    });
+
+    it("opens a ride of the tram on the tram, and keeps it there", async () => {
+      const ride = rideOf(6, { line_id: tram.id });
+      const { api, went } = await open({ ...both, rides: [ride] }, `?id=${ride.id}`, showRideEdit);
+
+      expect(radio("Tram").checked).toBe(true);
+      type(fieldOf("Geplande aankomst"), "7:55");
+      submit();
+      await vi.waitFor(() => expect(went).toEqual(["/app/rides"]));
+      expect(rideWrites(api)[0]?.body).toMatchObject({ line_id: tram.id });
+    });
+
+    it("asks nothing for a number that one line has", async () => {
+      await open(both);
+      type(fieldOf("Lijn"), "70a");
+
+      expect(texts("form legend")).not.toContain("Soort voertuig");
+    });
+  });
+
+  // Two lines of one number and one kind have nothing in the form to tell
+  // them apart. A ride that is on the second of them stays there as long as
+  // its line is not changed: saving a note must not move it to the first.
+  it("keeps a ride on its own line when another line has the same number and kind", async () => {
+    const twin = { ...lines.three, id: playedId(18), version: 8 };
+    const ride = rideOf(7, { line_id: twin.id });
+    const { api, went } = await open({ lines: [...network.lines, twin], stops: network.stops, rides: [ride] }, `?id=${ride.id}`, showRideEdit);
+
+    expect(texts("form legend")).not.toContain("Soort voertuig");
+    type(fieldOf("Notitie (optioneel)"), "Rustig");
+    submit();
+    await vi.waitFor(() => expect(went).toEqual(["/app/rides"]));
+    expect(rideWrites(api)[0]?.body).toMatchObject({ line_id: twin.id, note: "Rustig" });
+  });
+
+  it("keeps the line of the way there for a return, when another line has the same number and kind", async () => {
+    const twin = { ...lines.three, id: playedId(18), version: 8 };
+    const out = rideOf(7, { line_id: twin.id, service_date: "2026-12-18" });
+    const { api, went } = await open({ lines: [...network.lines, twin], stops: network.stops, rides: [out] }, `?return=${out.id}`);
+    type(fieldOf("Gepland vertrek"), "17:05");
+    submit();
+
+    await vi.waitFor(() => expect(went).toEqual(["/app/rides"]));
+    expect(rideWrites(api)[0]?.body).toMatchObject({ line_id: twin.id });
+  });
+
+  it("knows a line whatever the case it is typed in", async () => {
+    const { api, went } = await open();
+    fill();
+    type(fieldOf("Lijn"), "70A");
+    submit();
+
+    await vi.waitFor(() => expect(went).toEqual(["/app/rides"]));
+    expect(rideWrites(api)[0]?.body).toMatchObject({ line_id: lines.seventy.id });
+    expect(api.writes()).toHaveLength(1);
+  });
+
+  it("shows the colour of the line, and keeps another colour that is picked", async () => {
+    const { api, went } = await open({ lineColors: [{ line_id: lines.three.id, color: "#E40521", version: 50, deleted: false }] });
+    fill();
+    expect(radio("Rood").checked).toBe(true);
+
+    choose("Donkerblauw");
+    submit();
+
+    await vi.waitFor(() => expect(went).toEqual(["/app/rides"]));
+    expect(api.writes()).toEqual([`PUT /v1/line-colors/${lines.three.id}`, `PUT /v1/rides/${playedId(901)}`]);
+    expect(api.calls.find((call) => call.url.startsWith("/v1/line-colors/"))?.body).toEqual({ color: "#0056A4", base_version: 50 });
+  });
+
+  it("writes no colour when none is picked or the colour stays", async () => {
+    const { api, went } = await open({ lineColors: [{ line_id: lines.three.id, color: "#E40521", version: 50, deleted: false }] });
+    fill();
+    choose("Rood");
+    submit();
+
+    await vi.waitFor(() => expect(went).toEqual(["/app/rides"]));
+    expect(api.writes()).toEqual([`PUT /v1/rides/${playedId(901)}`]);
+  });
+});
+
+describe("the stops of a ride", () => {
+  it("offers the stops of the account, and takes one typed in another way", async () => {
+    const { api, went } = await open();
+    fill();
+    type(fieldOf("Van (halte)"), "teststad  STATION");
+    submit();
+
+    await vi.waitFor(() => expect(went).toEqual(["/app/rides"]));
+    expect(api.writes()).toEqual([`PUT /v1/rides/${playedId(901)}`]);
+    expect(rideWrites(api)[0]?.body).toMatchObject({ from_stop_id: stops.station.id });
+  });
+
+  it("makes a stop that is new, with the name as it was typed", async () => {
+    const { api, went } = await open();
+    fill();
+    type(fieldOf("Naar (halte)"), "  Teststad Jubileumlaan (Verenigde-Natieslaan) ");
+    submit();
+
+    await vi.waitFor(() => expect(went).toEqual(["/app/rides"]));
+    expect(api.writes()).toEqual([`PUT /v1/stops/${playedId(901)}`, `PUT /v1/rides/${playedId(902)}`]);
+    expect(api.calls.find((call) => call.url.startsWith("/v1/stops/"))?.body).toEqual({
+      name: "Teststad Jubileumlaan (Verenigde-Natieslaan)",
+      municipality: null,
+      base_version: 0,
+    });
+    expect(rideWrites(api)[0]?.body).toMatchObject({ to_stop_id: playedId(901) });
+  });
+
+  // "Foo (Bar)" can be the stop Foo in Bar, and "Foo Bar" a stop of that
+  // whole name: two stops, and without capitals and brackets one spelling.
+  describe("with two stops that are spelled alike", () => {
+    const inBar = { id: playedId(31), name: "Foo", municipality: "Bar", version: 31, deleted: false };
+    const fooBar = { id: playedId(32), name: "Foo Bar", municipality: null, version: 32, deleted: false };
+    const alike = { lines: network.lines, stops: [...network.stops, inBar, fooBar] };
+
+    it.each([
+      ["Foo (Bar)", inBar.id],
+      ["Foo Bar", fooBar.id],
+    ])("takes the stop that is written exactly as %s", async (typed, id) => {
+      const { api, went } = await open(alike);
+      fill();
+      type(fieldOf("Naar (halte)"), typed);
+      submit();
+
+      await vi.waitFor(() => expect(went).toEqual(["/app/rides"]));
+      expect(api.writes()).toEqual([`PUT /v1/rides/${playedId(901)}`]);
+      expect(rideWrites(api)[0]?.body).toMatchObject({ to_stop_id: id });
+    });
+
+    it("asks to pick from the list when what is typed fits both, and sends nothing", async () => {
+      const { api } = await open(alike);
+      fill();
+      type(fieldOf("Naar (halte)"), "foo bar");
+      submit();
+
+      expect(errorOf("Naar (halte)")).toBe(t("rideForm.error.stopUnclear"));
+      expect(api.writes()).toEqual([]);
+    });
+
+    it("keeps a ride on its own stop while the stop is not changed", async () => {
+      const ride = rideOf(8, { to_stop_id: fooBar.id });
+      const { api, went } = await open({ ...alike, rides: [ride] }, `?id=${ride.id}`, showRideEdit);
+      expect(fieldOf("Naar (halte)").value).toBe("Foo Bar");
+      type(fieldOf("Notitie (optioneel)"), "Rustig");
+      submit();
+
+      await vi.waitFor(() => expect(went).toEqual(["/app/rides"]));
+      expect(rideWrites(api)[0]?.body).toMatchObject({ to_stop_id: fooBar.id });
+    });
+  });
+
+  it("tells two stops of one name apart by their municipality", async () => {
+    const twin = { ...stops.market, id: playedId(29), name: "Markt", municipality: "Voorbeeldgem", version: 19 };
+    const { api, went } = await open({ stops: [...network.stops, twin, { ...twin, id: playedId(28), municipality: "Teststad", version: 18 }] });
+    fill();
+    type(fieldOf("Naar (halte)"), "Markt (Voorbeeldgem)");
+    submit();
+
+    await vi.waitFor(() => expect(went).toEqual(["/app/rides"]));
+    expect(rideWrites(api)[0]?.body).toMatchObject({ to_stop_id: twin.id });
+  });
+});
+
+describe("what the form fills in by itself", () => {
+  it("works out the travel time from departure and arrival, with the delays", async () => {
+    await open();
+    expect(hints()).toContain("De reistijd rekent zichzelf uit zodra je vertrek en aankomst invult.");
+
+    fill();
+    expect(hints()).toContain("Reistijd: 9 min.");
+
+    type(fieldOf("Vertraging bij vertrek in minuten (optioneel)"), "0");
+    type(fieldOf("Vertraging bij aankomst in minuten (optioneel)"), "+66");
+    expect(hints()).toContain("Reistijd: 1 u 15 min.");
+  });
+
+  it("fills in the time of now", async () => {
+    await open();
+    named("nu", fieldOf("Gepland vertrek").parentElement ?? document).click();
+
+    expect(fieldOf("Gepland vertrek").value).toBe("08:15");
+  });
+
+  it("steps a delay a minute at a time, and sets it to on time", async () => {
+    await open();
+    const delay = fieldOf("Vertraging bij vertrek in minuten (optioneel)");
+    const beside = delay.parentElement ?? document;
+
+    named("Een minuut meer", beside).click();
+    expect(delay.value).toBe("+1");
+    named("Een minuut minder", beside).click();
+    named("Een minuut minder", beside).click();
+    expect(delay.value).toBe("-1");
+    named("op tijd", beside).click();
+    expect(delay.value).toBe("0");
+  });
+
+  it("takes the distance typed before between the same stops, unless this ride is a detour", async () => {
+    const { api, went } = await open({ rides: [rideOf(1, { distance_m: 2100, from_stop_id: stops.market.id, to_stop_id: stops.station.id })] });
+    fill();
+    type(fieldOf("Gepland vertrek"), "9:00");
+
+    expect(fieldOf("Afstand in km (optioneel)").value).toBe("2,1");
+    expect(hints()).toContain("Eerder ingevuld op dit traject.");
+
+    fieldOf("Omleiding of extra route").click();
+    expect(fieldOf("Afstand in km (optioneel)").value).toBe("");
+
+    fieldOf("Omleiding of extra route").click();
+    submit();
+    await vi.waitFor(() => expect(went).toEqual(["/app/rides"]));
+    expect(rideWrites(api)[0]?.body).toMatchObject({ distance_m: 2100 });
+  });
+
+  // Logging a ride for a day in the past: what came after it was not typed
+  // "before", so it is no source.
+  it("does not take the distance of a ride that came after this one", async () => {
+    await open({ rides: [rideOf(1, { service_date: "2026-12-20", distance_m: 2100 })] });
+    type(fieldOf("Datum"), "19/12/2026");
+    fill();
+    expect(fieldOf("Afstand in km (optioneel)").value).toBe("");
+
+    type(fieldOf("Datum"), "21/12/2026");
+    expect(fieldOf("Afstand in km (optioneel)").value).toBe("2,1");
+
+    // The same day, before that ride left.
+    type(fieldOf("Datum"), "20/12/2026");
+    type(fieldOf("Gepland vertrek"), "7:00");
+    expect(fieldOf("Afstand in km (optioneel)").value).toBe("");
+  });
+
+  // A detour goes another way than the route: its arrival is not the
+  // departure plus the durations of the route.
+  it("fills in no arrival from the route for a detour, and takes back one it filled in", async () => {
+    const [stop_a_id, stop_b_id] = stopPair(stops.station.id, stops.market.id);
+    const route = { id: playedId(60), line_id: lines.three.id, stop_ids: [stops.station.id, stops.market.id], version: 60, deleted: false };
+    await open({ routes: [route], segments: [{ stop_a_id, stop_b_id, distance_m: 1500, duration_s: 420, version: 61, deleted: false }] });
+    type(fieldOf("Lijn"), "3");
+    type(fieldOf("Van (halte)"), "Teststad Station");
+    type(fieldOf("Naar (halte)"), "Teststad Markt");
+    type(fieldOf("Gepland vertrek"), "7:42");
+    expect(fieldOf("Geplande aankomst").value).toBe("07:49");
+
+    fieldOf("Omleiding of extra route").click();
+    expect(fieldOf("Geplande aankomst").value).toBe("");
+    expect(fieldOf("Afstand in km (optioneel)").value).toBe("");
+    expect(hints().join(" ")).not.toContain("Aankomst ingevuld");
+
+    // An arrival that was typed stays, detour or not.
+    type(fieldOf("Geplande aankomst"), "8:05");
+    fieldOf("Omleiding of extra route").click();
+    expect(fieldOf("Geplande aankomst").value).toBe("08:05");
+  });
+
+  it("never replaces a distance that was typed", async () => {
+    await open({ rides: [rideOf(1)] });
+    type(fieldOf("Afstand in km (optioneel)"), "3");
+    fill();
+
+    expect(fieldOf("Afstand in km (optioneel)").value).toBe("3");
+  });
+
+  it("adds up the segments of the route of the line, for the distance and the arrival", async () => {
+    const segment = (a: string, b: string, distance_m: number, duration_s: number, version: number) => {
+      const [stop_a_id, stop_b_id] = stopPair(a, b);
+      return { stop_a_id, stop_b_id, distance_m, duration_s, version, deleted: false };
+    };
+    const route = { id: playedId(60), line_id: lines.three.id, stop_ids: [stops.station.id, stops.church.id, stops.market.id], version: 60, deleted: false };
+    const { api, went } = await open({
+      routes: [route],
+      segments: [segment(stops.station.id, stops.church.id, 1500, 240, 61), segment(stops.church.id, stops.market.id, 900, 150, 62)],
+    });
+    type(fieldOf("Lijn"), "3");
+    type(fieldOf("Van (halte)"), "Teststad Station");
+    type(fieldOf("Naar (halte)"), "Teststad Markt");
+    type(fieldOf("Gepland vertrek"), "7:42");
+
+    expect(fieldOf("Afstand in km (optioneel)").value).toBe("2,4");
+    expect(fieldOf("Geplande aankomst").value).toBe("07:49");
+    expect(hints()).toContain("Uit je route van lijn 3: 2 stukjes opgeteld.");
+    expect(hints().join(" ")).toContain("Aankomst ingevuld uit je route van lijn 3 (7 min).");
+
+    submit();
+    await vi.waitFor(() => expect(went).toEqual(["/app/rides"]));
+    expect(rideWrites(api)[0]?.body).toMatchObject({ distance_m: 2400, planned_arrival: "07:49", route_id: route.id });
+  });
+});
+
+describe("a ride that cannot be kept", () => {
+  it("is not sent while a field is missing or wrong, and each field says what", async () => {
+    const { api } = await open();
+    type(fieldOf("Datum"), "morgen");
+    type(fieldOf("Gepland vertrek"), "25:00");
+    type(fieldOf("Vertraging bij aankomst in minuten (optioneel)"), "laat");
+    type(fieldOf("Afstand in km (optioneel)"), "veel");
+    submit();
+
+    expect(errorOf("Datum")).toBe("Vul een datum in, zoals 21/12/2026.");
+    expect(errorOf("Lijn")).toBe("Vul een lijn in.");
+    expect(errorOf("Van (halte)")).toBe("Vul de halte in waar je opstapte.");
+    expect(errorOf("Naar (halte)")).toBe("Vul de halte in waar je uitstapte.");
+    expect(errorOf("Gepland vertrek")).toBe("Vul een uur in, zoals 07:42.");
+    expect(errorOf("Vertraging bij aankomst in minuten (optioneel)")).toBe("Vul een aantal minuten in, zoals +3, -2 of 0.");
+    expect(errorOf("Afstand in km (optioneel)")).toBe("Vul een afstand in, zoals 6,5.");
+    expect(formError()).toBe("Kijk de velden na.");
+    expect(document.activeElement).toBe(fieldOf("Datum"));
+    expect(api.writes()).toEqual([]);
+
+    // Once it is right, what was said goes away.
+    fill();
+    type(fieldOf("Datum"), "21/12/2026");
+    type(fieldOf("Vertraging bij aankomst in minuten (optioneel)"), "");
+    type(fieldOf("Afstand in km (optioneel)"), "");
+    submit();
+    expect(errorOf("Lijn")).toBe("");
+    expect(formError()).toBe("");
+  });
+
+  it("needs two different stops", async () => {
+    const { api } = await open();
+    fill();
+    type(fieldOf("Naar (halte)"), "teststad station");
+    submit();
+
+    expect(errorOf("Naar (halte)")).toBe("Kies een andere halte dan die waar je opstapte.");
+    expect(api.writes()).toEqual([]);
+  });
+
+  it("explains a day before 1 December 2026 in a window, and sends nothing", async () => {
+    const { api, went } = await open();
+    fill();
+    type(fieldOf("Datum"), "30/11/2026");
+    submit();
+
+    await vi.waitFor(() => expect(dialog()?.open).toBe(true));
+    expect(dialog()?.querySelector("h2")?.textContent).toBe("Te vroeg");
+    expect(dialog()?.querySelector("p")?.textContent).toBe("Turfer telt ritten vanaf 1 december 2026. Kies die dag of een latere.");
+    expect(api.writes()).toEqual([]);
+    expect(went).toEqual([]);
+
+    named("Begrepen", dialog() ?? document).click();
+    expect(dialog()).toBeNull();
+    expect(fieldOf("Lijn").value).toBe("3");
+  });
+
+  it("explains a day after today in a window, and sends nothing", async () => {
+    const { api } = await open();
+    fill();
+    type(fieldOf("Datum"), "22/12/2026");
+    submit();
+
+    await vi.waitFor(() => expect(dialog()?.open).toBe(true));
+    expect(dialog()?.querySelector("h2")?.textContent).toBe("Nog niet gereden");
+    expect(api.writes()).toEqual([]);
+  });
+
+  it.each([
+    ["a departure time that another ride of the day has", {}, "Dit vertrekuur heb je al"],
+    ["a day that is full", { ridesPerDay: 1 }, "Deze dag is vol"],
+  ])("explains %s in a window, and keeps the form as it is", async (_name, options, title) => {
+    const { api, went } = await open({ rides: [rideOf(1, { distance_m: null })], ...options });
+    fill();
+    if ("ridesPerDay" in options) type(fieldOf("Gepland vertrek"), "7:43");
+    submit();
+
+    await vi.waitFor(() => expect(dialog()?.open).toBe(true));
+    expect(dialog()?.querySelector("h2")?.textContent).toBe(title);
+    expect(api.state.rides).toHaveLength(1);
+    expect(went).toEqual([]);
+    expect(toast()).toBeNull();
+    expect(fieldOf("Van (halte)").value).toBe("Teststad Station");
+    expect(named("Rit opslaan").hasAttribute("disabled")).toBe(false);
+  });
+
+  it("says plainly that the ride is not kept when the server does not answer, and keeps what was filled in", async () => {
+    const { api, went } = await open();
+    api.hooks.before = (request) => (request.method === "PUT" ? "offline" : undefined);
+    fill();
+    type(fieldOf("Notitie (optioneel)"), "Druk");
+    submit();
+
+    await vi.waitFor(() => expect(formError()).toBe(t("rideForm.error.notSaved")));
+    expect(formError()).toContain("De rit is niet bewaard.");
+    expect(went).toEqual([]);
+    expect(fieldOf("Lijn").value).toBe("3");
+    expect(fieldOf("Notitie (optioneel)").value).toBe("Druk");
+    expect(named("Rit opslaan").hasAttribute("disabled")).toBe(false);
+
+    // The second try is the same ride: the same id, not a second one.
+    delete api.hooks.before;
+    submit();
+    await vi.waitFor(() => expect(went).toEqual(["/app/rides"]));
+    expect(formError()).toBe("");
+    expect(rideWrites(api).map((call) => call.url)).toEqual([`/v1/rides/${playedId(901)}`, `/v1/rides/${playedId(901)}`]);
+    expect(api.state.rides).toHaveLength(1);
+  });
+
+  // The server made the line and the stop, but its answers got lost. The
+  // second try sends the same ids, so it finds them made: no second line, and
+  // no stop refused because its name is taken.
+  it("makes a new line and a new stop once, however often it has to try", async () => {
+    const { api, went } = await open();
+    fill();
+    type(fieldOf("Lijn"), "44");
+    type(fieldOf("Naar (halte)"), "Teststad Park");
+    api.hooks.after = (request) => (request.method === "PUT" && request.url.startsWith("/v1/lines/") ? "offline" : undefined);
+    submit();
+    await vi.waitFor(() => expect(formError()).toBe(t("rideForm.error.notSaved")));
+
+    api.hooks.after = (request) => (request.method === "PUT" && request.url.startsWith("/v1/stops/") ? "offline" : undefined);
+    submit();
+    await vi.waitFor(() => expect(api.writes()).toHaveLength(3));
+    await vi.waitFor(() => expect(formError()).toBe(t("rideForm.error.notSaved")));
+
+    delete api.hooks.after;
+    submit();
+    await vi.waitFor(() => expect(went).toEqual(["/app/rides"]));
+
+    expect(api.writes()).toEqual([
+      `PUT /v1/lines/${playedId(901)}`,
+      `PUT /v1/lines/${playedId(901)}`,
+      `PUT /v1/stops/${playedId(902)}`,
+      `PUT /v1/stops/${playedId(902)}`,
+      `PUT /v1/rides/${playedId(903)}`,
+    ]);
+    expect(api.state.lines.filter((line) => line.public_number === "44")).toHaveLength(1);
+    expect(api.state.stops.filter((stop) => stop.name === "Teststad Park")).toHaveLength(1);
+    expect(api.state.rides).toMatchObject([{ line_id: playedId(901), to_stop_id: playedId(902) }]);
+  });
+
+  // What was filled in is not thrown away for a sign-in screen: the form
+  // says it, and the next screen asks who is there.
+  it("says that the session is gone and keeps the form; the next screen offers to sign in", async () => {
+    const { api, app, went } = await open();
+    fill();
+    api.state.signedIn = false;
+    submit();
+
+    await vi.waitFor(() => expect(formError()).toBe(t("rideForm.error.signedOut")));
+    expect(went).toEqual([]);
+    expect(fieldOf("Lijn").value).toBe("3");
+
+    await showNewRide(app, still);
+    expect(named("Aanmelden met Google")).toBeTruthy();
+  });
+
+  it("offers to sign in when the form cannot load because the session is gone", async () => {
+    const api = playedApi({ today, ...network });
+    const { app } = appAround(api);
+    await showNewRide(app, still);
+    api.state.signedIn = false;
+
+    await showNewRide(app, still);
+
+    expect(named("Aanmelden met Google")).toBeTruthy();
+    expect(document.querySelector("form")).toBeNull();
+  });
+
+  // The server made the line as a bus and its answer got lost; then the
+  // visitor says it is a tram. That is another line: it gets an id of its
+  // own, instead of a write the server refuses for ever.
+  it("makes another line when bus or tram changes between two tries", async () => {
+    const { api, went } = await open();
+    fill();
+    type(fieldOf("Lijn"), "44");
+    api.hooks.after = (request) => (request.method === "PUT" && request.url.startsWith("/v1/lines/") ? "offline" : undefined);
+    submit();
+    await vi.waitFor(() => expect(formError()).toBe(t("rideForm.error.notSaved")));
+
+    delete api.hooks.after;
+    choose("Tram");
+    submit();
+    await vi.waitFor(() => expect(went).toEqual(["/app/rides"]));
+
+    expect(api.writes()).toEqual([`PUT /v1/lines/${playedId(901)}`, `PUT /v1/lines/${playedId(902)}`, `PUT /v1/rides/${playedId(903)}`]);
+    expect(api.state.lines.filter((known) => known.public_number === "44").map((known) => known.mode)).toEqual(["bus", "tram"]);
+    expect(api.state.rides).toMatchObject([{ line_id: playedId(902) }]);
+  });
+
+  it("says so too when the server answers with a fault", async () => {
+    const { api, went } = await open();
+    api.hooks.before = (request) => (request.method === "PUT" ? { status: 500, body: { code: "internal_error" } } : undefined);
+    fill();
+    submit();
+
+    await vi.waitFor(() => expect(formError()).toBe(t("rideForm.error.notSaved")));
+    expect(went).toEqual([]);
+  });
+
+  // Someone who left the form while the ride was on its way is on another
+  // screen by the time the answer comes: nothing takes them back, and no
+  // message or window of the form shows there.
+  it("leaves someone who went elsewhere where they are, whatever the answer", async () => {
+    let onShow = true;
+    const api = playedApi({ today, ...network, rides: [rideOf(1, { distance_m: null })] });
+    const { app, went } = appAround(api);
+    await showNewRide(app, () => onShow);
+    fill();
+    type(fieldOf("Gepland vertrek"), "9:00");
+    submit();
+    onShow = false;
+
+    await vi.waitFor(() => expect(api.state.rides).toHaveLength(2));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(went).toEqual([]);
+    expect(toast()).toBeNull();
+
+    // A refusal that comes after they left opens no window either.
+    onShow = true;
+    await showNewRide(app, () => onShow);
+    fill();
+    submit();
+    onShow = false;
+    await vi.waitFor(() => expect(rideWrites(api)).toHaveLength(2));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(dialog()).toBeNull();
+    expect(went).toEqual([]);
+  });
+
+  it("switches the button off while the ride is on its way", async () => {
+    const { went } = await open();
+    fill();
+    submit();
+
+    expect(named("Rit opslaan").getAttribute("aria-busy")).toBe("true");
+    await vi.waitFor(() => expect(went).toEqual(["/app/rides"]));
+  });
+});
+
+describe("the form of a ride that exists", () => {
+  const ride = rideOf(3, { service_date: "2026-12-20", departure_delay_min: 3, arrival_delay_min: -1, note: "Druk", vehicle_number: "5512", detour: true });
+
+  it("shows the ride as it is", async () => {
+    await edit({ rides: [ride] }, `?id=${ride.id}`);
+
+    expect(document.querySelector("h1")?.textContent).toBe("Rit bewerken");
+    expect(document.title).toBe("Turfer · rit bewerken");
+    expect(texts("form .button-row > *")).toEqual(["Wijziging opslaan", "Annuleren"]);
+    expect(fieldOf("Datum").value).toBe("20/12/2026");
+    expect(fieldOf("Lijn").value).toBe("3");
+    expect(fieldOf("Van (halte)").value).toBe("Teststad Station");
+    expect(fieldOf("Naar (halte)").value).toBe("Teststad Markt");
+    expect(fieldOf("Gepland vertrek").value).toBe("07:42");
+    expect(fieldOf("Geplande aankomst").value).toBe("07:51");
+    expect(fieldOf("Vertraging bij vertrek in minuten (optioneel)").value).toBe("+3");
+    expect(fieldOf("Vertraging bij aankomst in minuten (optioneel)").value).toBe("-1");
+    expect(fieldOf("Afstand in km (optioneel)").value).toBe("2,1");
+    expect(fieldOf("Voertuignummer (optioneel)").value).toBe("5512");
+    expect(fieldOf("Notitie (optioneel)").value).toBe("Druk");
+    expect(fieldOf("Omleiding of extra route").checked).toBe(true);
+  });
+
+  it("writes the change on the version it saw", async () => {
+    const { api, went } = await edit({ rides: [ride] }, `?id=${ride.id}`);
+    type(fieldOf("Geplande aankomst"), "7:55");
+    type(fieldOf("Notitie (optioneel)"), "");
+    submit();
+
+    await vi.waitFor(() => expect(went).toEqual(["/app/rides"]));
+    expect(api.writes()).toEqual([`PUT /v1/rides/${ride.id}`]);
+    expect(rideWrites(api)[0]?.body).toMatchObject({ base_version: ride.version, planned_arrival: "07:55", note: null, distance_m: 2100, detour: true });
+    expect(api.state.rides).toHaveLength(1);
+  });
+
+  // A ride took the route it took. When that route was wiped since and
+  // another one fits now, changing the note must not move the ride onto it.
+  it("keeps the route of a ride whose line and stops stay as they were", async () => {
+    const route = (n: number, deleted: boolean) => ({ id: playedId(60 + n), line_id: lines.three.id, stop_ids: [stops.station.id, stops.market.id], version: 60 + n, deleted });
+    const [taken, later] = [route(1, true), route(2, false)];
+    const onRoute = { ...ride, route_id: taken.id };
+    const { api, went } = await edit({ rides: [onRoute], routes: [taken, later] }, `?id=${ride.id}`);
+    type(fieldOf("Notitie (optioneel)"), "Rustig");
+    submit();
+
+    await vi.waitFor(() => expect(went).toEqual(["/app/rides"]));
+    expect(rideWrites(api)[0]?.body).toMatchObject({ route_id: taken.id, note: "Rustig" });
+  });
+
+  it("takes the route that fits once the stops of a ride change", async () => {
+    const taken = { id: playedId(61), line_id: lines.three.id, stop_ids: [stops.station.id, stops.market.id], version: 61, deleted: false };
+    const other = { id: playedId(62), line_id: lines.three.id, stop_ids: [stops.station.id, stops.church.id], version: 62, deleted: false };
+    const { api, went } = await edit({ rides: [{ ...ride, route_id: taken.id }], routes: [taken, other] }, `?id=${ride.id}`);
+    type(fieldOf("Naar (halte)"), "Voorbeeldgem Kerk");
+    submit();
+
+    await vi.waitFor(() => expect(went).toEqual(["/app/rides"]));
+    expect(rideWrites(api)[0]?.body).toMatchObject({ route_id: other.id });
+  });
+
+  it("says so when another device changed the ride in the meantime", async () => {
+    const { api, went } = await edit({ rides: [ride] }, `?id=${ride.id}`);
+    const other = api.state.rides[0];
+    if (other) Object.assign(other, { note: "Elders gewijzigd", version: 500 });
+    type(fieldOf("Geplande aankomst"), "7:55");
+    submit();
+
+    await vi.waitFor(() => expect(formError()).toBe(t("rideForm.error.conflict")));
+    expect(went).toEqual([]);
+    expect(api.state.rides[0]?.note).toBe("Elders gewijzigd");
+  });
+
+  it("keeps a product that was wiped since, under its name", async () => {
+    const pass = { id: playedId(40), kind: "own" as const, name: "Winterpas", price_cents: 3100, first_day: "2026-12-01", last_day: "2027-02-28", minimum_rides: 10, version: 30, deleted: true };
+    const { api, went } = await edit({ rides: [{ ...ride, wallet_item_id: pass.id }], wallet: [pass] }, `?id=${ride.id}`);
+
+    expect(radio("Winterpas (gewist)").checked).toBe(true);
+    type(fieldOf("Geplande aankomst"), "7:55");
+    submit();
+    await vi.waitFor(() => expect(went).toEqual(["/app/rides"]));
+    expect(rideWrites(api)[0]?.body).toMatchObject({ wallet_item_id: pass.id });
+  });
+
+  it("says that a note cannot be read now, and keeps it when the field stays empty", async () => {
+    await edit({ rides: [{ ...ride, note: null, note_unreadable: true }] }, `?id=${ride.id}`);
+
+    expect(fieldOf("Notitie (optioneel)").value).toBe("");
+    expect(document.querySelector("form")?.textContent).toContain(t("rideForm.noteUnreadable"));
+  });
+
+  it.each([
+    ["an id that no ride has", `?id=${playedId(777)}`],
+    ["a ride that was wiped", `?id=${playedId(104)}`],
+    ["no id", ""],
+    ["something that is no id", "?id=nonsense"],
+  ])("shows the not-found screen for %s", async (_name, search) => {
+    await edit({ rides: [ride, rideOf(4, { deleted: true, planned_departure: "10:00" })] }, search);
+
+    expect(document.querySelector("h1")?.textContent).toBe("Niet gevonden");
+    expect(document.querySelector("form")).toBeNull();
+  });
+});
+
+describe("the return of a ride", () => {
+  it("starts from the ride the other way round, today, with its distance", async () => {
+    const out = rideOf(5, { service_date: "2026-12-18", line_id: lines.seventy.id, from_stop_id: stops.church.id, to_stop_id: stops.station.id, distance_m: 8400 });
+    const { api, went } = await open({ rides: [out] }, `?return=${out.id}`);
+
+    expect(document.querySelector("h1")?.textContent).toBe("Nieuwe rit");
+    expect(fieldOf("Datum").value).toBe("21/12/2026");
+    expect(fieldOf("Lijn").value).toBe("70a");
+    expect(fieldOf("Van (halte)").value).toBe("Teststad Station");
+    expect(fieldOf("Naar (halte)").value).toBe("Voorbeeldgem Kerk");
+    expect(fieldOf("Gepland vertrek").value).toBe("");
+    expect(fieldOf("Afstand in km (optioneel)").value).toBe("8,4");
+
+    type(fieldOf("Gepland vertrek"), "17:05");
+    submit();
+    await vi.waitFor(() => expect(went).toEqual(["/app/rides"]));
+    expect(rideWrites(api)[0]?.body).toMatchObject({ base_version: 0, from_stop_id: stops.station.id, to_stop_id: stops.church.id, distance_m: 8400 });
+    expect(api.state.rides).toHaveLength(2);
+  });
+});

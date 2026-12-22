@@ -235,8 +235,12 @@ describe("the coming-soon page", () => {
     expect(body).toContain('<meta name="robots" content="noindex">');
   });
 
-  it("may be cached briefly, as a public page", async () => {
-    expect((await get("/")).headers["cache-control"]).toBe("public, max-age=300");
+  // The page names its script and its stylesheet by their hash, and the
+  // server knows the files of its own version only. A copy kept after a
+  // rollout would ask for files that are gone, and show an empty page. So a
+  // browser asks at every visit whether its copy still holds.
+  it("is asked for again at every visit, so nobody keeps the page of an older version", async () => {
+    expect((await get("/")).headers["cache-control"]).toBe("no-cache");
   });
 
   it("has one inline script, which only sets the theme, and no inline style", async () => {

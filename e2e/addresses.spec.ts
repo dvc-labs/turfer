@@ -1,8 +1,9 @@
 // The addresses of the app in a real browser, against the real server: every
 // screen has its own address under /app, a reload shows the same screen, and
 // an address with nothing shows the not-found screen, without a single error,
-// also none from the Content Security Policy. The screen of the rides comes
-// in step 3.5: until then /app/rides is an address the app does not know.
+// also none from the Content Security Policy. Nobody is signed in here: the
+// screens of the rides then show sign-in at their own address
+// (e2e/rides.spec.ts has them for someone who is signed in).
 import { expect, test, type Page } from "@playwright/test";
 
 // Every error in the console, but the one Chromium writes for a page that
@@ -40,12 +41,29 @@ test("shows the same screen after a reload", async ({ page }) => {
   await page.reload();
   await signInShown(page);
 
-  await page.goto("/app/rides");
+  await page.goto("/app/does-not-exist");
   await notFoundShown(page);
   await page.reload();
   await notFoundShown(page);
   expect(errors).toEqual([]);
 });
+
+// The real server knows nobody here. A screen of the rides then offers to
+// sign in, at the address that was asked for, and asks the server for no ride.
+for (const address of ["/app/rides", "/app/rides/new", "/app/rides/edit?id=0190c8a0-0000-7000-8000-000000000101"]) {
+  test(`offers to sign in at ${address} when nobody is signed in`, async ({ page }) => {
+    const errors = errorsOf(page);
+    const asked: string[] = [];
+    page.on("request", (request) => asked.push(new URL(request.url()).pathname));
+    await page.goto(address);
+
+    await signInShown(page);
+    await expect(page).toHaveTitle("Turfer · aanmelden");
+    expect(`${new URL(page.url()).pathname}${new URL(page.url()).search}`).toBe(address);
+    expect(asked.filter((path) => path.startsWith("/v1/"))).toEqual(["/v1/session"]);
+    expect(errors).toEqual([]);
+  });
+}
 
 test("takes the slash off the end of an address", async ({ page }) => {
   const errors = errorsOf(page);

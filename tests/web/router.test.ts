@@ -6,6 +6,7 @@
 // does not know shows the not-found screen.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createRouter, type Router } from "../../apps/web/src/components/router.ts";
+import { showToast } from "../../apps/web/src/components/toast.ts";
 import { el } from "../../apps/web/src/dom.ts";
 
 let router: Router | undefined;
@@ -203,6 +204,39 @@ describe("the router", () => {
 
     expect(shown).toEqual(["new ride", "rides"]);
     expect(location.pathname).toBe("/app/rides");
+  });
+
+  // Sign-in comes back at /app, which has no screen of its own for someone
+  // who is signed in: the rides take its place, so that back does not return
+  // to an address that only sends on again.
+  it("can take the place of the address it leaves", () => {
+    const shown = start("/app");
+    const before = history.length;
+
+    router?.go("/app/rides", { replace: true });
+
+    expect(window.location.pathname).toBe("/app/rides");
+    expect(history.length).toBe(before);
+    expect(shown).toEqual(["home", "rides"]);
+  });
+
+  // A message is about what just happened on a screen: it does not come
+  // along to the next one. What a screen says after it sent the visitor on,
+  // such as "Rit bewaard", is said on the new screen.
+  it("leaves the message of a screen behind on the way to another", () => {
+    // Screens that leave the page as it is, so that only the router can
+    // have taken the message away.
+    router?.stop();
+    history.replaceState(null, "", "/app/rides");
+    router = createRouter({ screens: { "/app/rides": () => undefined, "/app/rides/new": () => undefined }, notFound: () => undefined });
+    router.start();
+    const old = showToast({ kind: "error", text: "De rit is niet gewist.", close: "Sluiten" });
+
+    router?.go("/app/rides/new");
+    expect(old.isConnected).toBe(false);
+
+    const kept = showToast({ kind: "success", text: "Rit bewaard", close: "Sluiten" });
+    expect(kept.isConnected).toBe(true);
   });
 
   it("goes nowhere outside the app when a screen asks", () => {

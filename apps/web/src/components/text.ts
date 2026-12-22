@@ -1,5 +1,6 @@
 // Text and the plainest ways to set blocks together: a paragraph, the small
-// label above a title, a hint, a link, a stack, columns and a row.
+// label above a title, a hint, a link, a sign, a stack, columns, a row and a
+// region.
 import { el } from "../dom.ts";
 
 type Content = string | (Node | string)[];
@@ -38,11 +39,54 @@ export function stack(content: (Node | null | false)[]): HTMLDivElement {
 
 // Whole blocks side by side as soon as two of them fit, such as a form next
 // to a list: a wide screen is used, a phone keeps one column.
-export function columns(content: (Node | null | false)[]): HTMLDivElement {
-  return el("div", { class: "columns" }, ...content);
+// A screen may show more where there is room: onColumns tells it how many
+// columns stand side by side, once the block is in the page and whenever
+// that changes, as when a phone is turned.
+export function columns(content: (Node | null | false)[], { onColumns }: { onColumns?: (count: number) => void } = {}): HTMLDivElement {
+  const root = el("div", { class: "columns" }, ...content);
+  if (onColumns) {
+    let told = 0;
+    const tell = () => {
+      // The tracks the grid made: one width per column. None while the
+      // block is not in the page.
+      const count = getComputedStyle(root).gridTemplateColumns.split(" ").filter(Boolean).length;
+      if (count === 0 || count === told) return;
+      told = count;
+      onColumns(count);
+    };
+    // First once the screen that made the block has put it in the page,
+    // before anything is painted. Later changes come in the next frame: a
+    // screen that draws anew while the browser is still measuring makes the
+    // browser complain.
+    queueMicrotask(tell);
+    if (typeof ResizeObserver !== "undefined") new ResizeObserver(() => requestAnimationFrame(tell)).observe(root);
+  }
+  return root;
 }
 
 // Small blocks side by side, on a new line when the screen is narrow.
 export function row(content: (Node | null | false)[]): HTMLDivElement {
   return el("div", { class: "row" }, ...content);
+}
+
+export interface Region {
+  root: HTMLDivElement;
+  show: (content: (Node | null | false)[]) => void;
+}
+
+// A place in a screen whose content changes while the screen stays, such as
+// a list that is filtered or a choice that only a new line needs. It has no
+// box of its own: what is in it stands in the layout around it, and an empty
+// one leaves no gap.
+export function region(content: (Node | null | false)[] = []): Region {
+  const root = el("div", { class: "region" });
+  const show = (next: (Node | null | false)[]) => root.replaceChildren(...next.filter((node): node is Node => Boolean(node)));
+  show(content);
+  return { root, show };
+}
+
+// A sign for the eye that a screen reader says in words, such as the arrow
+// between two stops, said as "naar".
+export function sign(shown: string, said: string): HTMLSpanElement {
+  return el("span", {}, el("span", { class: "sign__shown", attrs: { "aria-hidden": "true" } }, shown), el("span", { class: "visually-hidden" }, said));
 }

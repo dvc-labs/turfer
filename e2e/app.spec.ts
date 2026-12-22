@@ -51,16 +51,22 @@ test("says plainly that another Google account may not get in", async ({ page })
   expect(errors).toEqual([]);
 });
 
+// What the account holds, as GET /v1/changes gives it: nothing yet.
+const nothingYet = { cursor: 0, me: null, rides: [], line_colors: [], wallet: [], lines: [], stops: [], routes: [], segments: [] };
+
 // A real session needs Google, so the server's answers about the session and
 // the account are played here. Signing out then goes to the real server.
+// Someone who is signed in goes on from /app to the rides.
 test("signs out when signed in", async ({ page }) => {
   const errors = errorsOf(page);
   let signedIn = true;
   await page.route("**/v1/session", (route) => route.fulfill({ json: { signed_in: signedIn } }));
   await page.route("**/v1/me", (route) => route.fulfill({ json: { locale: "nl", theme: "system", share_dashboard: false, version: 1 } }));
+  await page.route("**/v1/changes*", (route) => route.fulfill({ json: nothingYet }));
   await page.goto("/app");
 
-  await expect(page.getByText("Je bent aangemeld.", { exact: false })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Ritten");
+  await expect(page).toHaveURL(/\/app\/rides$/);
   signedIn = false;
   await page.getByRole("button", { name: "Afmelden" }).click();
 
@@ -104,10 +110,11 @@ test("takes the theme from the account, and keeps a new choice there", async ({ 
     }
     await route.fulfill({ json: account });
   });
+  await page.route("**/v1/changes*", (route) => route.fulfill({ json: nothingYet }));
   await page.emulateMedia({ colorScheme: "dark" });
   await page.goto("/app");
 
-  await expect(page.getByText("Je bent aangemeld.", { exact: false })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Ritten");
   await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
   await expect(page.getByRole("radio", { name: "Licht" })).toBeChecked();
 
@@ -123,7 +130,7 @@ test("takes the theme from the account, and keeps a new choice there", async ({ 
     await route.fulfill({ json: { signed_in: true } });
   });
   await page.reload();
-  await expect(page.getByText("Je bent aangemeld.", { exact: false })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Ritten");
   expect(drawnFirst).toBe("dark");
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   expect(errors).toEqual([]);

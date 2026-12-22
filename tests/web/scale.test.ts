@@ -95,7 +95,7 @@ describe("stylesheets", () => {
   it("name a letter type only through the scale", () => {
     for (const file of others.filter((name) => name !== "fonts.css")) {
       for (const [, value = ""] of read(file).matchAll(/font-family\s*:\s*([^;}]+)/g)) {
-        expect(value.trim(), file).toMatch(/^var\(--font-(text|title)\)$/);
+        expect(value.trim(), file).toMatch(/^var\(--font-(text|title|sign)\)$/);
       }
     }
   });

@@ -1,10 +1,13 @@
 // @vitest-environment happy-dom
-// The page of the app at /app, as far as step 3.1 goes: sign in with Google,
-// a clear answer when Google's account may not get in, and sign out. The
-// server is played by a stand-in for fetch; e2e/app.spec.ts uses the real one.
+// The session every screen under /app opens through: sign in with Google, a
+// clear answer when Google's account may not get in, the screen for someone
+// who is signed in, and sign out. The server is played by a stand-in for
+// fetch; e2e/app.spec.ts uses the real one.
 import { createTranslator } from "@turfer/i18n";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { showAppPage } from "../../apps/web/src/sign-in.ts";
+import { renderPage } from "../../apps/web/src/components/page.ts";
+import { text } from "../../apps/web/src/components/text.ts";
+import { type Session, createSession } from "../../apps/web/src/sign-in.ts";
 
 const { t } = createTranslator("nl");
 
@@ -36,12 +39,18 @@ const signedInAnswer = () => Response.json({ signed_in: true });
 // Where the server sends the browser; the page only checks that it is https.
 const googleUrl = "https://provider.example/authorize?client_id=invented";
 
+// A screen of the app, as the rides are: it fills the page with what the
+// session hands it.
+const show = (session: Session) =>
+  session.open((frame) => renderPage(t, { title: { text: "Een scherm" }, content: [text("Het scherm van wie aangemeld is.")], ...frame }));
+
 async function open(answers: Record<string, (body: unknown) => Response>, search = "") {
   const { fetch, calls, sent } = server(answers);
   const navigate = vi.fn();
   const forget = vi.fn();
-  await showAppPage(t, { fetch, navigate, search, forgetSearch: forget });
-  return { calls, sent, navigate, forget };
+  const session = createSession(t, { fetch, navigate, search, forgetSearch: forget });
+  await show(session);
+  return { calls, sent, navigate, forget, session };
 }
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
@@ -144,10 +153,10 @@ describe("the page of the app, signed in", () => {
 
   // Sign out has its fixed place in the header, so the one main action of a
   // screen stays free for the screen itself.
-  it("says so and offers to sign out, in the header", async () => {
+  it("shows the screen and offers to sign out, in the header", async () => {
     await open({ "GET /v1/session": signedInAnswer });
 
-    expect(document.querySelector("main")?.textContent).toContain("Je bent aangemeld.");
+    expect(document.querySelector("main")?.textContent).toContain("Het scherm van wie aangemeld is.");
     expect(headerButtons().map((button) => button.textContent)).toEqual(["Afmelden"]);
     expect(document.querySelectorAll("main button")).toHaveLength(0);
   });
@@ -167,6 +176,38 @@ describe("the page of the app, signed in", () => {
     expect([...document.querySelectorAll("main button")].map((button) => button.textContent)).toEqual([
       "Aanmelden met Google",
     ]);
+  });
+
+  // Going from screen to screen asks the server once who is there.
+  it("asks only once who is signed in, and again after signing out", async () => {
+    const { calls, session } = await open({
+      "GET /v1/session": signedInAnswer,
+      "POST /v1/auth/sign-out": () => Response.json({ success: true }),
+    });
+    const asked = () => calls.filter((call) => call.url === "/v1/session").length;
+
+    await show(session);
+    expect(asked()).toBe(1);
+    expect(document.querySelector("main")?.textContent).toContain("Het scherm van wie aangemeld is.");
+
+    headerButtons()[0]?.click();
+    await settle();
+    await show(session);
+    expect(asked()).toBe(2);
+  });
+
+  // Another tab signed out, or the session ran out: the API then refuses,
+  // and the screen that hears it says so here.
+  it("offers to sign in again once a screen reports that the session is gone", async () => {
+    const { calls, session } = await open({ "GET /v1/session": signedInAnswer });
+    const asked = () => calls.filter((call) => call.url === "/v1/session").length;
+
+    session.expired();
+
+    expect(headerButtons()).toHaveLength(0);
+    expect([...document.querySelectorAll("main button")].map((button) => button.textContent)).toEqual(["Aanmelden met Google"]);
+    await show(session);
+    expect(asked()).toBe(2);
   });
 
   it("says so when signing out did not work, and offers it again", async () => {
@@ -285,6 +326,6 @@ describe("the theme of a signed-in Turfer", () => {
     await open({ "GET /v1/session": signedInAnswer, "GET /v1/me": () => Response.json({ code: "internal_error" }, { status: 500 }) });
 
     expect(localStorage.getItem("turfer.theme")).toBe("light");
-    expect(document.querySelector("main")?.textContent).toContain("Je bent aangemeld.");
+    expect(document.querySelector("main")?.textContent).toContain("Het scherm van wie aangemeld is.");
   });
 });

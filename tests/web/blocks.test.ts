@@ -13,12 +13,12 @@ import { messageDialog } from "../../apps/web/src/components/dialog.ts";
 import { disclosure } from "../../apps/web/src/components/disclosure.ts";
 import { form, formWide } from "../../apps/web/src/components/form.ts";
 import { lineBadge } from "../../apps/web/src/components/line-badge.ts";
-import { list, listRow } from "../../apps/web/src/components/list.ts";
+import { list, listRow, pager } from "../../apps/web/src/components/list.ts";
 import { loadingState } from "../../apps/web/src/components/loading-state.ts";
 import { palette, themeColours } from "../../apps/web/src/components/palette.ts";
 import { badge, pill } from "../../apps/web/src/components/pill.ts";
 import { sectionHeader, subheading } from "../../apps/web/src/components/section.ts";
-import { columns, hint, label, link, row, stack, text } from "../../apps/web/src/components/text.ts";
+import { columns, hint, label, link, region, row, sign, stack, text } from "../../apps/web/src/components/text.ts";
 import { progressBar, tile, tileGrid } from "../../apps/web/src/components/tile.ts";
 import { titleBlock } from "../../apps/web/src/components/title-block.ts";
 import { el } from "../../apps/web/src/dom.ts";
@@ -113,6 +113,57 @@ describe("list", () => {
     expect(item.querySelector(".list-row__meta")?.textContent).toBe("07:42 · 3,1 km");
     expect(item.querySelector(".list-row__actions button")).toBe(wipe);
   });
+
+  // A ride has the day of the week above its date, as in the prototype.
+  it("can show its lead on two lines", () => {
+    const item = listRow({ lead: ["ma", "21/12"], title: "Gent Zuid naar Korenmarkt" });
+
+    expect([...(item.querySelector(".list-row__lead")?.children ?? [])].map((line) => [line.tagName, line.textContent])).toEqual([
+      ["SPAN", "ma"],
+      ["SPAN", "21/12"],
+    ]);
+    expect(item.querySelector(".list-row__lead")?.textContent).toBe("ma 21/12");
+  });
+
+  // The actions are a part of the row of their own, so that on a phone they
+  // can take its whole width: three of them then stand on one line.
+  it("keeps its actions as the last part of the row", () => {
+    const item = listRow({ lead: "21 dec", title: "Gent Zuid naar Korenmarkt", actions: [button({ label: "Wis", kind: "text", size: "compact" })] });
+    const css = readFileSync(join(import.meta.dirname, "../../apps/web/src/styles/components.css"), "utf8");
+
+    expect([...item.children].map((part) => part.className)).toEqual(["list-row__lead", "list-row__body", "list-row__actions"]);
+    expect(css).toMatch(/\.list-row__actions\s*\{[^}]*grid-column:\s*1 \/ -1;/);
+  });
+});
+
+describe("pager", () => {
+  const build = (previous?: () => void, next?: () => void) =>
+    pager({ label: "Bladeren door de ritten", position: "1 tot 8 van 23", previous: { label: "Vorige", onClick: previous }, next: { label: "Volgende", onClick: next } });
+
+  it("is a named navigation with two real buttons and where the list stands", () => {
+    const pages = build(vi.fn(), vi.fn());
+
+    expect(pages.root.tagName).toBe("NAV");
+    expect(pages.root.getAttribute("aria-label")).toBe("Bladeren door de ritten");
+    expect([...pages.root.children].map((part) => [part.tagName, part.textContent])).toEqual([
+      ["BUTTON", "Vorige"],
+      ["P", "1 tot 8 van 23"],
+      ["BUTTON", "Volgende"],
+    ]);
+    expect(pages.previous.className).toContain("button--secondary");
+    // Said when it changes, without taking the focus.
+    expect(pages.root.querySelector("p")?.getAttribute("role")).toBe("status");
+  });
+
+  it("switches a button off where there is nothing further, and keeps it in its place", () => {
+    const next = vi.fn();
+    const pages = build(undefined, next);
+
+    expect(pages.previous.disabled).toBe(true);
+    expect(pages.next.disabled).toBe(false);
+    pages.next.click();
+    expect(next).toHaveBeenCalledOnce();
+  });
 });
 
 describe("disclosure", () => {
@@ -142,6 +193,47 @@ describe("text", () => {
   it("stacks blocks, or sets them side by side", () => {
     expect(stack([text("a"), text("b")]).children).toHaveLength(2);
     expect(row([pill("3 dagen")]).className).toBe("row");
+  });
+
+  // A screen shows more where there is room: it hears how many columns
+  // stand side by side, at first and whenever that changes.
+  it("tells a screen how many columns stand side by side", async () => {
+    const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+    let resized: (() => void) | undefined;
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(callback: () => void) {
+          resized = callback;
+        }
+        observe() {
+          return undefined;
+        }
+        disconnect() {
+          return undefined;
+        }
+      },
+    );
+    const tracks = vi.spyOn(window, "getComputedStyle");
+    const heard: number[] = [];
+    // In the page by the time it looks: at once, before anything is painted.
+    tracks.mockReturnValue({ gridTemplateColumns: "416px 416px" } as CSSStyleDeclaration);
+    const sides = columns([card({ children: [text("links")] }), card({ children: [text("rechts")] })], { onColumns: (count) => heard.push(count) });
+    document.body.append(sides);
+    await Promise.resolve();
+    expect(heard).toEqual([2]);
+
+    // The same again is not news; a phone that is turned is, a frame later.
+    resized?.();
+    await frame();
+    tracks.mockReturnValue({ gridTemplateColumns: "288px" } as CSSStyleDeclaration);
+    resized?.();
+    expect(heard).toEqual([2]);
+    await frame();
+
+    expect(heard).toEqual([2, 1]);
+    vi.unstubAllGlobals();
+    tracks.mockRestore();
   });
 
   it("sets whole blocks in columns, in the order they are read", () => {
@@ -193,6 +285,29 @@ describe("line badge", () => {
   it("keeps its size for a long line name", () => {
     expect(lineBadge({ line: "70a", name: "Lijn 70a" }).className).toBe("line-badge");
     expect(lineBadge({ line: "N70a", name: "Lijn N70a" }).className).toBe("line-badge line-badge--small");
+  });
+
+  // The block of a line is the one of the prototype, to the pixel: 34 by 22,
+  // corners of 7, letters of 0.82rem, and smaller, closer letters for a name
+  // of more than three characters. Its sizes are its own, next to the scale.
+  it("has the sizes of the prototype", () => {
+    const styles = (name: string) => readFileSync(join(import.meta.dirname, "../../apps/web/src/styles", name), "utf8");
+    const scale = styles("scale.css");
+    const size = (name: string) => new RegExp(`${name}:\\s*([^;]+);`).exec(scale)?.[1];
+    const rule = (selector: string) => new RegExp(`\\${selector}\\s*\\{([^}]*)\\}`).exec(styles("components.css"))?.[1] ?? "";
+
+    expect(["width", "height", "radius", "text", "text-small", "tracking-small"].map((name) => size(`--line-badge-${name}`))).toEqual([
+      "2.125rem",
+      "1.375rem",
+      "7px",
+      "0.82rem",
+      "0.62rem",
+      "-0.02em",
+    ]);
+    expect(rule(".line-badge")).toMatch(/border-radius:\s*var\(--line-badge-radius\);/);
+    expect(rule(".line-badge")).toMatch(/font-size:\s*var\(--line-badge-text\);/);
+    expect(rule(".line-badge--small")).toMatch(/font-size:\s*var\(--line-badge-text-small\);/);
+    expect(rule(".line-badge--small")).toMatch(/letter-spacing:\s*var\(--line-badge-tracking-small\);/);
   });
 });
 
@@ -320,6 +435,67 @@ describe("form", () => {
 
   it("lets a part take the whole width", () => {
     expect(formWide(el("p")).className).toBe("form__wide");
+  });
+
+  // Cancel goes to another screen, so it is a link, after the main action.
+  it("takes a link as the way out", () => {
+    const ride = form({
+      name: "Rit toevoegen",
+      children: [],
+      actions: [buttonLink({ label: "Annuleren", href: "/app/rides", kind: "secondary" }), button({ label: "Rit opslaan", type: "submit" })],
+      onSubmit: vi.fn(),
+    });
+
+    expect([...ride.root.querySelectorAll(".button-row > *")].map((action) => [action.tagName, action.textContent])).toEqual([
+      ["BUTTON", "Rit opslaan"],
+      ["A", "Annuleren"],
+    ]);
+  });
+});
+
+describe("sign", () => {
+  // The arrow between two stops, as in the prototype: for the eye an arrow,
+  // for a screen reader the word.
+  it("shows a sign and says it in words", () => {
+    const arrow = sign("→", "naar");
+
+    expect([...arrow.children].map((part) => [part.textContent, part.getAttribute("aria-hidden"), part.className])).toEqual([
+      ["→", "true", "sign__shown"],
+      ["naar", null, "visually-hidden"],
+    ]);
+  });
+
+  // Barlow has no arrow to the right, so a device draws it with another
+  // letter type. Which one is named, as the prototype did: the one of the
+  // device itself.
+  it("is drawn with the letters of the device, as in the prototype", () => {
+    const styles = (name: string) => readFileSync(join(import.meta.dirname, "../../apps/web/src/styles", name), "utf8");
+
+    expect(styles("components.css")).toMatch(/\.sign__shown\s*\{\s*font-family:\s*var\(--font-sign\);\s*\}/);
+    expect(styles("scale.css")).toMatch(/--font-sign:\s*system-ui, sans-serif;/);
+  });
+});
+
+describe("region", () => {
+  it("is a place whose content changes while the screen stays", () => {
+    const place = region([text("Eerst")]);
+    document.body.append(place.root);
+    expect(place.root.textContent).toBe("Eerst");
+
+    place.show([text("Daarna"), null, false]);
+    expect([...place.root.children].map((child) => child.textContent)).toEqual(["Daarna"]);
+
+    place.show([]);
+    expect(place.root.childElementCount).toBe(0);
+  });
+
+  // No box of its own: what is in it stands in the layout around it, and
+  // an empty one leaves no gap.
+  it("has no box of its own", () => {
+    const css = readFileSync(join(import.meta.dirname, "../../apps/web/src/styles/components.css"), "utf8");
+
+    expect(region().root.className).toBe("region");
+    expect(css).toMatch(/\.region\s*\{\s*display:\s*contents;\s*\}/);
   });
 });
 

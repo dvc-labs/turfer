@@ -3,7 +3,9 @@
 // the title and the main action. The screens of Turfer itself are measured
 // next to the sample screens of the overview, which fill every zone.
 import { expect, test, type Page } from "@playwright/test";
+import { network, rideOf } from "../tests/web/invented.ts";
 import { galleryUrl } from "./gallery-address.ts";
+import { playApi } from "./played.ts";
 
 interface Box {
   x: number;
@@ -37,11 +39,6 @@ async function measure(page: Page): Promise<Measured> {
   });
 }
 
-async function signedIn(page: Page) {
-  await page.route("**/v1/session", (route) => route.fulfill({ json: { signed_in: true } }));
-  await page.route("**/v1/me", (route) => route.fulfill({ json: { locale: "nl", theme: "system", share_dashboard: false, version: 1 } }));
-}
-
 test("keeps the theme, sign out, back, the title and the main action in their place on every screen", async ({ page }) => {
   const screens: Record<string, Measured> = {};
   for (const [name, address] of [
@@ -57,10 +54,14 @@ test("keeps the theme, sign out, back, the title and the main action in their pl
     await page.goto(address);
     screens[name] = await measure(page);
   }
-  await signedIn(page);
-  await page.goto("/app");
-  await expect(page.getByRole("button", { name: "Afmelden" })).toBeVisible();
-  screens["signed in"] = await measure(page);
+  // The screens of someone who is signed in: the rides and the form of a ride.
+  await playApi(page, { ...network, rides: [rideOf(1)] });
+  await page.goto("/app/rides");
+  await expect(page.getByRole("link", { name: "Nieuwe rit" })).toBeVisible();
+  screens["rides"] = await measure(page);
+  await page.goto("/app/rides/new");
+  await expect(page.getByRole("button", { name: "Rit opslaan" })).toBeVisible();
+  screens["ride form"] = await measure(page);
 
   const all = Object.entries(screens);
   const having = (zone: keyof Omit<Measured, "primaryButtons">) =>
@@ -71,22 +72,25 @@ test("keeps the theme, sign out, back, the title and the main action in their pl
   for (const [name, box] of having("theme")) expect(box, name).toEqual(screens["coming soon"]?.theme);
 
   // Sign out: only when signed in, always in the same place of the header.
-  expect(having("signOut").map(([name]) => name)).toEqual(["sample: list", "sample: form", "sample: blocks", "signed in"]);
-  for (const [name, box] of having("signOut")) expect(box, name).toEqual(screens["signed in"]?.signOut);
+  expect(having("signOut").map(([name]) => name)).toEqual(["sample: list", "sample: form", "sample: blocks", "rides", "ride form"]);
+  for (const [name, box] of having("signOut")) expect(box, name).toEqual(screens["rides"]?.signOut);
 
   // Back: always left, directly under the header.
-  expect(having("back").map(([name]) => name)).toEqual(["sample: list", "sample: form", "sample: blocks"]);
+  expect(having("back").map(([name]) => name)).toEqual(["sample: list", "sample: form", "sample: blocks", "ride form"]);
   for (const [name, box] of having("back")) expect(box, name).toEqual(screens["sample: list"]?.back);
 
   // The title starts at the same edge on every screen of its kind: a short
   // screen sits in the middle, as wide as a line of text; a screen of the
   // app uses the width of the screen. Under back it has the same height.
-  const short = ["coming soon", "sign in", "not found", "sample: short", "sample: not found", "signed in"];
-  const full = ["sample: list", "sample: form", "sample: blocks"];
+  const short = ["coming soon", "sign in", "not found", "sample: short", "sample: not found"];
+  const full = ["sample: list", "sample: form", "sample: blocks", "ride form"];
   for (const kind of [short, full]) {
     expect(new Set(kind.map((name) => screens[name]?.title?.x)).size, kind.join()).toBe(1);
   }
   expect(new Set(full.map((name) => screens[name]?.title?.y)).size).toBe(1);
+  // The rides have no screen before them, so no back: their title starts at
+  // the same edge, higher up.
+  expect(screens["rides"]?.title?.x).toBe(screens["ride form"]?.title?.x);
 
   // The main action: at most one primary button per screen, at the edge of
   // the content, as tall everywhere. Alone on its row on a phone it is as
@@ -95,13 +99,22 @@ test("keeps the theme, sign out, back, the title and the main action in their pl
     if (name !== "sample: blocks") expect(measured.primaryButtons, name).toBeLessThanOrEqual(1);
   }
   const mains = having("main").filter(([name]) => name !== "sample: blocks");
-  expect(mains.map(([name]) => name)).toEqual(["sign in", "not found", "sample: short", "sample: not found", "sample: list", "sample: form"]);
+  expect(mains.map(([name]) => name)).toEqual([
+    "sign in",
+    "not found",
+    "sample: short",
+    "sample: not found",
+    "sample: list",
+    "sample: form",
+    "rides",
+    "ride form",
+  ]);
   for (const [name, box] of mains) {
     expect(box.x, name).toBe(screens[name]?.title?.x);
     expect(box.height, name).toBe(48);
   }
   const narrow = (page.viewportSize()?.width ?? 0) < 560;
-  const alone = mains.filter(([name]) => name !== "sample: form").map(([, box]) => box.width);
+  const alone = mains.filter(([name]) => !name.endsWith("form")).map(([, box]) => box.width);
   if (narrow) expect(new Set(alone).size).toBe(1);
 
   // The header is as wide on a short screen as on a full one, and on a wide
@@ -111,7 +124,7 @@ test("keeps the theme, sign out, back, the title and the main action in their pl
 
   // A finger finds every one of them: sign out, back and the theme are
   // compact to the eye, 36 pixels, with an edge for the finger around them.
-  expect(screens["signed in"]?.signOut?.height).toBe(36);
+  expect(screens["rides"]?.signOut?.height).toBe(36);
   expect(screens["sample: list"]?.back?.height).toBe(36);
   expect(screens["coming soon"]?.theme?.height).toBe(36);
 });

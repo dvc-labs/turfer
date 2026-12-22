@@ -87,6 +87,8 @@ describe("styles of the shared blocks", () => {
     expect(rule(layout, ".page-header")).toMatch(/max-width:\s*var\(--page-width\)/);
     expect(rule(layout, ".page-main--centred")).toMatch(/max-width:\s*var\(--content-width\)/);
     expect(rule(blocks, ".columns")).toMatch(/repeat\(auto-fit,\s*minmax\(min\(100%,\s*var\(--column-width\)\),\s*1fr\)\)/);
+    // Side by side they are equally tall: two cards then have one outline.
+    expect(rule(blocks, ".columns")).not.toMatch(/align-items/);
     expect(rule(blocks, ".text,\n.hint,\n.title-block__subtitle,\n.form,\n.empty-state")).toMatch(
       /max-width:\s*var\(--content-width\)/,
     );

@@ -34,7 +34,6 @@
     "refused": "Dit Google-account heeft geen toegang tot Turfer.",
     "failed": "Aanmelden is niet gelukt. Probeer het opnieuw.",
     "unreachable": "Turfer is nu niet bereikbaar. Probeer het later.",
-    "signedIn": "Je bent aangemeld. Je ritten komen hier in een volgende versie.",
     "signOut": "Afmelden",
     "signedOut": "Je bent afgemeld."
   },
@@ -43,6 +42,169 @@
     "heading": "Niet gevonden",
     "text": "Dit adres bestaat niet in Turfer.",
     "home": "Naar de startpagina"
+  },
+  "rides": {
+    "title": "Turfer · ritten",
+    "heading": "Ritten",
+    "all": "Alle ritten",
+    "new": "Nieuwe rit",
+    "loading": "Ritten laden…",
+    "unreachable": "Je ritten konden niet geladen worden. Probeer het later opnieuw.",
+    "count": {
+      "one": "{{count}} rit",
+      "other": "{{count}} ritten"
+    },
+    "empty": {
+      "title": "Nog geen ritten",
+      "text": "Turf je eerste rit met Nieuwe rit."
+    },
+    "emptyDay": {
+      "title": "Geen ritten op deze dag",
+      "text": "Kies een andere dag, of toon alle ritten."
+    },
+    "calendar": "Kalender",
+    "showAll": "Toon alle ritten",
+    "pages": "Bladeren door de ritten",
+    "position": "{{from}} tot {{to}} van {{total}}",
+    "previous": "Vorige",
+    "next": "Volgende",
+    "line": "Lijn {{line}}",
+    "to": "naar",
+    "times": "{{from}} tot {{to}}",
+    "real": "echt {{from}} tot {{to}}",
+    "unknown": "?",
+    "detour": "omleiding",
+    "detourDistance": "{{distance}} (omleiding)",
+    "vehicle": "voertuig {{number}}",
+    "return": "Terugrit",
+    "edit": "Bewerk",
+    "wipe": "Wis",
+    "wiped": "Rit gewist",
+    "undo": "Ongedaan maken",
+    "restored": "Rit teruggezet",
+    "saved": "Rit bewaard",
+    "wipeFailed": "De rit is niet gewist. Probeer het opnieuw.",
+    "undoFailed": "De rit is niet teruggezet. Probeer het opnieuw.",
+    "refused": {
+      "close": "Begrepen",
+      "beforeFirstDay": {
+        "title": "Te vroeg",
+        "text": "Turfer telt ritten vanaf {{day}}. Kies die dag of een latere."
+      },
+      "inFuture": {
+        "title": "Nog niet gereden",
+        "text": "Een rit kan niet later zijn dan vandaag. Kies vandaag of een eerdere dag."
+      },
+      "departureTaken": {
+        "title": "Dit vertrekuur heb je al",
+        "text": "Je hebt op deze dag al een rit met dit vertrekuur. Pas het uur aan, of bewerk die rit."
+      },
+      "dayFull": {
+        "title": "Deze dag is vol",
+        "text": "Op deze dag staat al het hoogste aantal ritten. Er kan geen rit meer bij."
+      }
+    }
+  },
+  "rideForm": {
+    "titleNew": "Turfer · nieuwe rit",
+    "titleEdit": "Turfer · rit bewerken",
+    "headingNew": "Nieuwe rit",
+    "headingEdit": "Rit bewerken",
+    "optional": "optioneel",
+    "date": "Datum",
+    "line": "Lijn",
+    "linePlaceholder": "bv. 3",
+    "yourLines": "Je lijnen",
+    "quick": "Lijn snel kiezen",
+    "quickHint": "Staat je lijn er niet bij? Typ ze in het veld Lijn.",
+    "mode": "Soort voertuig",
+    "modes": {
+      "bus": "Bus",
+      "tram": "Tram"
+    },
+    "modeHint": "Deze lijn is nieuw: kies of het een bus of een tram is.",
+    "modeHintBoth": "Je hebt een bus en een tram met dit nummer: kies welke je nam.",
+    "colour": "Kleur van de lijn",
+    "colourHint": "Een gekozen kleur geldt voor alle ritten van deze lijn.",
+    "from": "Van (halte)",
+    "to": "Naar (halte)",
+    "yourStops": "Je haltes",
+    "departure": "Gepland vertrek",
+    "arrival": "Geplande aankomst",
+    "now": "nu",
+    "departureDelay": "Vertraging bij vertrek in minuten",
+    "arrivalDelay": "Vertraging bij aankomst in minuten",
+    "delayPlaceholder": "bv. +3 of -2",
+    "less": "Een minuut minder",
+    "more": "Een minuut meer",
+    "onTime": "op tijd",
+    "delayHint": "+3 is 3 minuten te laat, -2 is 2 minuten te vroeg, 0 is op tijd. Leeg laten betekent onbekend en telt niet mee.",
+    "distance": "Afstand in km",
+    "distancePlaceholder": "bv. 6,5",
+    "distanceEarlier": "Eerder ingevuld op dit traject.",
+    "distanceFromRoute": {
+      "one": "Uit je route van lijn {{line}}: 1 stukje.",
+      "other": "Uit je route van lijn {{line}}: {{count}} stukjes opgeteld."
+    },
+    "arrivalFromRoute": "Aankomst ingevuld uit je route van lijn {{line}} ({{time}}). Wijkt de dienstregeling af, pas dan het uur aan: dat telt niet als vertraging.",
+    "product": "Product",
+    "singleTicket": "Los ticket",
+    "productWiped": "{{name}} (gewist)",
+    "vehicle": "Voertuignummer",
+    "note": "Notitie",
+    "noteUnreadable": "De notitie van deze rit is nu niet leesbaar. Laat je dit veld leeg, dan blijft ze bewaard.",
+    "detour": "Omleiding of extra route",
+    "detourHint": "Die afstand wordt niet hergebruikt voor andere ritten.",
+    "travelTime": "Reistijd: {{time}}.",
+    "travelTimeEmpty": "De reistijd rekent zichzelf uit zodra je vertrek en aankomst invult.",
+    "save": "Rit opslaan",
+    "saveEdit": "Wijziging opslaan",
+    "cancel": "Annuleren",
+    "error": {
+      "check": "Kijk de velden na.",
+      "date": "Vul een datum in, zoals 21/12/2026.",
+      "line": "Vul een lijn in.",
+      "from": "Vul de halte in waar je opstapte.",
+      "to": "Vul de halte in waar je uitstapte.",
+      "stopName": "Een haltenaam heeft minstens één letter of cijfer.",
+      "stopUnclear": "Deze naam past bij meer dan één halte. Kies de halte in de lijst.",
+      "sameStop": "Kies een andere halte dan die waar je opstapte.",
+      "time": "Vul een uur in, zoals 07:42.",
+      "delay": "Vul een aantal minuten in, zoals +3, -2 of 0.",
+      "distance": "Vul een afstand in, zoals 6,5.",
+      "notSaved": "De rit is niet bewaard. Controleer je verbinding en probeer het opnieuw. Wat je invulde, blijft staan.",
+      "conflict": "De rit is niet bewaard: ze is intussen op een ander toestel gewijzigd. Ga terug naar je ritten en open ze opnieuw.",
+      "gone": "De rit is niet bewaard: de lijn of een halte bestaat niet meer. Kies ze opnieuw.",
+      "lineLimit": "De rit is niet bewaard: je hebt het hoogste aantal eigen lijnen bereikt.",
+      "stopLimit": "De rit is niet bewaard: je hebt het hoogste aantal eigen haltes bereikt.",
+      "signedOut": "De rit is niet bewaard: je bent niet meer aangemeld. Meld je opnieuw aan."
+    }
+  },
+  "duration": {
+    "minutes": "{{minutes}} min",
+    "hours": "{{hours}} u {{minutes}} min"
+  },
+  "lineColour": {
+    "red": "Rood",
+    "orange": "Oranje",
+    "yellow": "Geel",
+    "lightGreen": "Lichtgroen",
+    "green": "Groen",
+    "blue": "Blauw",
+    "darkBlue": "Donkerblauw",
+    "purple": "Paars",
+    "magenta": "Magenta",
+    "bordeaux": "Bordeaux",
+    "petrol": "Petrol",
+    "chestnut": "Kastanje",
+    "pink": "Roze",
+    "mint": "Munt",
+    "turquoise": "Turkoois",
+    "lightBlue": "Lichtblauw",
+    "khaki": "Kaki",
+    "salmon": "Zalm",
+    "steel": "Staal",
+    "cream": "Crème"
   },
   "date": {
     "open": "Kalender openen",

@@ -16,12 +16,15 @@ function luminance(hex: string): number {
 // Above this, dark letters contrast more with the colour than white ones.
 const darkLettersFrom = 0.2;
 
+// The letters that read best on a colour: dark ones or light ones.
+export const lettersOn = (colour: string): "dark" | "light" => (luminance(colour) > darkLettersFrom ? "dark" : "light");
+
 // Gives an element the colour of a line and the letters that read best on it.
 // Anything that is not a colour is left out: the block keeps Turfer's yellow.
 export function paintLine(target: HTMLElement, colour: string | undefined): void {
   if (!colour || !HexColor.safeParse(colour).success) return;
   target.style.setProperty("--line-colour", colour);
-  target.style.setProperty("--on-line-colour", luminance(colour) > darkLettersFrom ? "var(--on-accent)" : "var(--on-signal)");
+  target.style.setProperty("--on-line-colour", lettersOn(colour) === "dark" ? "var(--on-accent)" : "var(--on-signal)");
 }
 
 export interface LineBadgeOptions {

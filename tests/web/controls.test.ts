@@ -7,7 +7,7 @@ import { locales } from "@turfer/core";
 import { createTranslator } from "@turfer/i18n";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { button } from "../../apps/web/src/components/button.ts";
-import { choiceGroup } from "../../apps/web/src/components/choice-group.ts";
+import { choiceGroup, setChoice } from "../../apps/web/src/components/choice-group.ts";
 import { combobox } from "../../apps/web/src/components/combobox.ts";
 import { dateField, parseDay } from "../../apps/web/src/components/date-field.ts";
 import { field, parseClockTime } from "../../apps/web/src/components/field.ts";
@@ -346,6 +346,46 @@ describe("month grid", () => {
 
     expect(third?.className).toContain("month-grid__day--marked");
     expect(third?.querySelector(".month-grid__detail")?.textContent).toBe("2");
+  });
+
+  // The calendar of the rides shows the month before as well where there is
+  // room for it. Every day of it can be reached with the keyboard through the
+  // month above it, so it adds no stop for the Tab key.
+  it("can show the month before under the month it shows", () => {
+    const onPick = vi.fn();
+    const grid = build({ month: "2027-01", today: "2027-01-15", min: "2026-12-01", max: "2027-01-15", previous: true, onPick, cell: (date) => (date === "2026-12-24" ? { detail: "2", name: "2 ritten" } : undefined) });
+    const titles = () => [...document.querySelectorAll(".month-grid__title")].map((title) => title.textContent);
+    const before = () => [...document.querySelectorAll<HTMLButtonElement>(".month-grid__before .month-grid__day")];
+
+    expect(titles()).toEqual(["januari 2027", "december 2026"]);
+    expect(before()).toHaveLength(31);
+    expect(before().every((button) => button.tabIndex === -1)).toBe(true);
+    expect(document.querySelectorAll('.month-grid__day[tabindex="0"]')).toHaveLength(1);
+    day("donderdag 24 december 2026, 2 ritten")?.click();
+    expect(onPick).toHaveBeenCalledWith("2026-12-24");
+
+    // It follows the month above it, and goes when asked.
+    document.querySelector<HTMLButtonElement>('[aria-label="Vorige maand"]')?.click();
+    expect(titles()).toEqual(["december 2026", "november 2026"]);
+    // A month before the first day shows, with no day to pick.
+    expect(before().every((button) => button.disabled)).toBe(true);
+    grid.setPrevious(false);
+    expect(titles()).toEqual(["december 2026"]);
+  });
+
+  // After a ride is wiped, its day counts one less: the grid draws the month
+  // it shows anew, and stays on that month.
+  it("can be drawn anew on the month it shows", () => {
+    const rides = new Map([["2026-11-30", 2]]);
+    const grid = build({ cell: (date) => (rides.has(date) ? { detail: String(rides.get(date)) } : undefined) });
+    document.querySelector<HTMLButtonElement>('[aria-label="Vorige maand"]')?.click();
+    expect(day("maandag 30 november 2026")?.querySelector(".month-grid__detail")?.textContent).toBe("2");
+
+    rides.set("2026-11-30", 1);
+    grid.refresh();
+
+    expect(title()).toBe("november 2026");
+    expect(day("maandag 30 november 2026")?.querySelector(".month-grid__detail")?.textContent).toBe("1");
   });
 });
 
@@ -842,6 +882,23 @@ describe("choice group", () => {
     { value: "3", label: "Lijn 3", colour: "#0056A4" },
     { value: "70a", label: "Lijn 70a" },
   ];
+
+  // The quick choice of a line follows what is typed in the field next to it.
+  it("can be set from the screen, and to nothing", () => {
+    const onChange = vi.fn();
+    const group = choiceGroup({ legend: "Lijn snel kiezen", name: "line", options: lines, value: "3", onChange, look: "lines" });
+    const chosen = () => [...group.querySelectorAll<HTMLInputElement>("input")].filter((radio) => radio.checked).map((radio) => radio.value);
+
+    setChoice(group, "70a");
+    expect(chosen()).toEqual(["70a"]);
+
+    setChoice(group, null);
+    expect(chosen()).toEqual([]);
+
+    setChoice(group, "a line that is not offered");
+    expect(chosen()).toEqual([]);
+    expect(onChange).not.toHaveBeenCalled();
+  });
 
   it("can show its legend", () => {
     const group = choiceGroup({ legend: "Lijn snel kiezen", name: "line", options: lines, value: "3", onChange: vi.fn(), legendShown: true });

@@ -50,6 +50,12 @@
   font-size: var(--text-s);
 }
 
+/* A hint that says nothing yet, such as a distance that was not worked out,
+   takes no room. */
+.hint:empty {
+  display: none;
+}
+
 .link,
 .link:visited {
   color: var(--heading);
@@ -76,12 +82,12 @@
 }
 
 /* Blocks side by side as soon as two of them fit, else under each other:
-   a wide screen is used, a phone keeps one column. */
+   a wide screen is used, a phone keeps one column. Side by side they are
+   equally tall, so that two cards have the same outline. */
 .columns {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--column-width)), 1fr));
   gap: var(--space-4);
-  align-items: start;
 }
 
 .row {
@@ -89,6 +95,16 @@
   flex-wrap: wrap;
   gap: var(--space-2) var(--space-3);
   align-items: center;
+}
+
+/* A sign for the eye, such as the arrow between two stops. */
+.sign__shown {
+  font-family: var(--font-sign);
+}
+
+/* A place whose content changes: no box of its own. */
+.region {
+  display: contents;
 }
 
 /* Section header and card */
@@ -232,7 +248,7 @@
 .list-row {
   display: grid;
   grid-template-columns: var(--lead-width) minmax(0, 1fr);
-  gap: var(--space-3);
+  gap: 0 var(--space-3);
   padding-block: var(--space-3);
   border-top: var(--border) solid var(--line);
 }
@@ -253,6 +269,11 @@
   font-weight: var(--weight-strong);
   line-height: var(--leading-title);
   text-align: center;
+}
+
+/* A lead of two lines: the day of the week above the date. */
+.list-row__lead span {
+  display: block;
 }
 
 .list-row__body {
@@ -276,12 +297,39 @@
   overflow-wrap: anywhere;
 }
 
-/* The text of the first button lines up with the text above it. */
+/* The text of the first button lines up with the text above it. On a phone
+   the actions take the whole width of the row, so that three of them stand
+   on one line. */
 .list-row__actions {
   display: flex;
   flex-wrap: wrap;
+  grid-column: 1 / -1;
   gap: var(--space-1) var(--space-2);
   margin-inline-start: calc(-1 * var(--space-3));
+}
+
+@media (min-width: 560px) {
+  .list-row__lead + .list-row__body + .list-row__actions {
+    grid-column: 2;
+  }
+}
+
+/* Pager: back, where the list stands, on. The two buttons keep their place
+   at the ends, also when one of them is off. */
+.pager {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  justify-content: space-between;
+  padding-block-start: var(--space-3);
+  border-top: var(--border) solid var(--line);
+}
+
+.pager__position {
+  color: var(--text-soft);
+  font-size: var(--text-s);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
 }
 
 /* Disclosure: its own mark instead of the triangle each browser draws. */
@@ -339,17 +387,18 @@
   width: var(--line-badge-width);
   height: var(--line-badge-height);
   overflow: hidden;
-  border-radius: var(--radius-small);
+  border-radius: var(--line-badge-radius);
   background: var(--line-colour, var(--accent));
   color: var(--on-line-colour, var(--on-accent));
-  font-size: var(--text-s);
+  font-size: var(--line-badge-text);
   font-weight: var(--weight-display);
   line-height: var(--leading-tight);
   white-space: nowrap;
 }
 
 .line-badge--small {
-  font-size: var(--text-xs);
+  font-size: var(--line-badge-text-small);
+  letter-spacing: var(--line-badge-tracking-small);
 }
 
 .pill {
@@ -895,6 +944,18 @@
 
 .month-grid__title {
   font-weight: var(--weight-strong);
+}
+
+/* The month before, under the month on show: its own title, a line above. */
+.month-grid__before {
+  display: grid;
+  gap: var(--space-2);
+  padding-block-start: var(--space-3);
+  border-top: var(--border) solid var(--line);
+}
+
+.month-grid__before .month-grid__title {
+  text-align: center;
 }
 
 .month-grid__weekdays,

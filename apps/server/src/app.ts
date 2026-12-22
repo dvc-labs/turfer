@@ -68,7 +68,11 @@ export function buildApp({ logger, config, clock = systemClock }: { logger: Logg
   app.addHook("onClose", () => db.destroy());
   const api: Api = { auth, db, clock, notes: noteCipher(config.NOTE_KEYS), log: logger };
 
-  app.get("/", async (_request, reply) => reply.header("cache-control", "public, max-age=300").type(html).send(web.page));
+  // The page names its files by their hash, and the server has the files of
+  // this version only. A copy of the page kept after a rollout would ask for
+  // files that are gone: a browser may keep it, but asks at every visit
+  // whether it still holds.
+  app.get("/", async (_request, reply) => reply.header("cache-control", "no-cache").type(html).send(web.page));
 
   // The same page: the web app shows sign-in here. It depends on who is
   // signed in, so it is never cached.
