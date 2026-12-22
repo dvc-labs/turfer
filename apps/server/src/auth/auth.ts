@@ -11,13 +11,15 @@ import { betterAuth, type BetterAuthOptions } from "better-auth";
 import { PostgresDialect } from "kysely";
 import type { Pool } from "pg";
 import type { Logger } from "pino";
-import { signInRefused } from "@turfer/core";
+import { appBase, signInRefused } from "@turfer/core";
 import type { Config } from "../config.ts";
 
 export const authBasePath = "/v1/auth";
 
-// Where sign-in sends the browser back, also after a refusal.
-export const appPath = "/app";
+// Where the app lives. Sign-in sends the browser back to the screen under it
+// that the browser opened (routes.ts), and to this address when it knows no
+// screen, as after a failure on the way.
+export const appPath = appBase;
 
 // Every cookie of sign-in starts with this; the session is in the first.
 export const cookiePrefix = "__Host-turfer";

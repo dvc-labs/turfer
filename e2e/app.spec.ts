@@ -3,7 +3,12 @@
 // single error, also none from the Content Security Policy. No request leaves
 // the machine: the browser is stopped at the door of any other site, where
 // the test reads what Turfer asked of Google.
+//
+// After signing in the browser comes back to the address it opened, and after
+// signing out it is on the home page, which says so once (step 3.5a).
 import { expect, test, type Page } from "@playwright/test";
+import { network, rideOf } from "../tests/web/invented.ts";
+import { playApi } from "./played.ts";
 
 const errorsOf = (page: Page) => {
   const errors: string[] = [];
@@ -54,30 +59,193 @@ test("says plainly that another Google account may not get in", async ({ page })
 // What the account holds, as GET /v1/changes gives it: nothing yet.
 const nothingYet = { cursor: 0, me: null, rides: [], line_colors: [], wallet: [], lines: [], stops: [], routes: [], segments: [] };
 
+// A reload while a font is still on its way breaks that download off, and
+// Firefox writes it to the console. A visitor who reloads loses nothing by
+// it, so a test reloads a page that has its letters.
+const lettersLoaded = (page: Page) => page.evaluate(() => document.fonts.ready.then(() => undefined));
+
+// Any other site, such as Google, is a page that says so, and the test keeps
+// what was asked of it.
+async function stopAtTheDoor(page: Page, baseURL: string | undefined) {
+  const own = new URL(baseURL ?? "").origin;
+  const asked: URL[] = [];
+  await page.route(
+    (url) => url.origin !== own,
+    async (route) => {
+      asked.push(new URL(route.request().url()));
+      await route.fulfill({ contentType: "text/html", body: "<!doctype html><title>Elsewhere</title>" });
+    },
+  );
+  return { own, asked };
+}
+
+// The real server starts the sign-in, and hears which screen to come back to:
+// its path, without the query.
+for (const [address, path] of [
+  ["/app", "/app"],
+  ["/app/rides", "/app/rides"],
+  ["/app/rides/new", "/app/rides/new"],
+  ["/app/rides/edit?id=0190c8a0-0000-7000-8000-000000000101", "/app/rides/edit"],
+] as const) {
+  test(`names ${path} as the address to come back to when signing in at ${address}`, async ({ page, baseURL }) => {
+    const errors = errorsOf(page);
+    const { own, asked } = await stopAtTheDoor(page, baseURL);
+    await page.goto(address);
+
+    const started = page.waitForRequest((request) => request.method() === "POST" && new URL(request.url()).pathname === "/v1/auth/sign-in/social");
+    await page.getByRole("button", { name: "Aanmelden met Google" }).click();
+    const start = await started;
+    await page.waitForURL((url) => url.origin !== own);
+
+    expect(start.postDataJSON()).toEqual({ return_to: path });
+    expect((await start.response())?.status()).toBe(200);
+    expect(asked.map((url) => url.hostname)).toEqual(["accounts.google.com"]);
+    expect(errors).toEqual([]);
+  });
+}
+
+// The whole way round, with the API played: sign-in starts at the form of a
+// ride, the browser comes back to the path the server was given, and the page
+// puts the ride of the address back itself.
+test("comes back to the ride that was opened after signing in", async ({ page, baseURL }) => {
+  const errors = errorsOf(page);
+  const { own } = await stopAtTheDoor(page, baseURL);
+  const api = await playApi(page, { ...network, rides: [rideOf(1)], signedIn: false });
+  const address = `/app/rides/edit?id=${rideOf(1).id}`;
+  await page.goto(address);
+
+  await page.getByRole("button", { name: "Aanmelden met Google" }).click();
+  await page.waitForURL((url) => url.origin !== own);
+  expect(api.state.returnTo).toBe("/app/rides/edit");
+
+  // Google sends the browser back, and the server sends it on to that path.
+  api.state.signedIn = true;
+  await page.goto(api.state.returnTo ?? "");
+
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Rit bewerken");
+  await expect(page.getByRole("button", { name: "Wijziging opslaan" })).toBeVisible();
+  expect(`${new URL(page.url()).pathname}${new URL(page.url()).search}`).toBe(address);
+  // Once: the same address without a ride has none the next time.
+  await lettersLoaded(page);
+  await page.goto("/app/rides/edit");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Niet gevonden");
+  expect(new URL(page.url()).search).toBe("");
+  expect(errors).toEqual([]);
+});
+
+test("comes back to the screen that was opened after a refusal, and says why", async ({ page }) => {
+  const errors = errorsOf(page);
+  await page.goto("/app/rides/new?error=account_not_allowed&error_description=account_not_allowed");
+
+  await expect(page.getByRole("alert")).toHaveText("Dit Google-account heeft geen toegang tot Turfer.");
+  await expect(page.getByRole("button", { name: "Aanmelden met Google" })).toBeVisible();
+  // A reload does not show the refusal again, and the screen is still the one that was opened.
+  expect(`${new URL(page.url()).pathname}${new URL(page.url()).search}`).toBe("/app/rides/new");
+  await lettersLoaded(page);
+  await page.reload();
+  await expect(page.getByRole("button", { name: "Aanmelden met Google" })).toBeVisible();
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
 // A real session needs Google, so the server's answers about the session and
 // the account are played here. Signing out then goes to the real server.
 // Someone who is signed in goes on from /app to the rides.
-test("signs out when signed in", async ({ page }) => {
-  const errors = errorsOf(page);
-  let signedIn = true;
-  await page.route("**/v1/session", (route) => route.fulfill({ json: { signed_in: signedIn } }));
+async function signedInAtTheRides(page: Page) {
+  const session = { signedIn: true };
+  await page.route("**/v1/session", (route) => route.fulfill({ json: { signed_in: session.signedIn } }));
   await page.route("**/v1/me", (route) => route.fulfill({ json: { locale: "nl", theme: "system", share_dashboard: false, version: 1 } }));
   await page.route("**/v1/changes*", (route) => route.fulfill({ json: nothingYet }));
   await page.goto("/app");
-
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Ritten");
   await expect(page).toHaveURL(/\/app\/rides$/);
-  signedIn = false;
+  await lettersLoaded(page);
+  return session;
+}
+
+test("signs out, and says so once on the home page", async ({ page }) => {
+  const errors = errorsOf(page);
+  const session = await signedInAtTheRides(page);
+  session.signedIn = false;
+  const out = page.waitForResponse((response) => new URL(response.url()).pathname === "/v1/auth/sign-out");
   await page.getByRole("button", { name: "Afmelden" }).click();
 
+  // The home page, at its own address: nothing about signing out is in it.
+  await page.waitForURL((url) => url.pathname === "/");
+  expect((await out).status()).toBe(200);
+  expect(new URL(page.url()).href).toBe(new URL("/", page.url()).href);
+  await expect(page.getByText("Je ritten turven, op één plek.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Afmelden" })).toHaveCount(0);
   // A toast at the bottom, as in the prototype, that goes away by itself.
   await expect(page.getByRole("status")).toHaveText("Je bent afgemeld.");
   const toast = await page.getByRole("status").boundingBox();
   const height = page.viewportSize()?.height ?? 0;
   expect((toast?.y ?? 0) + (toast?.height ?? 0)).toBeGreaterThan(height / 2);
   expect((toast?.y ?? 0) + (toast?.height ?? 0)).toBeLessThanOrEqual(height);
-  await expect(page.getByRole("button", { name: "Aanmelden met Google" })).toBeVisible();
+  // Nothing sticks out to the side with the message on show.
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()?.width ?? 0);
   await expect(page.getByRole("status")).toBeHidden({ timeout: 10_000 });
+
+  // The session is gone: the real server knows nobody in this browser.
+  await page.unroute("**/v1/session");
+  const answer = await page.evaluate(async () => (await fetch("/v1/session", { headers: { accept: "application/json" } })).text());
+  expect(JSON.parse(answer)).toEqual({ signed_in: false });
+  expect(errors).toEqual([]);
+});
+
+test("says that you are signed out once, not again after a reload", async ({ page }) => {
+  const errors = errorsOf(page);
+  const session = await signedInAtTheRides(page);
+  session.signedIn = false;
+  await page.getByRole("button", { name: "Afmelden" }).click();
+  await page.waitForURL((url) => url.pathname === "/");
+  await expect(page.getByRole("status")).toHaveText("Je bent afgemeld.");
+
+  await lettersLoaded(page);
+  await page.reload();
+
+  await expect(page.getByText("Je ritten turven, op één plek.")).toBeVisible();
+  await expect(page.getByText("Je bent afgemeld.")).toHaveCount(0);
+  // Nor on the next visit to the home page in this tab.
+  await lettersLoaded(page);
+  await page.goto("/app");
+  await expect(page.getByRole("button", { name: "Aanmelden met Google" })).toBeVisible();
+  await lettersLoaded(page);
+  await page.goto("/");
+  await expect(page.getByText("Je ritten turven, op één plek.")).toBeVisible();
+  await expect(page.getByText("Je bent afgemeld.")).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+test("says nothing about signing out to a visitor of the home page who did not", async ({ page }) => {
+  const errors = errorsOf(page);
+  await page.goto("/");
+
+  await expect(page.getByText("Je ritten turven, op één plek.")).toBeVisible();
+  await expect(page.getByText("Je bent afgemeld.")).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+// Back in the browser after signing out leads to the address of the rides,
+// which then offers to sign in: no ride of the session that ended is shown.
+test("offers to sign in, and shows no rides, on going back after signing out", async ({ page }) => {
+  const errors = errorsOf(page);
+  const api = await playApi(page, { ...network, rides: [rideOf(1)] });
+  await page.goto("/app/rides");
+  await expect(page.getByRole("listitem").filter({ hasText: "07:42" })).toBeVisible();
+  await lettersLoaded(page);
+  await page.getByRole("button", { name: "Afmelden" }).click();
+  await page.waitForURL((url) => url.pathname === "/");
+  expect(api.state.signedIn).toBe(false);
+  await expect(page.getByText("Je ritten turven, op één plek.")).toBeVisible();
+  await lettersLoaded(page);
+
+  await page.goBack();
+
+  await expect(page).toHaveURL(/\/app\/rides$/);
+  await expect(page.getByRole("button", { name: "Aanmelden met Google" })).toBeVisible();
+  await expect(page.getByRole("listitem").filter({ hasText: "07:42" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Afmelden" })).toHaveCount(0);
   expect(errors).toEqual([]);
 });
 

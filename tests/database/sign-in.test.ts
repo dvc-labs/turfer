@@ -189,6 +189,153 @@ describe("signing in with Google", () => {
   });
 });
 
+// Step 3.5a: after signing in, the browser comes back to the screen it
+// opened. The page names that address, so anyone can name any address: the
+// server takes only the path of a screen, and makes /app of everything else.
+// Without that check a link could send someone who signs in to another site.
+describe("the address to come back to", () => {
+  const locationOf = async (body: object, identity = owner) => (await signIn(app, google, identity, new Browser(), {}, body)).back.headers.location;
+
+  it.each(["/app", "/app/rides", "/app/rides/new", "/app/rides/edit"])("is the screen that was opened: %s", async (address) => {
+    const { back, browser } = await signIn(app, google, owner, new Browser(), {}, { return_to: address });
+
+    expect(back.statusCode).toBe(302);
+    expect(back.headers.location).toBe(address);
+    expect(await signedIn(app, browser)).toBe(true);
+  });
+
+  // The first sign-in of an account, which the library can send elsewhere
+  // than a later one: Turfer names one address for both. Another app on the
+  // same database, as only one Google account may sign in at a time.
+  it("is the screen that was opened for an account that signs in for the first time, too", async () => {
+    const newcomer: Identity = { sub: "100000000000000000055", email: "newcomer@example.test", name: "Invented Newcomer" };
+    const users = async () => (await counts())['auth."user"'];
+    const before = Number(await users());
+
+    const { back, browser } = await signIn(appFor(newcomer.sub), google, newcomer, new Browser(), {}, { return_to: "/app/rides/new" });
+
+    expect(back.headers.location).toBe("/app/rides/new");
+    expect(browser.jar.has(sessionCookie)).toBe(true);
+    expect(await users()).toBe(before + 1);
+  });
+
+  it.each([
+    ["another site without a scheme", "//elsewhere.example"],
+    ["another site without a scheme, under a path like the app's", "//elsewhere.example/app"],
+    ["another site", "https://elsewhere.example/app/rides"],
+    ["this site, named in full", `${origin}/app/rides`],
+    ["a script", "javascript:alert(1)"],
+    ["the home page", "/"],
+    ["the API", "/v1/auth/sign-out"],
+    ["a path next to /app", "/apple"],
+    ["a way up out of /app", "/app/../v1/session"],
+    ["a way up, encoded", "/app/%2e%2e/v1/session"],
+    ["a backslash, which a browser reads as a slash", "/\\elsewhere.example"],
+    ["an empty word", "/app//elsewhere.example"],
+    ["a query", "/app/rides?next=//elsewhere.example"],
+    ["a place on the page", "/app/rides#top"],
+    ["a capital", "/App/rides"],
+    ["a slash at the end", "/app/rides/"],
+    ["a line break at the end", "/app/rides\n"],
+    ["an address that is too long", `/app/${"a".repeat(4000)}`],
+  ])("is /app instead of %s", async (_name, address) => {
+    expect(await locationOf({ return_to: address })).toBe("/app");
+  });
+
+  it.each([
+    ["a number", { return_to: 5 }],
+    ["a list", { return_to: ["/app/rides"] }],
+    ["nothing", {}],
+    ["the library's own names", { callbackURL: "/app/rides", errorCallbackURL: "/app/rides", newUserCallbackURL: "/app/rides" }],
+  ])("is /app for %s as the address", async (_name, body) => {
+    expect(await locationOf(body)).toBe("/app");
+  });
+
+  it("never follows the library's own names next to it, whatever they say", async () => {
+    const { start, back } = await signIn(app, google, owner, new Browser(), {}, {
+      return_to: "/app/rides",
+      provider: "github",
+      callbackURL: "https://elsewhere.example/",
+      errorCallbackURL: "https://elsewhere.example/",
+      newUserCallbackURL: "https://elsewhere.example/",
+    });
+
+    expect(new URL(start.json<{ url: string }>().url).hostname).toBe("accounts.google.com");
+    expect(back.headers.location).toBe("/app/rides");
+  });
+
+  // The sign-in screen stands at the address that was opened, so a refusal
+  // is told there, and a second try still comes back to it.
+  it("is where a refused account comes back as well, with the code, and without a session", async () => {
+    const before = await counts();
+
+    const { back, browser } = await signIn(app, google, stranger, new Browser(), {}, { return_to: "/app/rides/new" });
+    const location = new URL(back.headers.location ?? "", origin);
+
+    expect(back.statusCode).toBe(302);
+    expect(location.origin).toBe(origin);
+    expect(location.pathname).toBe("/app/rides/new");
+    expect(location.searchParams.get("error")).toBe("account_not_allowed");
+    expect(await signedIn(app, browser)).toBe(false);
+    expect(await counts()).toEqual(before);
+  });
+
+  it("is /app for a refused account that named another site", async () => {
+    const { back } = await signIn(app, google, stranger, new Browser(), {}, { return_to: "//elsewhere.example" });
+    const location = new URL(back.headers.location ?? "", origin);
+
+    expect(location.origin).toBe(origin);
+    expect(location.pathname).toBe("/app");
+    expect(location.searchParams.get("error")).toBe("account_not_allowed");
+  });
+
+  // The address rides in the state of the sign-in, which only the server can
+  // write: a browser cannot change it on the way back.
+  it("cannot be changed on the way back from Google", async () => {
+    const browser = new Browser();
+    const start = await app.inject({
+      method: "POST",
+      url: "/v1/auth/sign-in/social",
+      headers: { origin, "content-type": "application/json" },
+      payload: { return_to: "/app/rides" },
+    });
+    browser.take(start);
+    const state = new URL(start.json<{ url: string }>().url).searchParams.get("state") ?? "";
+    const back = await app.inject({
+      method: "GET",
+      url: `/v1/auth/callback/google?code=${google.codeFor(owner)}&state=${encodeURIComponent(state)}&callbackURL=${encodeURIComponent("https://elsewhere.example/")}&return_to=${encodeURIComponent("//elsewhere.example")}`,
+      headers: browser.headers(),
+    });
+
+    expect(back.headers.location).toBe("/app/rides");
+  });
+
+  it("is not asked from another site", async () => {
+    const start = await app.inject({
+      method: "POST",
+      url: "/v1/auth/sign-in/social",
+      headers: { origin: "https://elsewhere.example", "content-type": "application/json" },
+      payload: { return_to: "/app/rides" },
+    });
+
+    expect(start.statusCode).toBe(403);
+    expect(start.json()).toEqual({ code: "origin_not_allowed" });
+  });
+
+  // After signing out the browser has no session, wherever it came back to.
+  it("leaves no session after signing out", async () => {
+    const { browser } = await signIn(app, google, owner, new Browser(), {}, { return_to: "/app/rides" });
+    expect(await signedIn(app, browser)).toBe(true);
+
+    const out = await app.inject({ method: "POST", url: "/v1/auth/sign-out", headers: browser.headers({ origin }) });
+    browser.take(out);
+
+    expect(out.statusCode).toBe(200);
+    expect(browser.jar.has(sessionCookie)).toBe(false);
+    expect(await signedIn(app, browser)).toBe(false);
+  });
+});
+
 describe("sessions", () => {
   // Regression test 7 of step 2.4.
   it("set every cookie with __Host-, Secure, HttpOnly, SameSite=Lax and Path=/, without Domain", async () => {

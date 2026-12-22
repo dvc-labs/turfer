@@ -20,6 +20,7 @@ import {
   StopWrite,
   Uuid,
   type WalletItem,
+  returnAddress,
   ruleOf,
   sameStop,
 } from "@turfer/core";
@@ -38,6 +39,8 @@ export interface PlayedAnswer {
 
 export interface PlayedState {
   signedIn: boolean;
+  // Where the browser comes back after the sign-in it started, if it did.
+  returnTo: string | null;
   me: Me;
   rides: Ride[];
   lines: Line[];
@@ -75,6 +78,7 @@ export const playedId = (n: number) => `0190c8a0-0000-7000-8000-${String(n).padS
 export function playedApi({ today, ridesPerDay = 10, ...seed }: PlayedOptions) {
   const state: PlayedState = {
     signedIn: true,
+    returnTo: null,
     me: { locale: "nl", theme: "system", share_dashboard: false, version: 1 },
     rides: [],
     lines: [],
@@ -220,6 +224,12 @@ export function playedApi({ today, ridesPerDay = 10, ...seed }: PlayedOptions) {
     if (pathname === "/v1/auth/sign-out" && method === "POST") {
       state.signedIn = false;
       return { success: true };
+    }
+    // As the server: it comes back to the path of a screen, and to /app for
+    // anything else that was named. The address at Google is invented.
+    if (pathname === "/v1/auth/sign-in/social" && method === "POST") {
+      state.returnTo = returnAddress(body);
+      return { url: "https://provider.example/authorize?client_id=invented", redirect: true };
     }
     if (!state.signedIn) throw new Refusal(refuse(401, "unauthenticated"));
     const id = key === undefined ? "" : parsed(Uuid, key);

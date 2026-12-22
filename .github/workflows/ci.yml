@@ -118,7 +118,10 @@ jobs:
   e2e:
     if: github.event_name != 'schedule'
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    # Longer than the other jobs: the pages are opened in three browsers and
+    # on phones, which takes about eight minutes and grows with every screen,
+    # and the packages of the browsers can take six more on a slow mirror.
+    timeout-minutes: 20
     env:
       # The server starts only on a database with its migrations:
       # e2e/server.ts makes one, as the database tests do.
