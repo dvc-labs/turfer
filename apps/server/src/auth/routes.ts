@@ -2,21 +2,29 @@
 // every other address under /v1/auth is answered by Fastify with 404, however
 // it is spelled. A list of allowed routes misses nothing a plugin adds later,
 // where a list of closed ones would.
-import type { ErrorCode } from "@turfer/core";
+import { type ErrorCode, returnAddress } from "@turfer/core";
 import type { FastifyBaseLogger, FastifyReply, FastifyRequest } from "fastify";
 import type { AnyApp } from "../http/routes.ts";
-import { type Auth, appPath, authBasePath } from "./auth.ts";
+import { type Auth, authBasePath } from "./auth.ts";
 
 export const authRoutes = [
-  // Start of a sign-in: Turfer fills in the request itself, so a browser can
-  // choose neither the provider nor where it is sent back.
+  // Start of a sign-in: Turfer fills in the request itself, so a browser
+  // chooses neither the provider nor the site it is sent back to. It names
+  // only the screen it opened, to come back there.
   { method: "POST", path: "/sign-in/social" },
   // Google sends the browser back here.
   { method: "GET", path: "/callback/google" },
   { method: "POST", path: "/sign-out" },
 ] as const;
 
-const signIn = JSON.stringify({ provider: "google", callbackURL: appPath, errorCallbackURL: appPath });
+// What Turfer asks of the library, whatever the browser sent. Of that, only
+// the address to come back to is used, and only as the path of a screen:
+// anything else becomes /app (returnAddress in packages/core). A refusal
+// comes back to the same screen, where sign-in stands, with a code.
+function signIn(sent: unknown): string {
+  const address = returnAddress(sent);
+  return JSON.stringify({ provider: "google", callbackURL: address, errorCallbackURL: address });
+}
 
 // Headers that describe the connection, not the request, and the address of
 // the visitor, which the library does not get.
@@ -79,7 +87,7 @@ export function addAuthRoutes<L extends FastifyBaseLogger>(app: AnyApp<L>, auth:
         const headers = webHeaders(request);
         let body: string | undefined;
         if (route.method === "POST") {
-          body = route.path === "/sign-in/social" ? signIn : "{}";
+          body = route.path === "/sign-in/social" ? signIn(request.body) : "{}";
           headers.set("content-type", "application/json");
         }
         const init = body === undefined ? {} : { body };

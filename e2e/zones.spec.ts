@@ -62,6 +62,10 @@ test("keeps the theme, sign out, back, the title and the main action in their pl
   await page.goto("/app/rides/new");
   await expect(page.getByRole("button", { name: "Rit opslaan" })).toBeVisible();
   screens["ride form"] = await measure(page);
+  // The same form at the address of a ride that is changed (step 3.5a).
+  await page.goto(`/app/rides/edit?id=${rideOf(1).id}`);
+  await expect(page.getByRole("button", { name: "Wijziging opslaan" })).toBeVisible();
+  screens["ride edit form"] = await measure(page);
 
   const all = Object.entries(screens);
   const having = (zone: keyof Omit<Measured, "primaryButtons">) =>
@@ -72,18 +76,18 @@ test("keeps the theme, sign out, back, the title and the main action in their pl
   for (const [name, box] of having("theme")) expect(box, name).toEqual(screens["coming soon"]?.theme);
 
   // Sign out: only when signed in, always in the same place of the header.
-  expect(having("signOut").map(([name]) => name)).toEqual(["sample: list", "sample: form", "sample: blocks", "rides", "ride form"]);
+  expect(having("signOut").map(([name]) => name)).toEqual(["sample: list", "sample: form", "sample: blocks", "rides", "ride form", "ride edit form"]);
   for (const [name, box] of having("signOut")) expect(box, name).toEqual(screens["rides"]?.signOut);
 
   // Back: always left, directly under the header.
-  expect(having("back").map(([name]) => name)).toEqual(["sample: list", "sample: form", "sample: blocks", "ride form"]);
+  expect(having("back").map(([name]) => name)).toEqual(["sample: list", "sample: form", "sample: blocks", "ride form", "ride edit form"]);
   for (const [name, box] of having("back")) expect(box, name).toEqual(screens["sample: list"]?.back);
 
   // The title starts at the same edge on every screen of its kind: a short
   // screen sits in the middle, as wide as a line of text; a screen of the
   // app uses the width of the screen. Under back it has the same height.
   const short = ["coming soon", "sign in", "not found", "sample: short", "sample: not found"];
-  const full = ["sample: list", "sample: form", "sample: blocks", "ride form"];
+  const full = ["sample: list", "sample: form", "sample: blocks", "ride form", "ride edit form"];
   for (const kind of [short, full]) {
     expect(new Set(kind.map((name) => screens[name]?.title?.x)).size, kind.join()).toBe(1);
   }
@@ -108,6 +112,7 @@ test("keeps the theme, sign out, back, the title and the main action in their pl
     "sample: form",
     "rides",
     "ride form",
+    "ride edit form",
   ]);
   for (const [name, box] of mains) {
     expect(box.x, name).toBe(screens[name]?.title?.x);

@@ -13,12 +13,13 @@
 // does to open a link elsewhere (a new tab, a new window, a download) is left
 // to the browser.
 
+// What the address of a screen is, says one rule in packages/core: sign-in
+// on the server sends a browser back only to such an address.
+
+import { appBase, isScreenAddress } from "@turfer/core";
 import { clearToast } from "./toast.ts";
 
-export const appBase = "/app";
-
-// /app, then words of lower-case letters and digits, joined by single hyphens.
-const screenAddress = /^\/app(\/[a-z0-9]+(-[a-z0-9]+)*)*$/;
+export { appBase };
 
 export interface RouterOptions {
   // What each address shows: a screen fills the page.
@@ -41,7 +42,7 @@ export const isAppPath = (path: string): boolean => path === appBase || path.sta
 
 export function createRouter({ screens, notFound }: RouterOptions): Router {
   for (const address of Object.keys(screens)) {
-    if (!screenAddress.test(address)) {
+    if (!isScreenAddress(address)) {
       throw new Error(`${address} is not the address of a screen: /app and lower-case English words with hyphens`);
     }
   }

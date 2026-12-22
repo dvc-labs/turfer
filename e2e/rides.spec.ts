@@ -210,6 +210,65 @@ test("shows the same screen after a reload, and follows back and forward", async
   expect(errors).toEqual([]);
 });
 
+// A reload while a font is still on its way breaks that download off, and
+// Firefox writes it to the console. A visitor who reloads loses nothing by
+// it, so a test reloads a page that has its letters.
+const lettersLoaded = (page: Page) => page.evaluate(() => document.fonts.ready.then(() => undefined));
+
+// Step 3.5a: every screen of the rides at its own address, also the form of
+// a ride that is changed, whose ride is in the query.
+test("shows the same ride after a reload of its form, and follows back and forward", async ({ page }) => {
+  const errors = errorsOf(page);
+  await playApi(page, { ...network, rides: [rideOf(1)] });
+  const address = `/app/rides/edit?id=${rideOf(1).id}`;
+  await page.goto("/app/rides");
+  await row(page, "Teststad Station →naar Teststad Markt").getByRole("link", { name: "Bewerk" }).click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Rit bewerken");
+  expect(`${new URL(page.url()).pathname}${new URL(page.url()).search}`).toBe(address);
+
+  await lettersLoaded(page);
+  await page.reload();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Rit bewerken");
+  await expect(field(page, "Van (halte)")).toHaveValue("Teststad Station");
+  expect(`${new URL(page.url()).pathname}${new URL(page.url()).search}`).toBe(address);
+
+  // Back and forward stay in the page: the router shows the screen.
+  await page.goBack();
+  await ridesShown(page);
+  await expect(page).toHaveURL(/\/app\/rides$/);
+  await page.goForward();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Rit bewerken");
+  await expect(field(page, "Van (halte)")).toHaveValue("Teststad Station");
+  await page.getByRole("link", { name: "Annuleren" }).click();
+  await ridesShown(page);
+  await expect(page).toHaveURL(/\/app\/rides$/);
+  expect(errors).toEqual([]);
+});
+
+// Opened straight at its address, as from a bookmark: each screen shows
+// itself, and again after a reload.
+for (const [address, title] of [
+  ["/app/rides", "Ritten"],
+  ["/app/rides/new", "Nieuwe rit"],
+  [`/app/rides/new?return=${rideOf(1).id}`, "Nieuwe rit"],
+  [`/app/rides/edit?id=${rideOf(1).id}`, "Rit bewerken"],
+] as const) {
+  test(`shows the same screen after a reload at ${address}`, async ({ page }) => {
+    const errors = errorsOf(page);
+    await playApi(page, { ...network, rides: [rideOf(1)] });
+    await page.goto(address);
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText(title);
+
+    await lettersLoaded(page);
+    await page.reload();
+
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText(title);
+    await expect(page).toHaveTitle(/^Turfer · /);
+    expect(`${new URL(page.url()).pathname}${new URL(page.url()).search}`).toBe(address);
+    expect(errors).toEqual([]);
+  });
+}
+
 test("goes on to the rides from /app once signed in, and back leaves the app", async ({ page }) => {
   const errors = errorsOf(page);
   await playApi(page, { ...network, rides: [rideOf(1)] });

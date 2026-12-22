@@ -7,6 +7,33 @@ export const SessionState = z.strictObject({
 });
 export type SessionState = z.infer<typeof SessionState>;
 
+// Every screen of the app has an address: /app, then words of lower-case
+// letters and digits, joined by single hyphens. One rule for the router,
+// which shows a screen only at such an address, and for sign-in, which sends
+// a browser back only to one.
+export const appBase = "/app";
+const screenAddress = /^\/app(\/[a-z0-9]+(-[a-z0-9]+)*)*$/;
+
+// Longer than any screen will be. The address to come back to rides in a
+// cookie while a browser is at Google, and a cookie has little room.
+export const longestScreenAddress = 200;
+
+export const isScreenAddress = (path: string): boolean => path.length <= longestScreenAddress && screenAddress.test(path);
+
+// What a page sends with the start of a sign-in: the path of the screen to
+// come back to, and nothing else. No query, no other site.
+export const SignInRequest = z.object({ return_to: z.string().refine(isScreenAddress) });
+export type SignInRequest = z.infer<typeof SignInRequest>;
+
+// Where a browser comes back after signing in: the screen the page named,
+// and /app for anything else. Anyone can send anything here, so whatever is
+// not the address of a screen is not refused but replaced: a link can then
+// never lead someone who signs in to another site.
+export function returnAddress(request: unknown): string {
+  const named = SignInRequest.safeParse(request);
+  return named.success ? named.data.return_to : appBase;
+}
+
 // The answer to the start of a sign-in: the address at Google to go to. Only
 // https: the server names the address, and the page checks it.
 export const SignInStart = z.object({ url: z.url({ protocol: /^https$/ }) });

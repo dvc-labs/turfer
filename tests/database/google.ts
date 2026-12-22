@@ -90,18 +90,22 @@ interface Injector {
   inject(options: InjectOptions): Promise<LightMyRequestResponse>;
 }
 
-// The whole round: the button, Google, and back to Turfer.
+// The whole round: the button, Google, and back to Turfer. With a body, the
+// start of the sign-in sends it as JSON, as the page sends the address to
+// come back to.
 export async function signIn(
   app: Injector,
   google: FakeGoogle,
   identity: Identity,
   browser = new Browser(),
   extra: Record<string, string> = {},
+  body?: object,
 ) {
   const start = await app.inject({
     method: "POST",
     url: "/v1/auth/sign-in/social",
-    headers: browser.headers({ origin, ...extra }),
+    headers: browser.headers({ origin, ...extra, ...(body ? { "content-type": "application/json" } : {}) }),
+    ...(body ? { payload: body } : {}),
   });
   browser.take(start);
   const authorize = new URL(start.json<{ url: string }>().url);

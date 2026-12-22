@@ -1,7 +1,7 @@
 // Entry point of the web app, in the visitor's language and theme: the
-// coming-soon page at /, the screens of the app under /app, each at its own
-// address, and the not-found screen at any other address the server sends
-// this page for.
+// coming-soon page at /, which also says that someone just signed out, the
+// screens of the app under /app, each at its own address, and the not-found
+// screen at any other address the server sends this page for.
 import "./components/styles.ts";
 import { createTranslator, pickLocale } from "@turfer/i18n";
 import { createClient } from "./api.ts";
@@ -12,7 +12,7 @@ import { text } from "./components/text.ts";
 import { showNotFound } from "./not-found.ts";
 import { showNewRide, showRideEdit } from "./ride-form.ts";
 import { editRideAddress, newRideAddress, ridesAddress, showRides } from "./rides.ts";
-import { createSession } from "./sign-in.ts";
+import { createSession, showSignedOutMessage } from "./sign-in.ts";
 import { applyTheme, followSystem } from "./theme.ts";
 
 const { locale, t } = createTranslator(pickLocale(navigator.languages));
@@ -71,6 +71,7 @@ if (isAppPath(window.location.pathname)) {
     content: [text(t("comingSoon.tagline"))],
     centred: true,
   });
+  showSignedOutMessage(t);
 } else {
   showNotFound(t);
 }

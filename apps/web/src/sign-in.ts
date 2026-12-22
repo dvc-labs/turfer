@@ -2,7 +2,12 @@
 // who is not signed in gets sign-in with Google at that address, with a clear
 // answer when the account may not get in; someone who is gets the screen,
 // with sign out in the header and the theme of the account.
-import { Me, SessionState, SignInStart, type ThemeChoice, signInRefused } from "@turfer/core";
+//
+// After signing in the browser comes back to the address it opened: the page
+// names its path, and the server sends the browser back to it if it is the
+// path of a screen. After signing out the browser goes to the home page,
+// which says so once.
+import { Me, SessionState, type SignInRequest, SignInStart, type ThemeChoice, signInRefused } from "@turfer/core";
 import type { Translator } from "@turfer/i18n";
 import { setBusy } from "./components/button.ts";
 import { type PageOptions, renderPage } from "./components/page.ts";
@@ -12,14 +17,22 @@ import { chooseTheme } from "./theme.ts";
 
 type T = Translator["t"];
 
+// What a tab remembers until it closes. A browser may refuse it, as some do
+// with strict settings: asking for it can throw.
+type TabStorage = () => Pick<Storage, "getItem" | "setItem" | "removeItem">;
+const tabStorage: TabStorage = () => window.sessionStorage;
+
 export interface AppPageDeps {
   fetch: typeof fetch;
-  // Leaves for another site, such as Google.
+  // Loads another page: Google, or the home page after signing out.
   navigate: (url: string) => void;
-  // The query of the address, where sign-in puts its error code.
-  search: string;
-  // Takes that code out of the address, so a reload does not show it again.
-  forgetSearch: () => void;
+  // The address on show: its path, and its query, where sign-in puts its
+  // error code.
+  path: () => string;
+  search: () => string;
+  // Puts another query in the address on show, without loading anything.
+  setSearch: (search: string) => void;
+  storage: TabStorage;
 }
 
 const browserDeps = (): AppPageDeps => ({
@@ -27,11 +40,75 @@ const browserDeps = (): AppPageDeps => ({
   navigate: (url) => {
     window.location.assign(url);
   },
-  search: window.location.search,
-  forgetSearch: () => {
-    window.history.replaceState(null, "", window.location.pathname);
+  path: () => window.location.pathname,
+  search: () => window.location.search,
+  setSearch: (search) => {
+    window.history.replaceState(null, "", `${window.location.pathname}${search}`);
   },
+  storage: tabStorage,
 });
+
+// The query an address had when sign-in started there, as path and query:
+// /app/rides/edit?id=…. The server sends the browser back to the path alone.
+const returnKey = "turfer.return";
+// That this tab just signed out, for the home page to say.
+const signedOutKey = "turfer.signed-out";
+
+// Without storage the page works all the same: the query does not come
+// back, and the home page says nothing.
+function remember(storage: TabStorage, key: string, value: string): void {
+  try {
+    storage().setItem(key, value);
+  } catch {
+    // Nothing is kept.
+  }
+}
+
+function forget(storage: TabStorage, key: string): void {
+  try {
+    storage().removeItem(key);
+  } catch {
+    // Nothing was kept.
+  }
+}
+
+// What was kept, once: it is gone after it is read.
+function recall(storage: TabStorage, key: string): string | null {
+  try {
+    const kept = storage().getItem(key);
+    storage().removeItem(key);
+    return kept;
+  } catch {
+    return null;
+  }
+}
+
+function asQuery(params: URLSearchParams): string {
+  const query = params.toString();
+  return query === "" ? "" : `?${query}`;
+}
+
+// The address as sign-in left it, put right before any screen reads it. The
+// code of a sign-in that did not work leaves the address, so that a reload
+// does not show it again, and is handed back. The query the address had
+// before sign-in returns: only at the same path, and only as a query, so
+// that what a tab kept can never lead anywhere but the screen on show.
+function comeBack(deps: AppPageDeps): string | null {
+  const before = deps.search();
+  const params = new URLSearchParams(before);
+  const error = params.get("error");
+  params.delete("error");
+  params.delete("error_description");
+  let search = asQuery(params);
+
+  const kept = recall(deps.storage, returnKey) ?? "";
+  const at = kept.indexOf("?");
+  if (search === "" && at !== -1 && kept.slice(0, at) === deps.path()) search = asQuery(new URLSearchParams(kept.slice(at)));
+
+  // An address that is right stays as it is written.
+  if (error !== null || search !== asQuery(new URLSearchParams(before))) deps.setSearch(search);
+  return error;
+}
 
 // The name, one text, and at most one main action: short enough for a phone
 // turned sideways. Sign out has its place in the header. What goes wrong is
@@ -105,7 +182,17 @@ function showSignedOut(t: T, deps: AppPageDeps) {
         setBusy(start, true);
         void (async () => {
           try {
-            const response = await deps.fetch("/v1/auth/sign-in/social", { method: "POST" });
+            // The screen to come back to, by its path. The server takes no
+            // query, so this tab keeps it until the browser is back.
+            const request: SignInRequest = { return_to: deps.path() };
+            const search = deps.search();
+            if (search === "") forget(deps.storage, returnKey);
+            else remember(deps.storage, returnKey, `${request.return_to}${search}`);
+            const response = await deps.fetch("/v1/auth/sign-in/social", {
+              method: "POST",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify(request),
+            });
             if (!response.ok) throw new Error(`sign-in ${String(response.status)}`);
             deps.navigate(SignInStart.parse(await response.json()).url);
           } catch {
@@ -130,9 +217,19 @@ export interface Session {
   expired: () => void;
 }
 
+// On the home page: says once that this tab just signed out. The note is in
+// the tab and not in the address, because the home page is kept by caches on
+// the way, the same for every visitor.
+export function showSignedOutMessage(t: T, storage: TabStorage = tabStorage): void {
+  if (recall(storage, signedOutKey) === null) return;
+  showToast({ text: t("signIn.signedOut"), close: t("message.close") });
+}
+
 export function createSession(t: T, deps: AppPageDeps = browserDeps()): Session {
   // Kept once known, so that going from screen to screen asks only once.
   let frame: Frame | undefined;
+  // Why sign-in sent the browser back without a session, if it did. Told once.
+  let error = comeBack(deps);
 
   const frameOf = (me: Me | null): Frame => ({
     signOut: (out) => {
@@ -142,8 +239,11 @@ export function createSession(t: T, deps: AppPageDeps = browserDeps()): Session 
           const response = await deps.fetch("/v1/auth/sign-out", { method: "POST" });
           if (!response.ok) throw new Error(`sign-out ${String(response.status)}`);
           frame = undefined;
-          showSignedOut(t, deps);
-          showToast({ text: t("signIn.signedOut"), close: t("message.close") });
+          // On to the home page, which says that it worked. Sign out stays
+          // busy until the browser is there.
+          forget(deps.storage, returnKey);
+          remember(deps.storage, signedOutKey, "1");
+          deps.navigate("/");
         } catch {
           setBusy(out, false);
           failed(t, "signIn.unreachable");
@@ -160,8 +260,6 @@ export function createSession(t: T, deps: AppPageDeps = browserDeps()): Session 
     },
     async open(screen) {
       if (frame) return screen(frame);
-      const error = new URLSearchParams(deps.search).get("error");
-      if (error !== null) deps.forgetSearch();
 
       let state;
       try {
@@ -175,11 +273,13 @@ export function createSession(t: T, deps: AppPageDeps = browserDeps()): Session 
       if (!state.signed_in) {
         showSignedOut(t, deps);
         if (error !== null) failed(t, error === signInRefused ? "signIn.refused" : "signIn.failed");
+        error = null;
         return;
       }
       // Once signed in, the theme of the account wins, so that it is the same
       // on every device. It is also kept in this browser, which applies it
       // before the page is drawn the next time.
+      error = null;
       const me = await account(deps);
       if (me) chooseTheme(me.theme);
       frame = frameOf(me);

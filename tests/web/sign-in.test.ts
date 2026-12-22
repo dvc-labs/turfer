@@ -1,13 +1,15 @@
 // @vitest-environment happy-dom
 // The session every screen under /app opens through: sign in with Google, a
 // clear answer when Google's account may not get in, the screen for someone
-// who is signed in, and sign out. The server is played by a stand-in for
-// fetch; e2e/app.spec.ts uses the real one.
+// who is signed in, and sign out. After signing in the browser comes back to
+// the address it opened, and after signing out it goes to the home page,
+// which says so once. The server is played by a stand-in for fetch;
+// e2e/app.spec.ts uses the real one.
 import { createTranslator } from "@turfer/i18n";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderPage } from "../../apps/web/src/components/page.ts";
 import { text } from "../../apps/web/src/components/text.ts";
-import { type Session, createSession } from "../../apps/web/src/sign-in.ts";
+import { type Session, createSession, showSignedOutMessage } from "../../apps/web/src/sign-in.ts";
 
 const { t } = createTranslator("nl");
 
@@ -44,20 +46,49 @@ const googleUrl = "https://provider.example/authorize?client_id=invented";
 const show = (session: Session) =>
   session.open((frame) => renderPage(t, { title: { text: "Een scherm" }, content: [text("Het scherm van wie aangemeld is.")], ...frame }));
 
-async function open(answers: Record<string, (body: unknown) => Response>, search = "") {
+// The address on show, and what the tab remembers. A browser may refuse its
+// storage, as some do for a site in a frame or with strict settings.
+interface At {
+  path?: string;
+  search?: string;
+  storage?: () => Storage;
+}
+const refusingStorage = (): Storage => {
+  throw new DOMException("The operation is insecure.", "SecurityError");
+};
+
+async function open(answers: Record<string, (body: unknown) => Response>, { path = "/app/rides", search = "", storage = () => sessionStorage }: At = {}) {
   const { fetch, calls, sent } = server(answers);
   const navigate = vi.fn();
-  const forget = vi.fn();
-  const session = createSession(t, { fetch, navigate, search, forgetSearch: forget });
+  const address = { path, search };
+  // Every query the page put in the address.
+  const queries: string[] = [];
+  const session = createSession(t, {
+    fetch,
+    navigate,
+    path: () => address.path,
+    search: () => address.search,
+    setSearch: (query) => {
+      queries.push(query);
+      address.search = query;
+    },
+    storage,
+  });
   await show(session);
-  return { calls, sent, navigate, forget, session };
+  return { calls, sent, navigate, address, queries, session };
 }
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
+// What the tab remembers, by the names the page uses.
+const returnKey = "turfer.return";
+const signedOutKey = "turfer.signed-out";
+const rideId = "0190c8a0-0000-7000-8000-000000000101";
+
 beforeEach(() => {
   document.body.replaceChildren();
   localStorage.clear();
+  sessionStorage.clear();
   delete document.documentElement.dataset["theme"];
 });
 
@@ -83,6 +114,65 @@ describe("the page of the app, signed out", () => {
 
     expect(calls).toContainEqual({ url: "/v1/auth/sign-in/social", method: "POST" });
     expect(navigate).toHaveBeenCalledWith(googleUrl);
+  });
+
+  // Step 3.5a: the browser comes back to the screen it opened. The page
+  // names the path; the server decides whether it is one of a screen.
+  it.each(["/app", "/app/rides", "/app/rides/new"])("names %s as the address to come back to", async (path) => {
+    const { sent } = await open(
+      { "GET /v1/session": signedOut, "POST /v1/auth/sign-in/social": () => Response.json({ url: googleUrl, redirect: true }) },
+      { path },
+    );
+
+    document.querySelector<HTMLButtonElement>("main button")?.click();
+    await settle();
+
+    expect(sent).toEqual([{ key: "POST /v1/auth/sign-in/social", body: { return_to: path } }]);
+    expect(sessionStorage.getItem(returnKey)).toBeNull();
+  });
+
+  // The server takes a path and no query. The query of the address, such as
+  // the ride to change, stays in this tab until the browser is back.
+  it("names the path only, and keeps the query in this tab", async () => {
+    const { sent, navigate } = await open(
+      { "GET /v1/session": signedOut, "POST /v1/auth/sign-in/social": () => Response.json({ url: googleUrl, redirect: true }) },
+      { path: "/app/rides/edit", search: `?id=${rideId}` },
+    );
+
+    document.querySelector<HTMLButtonElement>("main button")?.click();
+    await settle();
+
+    expect(sent).toEqual([{ key: "POST /v1/auth/sign-in/social", body: { return_to: "/app/rides/edit" } }]);
+    expect(sessionStorage.getItem(returnKey)).toBe(`/app/rides/edit?id=${rideId}`);
+    expect(navigate).toHaveBeenCalledWith(googleUrl);
+  });
+
+  it("names the address once a screen reports that the session is gone, too", async () => {
+    const { sent, session } = await open(
+      { "GET /v1/session": signedInAnswer, "POST /v1/auth/sign-in/social": () => Response.json({ url: googleUrl, redirect: true }) },
+      { path: "/app/rides/edit", search: `?id=${rideId}` },
+    );
+    session.expired();
+
+    document.querySelector<HTMLButtonElement>("main button")?.click();
+    await settle();
+
+    expect(sent).toEqual([{ key: "POST /v1/auth/sign-in/social", body: { return_to: "/app/rides/edit" } }]);
+    expect(sessionStorage.getItem(returnKey)).toBe(`/app/rides/edit?id=${rideId}`);
+  });
+
+  it("signs in all the same when the browser refuses to remember anything", async () => {
+    const { sent, navigate } = await open(
+      { "GET /v1/session": signedOut, "POST /v1/auth/sign-in/social": () => Response.json({ url: googleUrl, redirect: true }) },
+      { path: "/app/rides/edit", search: `?id=${rideId}`, storage: refusingStorage },
+    );
+
+    document.querySelector<HTMLButtonElement>("main button")?.click();
+    await settle();
+
+    expect(sent).toEqual([{ key: "POST /v1/auth/sign-in/social", body: { return_to: "/app/rides/edit" } }]);
+    expect(navigate).toHaveBeenCalledWith(googleUrl);
+    expect(document.querySelector(".toast")).toBeNull();
   });
 
   it("goes nowhere but https", async () => {
@@ -120,7 +210,7 @@ describe("the page of the app, signed out", () => {
   });
 
   it("says so plainly when the Google account may not get in, and forgets the code in the address", async () => {
-    const { forget } = await open({ "GET /v1/session": signedOut }, "?error=account_not_allowed&error_description=x");
+    const { address } = await open({ "GET /v1/session": signedOut }, { search: "?error=account_not_allowed&error_description=x" });
 
     expect(document.querySelector("[role=alert]")?.textContent).toBe(
       "Dit Google-account heeft geen toegang tot Turfer.",
@@ -128,13 +218,54 @@ describe("the page of the app, signed out", () => {
     // The page itself still explains what to do and offers the button.
     expect(document.querySelector("main")?.textContent).toContain("Meld je aan om je ritten te turven.");
     expect(document.querySelectorAll("main button")).toHaveLength(1);
-    expect(forget).toHaveBeenCalledOnce();
+    expect(address.search).toBe("");
   });
 
   it("names any other failure on the way back as a sign-in that did not work", async () => {
-    await open({ "GET /v1/session": signedOut }, "?error=state_mismatch");
+    await open({ "GET /v1/session": signedOut }, { search: "?error=state_mismatch" });
 
     expect(document.querySelector("[role=alert]")?.textContent).toBe("Aanmelden is niet gelukt. Probeer het opnieuw.");
+  });
+
+  it("says so once: not again on the next screen", async () => {
+    const { session } = await open({ "GET /v1/session": signedOut }, { search: "?error=account_not_allowed" });
+    document.querySelector<HTMLButtonElement>(".toast .button--close")?.click();
+
+    await show(session);
+
+    expect(document.querySelector(".toast")).toBeNull();
+  });
+
+  // The refusal is still to be told once Turfer answers again.
+  it("keeps the refusal for the sign-in screen while Turfer cannot be reached", async () => {
+    let reachable = false;
+    const { session } = await open(
+      { "GET /v1/session": () => (reachable ? signedOut() : Response.json({ code: "internal_error" }, { status: 500 })) },
+      { search: "?error=account_not_allowed" },
+    );
+    expect(document.querySelector(".toast")).toBeNull();
+    reachable = true;
+
+    await show(session);
+
+    expect(document.querySelector("[role=alert]")?.textContent).toBe("Dit Google-account heeft geen toegang tot Turfer.");
+  });
+
+  it("takes only the code of sign-in out of the address, and leaves the rest of the query", async () => {
+    const { address } = await open(
+      { "GET /v1/session": signedOut },
+      { path: "/app/rides/edit", search: `?id=${rideId}&error=state_mismatch&error_description=x` },
+    );
+
+    expect(address.search).toBe(`?id=${rideId}`);
+    expect(document.querySelector("[role=alert]")?.textContent).toBe("Aanmelden is niet gelukt. Probeer het opnieuw.");
+  });
+
+  it("leaves an address without a code as it is", async () => {
+    const { address, queries } = await open({ "GET /v1/session": signedOut }, { path: "/app/rides/new", search: `?return=${rideId}` });
+
+    expect(address.search).toBe(`?return=${rideId}`);
+    expect(queries).toEqual([]);
   });
 
   // Not something that just happened but what this screen is: it stands in
@@ -144,6 +275,99 @@ describe("the page of the app, signed out", () => {
 
     expect(document.querySelector("main .page-content")?.textContent).toBe("Turfer is nu niet bereikbaar. Probeer het later.");
     expect(document.querySelectorAll("main button")).toHaveLength(0);
+    expect(document.querySelector(".toast")).toBeNull();
+  });
+});
+
+// The server sends the browser back to a path. The query that the address
+// had before, the page puts back itself: once, and only at the same path, so
+// it can never lead anywhere but the screen that is already on show.
+describe("the query of the address, back from signing in", () => {
+  const kept = `/app/rides/edit?id=${rideId}`;
+
+  it("is put back at the same address", async () => {
+    sessionStorage.setItem(returnKey, kept);
+
+    const { address } = await open({ "GET /v1/session": signedInAnswer }, { path: "/app/rides/edit" });
+
+    expect(address.search).toBe(`?id=${rideId}`);
+    expect(document.querySelector("main")?.textContent).toContain("Het scherm van wie aangemeld is.");
+  });
+
+  it("is put back once: the next visit to the address has none", async () => {
+    sessionStorage.setItem(returnKey, kept);
+    await open({ "GET /v1/session": signedInAnswer }, { path: "/app/rides/edit" });
+
+    expect(sessionStorage.getItem(returnKey)).toBeNull();
+    const { address, queries } = await open({ "GET /v1/session": signedInAnswer }, { path: "/app/rides/edit" });
+    expect(address.search).toBe("");
+    expect(queries).toEqual([]);
+  });
+
+  it("is put back after a refusal as well, in place of the code", async () => {
+    sessionStorage.setItem(returnKey, kept);
+
+    const { address } = await open(
+      { "GET /v1/session": signedOut },
+      { path: "/app/rides/edit", search: "?error=account_not_allowed&error_description=account_not_allowed" },
+    );
+
+    expect(address.search).toBe(`?id=${rideId}`);
+    expect(document.querySelector("[role=alert]")?.textContent).toBe("Dit Google-account heeft geen toegang tot Turfer.");
+  });
+
+  it("is forgotten at any other address", async () => {
+    sessionStorage.setItem(returnKey, kept);
+
+    const { address, queries } = await open({ "GET /v1/session": signedInAnswer }, { path: "/app/rides" });
+
+    expect(address.search).toBe("");
+    expect(queries).toEqual([]);
+    expect(sessionStorage.getItem(returnKey)).toBeNull();
+  });
+
+  it("gives way to the query the address has", async () => {
+    sessionStorage.setItem(returnKey, kept);
+    const other = "0190c8a0-0000-7000-8000-000000000102";
+
+    const { address } = await open({ "GET /v1/session": signedInAnswer }, { path: "/app/rides/edit", search: `?id=${other}` });
+
+    expect(address.search).toBe(`?id=${other}`);
+    expect(sessionStorage.getItem(returnKey)).toBeNull();
+  });
+
+  // Whatever stands in the storage of the tab, the page only ever sets a
+  // query on the address it is at.
+  it.each([
+    ["another site", "//elsewhere.example/app/rides/edit?id=1"],
+    ["another site, in full", "https://elsewhere.example/app/rides/edit?id=1"],
+    ["a script", "javascript:alert(1)//app/rides/edit?id=1"],
+    ["no query", "/app/rides/edit"],
+    ["an empty query", "/app/rides/edit?"],
+    ["nothing", ""],
+  ])("puts nothing back for %s", async (_name, stored) => {
+    sessionStorage.setItem(returnKey, stored);
+
+    const { address, queries } = await open({ "GET /v1/session": signedInAnswer }, { path: "/app/rides/edit" });
+
+    expect(address.search).toBe("");
+    expect(queries).toEqual([]);
+    expect(sessionStorage.getItem(returnKey)).toBeNull();
+  });
+
+  it("is written as a query, whatever was kept", async () => {
+    sessionStorage.setItem(returnKey, "/app/rides/edit?id=1#//elsewhere.example");
+
+    const { queries } = await open({ "GET /v1/session": signedInAnswer }, { path: "/app/rides/edit" });
+
+    expect(queries).toEqual(["?id=1%23%2F%2Felsewhere.example"]);
+  });
+
+  it("stays away without a word when the browser refuses to remember anything", async () => {
+    const { address } = await open({ "GET /v1/session": signedInAnswer }, { path: "/app/rides/edit", storage: refusingStorage });
+
+    expect(address.search).toBe("");
+    expect(document.querySelector("main")?.textContent).toContain("Het scherm van wie aangemeld is.");
     expect(document.querySelector(".toast")).toBeNull();
   });
 });
@@ -161,8 +385,10 @@ describe("the page of the app, signed in", () => {
     expect(document.querySelectorAll("main button")).toHaveLength(0);
   });
 
-  it("signs out, and then offers to sign in again", async () => {
-    const { calls } = await open({
+  // Step 3.5a: signing out ends on the home page, which says so. The page
+  // only leaves a note for it in this tab: nothing goes in the address.
+  it("signs out, and leaves for the home page with a note that it did", async () => {
+    const { calls, navigate } = await open({
       "GET /v1/session": signedInAnswer,
       "POST /v1/auth/sign-out": () => Response.json({ success: true }),
     });
@@ -171,11 +397,35 @@ describe("the page of the app, signed in", () => {
     await settle();
 
     expect(calls).toContainEqual({ url: "/v1/auth/sign-out", method: "POST" });
-    expect(document.querySelector("[role=status]")?.textContent).toBe("Je bent afgemeld.");
-    expect(headerButtons()).toHaveLength(0);
-    expect([...document.querySelectorAll("main button")].map((button) => button.textContent)).toEqual([
-      "Aanmelden met Google",
-    ]);
+    expect(navigate.mock.calls).toEqual([["/"]]);
+    expect(sessionStorage.getItem(signedOutKey)).not.toBeNull();
+    // The message is for the home page. Until the browser is there, sign out
+    // stays busy, so that nobody asks twice.
+    expect(document.querySelector(".toast")).toBeNull();
+    expect(headerButtons().map((button) => [button.textContent, button.disabled])).toEqual([["Afmelden", true]]);
+  });
+
+  it("leaves for the home page all the same when the browser refuses to remember anything", async () => {
+    const { navigate } = await open(
+      { "GET /v1/session": signedInAnswer, "POST /v1/auth/sign-out": () => Response.json({ success: true }) },
+      { storage: refusingStorage },
+    );
+
+    headerButtons()[0]?.click();
+    await settle();
+
+    expect(navigate.mock.calls).toEqual([["/"]]);
+    expect(document.querySelector(".toast")).toBeNull();
+  });
+
+  it("forgets the query it kept for signing in", async () => {
+    await open({ "GET /v1/session": signedInAnswer, "POST /v1/auth/sign-out": () => Response.json({ success: true }) });
+    sessionStorage.setItem(returnKey, `/app/rides/edit?id=${rideId}`);
+
+    headerButtons()[0]?.click();
+    await settle();
+
+    expect(sessionStorage.getItem(returnKey)).toBeNull();
   });
 
   // Going from screen to screen asks the server once who is there.
@@ -211,7 +461,7 @@ describe("the page of the app, signed in", () => {
   });
 
   it("says so when signing out did not work, and offers it again", async () => {
-    await open({
+    const { navigate } = await open({
       "GET /v1/session": signedInAnswer,
       "POST /v1/auth/sign-out": () => Response.json({ code: "unavailable" }, { status: 503 }),
     });
@@ -221,6 +471,59 @@ describe("the page of the app, signed in", () => {
 
     expect(document.querySelector("[role=alert]")?.textContent).toBe("Turfer is nu niet bereikbaar. Probeer het later.");
     expect(headerButtons().map((button) => [button.textContent, button.disabled])).toEqual([["Afmelden", false]]);
+    // Still signed in, so still on this screen, and the home page has nothing to say.
+    expect(navigate).not.toHaveBeenCalled();
+    expect(sessionStorage.getItem(signedOutKey)).toBeNull();
+  });
+});
+
+// After signing out the browser is on the home page, which says so once.
+// Cloudflare keeps that page, so the note is in the tab, never in the address.
+describe("the message on the home page after signing out", () => {
+  const messages = () => [...document.querySelectorAll("[role=status]")].map((message) => message.textContent);
+
+  it("says that you are signed out, as good news that goes away by itself", () => {
+    sessionStorage.setItem(signedOutKey, "1");
+
+    showSignedOutMessage(t);
+
+    expect(messages()).toEqual(["Je bent afgemeld."]);
+    expect(document.querySelector(".toast")?.className).toBe("toast toast--shown");
+  });
+
+  it("says it once: not again after a reload", () => {
+    sessionStorage.setItem(signedOutKey, "1");
+    showSignedOutMessage(t);
+    document.body.replaceChildren();
+
+    showSignedOutMessage(t);
+
+    expect(sessionStorage.getItem(signedOutKey)).toBeNull();
+    expect(messages()).toEqual([]);
+  });
+
+  it("says nothing to a visitor who did not sign out", () => {
+    showSignedOutMessage(t);
+
+    expect(document.querySelector(".toast")).toBeNull();
+  });
+
+  it("says nothing, and breaks nothing, when the browser refuses to remember anything", () => {
+    expect(() => {
+      showSignedOutMessage(t, refusingStorage);
+    }).not.toThrow();
+    expect(document.querySelector(".toast")).toBeNull();
+  });
+
+  it("follows the note that signing out left", async () => {
+    await open({ "GET /v1/session": signedInAnswer, "POST /v1/auth/sign-out": () => Response.json({ success: true }) });
+    document.querySelector<HTMLButtonElement>("header button")?.click();
+    await settle();
+    document.body.replaceChildren();
+
+    showSignedOutMessage(t);
+
+    expect(messages()).toEqual(["Je bent afgemeld."]);
   });
 });
 
