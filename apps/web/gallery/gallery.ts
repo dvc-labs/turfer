@@ -18,7 +18,7 @@ import { emptyState } from "../src/components/empty-state.ts";
 import { field } from "../src/components/field.ts";
 import { form, formWide } from "../src/components/form.ts";
 import { lineBadge } from "../src/components/line-badge.ts";
-import { list, listRow } from "../src/components/list.ts";
+import { list, listRow, pager } from "../src/components/list.ts";
 import { loadingState } from "../src/components/loading-state.ts";
 import { monthGrid } from "../src/components/month-grid.ts";
 import { renderPage } from "../src/components/page.ts";
@@ -199,7 +199,10 @@ function blocks(): Node[] {
     ],
   });
   const tiles = card({ title: "Tegels", children: [rideTiles()] });
-  const rides = card({ title: "Lijst", count: "3", children: [list({ label: "Ritten", ordered: true, items: rideRows() })] });
+  // A long list shows a part at a time, with a pager under it.
+  const ridePages = () =>
+    pager({ label: "Bladeren door de ritten", position: "1 tot 3 van 23", previous: { label: "Vorige" }, next: { label: "Volgende", onClick: nothing } }).root;
+  const rides = card({ title: "Lijst", count: "23", children: [list({ label: "Ritten", ordered: true, items: rideRows() }), ridePages()] });
   const month = card({
     title: "Maandrooster",
     children: [

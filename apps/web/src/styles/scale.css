@@ -39,6 +39,9 @@
   /* Letters. In rem, so they follow the size a reader set in the browser. */
   --font-text: "Barlow", sans-serif;
   --font-title: "Barlow Condensed", sans-serif;
+  /* Barlow has no arrow to the right. A sign such as that arrow is drawn by
+     the device's own letters, as in the prototype. */
+  --font-sign: system-ui, sans-serif;
   --text-xs: 0.75rem;
   --text-s: 0.875rem;
   --text-m: 1.0625rem;

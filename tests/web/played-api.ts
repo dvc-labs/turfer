@@ -83,7 +83,8 @@ export function playedApi({ today, ridesPerDay = 10, ...seed }: PlayedOptions) {
     segments: [],
     lineColors: [],
     wallet: [],
-    ...seed,
+    // A copy: what one test writes must not be there for the next.
+    ...structuredClone(seed),
   };
   // One clock for every write of the account, above every version handed in.
   const versions = [state.rides, state.lines, state.stops, state.routes, state.segments, state.lineColors, state.wallet].flatMap((rows) =>
@@ -93,7 +94,12 @@ export function playedApi({ today, ridesPerDay = 10, ...seed }: PlayedOptions) {
   const calls: PlayedRequest[] = [];
   // What a test lets the server do instead: an answer of its own, or
   // "offline" for a request that never arrives.
-  const hooks: { before?: (request: PlayedRequest) => PlayedAnswer | "offline" | undefined } = {};
+  // After: the server did the work, and the test decides what comes back,
+  // such as nothing at all for an answer that got lost on the way.
+  const hooks: {
+    before?: (request: PlayedRequest) => PlayedAnswer | "offline" | undefined;
+    after?: (request: PlayedRequest, answer: PlayedAnswer) => PlayedAnswer | "offline" | undefined;
+  } = {};
 
   const parsed = <T>(schema: { safeParse: (value: unknown) => { success: true; data: T } | { success: false; error: { issues: unknown[] } } }, value: unknown): T => {
     const result = schema.safeParse(value);
@@ -131,7 +137,8 @@ export function playedApi({ today, ridesPerDay = 10, ...seed }: PlayedOptions) {
     const fields = Object.keys(values) as (keyof typeof values)[];
     const check = (onto: Ride | undefined) => {
       const references = live(state.lines, body.line_id) && live(state.stops, body.from_stop_id) && live(state.stops, body.to_stop_id);
-      const product = body.wallet_item_id === null || live(state.wallet, body.wallet_item_id);
+      // A product that was wiped is still a row: the server takes it.
+      const product = body.wallet_item_id === null || state.wallet.some((item) => item.id === body.wallet_item_id);
       const route = body.route_id === null || body.route_id === onto?.route_id || live(state.routes, body.route_id);
       if (!references || !product || !route) throw new Refusal(refuse(400, "reference_not_found"));
       const others = state.rides.filter((ride) => ride.id !== id && !ride.deleted && ride.service_date === body.service_date);
@@ -266,12 +273,14 @@ export function playedApi({ today, ridesPerDay = 10, ...seed }: PlayedOptions) {
       calls.push(request);
       const instead = hooks.before?.(request);
       if (instead !== undefined) return instead;
+      let given: PlayedAnswer;
       try {
-        return { status: 200, body: answer(request) };
+        given = { status: 200, body: answer(request) };
       } catch (error) {
-        if (error instanceof Refusal) return error.answer;
-        throw error;
+        if (!(error instanceof Refusal)) throw error;
+        given = error.answer;
       }
+      return hooks.after?.(request, given) ?? given;
     },
   };
 }

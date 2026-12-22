@@ -119,7 +119,7 @@ describe("the distance typed before on the same pair of stops", () => {
     const rides = [ride(1, { detour: true }), ride(2, { deleted: true }), ride(3, { distance_m: null }), ride(4, { to_stop_id: bridge }), ride(5)];
 
     expect(earlierDistance(rides.slice(0, 4), asked)).toBeNull();
-    expect(earlierDistance(rides, asked, id(105))).toBeNull();
+    expect(earlierDistance(rides, asked, { exceptId: id(105) })).toBeNull();
     expect(earlierDistance(rides, asked)).toBe(2000);
   });
 
@@ -134,5 +134,25 @@ describe("the distance typed before on the same pair of stops", () => {
     expect(earlierDistance(rides, asked)).toBe(1950);
     expect(earlierDistance(rides, { ...asked, line_id: line7 })).toBe(2100);
     expect(earlierDistance(rides.slice(0, 1), asked)).toBe(2100);
+  });
+
+  // A ride logged for a day in the past must not take the distance of a ride
+  // that came after it: that one was not typed "before".
+  it("is never taken from a ride that came later than the ride that asks", () => {
+    const rides = [
+      ride(1, { distance_m: 1800, service_date: "2026-12-04", planned_departure: "08:00" }),
+      ride(2, { distance_m: 1900, service_date: "2026-12-10", planned_departure: "07:00" }),
+      ride(3, { distance_m: 2000, service_date: "2026-12-10", planned_departure: "18:00" }),
+      ride(4, { distance_m: 2100, service_date: "2026-12-12", planned_departure: "08:00" }),
+    ];
+    const before = (service_date: string, planned_departure: string | null) => ({ before: { service_date, planned_departure } });
+
+    expect(earlierDistance(rides, asked, before("2026-12-10", "09:00"))).toBe(1900);
+    expect(earlierDistance(rides, asked, before("2026-12-10", "19:00"))).toBe(2000);
+    expect(earlierDistance(rides, asked, before("2026-12-03", "09:00"))).toBeNull();
+    // Without a departure time, the whole day counts as before.
+    expect(earlierDistance(rides, asked, before("2026-12-10", null))).toBe(2000);
+    // A ride of that day without a departure time counts as before too.
+    expect(earlierDistance([ride(5, { distance_m: 1700, planned_departure: null })], asked, before("2026-12-10", "06:00"))).toBe(1700);
   });
 });

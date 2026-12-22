@@ -334,6 +334,23 @@ describe("what the form fills in by itself", () => {
     expect(rideWrites(api)[0]?.body).toMatchObject({ distance_m: 2100 });
   });
 
+  // Logging a ride for a day in the past: what came after it was not typed
+  // "before", so it is no source.
+  it("does not take the distance of a ride that came after this one", async () => {
+    await open({ rides: [rideOf(1, { service_date: "2026-12-20", distance_m: 2100 })] });
+    type(fieldOf("Datum"), "19/12/2026");
+    fill();
+    expect(fieldOf("Afstand in km (optioneel)").value).toBe("");
+
+    type(fieldOf("Datum"), "21/12/2026");
+    expect(fieldOf("Afstand in km (optioneel)").value).toBe("2,1");
+
+    // The same day, before that ride left.
+    type(fieldOf("Datum"), "20/12/2026");
+    type(fieldOf("Gepland vertrek"), "7:00");
+    expect(fieldOf("Afstand in km (optioneel)").value).toBe("");
+  });
+
   it("never replaces a distance that was typed", async () => {
     await open({ rides: [rideOf(1)] });
     type(fieldOf("Afstand in km (optioneel)"), "3");
@@ -477,6 +494,39 @@ describe("a ride that cannot be kept", () => {
     expect(api.state.rides).toHaveLength(1);
   });
 
+  // The server made the line and the stop, but its answers got lost. The
+  // second try sends the same ids, so it finds them made: no second line, and
+  // no stop refused because its name is taken.
+  it("makes a new line and a new stop once, however often it has to try", async () => {
+    const { api, went } = await open();
+    fill();
+    type(fieldOf("Lijn"), "44");
+    type(fieldOf("Naar (halte)"), "Teststad Park");
+    api.hooks.after = (request) => (request.method === "PUT" && request.url.startsWith("/v1/lines/") ? "offline" : undefined);
+    submit();
+    await vi.waitFor(() => expect(formError()).toBe(t("rideForm.error.notSaved")));
+
+    api.hooks.after = (request) => (request.method === "PUT" && request.url.startsWith("/v1/stops/") ? "offline" : undefined);
+    submit();
+    await vi.waitFor(() => expect(api.writes()).toHaveLength(3));
+    await vi.waitFor(() => expect(formError()).toBe(t("rideForm.error.notSaved")));
+
+    delete api.hooks.after;
+    submit();
+    await vi.waitFor(() => expect(went).toEqual(["/app/rides"]));
+
+    expect(api.writes()).toEqual([
+      `PUT /v1/lines/${playedId(901)}`,
+      `PUT /v1/lines/${playedId(901)}`,
+      `PUT /v1/stops/${playedId(902)}`,
+      `PUT /v1/stops/${playedId(902)}`,
+      `PUT /v1/rides/${playedId(903)}`,
+    ]);
+    expect(api.state.lines.filter((line) => line.public_number === "44")).toHaveLength(1);
+    expect(api.state.stops.filter((stop) => stop.name === "Teststad Park")).toHaveLength(1);
+    expect(api.state.rides).toMatchObject([{ line_id: playedId(901), to_stop_id: playedId(902) }]);
+  });
+
   it("says so too when the server answers with a fault", async () => {
     const { api, went } = await open();
     api.hooks.before = (request) => (request.method === "PUT" ? { status: 500, body: { code: "internal_error" } } : undefined);
@@ -542,6 +592,17 @@ describe("the form of a ride that exists", () => {
     await vi.waitFor(() => expect(formError()).toBe(t("rideForm.error.conflict")));
     expect(went).toEqual([]);
     expect(api.state.rides[0]?.note).toBe("Elders gewijzigd");
+  });
+
+  it("keeps a product that was wiped since, under its name", async () => {
+    const pass = { id: playedId(40), kind: "own" as const, name: "Winterpas", price_cents: 3100, first_day: "2026-12-01", last_day: "2027-02-28", minimum_rides: 10, version: 30, deleted: true };
+    const { api, went } = await edit({ rides: [{ ...ride, wallet_item_id: pass.id }], wallet: [pass] }, `?id=${ride.id}`);
+
+    expect(radio("Winterpas (gewist)").checked).toBe(true);
+    type(fieldOf("Geplande aankomst"), "7:55");
+    submit();
+    await vi.waitFor(() => expect(went).toEqual(["/app/rides"]));
+    expect(rideWrites(api)[0]?.body).toMatchObject({ wallet_item_id: pass.id });
   });
 
   it("says that a note cannot be read now, and keeps it when the field stays empty", async () => {

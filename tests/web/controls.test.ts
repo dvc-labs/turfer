@@ -348,6 +348,31 @@ describe("month grid", () => {
     expect(third?.querySelector(".month-grid__detail")?.textContent).toBe("2");
   });
 
+  // The calendar of the rides shows the month before as well where there is
+  // room for it. Every day of it can be reached with the keyboard through the
+  // month above it, so it adds no stop for the Tab key.
+  it("can show the month before under the month it shows", () => {
+    const onPick = vi.fn();
+    const grid = build({ month: "2027-01", today: "2027-01-15", min: "2026-12-01", max: "2027-01-15", previous: true, onPick, cell: (date) => (date === "2026-12-24" ? { detail: "2", name: "2 ritten" } : undefined) });
+    const titles = () => [...document.querySelectorAll(".month-grid__title")].map((title) => title.textContent);
+    const before = () => [...document.querySelectorAll<HTMLButtonElement>(".month-grid__before .month-grid__day")];
+
+    expect(titles()).toEqual(["januari 2027", "december 2026"]);
+    expect(before()).toHaveLength(31);
+    expect(before().every((button) => button.tabIndex === -1)).toBe(true);
+    expect(document.querySelectorAll('.month-grid__day[tabindex="0"]')).toHaveLength(1);
+    day("donderdag 24 december 2026, 2 ritten")?.click();
+    expect(onPick).toHaveBeenCalledWith("2026-12-24");
+
+    // It follows the month above it, and goes when asked.
+    document.querySelector<HTMLButtonElement>('[aria-label="Vorige maand"]')?.click();
+    expect(titles()).toEqual(["december 2026", "november 2026"]);
+    // A month before the first day shows, with no day to pick.
+    expect(before().every((button) => button.disabled)).toBe(true);
+    grid.setPrevious(false);
+    expect(titles()).toEqual(["december 2026"]);
+  });
+
   // After a ride is wiped, its day counts one less: the grid draws the month
   // it shows anew, and stays on that month.
   it("can be drawn anew on the month it shows", () => {

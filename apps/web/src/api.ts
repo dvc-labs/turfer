@@ -50,8 +50,10 @@ export interface Client {
   // Asks for what changed since the last time, and gives the book.
   load: () => Promise<Book>;
   book: () => Book;
-  // A ride by its id, also one that was wiped.
+  // A ride or a product by its id, also one that was wiped: a ride keeps the
+  // product it was logged with.
   ride: (id: string) => Ride | undefined;
+  product: (id: string) => WalletItem | undefined;
   putRide: (id: string, write: RideWrite) => Promise<Ride>;
   wipeRide: (ride: Ride) => Promise<Ride>;
   putLine: (id: string, write: LineWrite) => Promise<Line>;
@@ -133,6 +135,7 @@ export function createClient(fetch: typeof window.fetch): Client {
     },
     book,
     ride: (id) => rides.get(id),
+    product: (id) => wallet.get(id),
     putRide: async (id, write) => keep(rides, id, await call("PUT", `/v1/rides/${id}`, Ride, write)),
     wipeRide: async (ride) => keep(rides, ride.id, await call("DELETE", `/v1/rides/${ride.id}?base_version=${String(ride.version)}`, Ride)),
     putLine: async (id, write) => keep(lines, id, await call("PUT", `/v1/lines/${id}`, Line, write)),

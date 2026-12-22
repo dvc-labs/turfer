@@ -13,7 +13,7 @@ import { messageDialog } from "../../apps/web/src/components/dialog.ts";
 import { disclosure } from "../../apps/web/src/components/disclosure.ts";
 import { form, formWide } from "../../apps/web/src/components/form.ts";
 import { lineBadge } from "../../apps/web/src/components/line-badge.ts";
-import { list, listRow } from "../../apps/web/src/components/list.ts";
+import { list, listRow, pager } from "../../apps/web/src/components/list.ts";
 import { loadingState } from "../../apps/web/src/components/loading-state.ts";
 import { palette, themeColours } from "../../apps/web/src/components/palette.ts";
 import { badge, pill } from "../../apps/web/src/components/pill.ts";
@@ -136,6 +136,36 @@ describe("list", () => {
   });
 });
 
+describe("pager", () => {
+  const build = (previous?: () => void, next?: () => void) =>
+    pager({ label: "Bladeren door de ritten", position: "1 tot 8 van 23", previous: { label: "Vorige", onClick: previous }, next: { label: "Volgende", onClick: next } });
+
+  it("is a named navigation with two real buttons and where the list stands", () => {
+    const pages = build(vi.fn(), vi.fn());
+
+    expect(pages.root.tagName).toBe("NAV");
+    expect(pages.root.getAttribute("aria-label")).toBe("Bladeren door de ritten");
+    expect([...pages.root.children].map((part) => [part.tagName, part.textContent])).toEqual([
+      ["BUTTON", "Vorige"],
+      ["P", "1 tot 8 van 23"],
+      ["BUTTON", "Volgende"],
+    ]);
+    expect(pages.previous.className).toContain("button--secondary");
+    // Said when it changes, without taking the focus.
+    expect(pages.root.querySelector("p")?.getAttribute("role")).toBe("status");
+  });
+
+  it("switches a button off where there is nothing further, and keeps it in its place", () => {
+    const next = vi.fn();
+    const pages = build(undefined, next);
+
+    expect(pages.previous.disabled).toBe(true);
+    expect(pages.next.disabled).toBe(false);
+    pages.next.click();
+    expect(next).toHaveBeenCalledOnce();
+  });
+});
+
 describe("disclosure", () => {
   it("is a real details element, closed until asked", () => {
     const more = disclosure({ summary: "Haltes en afstanden per lijn", children: [text("Inhoud")] });
@@ -163,6 +193,47 @@ describe("text", () => {
   it("stacks blocks, or sets them side by side", () => {
     expect(stack([text("a"), text("b")]).children).toHaveLength(2);
     expect(row([pill("3 dagen")]).className).toBe("row");
+  });
+
+  // A screen shows more where there is room: it hears how many columns
+  // stand side by side, at first and whenever that changes.
+  it("tells a screen how many columns stand side by side", async () => {
+    const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+    let resized: (() => void) | undefined;
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(callback: () => void) {
+          resized = callback;
+        }
+        observe() {
+          return undefined;
+        }
+        disconnect() {
+          return undefined;
+        }
+      },
+    );
+    const tracks = vi.spyOn(window, "getComputedStyle");
+    const heard: number[] = [];
+    // In the page by the time it looks: at once, before anything is painted.
+    tracks.mockReturnValue({ gridTemplateColumns: "416px 416px" } as CSSStyleDeclaration);
+    const sides = columns([card({ children: [text("links")] }), card({ children: [text("rechts")] })], { onColumns: (count) => heard.push(count) });
+    document.body.append(sides);
+    await Promise.resolve();
+    expect(heard).toEqual([2]);
+
+    // The same again is not news; a phone that is turned is, a frame later.
+    resized?.();
+    await frame();
+    tracks.mockReturnValue({ gridTemplateColumns: "288px" } as CSSStyleDeclaration);
+    resized?.();
+    expect(heard).toEqual([2]);
+    await frame();
+
+    expect(heard).toEqual([2, 1]);
+    vi.unstubAllGlobals();
+    tracks.mockRestore();
   });
 
   it("sets whole blocks in columns, in the order they are read", () => {
@@ -366,9 +437,19 @@ describe("sign", () => {
     const arrow = sign("→", "naar");
 
     expect([...arrow.children].map((part) => [part.textContent, part.getAttribute("aria-hidden"), part.className])).toEqual([
-      ["→", "true", ""],
+      ["→", "true", "sign__shown"],
       ["naar", null, "visually-hidden"],
     ]);
+  });
+
+  // Barlow has no arrow to the right, so a device draws it with another
+  // letter type. Which one is named, as the prototype did: the one of the
+  // device itself.
+  it("is drawn with the letters of the device, as in the prototype", () => {
+    const styles = (name: string) => readFileSync(join(import.meta.dirname, "../../apps/web/src/styles", name), "utf8");
+
+    expect(styles("components.css")).toMatch(/\.sign__shown\s*\{\s*font-family:\s*var\(--font-sign\);\s*\}/);
+    expect(styles("scale.css")).toMatch(/--font-sign:\s*system-ui, sans-serif;/);
   });
 });
 

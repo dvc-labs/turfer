@@ -2,7 +2,7 @@
 // The screen of the rides at /app/rides: the list, the calendar, wiping a
 // ride and bringing it back. The server is the played API; e2e/rides.spec.ts
 // drives the same screen in real browsers.
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { showRides } from "../../apps/web/src/rides.ts";
 import { appAround, dialog, lines, named, network, rideOf, still, stops, t, texts, toast, today } from "./app-fixture.ts";
 import { type PlayedOptions, playedApi } from "./played-api.ts";
@@ -11,6 +11,17 @@ beforeEach(() => {
   document.body.replaceChildren();
   localStorage.clear();
 });
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+// A screen wide enough for the list and the calendar side by side: the
+// columns say so once they are in the page.
+function wideScreen() {
+  vi.spyOn(window, "getComputedStyle").mockReturnValue({ gridTemplateColumns: "416px 416px" } as CSSStyleDeclaration);
+}
 
 const rides = [
   rideOf(1, { service_date: "2026-12-20", planned_departure: "17:05", planned_arrival: "17:31", line_id: lines.seventy.id, from_stop_id: stops.church.id, to_stop_id: stops.station.id, distance_m: 8400 }),
@@ -104,6 +115,96 @@ describe("the list of rides", () => {
     await showRides(app, () => false);
 
     expect(rows()).toEqual([]);
+  });
+});
+
+describe("a long list of rides", () => {
+  // Twelve rides, one a day, the latest on 21 December.
+  const twelve = Array.from({ length: 12 }, (_, index) => rideOf(index + 1, { service_date: `2026-12-${String(21 - index).padStart(2, "0")}` }));
+  const leads = () => texts(".list-row__lead").map((lead) => lead?.slice(-5));
+  const position = () => document.querySelector(".pager p")?.textContent;
+
+  it("shows five rides at a time on a phone, with a way to the next five and back", async () => {
+    await open({ rides: structuredClone(twelve) });
+
+    expect(leads()).toEqual(["21/12", "20/12", "19/12", "18/12", "17/12"]);
+    expect(position()).toBe("1 tot 5 van 12");
+    expect(document.querySelector(".section-header__count")?.textContent).toBe("12 ritten");
+    expect(named("Vorige").hasAttribute("disabled")).toBe(true);
+
+    named("Volgende").click();
+    expect(leads()).toEqual(["16/12", "15/12", "14/12", "13/12", "12/12"]);
+    expect(position()).toBe("6 tot 10 van 12");
+    // The keyboard stays on the button that was used.
+    expect(document.activeElement).toBe(named("Volgende"));
+
+    named("Volgende").click();
+    expect(leads()).toEqual(["11/12", "10/12"]);
+    expect(position()).toBe("11 tot 12 van 12");
+    expect(named("Volgende").hasAttribute("disabled")).toBe(true);
+    // Nothing further: the keyboard goes to the way back.
+    expect(document.activeElement).toBe(named("Vorige"));
+
+    named("Vorige").click();
+    expect(position()).toBe("6 tot 10 van 12");
+  });
+
+  it("shows eight at a time where the list and the calendar stand side by side", async () => {
+    wideScreen();
+    await open({ rides: structuredClone(twelve) });
+
+    expect(leads()).toHaveLength(8);
+    expect(position()).toBe("1 tot 8 van 12");
+    named("Volgende").click();
+    expect(leads()).toEqual(["13/12", "12/12", "11/12", "10/12"]);
+  });
+
+  it("has nothing to leaf through while the rides fit", async () => {
+    await open({ rides: structuredClone(twelve.slice(0, 5)) });
+
+    expect(document.querySelector(".pager")).toBeNull();
+  });
+
+  it("goes back a page when the last ride of a page is wiped", async () => {
+    await open({ rides: structuredClone(twelve.slice(0, 6)) });
+    named("Volgende").click();
+    expect(leads()).toEqual(["16/12"]);
+
+    named("Wis").click();
+
+    await vi.waitFor(() => expect(leads()).toHaveLength(5));
+    expect(document.querySelector(".pager")).toBeNull();
+  });
+
+  it("starts at the first rides again when a day is picked", async () => {
+    await open({ rides: structuredClone(twelve) });
+    named("Volgende").click();
+    document.querySelector<HTMLButtonElement>('.month-grid__day[data-day="2026-12-20"]')?.click();
+
+    expect(leads()).toEqual(["20/12"]);
+    named("Toon alle ritten").click();
+    expect(position()).toBe("1 tot 5 van 12");
+  });
+
+  it("shows the month before in the calendar only where there is room beside the list", async () => {
+    const months = () => texts(".month-grid__title");
+    await open();
+    expect(months()).toEqual(["december 2026"]);
+
+    document.body.replaceChildren();
+    wideScreen();
+    await open();
+    expect(months()).toEqual(["december 2026", "november 2026"]);
+  });
+});
+
+describe("the product of a ride", () => {
+  const pass = { id: rideOf(40).id, kind: "own" as const, name: "Winterpas", price_cents: 3100, first_day: "2026-12-01", last_day: "2027-02-28", minimum_rides: 10, version: 30, deleted: false };
+
+  it("shows in the list, also when the product was wiped since", async () => {
+    await open({ rides: [rideOf(1, { wallet_item_id: pass.id })], wallet: [{ ...pass, deleted: true }] });
+
+    expect(texts(".list-row__meta")).toEqual(["07:42 tot 07:51 · 9 min · 2,1 km · Winterpas"]);
   });
 });
 

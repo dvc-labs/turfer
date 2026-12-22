@@ -9,7 +9,7 @@ import { button, buttonLink, setBusy } from "./components/button.ts";
 import { card } from "./components/card.ts";
 import { emptyState } from "./components/empty-state.ts";
 import { lineBadge } from "./components/line-badge.ts";
-import { list, listRow } from "./components/list.ts";
+import { type Pager, list, listRow, pager } from "./components/list.ts";
 import { loadingState } from "./components/loading-state.ts";
 import { monthGrid } from "./components/month-grid.ts";
 import { renderPage } from "./components/page.ts";
@@ -21,6 +21,11 @@ import type { Frame } from "./sign-in.ts";
 export const ridesAddress = "/app/rides";
 export const newRideAddress = "/app/rides/new";
 export const editRideAddress = "/app/rides/edit";
+
+// A long list shows a part at a time: five rides on a phone, where the
+// calendar stands under the list, and eight where they stand side by side.
+const perPageOnPhone = 5;
+const perPageSideBySide = 8;
 
 // The latest first: by day, then by departure.
 const latestFirst = (a: Ride, b: Ride) =>
@@ -55,6 +60,9 @@ function draw(app: App, frame: Frame): void {
   const today = app.today();
   // The day picked in the calendar, if any: the list then shows that day.
   let picked: string | null = null;
+  // The part of the list on show, and how many rides a part holds.
+  let page = 0;
+  let perPage = perPageOnPhone;
   let book = client.book();
 
   const format = (options: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat(`${locale}-BE`, { ...options, timeZone: "UTC" });
@@ -113,7 +121,8 @@ function draw(app: App, frame: Frame): void {
     const delayed = (late ?? 0) !== 0 || (lateIn ?? 0) !== 0;
     const real = (time: string | null, delay: number | null) => (time === null ? t("rides.unknown") : clockAfter(time, delay ?? 0));
     const distance = ride.distance_m === null ? null : formatDistance(ride.distance_m, locale);
-    const product = book.wallet.find((item) => item.id === ride.wallet_item_id)?.name;
+    // A ride keeps the product it was logged with, also once that is wiped.
+    const product = ride.wallet_item_id === null ? undefined : client.product(ride.wallet_item_id)?.name;
     const meta = [
       departure !== null || arrival !== null ? t("rides.times", { from: departure ?? t("rides.unknown"), to: arrival ?? t("rides.unknown") }) : null,
       delayed ? t("rides.real", { from: real(departure, late), to: real(arrival, lateIn) }) : null,
@@ -157,6 +166,7 @@ function draw(app: App, frame: Frame): void {
                 // The calendar stays on the month it shows.
                 grid.show((picked ?? today).slice(0, 7));
                 picked = null;
+                page = 0;
                 redraw();
               },
             }),
@@ -165,13 +175,36 @@ function draw(app: App, frame: Frame): void {
       picked === null
         ? emptyState({ title: t("rides.empty.title"), text: t("rides.empty.text") })
         : emptyState({ title: t("rides.emptyDay.title"), text: t("rides.emptyDay.text") });
+    // A part at a time. The last part may have emptied, as after a wipe.
+    page = Math.max(0, Math.min(page, Math.ceil(shown.length / perPage) - 1));
+    const first = page * perPage;
+    const part = shown.slice(first, first + perPage);
+    const turn = (by: number) => () => {
+      page += by;
+      rides.show([rideList()]);
+      // The keyboard stays on the button that was used, or on the other one
+      // where there is nothing further that way.
+      const used = by < 0 ? pages?.previous : pages?.next;
+      (used?.disabled ? (by < 0 ? pages?.next : pages?.previous) : used)?.focus();
+    };
+    pages =
+      shown.length > perPage
+        ? pager({
+            label: t("rides.pages"),
+            position: t("rides.position", { from: first + 1, to: first + part.length, total: shown.length }),
+            previous: { label: t("rides.previous"), onClick: page > 0 ? turn(-1) : undefined },
+            next: { label: t("rides.next"), onClick: first + perPage < shown.length ? turn(1) : undefined },
+          })
+        : null;
     return card({
       // All rides, or the day that was picked in the calendar.
       title: picked === null ? t("rides.all") : formatDay(picked, locale),
       count: ridesText(t, shown.length),
-      children: [filter, shown.length > 0 ? list({ label: t("rides.heading"), ordered: true, items: shown.map(rideRow) }) : empty],
+      children: [filter, part.length > 0 ? list({ label: t("rides.heading"), ordered: true, items: part.map(rideRow) }) : empty, pages?.root ?? null],
     });
   }
+  // The pager of the list on show, if the list needs one.
+  let pages: Pager | null = null;
 
   const perDay = () => {
     const days = new Map<string, number>();
@@ -188,6 +221,7 @@ function draw(app: App, frame: Frame): void {
     labels: { previousMonth: t("date.previousMonth"), nextMonth: t("date.nextMonth") },
     onPick: (day) => {
       picked = day;
+      page = 0;
       grid.show(day.slice(0, 7), day);
       rides.show([rideList()]);
       grid.focus();
@@ -201,7 +235,19 @@ function draw(app: App, frame: Frame): void {
 
   renderPage(t, {
     title: { text: t("rides.heading") },
-    content: [columns([rides.root, card({ title: t("rides.calendar"), children: [grid.root] })])],
+    content: [
+      columns([rides.root, card({ title: t("rides.calendar"), children: [grid.root] })], {
+        // Side by side there is room: eight rides at a time, and the month
+        // before in the calendar. On a phone neither, to keep the page short.
+        onColumns: (count) => {
+          const sideBySide = count > 1;
+          perPage = sideBySide ? perPageSideBySide : perPageOnPhone;
+          page = 0;
+          rides.show([rideList()]);
+          grid.setPrevious(sideBySide);
+        },
+      }),
+    ],
     mainAction: { label: t("rides.new"), href: newRideAddress },
     ...frame,
   });

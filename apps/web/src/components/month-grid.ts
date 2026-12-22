@@ -21,6 +21,10 @@ export interface MonthGridOptions {
   // What a day shows under its number, such as its rides, and how that is
   // said. A marked day stands out.
   cell?: (day: string) => { detail?: string; name?: string; marked?: boolean } | undefined;
+  // Also shows the month before, under the month on show, where a screen has
+  // room for it. Its days can be picked with a pointer; the keyboard reaches
+  // each of them through the month above, so it adds no stop for the Tab key.
+  previous?: boolean;
 }
 
 export interface MonthGrid {
@@ -28,6 +32,8 @@ export interface MonthGrid {
   show: (month: string, selected?: string) => void;
   // Draws the month on show anew, as after what a day shows has changed.
   refresh: () => void;
+  // Shows the month before as well, or no longer.
+  setPrevious: (shown: boolean) => void;
   // Puts the focus on the day that the Tab key would reach.
   focus: () => void;
 }
@@ -35,7 +41,7 @@ export interface MonthGrid {
 const { PlainDate, PlainYearMonth } = Temporal;
 const atNoon = (day: Temporal.PlainDate) => new Date(`${day.toString()}T12:00:00Z`);
 
-export function monthGrid({ month, today, selected, min, max, locale, labels, onPick, cell }: MonthGridOptions): MonthGrid {
+export function monthGrid({ month, today, selected, min, max, locale, labels, onPick, cell, previous: withPrevious = false }: MonthGridOptions): MonthGrid {
   const format = (options: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat(locale, { ...options, timeZone: "UTC" });
   const monthName = format({ month: "long", year: "numeric" });
   const dayName = format({ weekday: "long", day: "numeric", month: "long", year: "numeric" });
@@ -57,13 +63,21 @@ export function monthGrid({ month, today, selected, min, max, locale, labels, on
   const days = el("div", { class: "month-grid__days", attrs: { role: "group", "aria-labelledby": titleId } });
   // 1 January 2024 was a Monday.
   const monday = PlainDate.from("2024-01-01");
-  const weekdays = el(
-    "div",
-    { class: "month-grid__weekdays", attrs: { "aria-hidden": "true" } },
-    ...[0, 1, 2, 3, 4, 5, 6].map((offset) =>
-      el("span", { class: "month-grid__weekday" }, weekdayName.format(atNoon(monday.add({ days: offset })))),
-    ),
-  );
+  const weekdayRow = () =>
+    el(
+      "div",
+      { class: "month-grid__weekdays", attrs: { "aria-hidden": "true" } },
+      ...[0, 1, 2, 3, 4, 5, 6].map((offset) =>
+        el("span", { class: "month-grid__weekday" }, weekdayName.format(atNoon(monday.add({ days: offset })))),
+      ),
+    );
+  const weekdays = weekdayRow();
+  // The month before, when a screen asks for it.
+  let showsPrevious = withPrevious;
+  const beforeId = uniqueId("month");
+  const beforeTitle = el("p", { class: "month-grid__title", attrs: { id: beforeId } });
+  const beforeDays = el("div", { class: "month-grid__days", attrs: { role: "group", "aria-labelledby": beforeId } });
+  const before = el("div", { class: "month-grid__before" }, beforeTitle, weekdayRow(), beforeDays);
 
   const monthOf = (day: Temporal.PlainDate) => PlainYearMonth.from({ year: day.year, month: day.month });
 
@@ -96,8 +110,25 @@ export function monthGrid({ month, today, selected, min, max, locale, labels, on
     previous.disabled = first !== null && PlainDate.compare(start.subtract({ days: 1 }), first) < 0;
     next.disabled = last !== null && PlainDate.compare(start.add({ months: 1 }), last) > 0;
 
+    days.replaceChildren(...monthDays(shown));
+
+    if (!showsPrevious) {
+      before.remove();
+      return;
+    }
+    const earlier = shown.subtract({ months: 1 });
+    beforeTitle.textContent = monthName.format(atNoon(earlier.toPlainDate({ day: 1 })));
+    beforeDays.replaceChildren(...monthDays(earlier));
+    root.append(before);
+  }
+
+  // The days of a month, after the blanks that put day 1 under its weekday.
+  // The one day that takes the Tab key is always in the month on show, so
+  // the month before has none.
+  function monthDays(of: Temporal.PlainYearMonth): HTMLElement[] {
+    const start = of.toPlainDate({ day: 1 });
     const blanks = Array.from({ length: start.dayOfWeek - 1 }, () => el("span", { class: "month-grid__blank" }));
-    const buttons = Array.from({ length: shown.daysInMonth }, (_, index) => {
+    const buttons = Array.from({ length: of.daysInMonth }, (_, index) => {
       const day = start.add({ days: index });
       const iso = day.toString();
       const extra = cell?.(iso);
@@ -128,7 +159,7 @@ export function monthGrid({ month, today, selected, min, max, locale, labels, on
         extra?.detail ? el("span", { class: "month-grid__detail" }, extra.detail) : null,
       );
     });
-    days.replaceChildren(...blanks, ...buttons);
+    return [...blanks, ...buttons];
   }
 
   const focus = () => days.querySelector<HTMLButtonElement>('[tabindex="0"]')?.focus();
@@ -178,10 +209,11 @@ export function monthGrid({ month, today, selected, min, max, locale, labels, on
     else if (step?.months && last && PlainDate.compare(target, last) > 0) go(last);
   });
 
+  const root = el("div", { class: "month-grid" }, el("div", { class: "month-grid__head" }, previous, title, next), weekdays, days);
   draw();
 
   return {
-    root: el("div", { class: "month-grid" }, el("div", { class: "month-grid__head" }, previous, title, next), weekdays, days),
+    root,
     show(nextMonth, nextSelected) {
       shown = PlainYearMonth.from(nextMonth);
       chosen = nextSelected ? PlainDate.from(nextSelected) : null;
@@ -189,6 +221,10 @@ export function monthGrid({ month, today, selected, min, max, locale, labels, on
       draw();
     },
     refresh: draw,
+    setPrevious(shown) {
+      showsPrevious = shown;
+      draw();
+    },
     focus,
   };
 }

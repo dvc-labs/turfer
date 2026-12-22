@@ -78,14 +78,31 @@ export interface EarlierRide extends Trip {
   version: number;
 }
 
+export interface EarlierOptions {
+  // The ride that asks, when it exists already: it is no source for itself.
+  exceptId?: string | undefined;
+  // The day and the departure of the ride that asks. A ride that came later
+  // was not typed before it, so it is no source. Without a departure time
+  // the whole day counts.
+  before?: { service_date: string; planned_departure: string | null } | undefined;
+}
+
 // The distance of an earlier ride between the same two stops, in either
 // direction: first one on the same line, then the latest. A detour is longer
 // than the way itself, so its distance is never used again.
-export function earlierDistance(rides: readonly EarlierRide[], trip: Trip, exceptId?: string): number | null {
+export function earlierDistance(rides: readonly EarlierRide[], trip: Trip, { exceptId, before }: EarlierOptions = {}): number | null {
   const pair = stopPair(trip.from_stop_id, trip.to_stop_id).join(" ");
+  const later = (ride: EarlierRide) =>
+    before !== undefined &&
+    (ride.service_date > before.service_date ||
+      (ride.service_date === before.service_date &&
+        before.planned_departure !== null &&
+        ride.planned_departure !== null &&
+        ride.planned_departure > before.planned_departure));
   const fitting = rides.filter(
     (ride) =>
       ride.id !== exceptId &&
+      !later(ride) &&
       !ride.deleted &&
       !ride.detour &&
       ride.distance_m !== null &&

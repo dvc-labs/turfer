@@ -158,6 +158,33 @@ test("shows how many rides a day has, and the rides of a day that is picked", as
   expect(errors).toEqual([]);
 });
 
+// A long list shows a part at a time: eight rides where the list and the
+// calendar stand side by side, five on a phone, where the calendar comes
+// under the list. Side by side the calendar shows the month before as well.
+test("shows a long list a part at a time, and more where there is room", async ({ page }) => {
+  const errors = errorsOf(page);
+  const twelve = Array.from({ length: 12 }, (_, index) => rideOf(index + 1, { service_date: `2026-12-${String(21 - index).padStart(2, "0")}` }));
+  await playApi(page, { ...network, rides: twelve });
+  await page.goto("/app/rides");
+  await expect(page.getByRole("link", { name: "Nieuwe rit" })).toBeVisible();
+  const tops = await page.evaluate(() => [...document.querySelectorAll("main .card")].map((card) => card.getBoundingClientRect().y));
+  const sideBySide = tops[0] === tops[1];
+  const perPage = sideBySide ? 8 : 5;
+
+  await expect(page.getByRole("listitem")).toHaveCount(perPage);
+  const pages = page.getByRole("navigation", { name: "Bladeren door de ritten" });
+  await expect(pages.getByRole("status")).toHaveText(`1 tot ${String(perPage)} van 12`);
+  await expect(pages.getByRole("button", { name: "Vorige" })).toBeDisabled();
+  await expect(page.getByText("november 2026")).toHaveCount(sideBySide ? 1 : 0);
+
+  await pages.getByRole("button", { name: "Volgende" }).click();
+  await expect(page.getByRole("listitem")).toHaveCount(sideBySide ? 4 : 5);
+  await expect(pages.getByRole("status")).toHaveText(sideBySide ? "9 tot 12 van 12" : "6 tot 10 van 12");
+  await pages.getByRole("button", { name: "Vorige" }).click();
+  await expect(pages.getByRole("status")).toHaveText(`1 tot ${String(perPage)} van 12`);
+  expect(errors).toEqual([]);
+});
+
 test("shows the same screen after a reload, and follows back and forward", async ({ page }) => {
   const errors = errorsOf(page);
   await playApi(page, { ...network, rides: [rideOf(1)] });

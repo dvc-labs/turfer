@@ -97,6 +97,11 @@
   align-items: center;
 }
 
+/* A sign for the eye, such as the arrow between two stops. */
+.sign__shown {
+  font-family: var(--font-sign);
+}
+
 /* A place whose content changes: no box of its own. */
 .region {
   display: contents;
@@ -307,6 +312,24 @@
   .list-row__lead + .list-row__body + .list-row__actions {
     grid-column: 2;
   }
+}
+
+/* Pager: back, where the list stands, on. The two buttons keep their place
+   at the ends, also when one of them is off. */
+.pager {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  justify-content: space-between;
+  padding-block-start: var(--space-3);
+  border-top: var(--border) solid var(--line);
+}
+
+.pager__position {
+  color: var(--text-soft);
+  font-size: var(--text-s);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
 }
 
 /* Disclosure: its own mark instead of the triangle each browser draws. */
@@ -920,6 +943,18 @@
 
 .month-grid__title {
   font-weight: var(--weight-strong);
+}
+
+/* The month before, under the month on show: its own title, a line above. */
+.month-grid__before {
+  display: grid;
+  gap: var(--space-2);
+  padding-block-start: var(--space-3);
+  border-top: var(--border) solid var(--line);
+}
+
+.month-grid__before .month-grid__title {
+  text-align: center;
 }
 
 .month-grid__weekdays,

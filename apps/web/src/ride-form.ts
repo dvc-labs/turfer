@@ -151,6 +151,8 @@ function draw(app: App, heading: string, start: Start): HTMLElement {
     locale,
     labels: { open: t("date.open"), previousMonth: t("date.previousMonth"), nextMonth: t("date.nextMonth") },
     placeholder: t("date.placeholder"),
+    // Which rides came before this one depends on its day.
+    onChange: () => fillDistance(),
   });
 
   const line = combobox({
@@ -259,7 +261,10 @@ function draw(app: App, heading: string, start: Start): HTMLElement {
   // An arrival that the form filled in from a route may be replaced by the
   // form; one that was typed is the Turfer's.
   let arrivalFilled = false;
-  const departure = timeField(t("rideForm.departure"), "planned_departure", editing?.planned_departure ?? null, () => fillArrival());
+  const departure = timeField(t("rideForm.departure"), "planned_departure", editing?.planned_departure ?? null, () => {
+    fillDistance();
+    fillArrival();
+  });
   const arrival = timeField(t("rideForm.arrival"), "planned_arrival", editing?.planned_arrival ?? null, () => {
     arrivalFilled = false;
     showTravelTime();
@@ -326,7 +331,9 @@ function draw(app: App, heading: string, start: Start): HTMLElement {
       { value: "", label: t("rideForm.singleTicket") },
       ...passes.map((item) => ({ value: item.id, label: item.name })),
       // A ride keeps a product that was wiped since, until another is picked.
-      ...(first.product !== "" && !passes.some((item) => item.id === first.product) ? [{ value: first.product, label: t("rideForm.productGone") }] : []),
+      ...(first.product !== "" && !passes.some((item) => item.id === first.product)
+        ? [{ value: first.product, label: t("rideForm.productWiped", { name: client.product(first.product)?.name ?? t("rides.unknown") }) }]
+        : []),
     ],
     value: first.product,
   });
@@ -365,7 +372,10 @@ function draw(app: App, heading: string, start: Start): HTMLElement {
     // A detour is longer than the way itself.
     if (detour.input.checked || !asked) return clear();
     const stretch = routeStretch(book().routes, book().segments, asked);
-    const metres = stretch?.distance_m ?? earlierDistance(book().rides, asked, editing?.id);
+    // Only from a ride that came before this one: on an earlier day, or
+    // earlier on its day.
+    const before = { service_date: date.value() ?? today, planned_departure: parseClockTime(departure.input.value) };
+    const metres = stretch?.distance_m ?? earlierDistance(book().rides, asked, { exceptId: editing?.id, before });
     if (metres === null) return clear();
     distance.input.value = kilometres.format(metres / 1000);
     distanceFilled = true;
@@ -429,8 +439,13 @@ function draw(app: App, heading: string, start: Start): HTMLElement {
 
   const save = button({ label: editing ? t("rideForm.saveEdit") : t("rideForm.save"), type: "submit" });
   const fields = [date, line, fromStop, toStop, departure, arrival, departureDelay, arrivalDelay, distance, vehicle, note];
-  // The id of a new ride, made once: a second try is the same ride.
+  // The id of a new ride, made once: a second try is the same ride. So with
+  // a line or a stop the form makes: when the server made it and its answer
+  // got lost, the next try sends the same id and finds it made, instead of a
+  // second line or a stop whose name is taken.
   let rideId = editing?.id;
+  const made = new Map<string, string>();
+  const idFor = (what: string) => made.get(what) ?? made.set(what, app.newId()).get(what) ?? "";
 
   const notSaved = (code: FailureCode): string => {
     switch (code) {
@@ -505,8 +520,9 @@ function draw(app: App, heading: string, start: Start): HTMLElement {
 
     setBusy(save, true);
     try {
-      const known: Line = lineNamed(number) ?? (await client.putLine(app.newId(), { public_number: number, mode, base_version: 0 }));
-      const stop = async (name: string) => stopNamed(name) ?? (await client.putStop(app.newId(), { name, municipality: null, base_version: 0 }));
+      const known: Line = lineNamed(number) ?? (await client.putLine(idFor(`line ${lineKey(number)}`), { public_number: number, mode, base_version: 0 }));
+      const stop = async (name: string) =>
+        stopNamed(name) ?? (await client.putStop(idFor(`stop ${nameKey(name)}`), { name, municipality: null, base_version: 0 }));
       const leavesFrom = await stop(fromName);
       const arrivesAt = await stop(toName);
       if (colour !== null && colour !== book().colours.get(known.id)) await client.paintLine(known.id, colour);

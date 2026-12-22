@@ -1,6 +1,8 @@
 // A list and its rows, such as the rides: on the left a short lead (the
-// day), then a title, a line of detail and the actions of that row.
+// day), then a title, a line of detail and the actions of that row. A long
+// list shows a part at a time, with a pager to leaf through it.
 import { el } from "../dom.ts";
+import { button } from "./button.ts";
 
 export interface ListOptions {
   items: HTMLLIElement[];
@@ -38,4 +40,33 @@ export function listRow({ title, lead, meta, actions = [] }: ListRowOptions): HT
     // A part of the row of its own: on a phone it takes the whole width.
     actions.length > 0 ? el("div", { class: "list-row__actions" }, ...actions) : null,
   );
+}
+
+export interface PagerOptions {
+  // What is leafed through: "Bladeren door de ritten".
+  label: string;
+  // Where the list stands: "1 tot 8 van 23".
+  position: string;
+  // Without onClick there is nothing further that way: the button is off,
+  // and stays in its place.
+  previous: { label: string; onClick?: (() => void) | undefined };
+  next: { label: string; onClick?: (() => void) | undefined };
+}
+
+export interface Pager {
+  root: HTMLElement;
+  previous: HTMLButtonElement;
+  next: HTMLButtonElement;
+}
+
+// Leafs through a long list a part at a time: back, where it stands, on.
+export function pager({ label, position, previous, next }: PagerOptions): Pager {
+  const side = (way: PagerOptions["previous"]) =>
+    button({ label: way.label, kind: "secondary", size: "compact", disabled: !way.onClick, ...(way.onClick ? { onClick: way.onClick } : {}) });
+  const [back, on] = [side(previous), side(next)];
+  return {
+    root: el("nav", { class: "pager", attrs: { "aria-label": label } }, back, el("p", { class: "pager__position", attrs: { role: "status" } }, position), on),
+    previous: back,
+    next: on,
+  };
 }
