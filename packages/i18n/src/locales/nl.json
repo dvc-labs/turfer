@@ -1,7 +1,8 @@
 {
   "app": {
     "name": "Turfer",
-    "skipToContent": "Naar de inhoud"
+    "skipToContent": "Naar de inhoud",
+    "loading": "Laden…"
   },
   "nav": {
     "back": "Terug"
@@ -222,6 +223,6 @@
     "show": "Toon de lijst"
   },
   "footer": {
-    "notAffiliated": "Niet van of verbonden aan De Lijn."
+    "copyright": "© 2026 Turfer"
   }
 }

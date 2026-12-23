@@ -94,6 +94,14 @@
   /* Motion, only for who does not mind it. */
   --duration: 0.2s;
   --turn: 45deg;
+  --full-turn: 1turn;
+  --spin: 0.9s;
+  /* How long a wait lasts before the page shows that it waits. */
+  --wait: 0.3s;
+
+  /* The ring of a wait. */
+  --spinner: 2rem;
+  --spinner-line: 4px;
 
   /* What lies on top of what. */
   --layer-popup: 20;

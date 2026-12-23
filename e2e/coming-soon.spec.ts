@@ -36,7 +36,7 @@ for (const [scheme, colour] of [
     ).toEqual(["rgb(26, 29, 31)", "rgb(255, 216, 0)"]);
     await expect(page.getByRole("group", { name: "Thema" })).toBeVisible();
     await expect(page.getByText("Je ritten turven, op één plek.")).toBeVisible();
-    await expect(page.getByRole("contentinfo")).toHaveText("Niet van of verbonden aan De Lijn.");
+    await expect(page.getByRole("contentinfo")).toHaveText("© 2026 Turfer");
     expect(await background(page)).toBe(colour);
     expect(await page.evaluate(() => document.fonts.check('700 1em "Barlow Condensed"'))).toBe(true);
     expect(errors).toEqual([]);

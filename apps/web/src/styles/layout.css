@@ -133,8 +133,19 @@
   text-align: center;
 }
 
+/* What follows a wait comes in gently, instead of jumping onto the screen. */
+@keyframes page-appear {
+  from {
+    opacity: 0;
+  }
+}
+
 @media (prefers-reduced-motion: no-preference) {
   .skip-link {
     transition: transform var(--duration) ease-out;
+  }
+
+  .page-main--appear {
+    animation: page-appear var(--duration) ease-out;
   }
 }

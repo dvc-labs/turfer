@@ -1075,10 +1075,10 @@
   padding-inline: var(--space-4) var(--space-1);
   /* A line all round: neutral for a plain message, the colour of its kind
      for the others. Never a stripe along one side. */
-  border: var(--border-strong) solid var(--kind, var(--inverse-line));
+  border: var(--border-strong) solid var(--kind, var(--message-line));
   border-radius: var(--radius-medium);
-  background: var(--text);
-  color: var(--background);
+  background: var(--message);
+  color: var(--on-message);
   font-weight: var(--weight-strong);
   visibility: hidden;
   opacity: 0;
@@ -1089,17 +1089,17 @@
   opacity: 1;
 }
 
-/* The signal colours as they read on this block. */
+/* The signal colours as they read on the block of a message. */
 .toast--success {
-  --kind: var(--inverse-good);
+  --kind: var(--message-good);
 }
 
 .toast--warning {
-  --kind: var(--inverse-warning);
+  --kind: var(--message-warning);
 }
 
 .toast--error {
-  --kind: var(--inverse-error);
+  --kind: var(--message-error);
 }
 
 /* The mark before the text: a round sign in the colour of the kind, never
@@ -1117,7 +1117,7 @@
   margin-block: calc((var(--touch) - var(--space-5)) / 2);
   border-radius: var(--radius-round);
   background: var(--kind);
-  color: var(--text);
+  color: var(--message);
 }
 
 .toast__mark--alert::before,
@@ -1226,11 +1226,62 @@
 }
 
 .empty-state p,
+/* While something is on its way: a flat ring in the colour of a control's
+   edge, with a quarter in Turfer's yellow, and the text beside it. A wait
+   that is over within a moment shows nothing at all. For who does not mind
+   motion the ring turns, and the text is for a screen reader alone. */
 .loading-state {
+  display: flex;
+  gap: var(--space-3);
+  align-items: center;
   color: var(--text-soft);
+  /* Hidden for the length of the wait, then there at once: no motion. */
+  animation-name: loading-wait;
+  animation-delay: var(--wait);
+  animation-fill-mode: both;
+}
+
+/* A page that waits for nothing but this stands it in the middle. */
+.page-main--centred > .page-content > .loading-state:only-child {
+  justify-content: center;
+}
+
+.loading-state__spinner {
+  flex: none;
+  box-sizing: border-box;
+  width: var(--spinner);
+  height: var(--spinner);
+  border: var(--spinner-line) solid var(--muted);
+  border-block-start-color: var(--accent);
+  border-radius: var(--radius-round);
+}
+
+@keyframes loading-wait {
+  from {
+    visibility: hidden;
+  }
+}
+
+@keyframes loading-turn {
+  to {
+    transform: rotate(var(--full-turn));
+  }
 }
 
 @media (prefers-reduced-motion: no-preference) {
+  .loading-state__spinner {
+    animation: loading-turn var(--spin) linear infinite;
+  }
+
+  .loading-state__text {
+    position: absolute;
+    width: var(--hidden);
+    height: var(--hidden);
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
   .toast {
     transition:
       opacity var(--duration) ease-out,

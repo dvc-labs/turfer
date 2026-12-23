@@ -33,11 +33,12 @@ const pairs: [string[], string[], number][] = [
   [["--on-accent"], ["--accent", "--accent-strong"], 4.5],
   [["--on-signal"], ["--late", "--on-time"], 4.5],
   [["--focus", "--muted", "--good", "--warning", "--error"], ["--background", "--surface"], 3],
-  // A message has the colours of the page turned around: its background is
-  // the colour of the text. Its accents and the sign on them are read there.
-  [["--inverse-good", "--inverse-warning", "--inverse-error", "--background"], ["--text"], 4.5],
-  // The neutral line round a plain message shows on its block.
-  [["--inverse-line"], ["--text"], 3],
+  // A message is a block of its own in the style of the theme. Its text, its
+  // accents and the sign on them are read on that block.
+  [["--on-message", "--message-good", "--message-warning", "--message-error"], ["--message"], 4.5],
+  // The neutral line round a plain message sets it apart, both from its own
+  // block and from the page under it.
+  [["--message-line"], ["--message", "--background"], 3],
 ];
 
 describe("colour variables", () => {
@@ -94,6 +95,26 @@ describe("colour variables", () => {
       expect(oled.get(name), name).toBe(dark.get(name));
     }
     expect(/\[data-theme="oled"\][^{]*\{\s*color-scheme:\s*dark/.test(tokens)).toBe(true);
+  });
+
+  // A message stands out in the style of its theme: in the dark theme as a
+  // block of Dark (OLED), in Dark (OLED) as a block of the dark theme, and in
+  // the light theme as a white card. Never the colours of the page turned
+  // around, which made it light on every dark theme.
+  it("give a message the block of the theme next to it", () => {
+    const [light, dark, oled] = [themeVariables("light"), themeVariables("dark"), themeVariables("oled")];
+
+    expect(dark.get("--message")).toBe(oled.get("--background"));
+    expect(oled.get("--message")).toBe(dark.get("--background"));
+    expect(light.get("--message")).toBe(light.get("--surface"));
+    for (const theme of [light, dark, oled]) {
+      expect(theme.get("--on-message")).toBe(theme.get("--text"));
+      expect(theme.get("--message-line")).toBe(theme.get("--muted"));
+      for (const signal of ["good", "warning", "error"]) {
+        expect(theme.get(`--message-${signal}`), signal).toBe(theme.get(`--${signal}`));
+      }
+    }
+    expect(tokens).not.toContain("--inverse");
   });
 
   it("give the light theme its soft, warm background", () => {
