@@ -242,8 +242,31 @@ describe("GitHub workflows", () => {
     const open = part?.steps.find((step) => step.run?.includes("npm run test:e2e"));
 
     expect(part?.strategy).toEqual({ "fail-fast": false, matrix: { part: [1, 2] } });
-    expect(open?.env).toEqual({ PART: "${{ matrix.part }}" });
-    expect(open?.run).toBe('npm run test:e2e -- --shard="$PART/2"');
+    expect(open?.env).toEqual({ INDEX: "${{ strategy.job-index }}", TOTAL: "${{ strategy.job-total }}" });
+  });
+
+  // The flag comes from the place of the job in the matrix and the number of
+  // jobs in it, so that another runner is only another number in the matrix.
+  it.each([
+    ["0", "2", "--shard=1/2"],
+    ["1", "2", "--shard=2/2"],
+    ["0", "3", "--shard=1/3"],
+    ["2", "3", "--shard=3/3"],
+  ])("gives the job with index %s of %s the flag %s", (index, total, flag) => {
+    const script = stepsOf("ci.yml", "e2e-part").find((step) => step.run?.includes("npm run test:e2e"))?.run ?? "exit 99";
+    const bin = mkdtempSync(join(tmpdir(), "turfer-ci-"));
+    try {
+      writeFileSync(join(bin, "npm"), `#!/bin/sh\necho "$*" > "${bin}/args"\n`, { mode: 0o755 });
+      const { status } = spawnSync("bash", ["-e", "-c", script], {
+        env: { PATH: `${bin}:/usr/bin:/bin`, INDEX: index, TOTAL: total },
+        encoding: "utf8",
+      });
+
+      expect(status).toBe(0);
+      expect(readFileSync(join(bin, "args"), "utf8").trim()).toBe(`run test:e2e -- ${flag}`);
+    } finally {
+      rmSync(bin, { recursive: true });
+    }
   });
 
   // The ruleset requires a check named e2e. The halves carry other names, so

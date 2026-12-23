@@ -127,6 +127,8 @@ jobs:
     timeout-minutes: 20
     strategy:
       fail-fast: false
+      # Another runner is another number here: each job takes its share of
+      # the pages from its place in the matrix and the number of jobs.
       matrix:
         part: [1, 2]
     env:
@@ -169,8 +171,9 @@ jobs:
         run: npx playwright install chromium firefox webkit
       - name: Open the pages
         env:
-          PART: ${{ matrix.part }}
-        run: npm run test:e2e -- --shard="$PART/2"
+          INDEX: ${{ strategy.job-index }}
+          TOTAL: ${{ strategy.job-total }}
+        run: npm run test:e2e -- --shard="$((INDEX + 1))/$TOTAL"
 
   # The check that the ruleset requires by name. It passes only when both
   # halves passed, and it runs when one failed too: a required check that was
