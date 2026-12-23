@@ -6,6 +6,10 @@ import type { Translator } from "@turfer/i18n";
 import type { Client } from "./api.ts";
 import type { Session } from "./sign-in.ts";
 
+// Whether a screen is still the one on show; the router hands each visit its
+// own.
+export type { Still } from "./components/router.ts";
+
 export interface App {
   t: Translator["t"];
   locale: Locale;
@@ -21,7 +25,3 @@ export interface App {
   // A new id for a row this device makes.
   newId: () => string;
 }
-
-// Whether a screen is still the one on show. What a screen fetched may arrive
-// after the visitor went elsewhere: it then draws nothing.
-export type Still = () => boolean;

@@ -314,6 +314,25 @@ describe("rides per day", () => {
     }
   });
 
+  // Undo is a put on the tombstone: the ride that comes back counts again,
+  // also on its own day, which may have filled up since it was wiped.
+  it("counts a wiped ride that comes back, on a day that filled up meanwhile", async () => {
+    const t = await turfer();
+    await env.owner.query(`insert into app.setting (key, value) values ('rides_per_day', '1')`);
+    try {
+      const { id, ride } = await putRide(t, { service_date: "2026-12-14", planned_departure: "07:00" });
+      const wiped = await t.call("DELETE", `/v1/rides/${id}?base_version=${String(ride.version)}`);
+      await putRide(t, { service_date: "2026-12-14", planned_departure: "08:00" });
+
+      const back = await putRide(t, { service_date: "2026-12-14", planned_departure: "07:00", base_version: wiped.json<RideAnswer>().version }, id);
+      expect(codeOf(back.response)).toEqual([409, "ride_day_full"]);
+      const kept = await t.call("GET", "/v1/changes?since=0");
+      expect(kept.json<{ rides: RideAnswer[] }>().rides.find((one) => one.id === id)).toMatchObject({ deleted: true });
+    } finally {
+      await env.owner.query(`delete from app.setting where key = 'rides_per_day'`);
+    }
+  });
+
   it("lets no more than 10 through when 11 arrive at the same time", async () => {
     const t = await turfer();
     const responses = await Promise.all(

@@ -210,6 +210,27 @@ test("shows the same screen after a reload, and follows back and forward", async
   expect(errors).toEqual([]);
 });
 
+// The router puts the keyboard on the content of the next screen. A screen
+// that loads draws itself again once its rides are there: the keyboard stays
+// on its content, and does not fall back to the start of the page.
+test("keeps the keyboard on the content of a screen once it has loaded", async ({ page }) => {
+  const errors = errorsOf(page);
+  const api = await playApi(page, { ...network, rides: [rideOf(1)] });
+  await page.goto("/app/rides");
+  await expect(row(page, "07:42")).toBeVisible();
+  const held: (() => void)[] = [];
+  api.hooks.wait = (request) => (request.url.startsWith("/v1/changes") ? new Promise<void>((resolve) => held.push(resolve)) : undefined);
+
+  await page.getByRole("link", { name: "Nieuwe rit" }).click();
+  await expect.poll(() => held.length).toBe(1);
+  await expect(page.locator("main")).toBeFocused();
+  for (const release of held) release();
+
+  await expect(field(page, "Lijn")).toBeVisible();
+  await expect(page.locator("main")).toBeFocused();
+  expect(errors).toEqual([]);
+});
+
 // A reload while a font is still on its way breaks that download off, and
 // Firefox writes it to the console. A visitor who reloads loses nothing by
 // it, so a test reloads a page that has its letters.

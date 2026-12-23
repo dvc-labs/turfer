@@ -53,8 +53,7 @@ export const showRideEdit = (app: App, still: Still) => open(app, still, true);
 
 async function open(app: App, still: Still, editing: boolean): Promise<void> {
   const { t, client } = app;
-  await app.session.open(async (frame) => {
-    if (!still()) return;
+  await app.session.open(still, async (frame) => {
     const heading = editing ? t("rideForm.headingEdit") : t("rideForm.headingNew");
     document.title = editing ? t("rideForm.titleEdit") : t("rideForm.titleNew");
     const page = (content: Node) => renderPage(t, { title: { text: heading, label: t("rides.heading") }, content: [content], back: ridesAddress, ...frame });
@@ -129,37 +128,37 @@ function draw(app: App, still: Still, heading: string, start: Start): HTMLElemen
   // by: the line the form opened with then stays the line, so a ride never
   // moves to another line while its line is not changed.
   const opensWith = editing?.line_id ?? from?.line_id;
-  const lineNamed = (number: string) => {
+  // Where the form asks bus or tram, the answer decides; where it does not,
+  // a number that one kind of line carries is that line.
+  const lineNamed = (number: string, kind: Mode = mode, asked: boolean = modeAsked !== null) => {
     const same = linesNumbered(number);
-    const ofKind = same.filter((line) => line.mode === mode);
-    const meant = ofKind.length > 0 ? ofKind : same;
+    const ofKind = same.filter((line) => line.mode === kind);
+    const meant = ofKind.length > 0 || asked ? ofKind : same;
     return meant.find((line) => line.id === opensWith) ?? meant[0];
   };
-  const stopLabel = (stop: Stop) => (stop.municipality === null ? stop.name : `${stop.name} (${stop.municipality})`);
-  // The stop that is meant by what was typed: undefined for a stop that is
-  // new, null when more than one stop fits and nothing tells which. A stop
-  // written exactly as typed comes first; then one that is the same without
-  // capitals and punctuation; then a name that only one stop has, whatever
-  // its municipality. Where several fit, the stop the form opened with stays
-  // the stop, so a ride never moves to another stop while its stop is not
-  // changed.
-  const stopNamed = (typed: string, opened?: string): Stop | null | undefined => {
+  // The stop that is meant: the one picked from the list, as long as its
+  // name stays in the field; else the one the typed name fits. Undefined for
+  // a stop that is new, null when more than one stop fits and nothing tells
+  // which. As at De Lijn, what stands between brackets is part of the name,
+  // so only the name counts. A stop written exactly as typed comes first;
+  // then one that is the same without capitals and punctuation. Where
+  // several fit, the stop the form opened with stays the stop, so a ride
+  // never moves to another stop while its stop is not changed; else the
+  // visitor picks it from the list.
+  const stopNamed = (typed: string, picked: string | null, opened?: string): Stop | null | undefined => {
+    const stops = book().stops;
+    const chosen = stops.find((stop) => stop.id === picked);
+    if (chosen) return chosen;
     const key = nameKey(typed);
     if (key === "") return undefined;
-    const stops = book().stops;
-    const exact = stops.filter((stop) => stopLabel(stop) === typed.trim());
-    const alike = exact.length > 0 ? exact : stops.filter((stop) => nameKey(stopLabel(stop)) === key);
+    const exact = stops.filter((stop) => stop.name === typed.trim());
+    const alike = exact.length > 0 ? exact : stops.filter((stop) => nameKey(stop.name) === key);
     if (alike.length > 1) return alike.find((stop) => stop.id === opened) ?? null;
-    if (alike.length === 1) return alike[0];
-    const named = stops.filter((stop) => nameKey(stop.name) === key);
-    return named.length === 1 ? named[0] : undefined;
+    return alike[0];
   };
   const opened = { from: editing?.from_stop_id ?? from?.to_stop_id, to: editing?.to_stop_id ?? from?.from_stop_id };
   const lineOf = (id: string | undefined) => book().lines.find((line) => line.id === id);
-  const stopOf = (id: string | undefined) => {
-    const stop = book().stops.find((candidate) => candidate.id === id);
-    return stop ? stopLabel(stop) : "";
-  };
+  const stopOf = (id: string | undefined) => book().stops.find((candidate) => candidate.id === id)?.name ?? "";
   // Each number once, for the list and the quick choice.
   const knownLines = [...book().lines]
     .filter((known, at, all) => all.findIndex((other) => lineKey(other.public_number) === lineKey(known.public_number)) === at)
@@ -268,14 +267,25 @@ function draw(app: App, still: Still, heading: string, start: Start): HTMLElemen
     look: "swatches",
   });
 
+  // Each stop by its name, with its municipality under it if it has one.
   const stopOptions = () =>
-    book()
-      .stops.map(stopLabel)
-      .sort((a, b) => a.localeCompare(b, locale));
-  const stopField = (label: string, name: string, value: string) =>
-    combobox({ label, name, options: stopOptions(), heading: t("rideForm.yourStops"), labels: listLabels, maxLength: 60, value, onChange: () => tripChanged() });
-  const fromStop = stopField(t("rideForm.from"), "from_stop", first.from);
-  const toStop = stopField(t("rideForm.to"), "to_stop", first.to);
+    [...book().stops]
+      .sort((a, b) => a.name.localeCompare(b.name, locale) || (a.municipality ?? "").localeCompare(b.municipality ?? "", locale))
+      .map((stop) => ({ label: stop.name, value: stop.id, ...(stop.municipality === null ? {} : { detail: stop.municipality }) }));
+  const stopField = (label: string, name: string, value: string, picked: string | undefined) =>
+    combobox({
+      label,
+      name,
+      options: stopOptions(),
+      heading: t("rideForm.yourStops"),
+      labels: listLabels,
+      maxLength: 60,
+      value,
+      ...(picked === undefined ? {} : { picked }),
+      onChange: () => tripChanged(),
+    });
+  const fromStop = stopField(t("rideForm.from"), "from_stop", first.from, opened.from);
+  const toStop = stopField(t("rideForm.to"), "to_stop", first.to, opened.to);
 
   const timeField = (label: string, name: string, value: string | null, changed: () => void): Field => {
     const time = field({
@@ -398,7 +408,11 @@ function draw(app: App, still: Still, heading: string, start: Start): HTMLElemen
 
   // The ride as far as its line and both stops exist already.
   const trip = (): Trip | null => {
-    const [known, a, b] = [lineNamed(line.input.value), stopNamed(fromStop.input.value, opened.from), stopNamed(toStop.input.value, opened.to)];
+    const [known, a, b] = [
+      lineNamed(line.input.value),
+      stopNamed(fromStop.input.value, fromStop.picked(), opened.from),
+      stopNamed(toStop.input.value, toStop.picked(), opened.to),
+    ];
     return known && a && b && a.id !== b.id ? { line_id: known.id, from_stop_id: a.id, to_stop_id: b.id } : null;
   };
 
@@ -509,8 +523,41 @@ function draw(app: App, still: Still, heading: string, start: Start): HTMLElemen
     }
   };
 
+  // Whether a try failed. The next one reads first what changed on the
+  // server: a line or a stop that the failed try made is there, also when
+  // its answer got lost and its name is written another way since.
+  let failedBefore = false;
+
   async function submitted() {
     if (save.disabled) return;
+    // The ride as the form holds it at the click. What is typed while it is
+    // on its way is no part of it.
+    const at = {
+      day: date.value(),
+      number: line.input.value.trim(),
+      mode,
+      modeAsked: modeAsked !== null,
+      from: { name: fromStop.input.value.trim(), picked: fromStop.picked() },
+      to: { name: toStop.input.value.trim(), picked: toStop.picked() },
+      departure: departure.input.value.trim(),
+      arrival: arrival.input.value.trim(),
+      late: departureDelay.input.value,
+      lateIn: arrivalDelay.input.value,
+      distance: distance.input.value,
+      detour: detour.input.checked,
+      vehicle: vehicle.input.value.trim() || null,
+      product: product.value() || null,
+      note: note.input.value.trim() || null,
+      colour,
+    };
+    if (failedBefore) {
+      setBusy(save, true);
+      // Reading may fail as the try did; the writes below then say why.
+      await client.load().catch(() => undefined);
+      setBusy(save, false);
+      if (!still()) return;
+    }
+
     ride.setError(null);
     for (const each of fields) each.setError(null);
     const wrong: Field[] = [];
@@ -519,14 +566,13 @@ function draw(app: App, still: Still, heading: string, start: Start): HTMLElemen
       wrong.push(where);
     };
 
-    const day = date.value();
+    const { day, number } = at;
     if (day === null) complain(date, t("rideForm.error.date"));
-    const number = line.input.value.trim();
     if (number === "") complain(line, t("rideForm.error.line"));
-    const [fromName, toName] = [fromStop.input.value.trim(), toStop.input.value.trim()];
+    const [fromName, toName] = [at.from.name, at.to.name];
     // The stop each name means: one that exists, or none yet. A name that
     // fits more than one stop is for the visitor to pick from the list.
-    const [leavesFrom, arrivesAt] = [stopNamed(fromName, opened.from), stopNamed(toName, opened.to)];
+    const [leavesFrom, arrivesAt] = [stopNamed(fromName, at.from.picked, opened.from), stopNamed(toName, at.to.picked, opened.to)];
     if (nameKey(fromName) === "") complain(fromStop, fromName === "" ? t("rideForm.error.from") : t("rideForm.error.stopName"));
     else if (leavesFrom === null) complain(fromStop, t("rideForm.error.stopUnclear"));
     if (nameKey(toName) === "") complain(toStop, toName === "" ? t("rideForm.error.to") : t("rideForm.error.stopName"));
@@ -534,20 +580,19 @@ function draw(app: App, still: Still, heading: string, start: Start): HTMLElemen
     else if (nameKey(fromName) !== "" && leavesFrom !== null && (leavesFrom?.id ?? nameKey(fromName)) === (arrivesAt?.id ?? nameKey(toName))) {
       complain(toStop, t("rideForm.error.sameStop"));
     }
-    const time = (where: Field) => {
-      const typed = where.input.value.trim();
+    const time = (where: Field, typed: string) => {
       const read = typed === "" ? null : parseClockTime(typed);
       if (typed !== "" && read === null) complain(where, t("rideForm.error.time"));
       return read;
     };
-    const [leaves, arrives] = [time(departure), time(arrival)];
-    const delay = (where: Field) => {
-      const read = parseDelay(where.input.value);
+    const [leaves, arrives] = [time(departure, at.departure), time(arrival, at.arrival)];
+    const delay = (where: Field, typed: string) => {
+      const read = parseDelay(typed);
       if (read === undefined) complain(where, t("rideForm.error.delay"));
       return read ?? null;
     };
-    const [late, lateIn] = [delay(departureDelay), delay(arrivalDelay)];
-    const metres = parseDistance(distance.input.value);
+    const [late, lateIn] = [delay(departureDelay, at.late), delay(arrivalDelay, at.lateIn)];
+    const metres = parseDistance(at.distance);
     if (metres === undefined) complain(distance, t("rideForm.error.distance"));
     if (wrong.length > 0 || day === null || metres === undefined) {
       ride.setError(t("rideForm.error.check"));
@@ -572,13 +617,14 @@ function draw(app: App, still: Still, heading: string, start: Start): HTMLElemen
       // A bus and a tram of one number are two lines, each with its own id:
       // a try as a tram after one as a bus is not the same write.
       const known: Line =
-        lineNamed(number) ?? (await client.putLine(idFor(`line ${lineKey(number)} ${mode}`), { public_number: number, mode, base_version: 0 }));
+        lineNamed(number, at.mode, at.modeAsked) ??
+        (await client.putLine(idFor(`line ${lineKey(number)} ${at.mode}`), { public_number: number, mode: at.mode, base_version: 0 }));
       // Looked up again: a stop the first try made may be in the book by now.
-      const stop = async (name: string, was: string | undefined) =>
-        stopNamed(name, was) ?? (await client.putStop(idFor(`stop ${nameKey(name)}`), { name, municipality: null, base_version: 0 }));
-      const startsAt = await stop(fromName, opened.from);
-      const endsAt = await stop(toName, opened.to);
-      if (colour !== null && colour !== book().colours.get(known.id)) await client.paintLine(known.id, colour);
+      const stop = async ({ name, picked }: { name: string; picked: string | null }, was: string | undefined) =>
+        stopNamed(name, picked, was) ?? (await client.putStop(idFor(`stop ${nameKey(name)}`), { name, municipality: null, base_version: 0 }));
+      const startsAt = await stop(at.from, opened.from);
+      const endsAt = await stop(at.to, opened.to);
+      if (at.colour !== null && at.colour !== book().colours.get(known.id)) await client.paintLine(known.id, at.colour);
 
       const asked = { line_id: known.id, from_stop_id: startsAt.id, to_stop_id: endsAt.id };
       const same = editing?.line_id === asked.line_id && editing.from_stop_id === asked.from_stop_id && editing.to_stop_id === asked.to_stop_id;
@@ -587,18 +633,18 @@ function draw(app: App, still: Still, heading: string, start: Start): HTMLElemen
         service_date: day,
         ...asked,
         // The route the ride took. A ride whose line and stops stay as they
-        // were keeps its route, also one that was wiped since: another
-        // route that fits now is not the one it took.
-        route_id: (same ? editing?.route_id : null) ?? routeFor(book().routes, asked)?.id ?? null,
+        // were keeps its route, also one that was wiped since, and also no
+        // route at all: another route that fits now is not the one it took.
+        route_id: same ? editing.route_id : (routeFor(book().routes, asked)?.id ?? null),
         planned_departure: leaves,
         planned_arrival: arrives,
         departure_delay_min: late,
         arrival_delay_min: lateIn,
         distance_m: metres,
-        detour: detour.input.checked,
-        vehicle_number: vehicle.input.value.trim() || null,
-        wallet_item_id: product.value() || null,
-        note: note.input.value.trim() || null,
+        detour: at.detour,
+        vehicle_number: at.vehicle,
+        wallet_item_id: at.product,
+        note: at.note,
         base_version: editing?.version ?? 0,
       });
       // Someone who left the form meanwhile, by Cancel or Back, is on another
@@ -608,6 +654,7 @@ function draw(app: App, still: Still, heading: string, start: Start): HTMLElemen
       showToast({ kind: "success", text: t("rides.saved"), close: t("message.close") });
     } catch (error) {
       // Everything that was filled in stays, for another try.
+      failedBefore = true;
       setBusy(save, false);
       if (!still()) return;
       const code = failureOf(error);

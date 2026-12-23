@@ -11,8 +11,9 @@ import { Me, SessionState, type SignInRequest, SignInStart, type ThemeChoice, si
 import type { Translator } from "@turfer/i18n";
 import { setBusy } from "./components/button.ts";
 import { type PageOptions, renderPage } from "./components/page.ts";
+import type { Still } from "./components/router.ts";
 import { text } from "./components/text.ts";
-import { showToast } from "./components/toast.ts";
+import { clearToast, showToast } from "./components/toast.ts";
 import { chooseTheme } from "./theme.ts";
 
 type T = Translator["t"];
@@ -211,7 +212,9 @@ export type Frame = Pick<PageOptions, "signOut" | "onThemeChosen">;
 
 export interface Session {
   // Shows the screen to someone who is signed in, and sign-in to anyone else.
-  open: (screen: (frame: Frame) => void | Promise<void>) => Promise<void>;
+  // The answer may come after the visitor went to another screen: then it
+  // draws nothing, as the screen itself would not.
+  open: (still: Still, screen: (frame: Frame) => void | Promise<void>) => Promise<void>;
   // For a screen that hears from the API that nobody is signed in any more,
   // as after signing out in another tab: sign-in takes its place.
   expired: () => void;
@@ -256,20 +259,24 @@ export function createSession(t: T, deps: AppPageDeps = browserDeps()): Session 
   return {
     expired() {
       frame = undefined;
+      // A message of the screen, such as the undo of a wipe, goes with it.
+      clearToast();
       showSignedOut(t, deps);
     },
-    async open(screen) {
+    async open(still, screen) {
       if (frame) return screen(frame);
 
       let state;
       try {
         state = await sessionState(deps);
       } catch {
+        if (!still()) return;
         // Not something that just happened but what this screen is: it stands
         // in the page.
         render(t, text(t("signIn.unreachable")));
         return;
       }
+      if (!still()) return;
       if (!state.signed_in) {
         showSignedOut(t, deps);
         if (error !== null) failed(t, error === signInRefused ? "signIn.refused" : "signIn.failed");
@@ -283,6 +290,7 @@ export function createSession(t: T, deps: AppPageDeps = browserDeps()): Session 
       const me = await account(deps);
       if (me) chooseTheme(me.theme);
       frame = frameOf(me);
+      if (!still()) return;
       return screen(frame);
     },
   };

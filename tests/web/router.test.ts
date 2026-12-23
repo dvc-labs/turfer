@@ -5,7 +5,7 @@
 // case, with hyphens, and the same for every language. An address the app
 // does not know shows the not-found screen.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createRouter, type Router } from "../../apps/web/src/components/router.ts";
+import { type Router, type Still, createRouter } from "../../apps/web/src/components/router.ts";
 import { showToast } from "../../apps/web/src/components/toast.ts";
 import { el } from "../../apps/web/src/dom.ts";
 
@@ -23,14 +23,18 @@ afterEach(() => {
 });
 
 // Screens that only say which one was shown, as a screen fills the page.
+// Each keeps what the router told it about being on show.
 function screens() {
   const shown: string[] = [];
-  const screen = (name: string) => () => {
+  const visits: { name: string; still: Still }[] = [];
+  const screen = (name: string) => (still: Still) => {
     shown.push(name);
+    visits.push({ name, still });
     document.body.replaceChildren(el("main", { attrs: { id: "main", tabindex: "-1" } }, name));
   };
   return {
     shown,
+    visits,
     options: {
       screens: { "/app": screen("home"), "/app/rides": screen("rides"), "/app/rides/new": screen("new ride") },
       notFound: screen("not found"),
@@ -38,15 +42,19 @@ function screens() {
   };
 }
 
+let visits: { name: string; still: Still }[] = [];
+
 function start(address: string) {
   // One router at a time, as on a page.
   router?.stop();
   history.replaceState(null, "", address);
-  const { shown, options } = screens();
-  router = createRouter(options);
+  const made = screens();
+  visits = made.visits;
+  router = createRouter(made.options);
   router.start();
-  return shown;
+  return made.shown;
 }
+const stillOn = () => visits.map((visit) => `${visit.name}: ${String(visit.still())}`);
 
 // A link in the page, clicked as a visitor would. Returns whether the
 // browser was left to follow it. The test browser would then really follow
@@ -196,6 +204,32 @@ describe("the router", () => {
     historyStep("/app/rides");
 
     expect(shown).toEqual(["rides"]);
+  });
+
+  // What a screen fetched may come after the visitor went on: the screen
+  // asks the router whether it is still the one on show before it draws.
+  it("tells each visit of a screen whether it is still the one on show", () => {
+    start("/app/rides");
+    expect(stillOn()).toEqual(["rides: true"]);
+
+    click("/app/rides/new");
+    expect(stillOn()).toEqual(["rides: false", "new ride: true"]);
+
+    historyStep("/app/rides");
+    expect(stillOn()).toEqual(["rides: false", "new ride: false", "rides: true"]);
+
+    // The same address again is another visit: what the first one fetched
+    // is not for the second.
+    router?.go("/app/rides");
+    expect(stillOn()).toEqual(["rides: false", "new ride: false", "rides: false", "rides: true"]);
+
+    // A jump within the screen is the same visit.
+    historyStep("/app/rides#main");
+    expect(stillOn().at(-1)).toBe("rides: true");
+
+    // An address the app does not know is a visit too.
+    click("/app/nothing");
+    expect(stillOn()).toEqual(["rides: false", "new ride: false", "rides: false", "rides: false", "not found: true"]);
   });
 
   it("goes to a screen when a screen asks, as after saving a ride", () => {

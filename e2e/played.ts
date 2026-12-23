@@ -19,8 +19,11 @@ export async function playApi(page: Page, options: Partial<PlayedOptions> = {}):
     const request = route.request();
     const { pathname, search } = new URL(request.url());
     const body = request.postData();
-    const answer = api.handle({ method: request.method(), url: `${pathname}${search}`, ...(body ? { body: JSON.parse(body) as unknown } : {}) });
+    const played = { method: request.method(), url: `${pathname}${search}`, ...(body ? { body: JSON.parse(body) as unknown } : {}) };
+    await api.hooks.wait?.(played);
+    const answer = api.handle(played);
     if (answer === "offline") await route.abort("connectionfailed");
+    else if (answer.html) await route.fulfill({ status: answer.status, contentType: "text/html", body: String(answer.body) });
     else await route.fulfill({ status: answer.status, json: answer.body });
   });
   return api;

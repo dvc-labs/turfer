@@ -296,6 +296,105 @@ describe("wiping a ride", () => {
     expect(toast()?.className).not.toContain("toast--shown");
   });
 
+  // The rest of the same rule: an undo that worked, and a wipe that failed,
+  // say nothing on the screen the visitor went to.
+  it("shows nothing of an undo that worked, or of a wipe that failed, to someone who went elsewhere meanwhile", async () => {
+    let onShow = true;
+    const api = playedApi({ today, ...network, rides: structuredClone(rides) });
+    const { app } = appAround(api);
+    await showRides(app, () => onShow);
+    named("Wis", rows()[1]).click();
+    await vi.waitFor(() => expect(toast()?.querySelector(".toast__text")?.textContent).toBe("Rit gewist"));
+    named("Ongedaan maken", toast() ?? document).click();
+    onShow = false;
+    await vi.waitFor(() => expect(api.state.rides.every((ride) => !ride.deleted)).toBe(true));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(toast()?.className).not.toContain("toast--shown");
+    expect(rows()).toHaveLength(2);
+
+    onShow = true;
+    await showRides(app, () => onShow);
+    for (const answer of ["offline", { status: 401, body: { code: "unauthenticated" } }] as const) {
+      api.hooks.before = (request) => (request.method === "DELETE" ? answer : undefined);
+      named("Wis", rows()[0]).click();
+      onShow = false;
+      await vi.waitFor(() => expect(api.calls.at(-1)?.method).toBe("DELETE"));
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(document.querySelector(".toast--shown")).toBeNull();
+      // Still the list, with the ride: no sign-in screen over it.
+      expect(rows()).toHaveLength(3);
+      expect(document.querySelector("main")?.textContent).not.toContain("Aanmelden met Google");
+      onShow = true;
+    }
+  });
+
+  // The ride changed on another device after the list loaded: a wipe on the
+  // version this list saw is refused, for good, until the list is loaded
+  // again. It says so in its own words and loads the list.
+  it("says that another device changed the ride, and loads the list again", async () => {
+    const { api } = await open();
+    const other = api.state.rides.find((ride) => ride.id === rides[1]?.id);
+    if (other) Object.assign(other, { note: "Elders gewijzigd", version: 500 });
+    api.state.rides.push(rideOf(9, { service_date: "2026-12-19", version: 501 }));
+    named("Wis", rows()[1]).click();
+
+    await vi.waitFor(() => expect(toast()?.querySelector(".toast__text")?.textContent).toBe(t("rides.wipeConflict")));
+    await vi.waitFor(() => expect(rows()).toHaveLength(4));
+    expect(texts(".list-row__meta").join(" ")).toContain("Elders gewijzigd");
+    expect(api.state.rides.find((ride) => ride.id === rides[1]?.id)?.deleted).toBe(false);
+
+    // The next wipe goes on the version the list now shows.
+    const changed = rows().find((row) => row.textContent?.includes("Elders gewijzigd"));
+    named("Wis", changed).click();
+    await vi.waitFor(() => expect(api.state.rides.find((ride) => ride.id === rides[1]?.id)?.deleted).toBe(true));
+    expect(api.calls.at(-1)?.url).toBe(`/v1/rides/${rides[1]?.id ?? ""}?base_version=500`);
+  });
+
+  // The list that loads again after such a refusal belongs to the list too:
+  // someone who went elsewhere meanwhile sees nothing of it.
+  it.each([
+    ["the rides", undefined],
+    ["a refusal for a session that is gone", { status: 401, body: { code: "unauthenticated" } }],
+  ] as const)("draws nothing of the list loaded again when %s comes after the visitor left", async (_name, instead) => {
+    let onShow = true;
+    const api = playedApi({ today, ...network, rides: structuredClone(rides) });
+    const { app } = appAround(api);
+    await showRides(app, () => onShow);
+    const other = api.state.rides.find((ride) => ride.id === rides[1]?.id);
+    if (other) Object.assign(other, { note: "Elders gewijzigd", version: 500 });
+    const { promise, resolve } = Promise.withResolvers<void>();
+    let reading = false;
+    api.hooks.wait = (request) => {
+      if (!request.url.startsWith("/v1/changes")) return undefined;
+      reading = true;
+      return promise;
+    };
+    if (instead) api.hooks.before = (request) => (request.url.startsWith("/v1/changes") ? instead : undefined);
+    named("Wis", rows()[1]).click();
+    await vi.waitFor(() => expect(reading).toBe(true));
+
+    onShow = false;
+    resolve();
+    await new Promise((settle) => setTimeout(settle, 20));
+
+    expect(texts(".list-row__meta").join(" ")).not.toContain("Elders gewijzigd");
+    expect(rows()).toHaveLength(3);
+    expect(document.querySelector("main")?.textContent).not.toContain("Aanmelden met Google");
+  });
+
+  it("offers to sign in when a ride cannot come back because the session is gone", async () => {
+    const { api } = await open();
+    named("Wis", rows()[1]).click();
+    await vi.waitFor(() => expect(rows()).toHaveLength(2));
+    api.state.signedIn = false;
+
+    named("Ongedaan maken", toast() ?? document).click();
+
+    await vi.waitFor(() => expect(named("Aanmelden met Google")).toBeTruthy());
+    expect(rows()).toEqual([]);
+    expect(toast()).toBeNull();
+  });
+
   it("keeps the ride and says so when the server does not answer", async () => {
     const { api } = await open();
     api.hooks.before = (request) => (request.method === "DELETE" ? "offline" : undefined);

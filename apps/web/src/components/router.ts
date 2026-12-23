@@ -21,10 +21,16 @@ import { clearToast } from "./toast.ts";
 
 export { appBase };
 
+// Whether a screen is still the one on show. What a screen fetched may arrive
+// after the visitor went elsewhere: it then draws nothing, says nothing and
+// goes nowhere.
+export type Still = () => boolean;
+
 export interface RouterOptions {
-  // What each address shows: a screen fills the page.
-  screens: Record<string, () => void>;
-  notFound: () => void;
+  // What each address shows: a screen fills the page. Each visit of a screen
+  // gets its own still: once the visitor goes on, it says no for good.
+  screens: Record<string, (still: Still) => void>;
+  notFound: (still: Still) => void;
 }
 
 export interface Router {
@@ -50,13 +56,16 @@ export function createRouter({ screens, notFound }: RouterOptions): Router {
   // The path and query of the screen on show.
   const here = () => `${window.location.pathname}${window.location.search}`;
   let shown = "";
+  // Each visit to a screen has a number; only the latest is on show.
+  let visit = 0;
 
   const show = (moved: boolean) => {
     shown = here();
     // A message is about what just happened on the screen that is left. What
     // the next screen says, stays.
     if (moved) clearToast();
-    (known.get(window.location.pathname) ?? notFound)();
+    const mine = ++visit;
+    (known.get(window.location.pathname) ?? notFound)(() => mine === visit);
     if (!moved) return;
     // On another screen, the keyboard and a screen reader start at its
     // content, as after loading a page.

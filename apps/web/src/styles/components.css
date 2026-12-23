@@ -776,6 +776,23 @@
   cursor: pointer;
 }
 
+/* A name with a small second line under it, such as a municipality. */
+.combobox__list li {
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+}
+
+.combobox__detail {
+  color: var(--text-soft);
+  font-size: var(--text-s);
+  font-weight: var(--weight-regular);
+}
+
+.combobox__list li[aria-selected="true"] .combobox__detail {
+  color: inherit;
+}
+
 .select__option label:hover,
 .combobox__list li:hover {
   background: var(--deep);

@@ -9,6 +9,7 @@ import { createTranslator } from "@turfer/i18n";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderPage } from "../../apps/web/src/components/page.ts";
 import { text } from "../../apps/web/src/components/text.ts";
+import { showToast } from "../../apps/web/src/components/toast.ts";
 import { type Session, createSession, showSignedOutMessage } from "../../apps/web/src/sign-in.ts";
 
 const { t } = createTranslator("nl");
@@ -43,8 +44,8 @@ const googleUrl = "https://provider.example/authorize?client_id=invented";
 
 // A screen of the app, as the rides are: it fills the page with what the
 // session hands it.
-const show = (session: Session) =>
-  session.open((frame) => renderPage(t, { title: { text: "Een scherm" }, content: [text("Het scherm van wie aangemeld is.")], ...frame }));
+const show = (session: Session, still: () => boolean = () => true) =>
+  session.open(still, (frame) => renderPage(t, { title: { text: "Een scherm" }, content: [text("Het scherm van wie aangemeld is.")], ...frame }));
 
 // The address on show, and what the tab remembers. A browser may refuse its
 // storage, as some do for a site in a frame or with strict settings.
@@ -460,6 +461,18 @@ describe("the page of the app, signed in", () => {
     expect(asked()).toBe(2);
   });
 
+  // A message that offered to undo something belongs to the screen of
+  // someone who was signed in: the sign-in screen does not keep it.
+  it("takes away the message of the screen when the session is gone", async () => {
+    const { session } = await open({ "GET /v1/session": signedInAnswer });
+    showToast({ text: "Rit gewist.", action: { label: "Ongedaan maken", onClick: () => undefined }, close: "Sluiten" });
+
+    session.expired();
+
+    expect(document.querySelector(".toast")).toBeNull();
+    expect([...document.querySelectorAll("main button")].map((button) => button.textContent)).toEqual(["Aanmelden met Google"]);
+  });
+
   it("says so when signing out did not work, and offers it again", async () => {
     const { navigate } = await open({
       "GET /v1/session": signedInAnswer,
@@ -474,6 +487,66 @@ describe("the page of the app, signed in", () => {
     // Still signed in, so still on this screen, and the home page has nothing to say.
     expect(navigate).not.toHaveBeenCalled();
     expect(sessionStorage.getItem(signedOutKey)).toBeNull();
+  });
+});
+
+// The question who is signed in may be answered after the visitor went to
+// another screen. Whatever the answer, it draws nothing over that screen.
+describe("a session question answered late", () => {
+  const later = () => Promise.withResolvers<void>();
+
+  it.each([
+    ["fails", () => Response.json({ code: "internal_error" }, { status: 500 })],
+    ["has nobody signed in", signedOut],
+    ["has someone signed in", signedInAnswer],
+  ])("draws nothing over another screen when it %s", async (_name, answer) => {
+    const { fetch } = server({ "GET /v1/session": answer, "GET /v1/me": () => Response.json({ locale: "nl", theme: "system", share_dashboard: false, version: 1 }) });
+    const gate = later();
+    const slow: typeof globalThis.fetch = async (input, init) => {
+      await gate.promise;
+      return fetch(input, init);
+    };
+    const session = createSession(t, { fetch: slow, navigate: vi.fn(), path: () => "/app/rides", search: () => "", setSearch: vi.fn(), storage: () => sessionStorage });
+    let onShow = true;
+    const screen = vi.fn();
+
+    const opening = session.open(() => onShow, screen);
+    // The visitor went on, and another screen fills the page.
+    onShow = false;
+    renderPage(t, { title: { text: "Een ander scherm" } });
+    gate.resolve();
+    await opening;
+
+    expect(document.querySelector("h1")?.textContent).toBe("Een ander scherm");
+    expect(document.querySelector("main button")).toBeNull();
+    expect(document.querySelector("[role=alert]")).toBeNull();
+    expect(screen).not.toHaveBeenCalled();
+  });
+
+  // After the session, the account is asked for its theme: that answer may
+  // come late as well.
+  it("draws nothing over another screen when the account answers late", async () => {
+    const { fetch } = server({ "GET /v1/session": signedInAnswer, "GET /v1/me": () => Response.json({ locale: "nl", theme: "system", share_dashboard: false, version: 1 }) });
+    const gate = later();
+    let asked = false;
+    const slow: typeof globalThis.fetch = async (input, init) => {
+      if (typeof input === "string" && input.endsWith("/v1/me")) {
+        asked = true;
+        await gate.promise;
+      }
+      return fetch(input, init);
+    };
+    const session = createSession(t, { fetch: slow, navigate: vi.fn(), path: () => "/app/rides", search: () => "", setSearch: vi.fn(), storage: () => sessionStorage });
+    let onShow = true;
+    const screen = vi.fn();
+
+    const opening = session.open(() => onShow, screen);
+    await vi.waitFor(() => expect(asked).toBe(true));
+    onShow = false;
+    gate.resolve();
+    await opening;
+
+    expect(screen).not.toHaveBeenCalled();
   });
 });
 
