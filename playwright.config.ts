@@ -5,10 +5,11 @@
 // the browser before it does).
 import { defineConfig, devices } from "@playwright/test";
 import { galleryUrl } from "./e2e/gallery-address.ts";
+import type { TemporalOptions } from "./e2e/test.ts";
 
 const address = "http://127.0.0.1:8080";
 
-export default defineConfig({
+export default defineConfig<TemporalOptions>({
   testDir: "e2e",
   forbidOnly: true,
   retries: 0,
@@ -18,12 +19,16 @@ export default defineConfig({
   projects: [
     { name: "chromium", use: { ...devices["Desktop Chrome"] } },
     { name: "firefox", use: { ...devices["Desktop Firefox"] } },
-    { name: "webkit", use: { ...devices["Desktop Safari"] } },
+    // Safari on the Mac does not know Temporal yet: its pages open without
+    // it, and so do those of the smallest iPhone, so that the polyfill is
+    // proven on a desktop and on a phone. The other iPhone keeps the Temporal
+    // of WebKit (e2e/test.ts).
+    { name: "webkit", use: { ...devices["Desktop Safari"], ownTemporal: false } },
     // Phones, upright and sideways, in the engine each one really uses.
     { name: "iphone", use: { ...devices["iPhone 15"] } },
     { name: "iphone-landscape", use: { ...devices["iPhone 15 landscape"] } },
-    { name: "iphone-se", use: { ...devices["iPhone SE"] } },
-    { name: "iphone-se-landscape", use: { ...devices["iPhone SE landscape"] } },
+    { name: "iphone-se", use: { ...devices["iPhone SE"], ownTemporal: false } },
+    { name: "iphone-se-landscape", use: { ...devices["iPhone SE landscape"], ownTemporal: false } },
     { name: "android", use: { ...devices["Pixel 7"] } },
     { name: "android-landscape", use: { ...devices["Pixel 7 landscape"] } },
   ],

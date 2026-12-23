@@ -20,6 +20,19 @@ describe("Playwright", () => {
     ]);
   });
 
+  // Safari on the Mac does not know Temporal yet. Desktop Safari and the
+  // smallest iPhone open every page without it, so each of their tests also
+  // proves the polyfill; every other project keeps the Temporal of its
+  // browser, the other iPhone that of WebKit.
+  it("opens desktop Safari and the smallest iPhone without Temporal, and the rest with their own", () => {
+    const without = config.projects?.filter((project) => (project.use as { ownTemporal?: boolean } | undefined)?.ownTemporal === false);
+
+    expect(without?.map((project) => project.name)).toEqual(["webkit", "iphone-se", "iphone-se-landscape"]);
+    for (const project of config.projects ?? []) {
+      if (!without?.includes(project)) expect(project.use, project.name).not.toHaveProperty("ownTemporal");
+    }
+  });
+
   // The server starts only on a database with its migrations: e2e/server.ts
   // makes one, and drops it when Playwright stops the server.
   it("starts the server on a database of its own, and stops it gently", () => {
