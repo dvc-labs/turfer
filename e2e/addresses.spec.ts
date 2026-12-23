@@ -4,7 +4,8 @@
 // also none from the Content Security Policy. Nobody is signed in here: the
 // screens of the rides then show sign-in at their own address
 // (e2e/rides.spec.ts has them for someone who is signed in).
-import { expect, test, type Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
+import { expect, test } from "./test.ts";
 
 // Every error in the console, but the one Chromium writes for a page that
 // came with 404, when that is the point: only for that address, and only

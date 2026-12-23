@@ -1,8 +1,11 @@
 // packages/core in every browser and on every phone, in the browser's own
 // engine, Temporal included: the golden test of tests/core/golden.test.ts,
-// and the travel time on the nights the clocks change. Vite bundles the code
+// and the travel time on the nights the clocks change. Where the browser has
+// no Temporal of its own, as Safari on the Mac, the polyfill comes first, as
+// on the page of the app: the figures must be the same with it. Vite bundles the code
 // in memory; nothing is written to disk and no page of the server is needed.
-import { expect, test, type Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
+import { expect, test } from "./test.ts";
 import { build, type Rolldown } from "vite";
 import type { goldenFigures } from "../tests/core/golden.ts";
 import type { travelMinutes } from "../packages/core/src/index.ts";
@@ -21,16 +24,19 @@ async function bundle(entry: string, name: string) {
 
 let golden = "";
 let core = "";
+let polyfill = "";
 
 test.beforeAll(async () => {
   golden = await bundle("tests/core/golden.ts", "TurferGolden");
   core = await bundle("packages/core/src/index.ts", "TurferCore");
+  polyfill = await bundle("apps/web/src/temporal-polyfill.ts", "TurferTemporal");
 });
 
 async function load(page: Page, code: string) {
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   await page.goto("about:blank");
+  if (!(await page.evaluate(() => "Temporal" in globalThis))) await page.addScriptTag({ content: polyfill });
   await page.addScriptTag({ content: code });
   return errors;
 }

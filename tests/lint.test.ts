@@ -181,3 +181,43 @@ describe("lint: screens build with the shared blocks", () => {
     expect(await brokenRules('import "./styles/base.css";', "apps/web/src/main.ts")).toContain("no-restricted-imports");
   });
 });
+
+describe("lint: the specs in a real browser", () => {
+  // e2e/test.ts opens WebKit without Temporal, as Safari on the Mac. A spec
+  // that took test from Playwright itself would skip that.
+  it.each([
+    ['import { test } from "@playwright/test";'],
+    ['import { expect } from "@playwright/test";'],
+  ])("refuses %s in a spec", async (code) => {
+    expect(await brokenRules(code, "e2e/probe.spec.ts")).toContain("no-restricted-imports");
+  });
+
+  it("takes them from e2e/test.ts, and types from Playwright", async () => {
+    const code = 'import type { Page } from "@playwright/test";\nimport { expect, test } from "./test.ts";\nexport type { Page };\nexport { expect, test };';
+    expect(await brokenRules(code, "e2e/probe.spec.ts")).not.toContain("no-restricted-imports");
+  });
+});
+
+// The entries load Temporal where the browser lacks it, and then the app: they
+// may load those modules later, and nothing else. A screen may load none.
+describe("lint: the entries of the page", () => {
+  it.each([
+    ["apps/web/src/boot.ts", 'await import("./main.ts");'],
+    ["apps/web/gallery/boot.ts", 'await import("./gallery.ts");'],
+    ["apps/web/src/temporal.ts", 'await import("./temporal-polyfill.ts");'],
+  ])("lets %s load %s", async (file, code) => {
+    expect(await brokenRules(code, file)).toEqual([]);
+  });
+
+  it.each([
+    ["the DOM helper", 'export const dom = await import("./dom.ts");'],
+    ["a stylesheet", 'await import("./rides.css");'],
+    ["an address made up", "await import(location.hash);"],
+  ])("refuses %s in an entry", async (_name, code) => {
+    expect(await brokenRules(code, "apps/web/src/boot.ts")).toContain("no-restricted-syntax");
+  });
+
+  it("refuses the app loaded later in a screen", async () => {
+    expect(await brokenRules('await import("./main.ts");', "apps/web/src/rides.ts")).toContain("no-restricted-syntax");
+  });
+});

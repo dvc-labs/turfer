@@ -1,6 +1,6 @@
 // Every page fits every screen it runs on: desktop, phones and the small
 // iPhone SE, upright and turned sideways.
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./test.ts";
 
 // The coming-soon page, the page of the app, the not-found screen under /app
 // and elsewhere, and the app with a message that stays, its tallest state so

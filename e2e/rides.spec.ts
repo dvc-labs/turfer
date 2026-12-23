@@ -3,7 +3,8 @@
 // ride cannot be kept. The page, its files and its headers come from the real
 // server, so no error may show, also none from the Content Security Policy;
 // the API is played per test (e2e/played.ts).
-import { expect, test, type Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
+import { expect, test } from "./test.ts";
 import { lines, network, rideOf, stops, today } from "../tests/web/invented.ts";
 import type { PlayedOptions } from "../tests/web/played-api.ts";
 import { errorsOf, playApi } from "./played.ts";
@@ -294,6 +295,10 @@ test("goes on to the rides from /app once signed in, and back leaves the app", a
   const errors = errorsOf(page);
   await playApi(page, { ...network, rides: [rideOf(1)] });
   await page.goto("/");
+  // The page loads its app after the load event, and first the polyfill of
+  // Temporal where the browser lacks it: leaving before it is drawn breaks
+  // that off, which WebKit writes to the console. A visitor arrives first.
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Turfer");
   await page.goto("/app");
 
   await ridesShown(page);

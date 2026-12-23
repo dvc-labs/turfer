@@ -2,7 +2,8 @@
 // size on every screen, on every device: the theme choice, sign out, back,
 // the title and the main action. The screens of Turfer itself are measured
 // next to the sample screens of the overview, which fill every zone.
-import { expect, test, type Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
+import { expect, test } from "./test.ts";
 import { network, rideOf } from "../tests/web/invented.ts";
 import { galleryUrl } from "./gallery-address.ts";
 import { playApi } from "./played.ts";

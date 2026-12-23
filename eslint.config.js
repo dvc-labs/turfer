@@ -50,6 +50,16 @@ const ownLook = [
   { selector: `TemplateElement[value.cooked=${looks}]`, message: blockMessage },
   { selector: "ImportExpression", message: blockMessage },
 ];
+// The entries of the page and the catalogue load Temporal where the browser
+// lacks it before the app, so they may load exactly these modules later, and
+// nothing else: never the DOM helper or a stylesheet.
+const entries = ["apps/web/src/boot.ts", "apps/web/src/temporal.ts", "apps/web/gallery/boot.ts"];
+const loadedLater = ["./main.ts", "./gallery.ts", "./temporal-polyfill.ts"];
+const entryLook = ownLook.map((rule) =>
+  rule.selector === "ImportExpression"
+    ? { ...rule, selector: `ImportExpression${loadedLater.map((name) => `:not([source.value="${name}"])`).join("")}` }
+    : rule,
+);
 const ownElements = {
   patterns: [
     { regex: "(^|/)dom(\\.ts)?$", message: blockMessage },
@@ -102,6 +112,31 @@ export default defineConfig(
       "no-restricted-imports": [
         "error",
         { paths: ["process", "node:process"].map((name) => ({ name, ...envImport })), ...ownElements },
+      ],
+    },
+  },
+  {
+    files: entries,
+    rules: {
+      "no-restricted-syntax": ["error", ...htmlSinks, ...htmlAttribute, ...elementMakers, ...entryLook],
+    },
+  },
+  {
+    // Every spec takes test and expect from e2e/test.ts, which opens WebKit
+    // without Temporal, as Safari on the Mac.
+    files: ["e2e/**/*.spec.ts"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          paths: [
+            {
+              name: "@playwright/test",
+              importNames: ["test", "expect"],
+              message: "Take test and expect from ./test.ts.",
+            },
+          ],
+        },
       ],
     },
   },
