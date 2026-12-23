@@ -6,7 +6,8 @@
 //
 // After signing in the browser comes back to the address it opened, and after
 // signing out it is on the home page, which says so once (step 3.5a).
-import { expect, test, type Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
+import { expect, test } from "./test.ts";
 import { network, rideOf } from "../tests/web/invented.ts";
 import { playApi } from "./played.ts";
 

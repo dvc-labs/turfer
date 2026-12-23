@@ -1,7 +1,8 @@
 // The coming-soon page in a real browser, served by the real server with its
 // real headers: in the light and the dark theme, without a single error, also
 // none from the Content Security Policy.
-import { expect, test, type Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
+import { expect, test } from "./test.ts";
 
 const errorsOf = (page: Page) => {
   const errors: string[] = [];

@@ -3,7 +3,8 @@
 // nothing sticking out of the screen, and what opens (the month grid, the
 // lists, a dialog, a toast) staying inside it. Served with the headers of the
 // real server, so a block that breaks the Content Security Policy fails here.
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
+import { expect, test } from "./test.ts";
 import { galleryUrl } from "./gallery-address.ts";
 
 const errorsOf = (page: Page) => {

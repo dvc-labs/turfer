@@ -11,7 +11,8 @@
   },
   "dependencies": {
     "@turfer/core": "0.1.0",
-    "@turfer/i18n": "0.1.0"
+    "@turfer/i18n": "0.1.0",
+    "temporal-polyfill": "1.0.9"
   },
   "devDependencies": {
     "happy-dom": "^21.0.4",
