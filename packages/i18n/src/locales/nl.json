@@ -85,6 +85,7 @@
     "saved": "Rit bewaard",
     "wipeFailed": "De rit is niet gewist. Probeer het opnieuw.",
     "wipeConflict": "De rit is niet gewist: ze is intussen op een ander toestel gewijzigd. Je ritten zijn opnieuw geladen.",
+    "wipeConflictNotLoaded": "De rit is niet gewist: ze is intussen op een ander toestel gewijzigd. Je ritten konden niet opnieuw geladen worden.",
     "undoFailed": "De rit is niet teruggezet. Probeer het opnieuw.",
     "refused": {
       "close": "Begrepen",

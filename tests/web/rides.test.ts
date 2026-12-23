@@ -362,6 +362,43 @@ describe("wiping a ride", () => {
     await vi.waitFor(() => expect(rows()).toHaveLength(4));
   });
 
+  // The message says that the list was loaded again only once it was: it
+  // waits for the list, and has other words when the list cannot be loaded.
+  it("says that the rides were loaded again only once they were", async () => {
+    const { api } = await open();
+    const other = api.state.rides.find((ride) => ride.id === rides[1]?.id);
+    if (other) Object.assign(other, { note: "Elders gewijzigd", version: 500 });
+    const { promise, resolve } = Promise.withResolvers<void>();
+    let reading = false;
+    api.hooks.wait = (request) => {
+      if (!request.url.startsWith("/v1/changes")) return undefined;
+      reading = true;
+      return promise;
+    };
+    named("Wis", rows()[1]).click();
+    await vi.waitFor(() => expect(reading).toBe(true));
+    await new Promise((settle) => setTimeout(settle, 20));
+    expect(toast()).toBeNull();
+
+    resolve();
+    await vi.waitFor(() => expect(toast()?.querySelector(".toast__text")?.textContent).toBe(t("rides.wipeConflict")));
+    expect(texts(".list-row__meta").join(" ")).toContain("Elders gewijzigd");
+  });
+
+  it("says that the rides could not be loaded again when they could not, and keeps the list", async () => {
+    const { api } = await open();
+    const other = api.state.rides.find((ride) => ride.id === rides[1]?.id);
+    if (other) Object.assign(other, { note: "Elders gewijzigd", version: 500 });
+    api.hooks.before = (request) => (request.url.startsWith("/v1/changes") ? "offline" : undefined);
+    named("Wis", rows()[1]).click();
+
+    await vi.waitFor(() => expect(toast()?.querySelector(".toast__text")?.textContent).toBe(t("rides.wipeConflictNotLoaded")));
+    expect(toast()?.getAttribute("role")).toBe("alert");
+    expect(rows()).toHaveLength(3);
+    expect(texts(".list-row__meta").join(" ")).not.toContain("Elders gewijzigd");
+    expect(named("Wis", rows()[1]).hasAttribute("disabled")).toBe(false);
+  });
+
   // The list that loads again after such a refusal belongs to the list too:
   // someone who went elsewhere meanwhile sees nothing of it.
   it.each([
@@ -392,6 +429,7 @@ describe("wiping a ride", () => {
     expect(texts(".list-row__meta").join(" ")).not.toContain("Elders gewijzigd");
     expect(rows()).toHaveLength(3);
     expect(document.querySelector("main")?.textContent).not.toContain("Aanmelden met Google");
+    expect(toast()).toBeNull();
   });
 
   it("offers to sign in when a ride cannot come back because the session is gone", async () => {
