@@ -292,6 +292,20 @@ describe("the line of a ride", () => {
     expect(rideWrites(api)[0]?.body).toMatchObject({ line_id: twin.id });
   });
 
+  // Bus or tram was asked for a number that is new. A number that one line
+  // of the account carries needs no answer: the form shows that line at once,
+  // with its quick choice and its colour, whatever was answered before.
+  it("shows a line that needs no bus or tram, also after tram was chosen for a new number", async () => {
+    await open({ lineColors: [{ line_id: lines.three.id, color: "#E40521", version: 50, deleted: false }] });
+    type(fieldOf("Lijn"), "44");
+    choose("Tram");
+
+    type(fieldOf("Lijn"), "3");
+
+    expect(radio("Lijn 3").checked).toBe(true);
+    expect(radio("Rood").checked).toBe(true);
+  });
+
   it("knows a line whatever the case it is typed in", async () => {
     const { api, went } = await open();
     fill();
@@ -946,6 +960,48 @@ describe("a ride that cannot be kept", () => {
 
     await vi.waitFor(() => expect(went).toEqual(["/app/rides"]));
     expect(rideWrites(api).at(-1)?.body).toMatchObject({ from_stop_id: stops.station.id, to_stop_id: stops.market.id });
+  });
+
+  // A stop that was picked from the list is that stop, by its id. When it is
+  // gone by the second try, wiped on another device, the form does not look
+  // for another stop of the same name: it says so at the field, sends
+  // nothing, and the list no longer offers it.
+  it("refuses a picked stop that is gone by the second try, and does not take another of its name", async () => {
+    const market = (n: number, municipality: string) => ({ id: playedId(30 + n), name: "Markt", municipality, version: 30 + n, deleted: false });
+    const [inTeststad, inVoorbeeldgem] = [market(1, "Teststad"), market(2, "Voorbeeldgem")];
+    const { api, went } = await open({ stops: [...network.stops, inTeststad, inVoorbeeldgem] });
+    const options = () => listOf("Naar (halte)").map((option) => option.textContent);
+    fill();
+    type(fieldOf("Naar (halte)"), "markt");
+    listOf("Naar (halte)").find((option) => option.textContent === "Markt, Teststad")?.click();
+    api.hooks.before = (request) => (request.method === "PUT" ? "offline" : undefined);
+    submit();
+    await vi.waitFor(() => expect(formError()).toBe(t("rideForm.error.notSaved")));
+    delete api.hooks.before;
+    // Another device wipes the stop that was picked.
+    const wiped = api.state.stops.find((stop) => stop.id === inTeststad.id);
+    if (wiped) Object.assign(wiped, { deleted: true, version: 600 });
+
+    submit();
+
+    await vi.waitFor(() => expect(errorOf("Naar (halte)")).toBe(t("rideForm.error.stopGone")));
+    expect(rideWrites(api)).toHaveLength(1);
+    expect(api.state.rides).toEqual([]);
+    expect(went).toEqual([]);
+
+    // Another try changes nothing: the stop has to be picked or typed again.
+    submit();
+    await vi.waitFor(() => expect(api.calls.filter((call) => call.url.startsWith("/v1/changes"))).toHaveLength(3));
+    await new Promise((settle) => setTimeout(settle, 20));
+    expect(errorOf("Naar (halte)")).toBe(t("rideForm.error.stopGone"));
+    expect(rideWrites(api)).toHaveLength(1);
+
+    type(fieldOf("Naar (halte)"), "markt");
+    expect(options()).toEqual(["Markt, Voorbeeldgem", "Teststad Markt"]);
+    listOf("Naar (halte)").find((option) => option.textContent === "Markt, Voorbeeldgem")?.click();
+    submit();
+    await vi.waitFor(() => expect(went).toEqual(["/app/rides"]));
+    expect(rideWrites(api).at(-1)?.body).toMatchObject({ to_stop_id: inVoorbeeldgem.id });
   });
 
   // A second try reads first. Someone who left the form while it read sent

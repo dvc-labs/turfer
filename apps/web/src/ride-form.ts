@@ -139,7 +139,8 @@ function draw(app: App, still: Still, heading: string, start: Start): HTMLElemen
   // The stop that is meant: the one picked from the list, as long as its
   // name stays in the field; else the one the typed name fits. Undefined for
   // a stop that is new, null when more than one stop fits and nothing tells
-  // which. As at De Lijn, what stands between brackets is part of the name,
+  // which, and also when the stop that was picked is gone: a pick is that
+  // stop, never another one of its name. As at De Lijn, what stands between brackets is part of the name,
   // so only the name counts. A stop written exactly as typed comes first;
   // then one that is the same without capitals and punctuation. Where
   // several fit, the stop the form opened with stays the stop, so a ride
@@ -147,8 +148,7 @@ function draw(app: App, still: Still, heading: string, start: Start): HTMLElemen
   // visitor picks it from the list.
   const stopNamed = (typed: string, picked: string | null, opened?: string): Stop | null | undefined => {
     const stops = book().stops;
-    const chosen = stops.find((stop) => stop.id === picked);
-    if (chosen) return chosen;
+    if (picked !== null) return stops.find((stop) => stop.id === picked) ?? null;
     const key = nameKey(typed);
     if (key === "") return undefined;
     const exact = stops.filter((stop) => stop.name === typed.trim());
@@ -485,9 +485,11 @@ function draw(app: App, still: Still, heading: string, start: Start): HTMLElemen
   }
 
   function lineChanged() {
+    // First whether this number asks bus or tram: the line that is meant
+    // depends on it, and the answer to an earlier number says nothing here.
+    askMode(modeNeed(line.input.value));
     const known = lineNamed(line.input.value);
     if (quick) setChoice(quick, known?.public_number ?? null);
-    askMode(modeNeed(line.input.value));
     colour = known ? (book().colours.get(known.id) ?? null) : null;
     setChoice(colours, colour);
     tripChanged();
@@ -556,6 +558,8 @@ function draw(app: App, still: Still, heading: string, start: Start): HTMLElemen
       await client.load().catch(() => undefined);
       setBusy(save, false);
       if (!still()) return;
+      // The lists offer the stops there are now.
+      for (const each of [fromStop, toStop]) each.setOptions(stopOptions());
     }
 
     ride.setError(null);
@@ -573,10 +577,13 @@ function draw(app: App, still: Still, heading: string, start: Start): HTMLElemen
     // The stop each name means: one that exists, or none yet. A name that
     // fits more than one stop is for the visitor to pick from the list.
     const [leavesFrom, arrivesAt] = [stopNamed(fromName, at.from.picked, opened.from), stopNamed(toName, at.to.picked, opened.to)];
+    // A stop that was picked and is gone since, wiped on another device, is
+    // for the visitor to pick or type again.
+    const unclear = (picked: string | null) => (picked === null ? t("rideForm.error.stopUnclear") : t("rideForm.error.stopGone"));
     if (nameKey(fromName) === "") complain(fromStop, fromName === "" ? t("rideForm.error.from") : t("rideForm.error.stopName"));
-    else if (leavesFrom === null) complain(fromStop, t("rideForm.error.stopUnclear"));
+    else if (leavesFrom === null) complain(fromStop, unclear(at.from.picked));
     if (nameKey(toName) === "") complain(toStop, toName === "" ? t("rideForm.error.to") : t("rideForm.error.stopName"));
-    else if (arrivesAt === null) complain(toStop, t("rideForm.error.stopUnclear"));
+    else if (arrivesAt === null) complain(toStop, unclear(at.to.picked));
     else if (nameKey(fromName) !== "" && leavesFrom !== null && (leavesFrom?.id ?? nameKey(fromName)) === (arrivesAt?.id ?? nameKey(toName))) {
       complain(toStop, t("rideForm.error.sameStop"));
     }
