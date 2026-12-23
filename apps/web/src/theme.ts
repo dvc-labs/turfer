@@ -58,6 +58,19 @@ export function chooseTheme(choice: ThemeChoice, light: Preference = systemPrefe
   return applyTheme(light);
 }
 
+// How many themes the visitor picked on this page. A pick is newer than any
+// answer that was on its way, such as the theme of the account after signing
+// in: that answer compares the count from when it was asked, and gives way.
+let picks = 0;
+
+export const visitorPicks = (): number => picks;
+
+// A theme the visitor picks, in the header of whichever screen.
+export function pickTheme(choice: ThemeChoice, light: Preference = systemPrefersLight()): Theme {
+  picks += 1;
+  return chooseTheme(choice, light);
+}
+
 // While the visitor chose nothing, follow the system when it changes, such as
 // at sunset.
 export function followSystem(): void {

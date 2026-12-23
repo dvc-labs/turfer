@@ -8,7 +8,7 @@
 import { themeChoices } from "@turfer/core";
 import type { Translator } from "@turfer/i18n";
 import { el } from "../dom.ts";
-import { chooseTheme, storedChoice, type ThemeChoice } from "../theme.ts";
+import { pickTheme, storedChoice, type ThemeChoice } from "../theme.ts";
 import { button, buttonLink, buttonRow } from "./button.ts";
 import { choiceGroup, setChoice } from "./choice-group.ts";
 import { titleBlock } from "./title-block.ts";
@@ -49,7 +49,7 @@ function themeControl(t: T, onThemeChosen: PageOptions["onThemeChosen"]): HTMLEl
     })),
     value: storedChoice(),
     onChange: (choice) => {
-      chooseTheme(choice);
+      pickTheme(choice);
       onThemeChosen?.(choice);
     },
   });

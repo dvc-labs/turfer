@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { runInNewContext } from "node:vm";
 import { themes } from "@turfer/core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { applyTheme, chooseTheme, storageKey, storedChoice } from "../../apps/web/src/theme.ts";
+import { applyTheme, chooseTheme, pickTheme, storageKey, storedChoice, visitorPicks } from "../../apps/web/src/theme.ts";
 
 // A path, not a URL: in this test the global URL is the one of happy-dom.
 const page = readFileSync(join(import.meta.dirname, "../../apps/web/index.html"), "utf8");
@@ -86,6 +86,23 @@ describe("the theme", () => {
     expect(storedChoice()).toBe("system");
     applyTheme(system(false));
     expect(root().dataset["theme"]).toBe("dark");
+  });
+});
+
+// A theme the visitor picks is newer than any answer that was on its way,
+// such as the account's theme after signing in. The page counts the picks of
+// the visitor, so such an answer can see that it comes too late.
+describe("the picks of the visitor", () => {
+  it("are counted, and the theme the account sets is not", () => {
+    const before = visitorPicks();
+
+    chooseTheme("dark", system(true));
+    expect(visitorPicks()).toBe(before);
+
+    pickTheme("light", system(true));
+    expect(visitorPicks()).toBe(before + 1);
+    expect(root().dataset["theme"]).toBe("light");
+    expect(localStorage.getItem(storageKey)).toBe("light");
   });
 });
 

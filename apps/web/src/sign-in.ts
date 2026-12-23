@@ -18,7 +18,7 @@ import { type PageOptions, renderPage, showThemeChoice } from "./components/page
 import type { Still } from "./components/router.ts";
 import { text } from "./components/text.ts";
 import { clearToast, showToast } from "./components/toast.ts";
-import { chooseTheme } from "./theme.ts";
+import { chooseTheme, visitorPicks } from "./theme.ts";
 
 type T = Translator["t"];
 
@@ -268,13 +268,16 @@ export function createSession(t: T, deps: AppPageDeps = browserDeps()): Session 
   };
 
   // The account answers while the screen already loads. Its theme wins, so
-  // that it is the same on every device, unless one was chosen here in the
-  // meantime, also on the page that waited: that one is newer. The theme is
+  // that it is the same on every device, unless the visitor picked one in the
+  // meantime: that one is newer. That holds for a pick on the page that
+  // waited, which goes to the account, and for a pick on any screen after it,
+  // also one that draws a page of its own, such as not-found. The theme is
   // also kept in this browser, which applies it before the page is drawn the
   // next time. An answer that comes after the session ran out, or after
   // signing out, belongs to nobody any more and changes nothing.
   const frameOf = (me: Promise<Me | null>, chosenBefore: ThemeChoice | null): Frame => {
     let chosen = false;
+    const picksBefore = visitorPicks();
     const keep = keepInAccount(t, deps, me);
     const choose = (theme: ThemeChoice) => {
       chosen = true;
@@ -282,7 +285,7 @@ export function createSession(t: T, deps: AppPageDeps = browserDeps()): Session 
     };
     const built: Frame = { signOut, onThemeChosen: choose };
     void me.then((settings) => {
-      if (!settings || chosen || frame !== built) return;
+      if (!settings || chosen || visitorPicks() !== picksBefore || frame !== built) return;
       chooseTheme(settings.theme);
       showThemeChoice(settings.theme);
     });

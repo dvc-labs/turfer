@@ -694,6 +694,25 @@ describe("the way into a screen", () => {
     expect(checkedTheme()).toBe("light");
   });
 
+  // A screen may draw a page of its own before the account answers, such as
+  // not-found for a ride that is gone. Its theme choice knows nothing of the
+  // session, but a theme picked there is newer than the account's all the
+  // same: on whichever screen it was picked, the late answer gives way.
+  it("keeps a theme chosen on any screen while the account was still answering", async () => {
+    localStorage.setItem("turfer.theme", "light");
+    const { session, gate } = gated({ "GET /v1/session": signedInAnswer, "GET /v1/me": account("dark", 3) }, "/v1/me");
+    await show(session);
+
+    renderPage(t, { title: { text: "Niet gevonden" }, centred: true });
+    document.querySelector<HTMLInputElement>("header input[value=oled]")?.click();
+    gate.resolve();
+    await settle();
+
+    expect(document.documentElement.dataset["theme"]).toBe("oled");
+    expect(localStorage.getItem("turfer.theme")).toBe("oled");
+    expect(checkedTheme()).toBe("oled");
+  });
+
   // A theme picked before the account answered is newer than the account's:
   // it stays, and goes to the account on the version that the account gives.
   it("keeps a theme chosen while the account was still answering, and keeps it in the account", async () => {
