@@ -97,10 +97,13 @@ test("keeps the theme, sign out, back, the title and the main action in their pl
     expect(new Set(kind.map((name) => screens[name]?.title?.x)).size, kind.join()).toBe(1);
   }
   // A page that waits shows nothing else: its ring stands in the middle of
-  // the screen, whatever the device.
+  // the page, whatever the device. The page keeps room for a scroll bar
+  // where the system draws one (scrollbar-gutter in base.css), so the middle
+  // is that of the page, not of the window.
   expect(having("wait").map(([name]) => name)).toEqual(["sample: waiting"]);
   const wait = screens["sample: waiting"]?.wait;
-  expect(Math.abs((wait?.x ?? 0) + (wait?.width ?? 0) / 2 - (page.viewportSize()?.width ?? 0) / 2)).toBeLessThanOrEqual(1);
+  const pageWidth = await page.evaluate(() => document.documentElement.clientWidth);
+  expect(Math.abs((wait?.x ?? 0) + (wait?.width ?? 0) / 2 - pageWidth / 2)).toBeLessThanOrEqual(1);
   expect(new Set(full.map((name) => screens[name]?.title?.y)).size).toBe(1);
   // The rides have no screen before them, so no back: their title starts at
   // the same edge, higher up.
