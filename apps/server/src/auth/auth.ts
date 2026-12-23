@@ -4,7 +4,8 @@
 // tests/database/sign-in.test.ts prove each one.
 //
 // Step 3.1 has Google only, and registration is closed: only the Google
-// account in GOOGLE_ALLOWED_SUB gets in. Passwords, e-mail codes, the second
+// account in GOOGLE_ALLOWED_SUB gets in, and since step 3.5c the one in
+// GOOGLE_ALLOWED_SUB_TWO when that is set. Passwords, e-mail codes, the second
 // step and bearer tokens come with their own steps in phase 4.
 import { createHmac, randomUUID } from "node:crypto";
 import { betterAuth, type BetterAuthOptions } from "better-auth";
@@ -27,7 +28,7 @@ export const sessionCookie = `${cookiePrefix}.session_token`;
 
 type AuthConfig = Pick<
   Config,
-  "APP_URL" | "GOOGLE_CLIENT_ID" | "GOOGLE_CLIENT_SECRET" | "GOOGLE_ALLOWED_SUB" | "AUTH_SERVER_SECRET" | "AUTH_HMAC_KEY"
+  "APP_URL" | "GOOGLE_CLIENT_ID" | "GOOGLE_CLIENT_SECRET" | "GOOGLE_ALLOWED_SUB" | "GOOGLE_ALLOWED_SUB_TWO" | "AUTH_SERVER_SECRET" | "AUTH_HMAC_KEY"
 >;
 
 export interface AuthSetup {
@@ -62,6 +63,9 @@ const detail = (value: unknown) =>
 export function authOptions({ config, pool, logger }: AuthSetup) {
   const origin = new URL(config.APP_URL).origin;
   const log = logger.child({ module: "auth" });
+  // Only the subs that are set: an absent second account is no sub at all,
+  // so a profile without a sub can never match it.
+  const allowedSubs = new Set([config.GOOGLE_ALLOWED_SUB, config.GOOGLE_ALLOWED_SUB_TWO].filter((sub) => sub !== undefined));
 
   return {
     appName: "Turfer",
@@ -91,14 +95,16 @@ export function authOptions({ config, pool, logger }: AuthSetup) {
         // The account language, Dutch unless chosen otherwise (step 4.1).
         locale: { type: "string", required: true, input: false, defaultValue: "nl" },
       },
-      // Registration is closed: only the configured Google account gets an
+      // Registration is closed: only the configured Google accounts get an
       // account or a session. The library asks this before it creates, links
       // or signs in anyone, so a refused account leaves nothing behind.
       validateUserInfo: ({ source }) => {
+        const sub = source.oauth?.profile?.["sub"];
         const allowed =
           source.method === "oauth" &&
           source.oauth?.providerId === "google" &&
-          source.oauth.profile?.["sub"] === config.GOOGLE_ALLOWED_SUB;
+          typeof sub === "string" &&
+          allowedSubs.has(sub);
         return allowed ? undefined : { error: signInRefused };
       },
     },
