@@ -36,6 +36,6 @@ describe("the not-found screen", () => {
     expect(document.querySelector(".page-back")).toBeNull();
     expect(document.querySelector("header button")).toBeNull();
     expect(document.querySelector("header fieldset")).not.toBeNull();
-    expect(document.querySelector("footer")?.textContent).toBe("Niet van of verbonden aan De Lijn.");
+    expect(document.querySelector("footer")?.textContent).toBe("© 2026 Turfer");
   });
 });

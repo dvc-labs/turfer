@@ -14,11 +14,12 @@ interface Box {
   width: number;
   height: number;
 }
-type Measured = Partial<Record<"theme" | "signOut" | "back" | "title" | "main", Box>> & { primaryButtons: number };
+type Measured = Partial<Record<"theme" | "signOut" | "back" | "title" | "main" | "wait" | "footer", Box>> & { primaryButtons: number };
 
-// Measured at the top of the page, with the letters loaded.
-async function measure(page: Page): Promise<Measured> {
-  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+// Measured at the top of the page, with the letters loaded. A page that
+// waits has no title yet; its ring shows after a moment.
+async function measure(page: Page, waits = false): Promise<Measured> {
+  await expect(waits ? page.locator("main .loading-state__spinner") : page.getByRole("heading", { level: 1 })).toBeVisible();
   await page.evaluate(() => document.fonts.ready);
   return page.evaluate(() => {
     const box = (element: Element | null | undefined) => {
@@ -34,6 +35,9 @@ async function measure(page: Page): Promise<Measured> {
       back: box(named("Terug", "main")),
       title: box(document.querySelector("h1")),
       main: box(document.querySelector("main .button--primary")),
+      // The ring of a page that waits, not one inside a block.
+      wait: box(document.querySelector("main > .page-content > .loading-state .loading-state__spinner")),
+      footer: box(document.querySelector("footer")),
       primaryButtons: document.querySelectorAll(".button--primary").length,
     };
     return Object.fromEntries(Object.entries(measured).filter(([, value]) => value !== undefined)) as Measured;
@@ -47,13 +51,14 @@ test("keeps the theme, sign out, back, the title and the main action in their pl
     ["sign in", "/app"],
     ["not found", "/app/does-not-exist"],
     ["sample: short", `${galleryUrl}?screen=short`],
+    ["sample: waiting", `${galleryUrl}?screen=waiting`],
     ["sample: not found", `${galleryUrl}?screen=not-found`],
     ["sample: list", `${galleryUrl}?screen=list`],
     ["sample: form", `${galleryUrl}?screen=form`],
     ["sample: blocks", galleryUrl],
   ] as const) {
     await page.goto(address);
-    screens[name] = await measure(page);
+    screens[name] = await measure(page, name === "sample: waiting");
   }
   // The screens of someone who is signed in: the rides and the form of a ride.
   await playApi(page, { ...network, rides: [rideOf(1)] });
@@ -92,6 +97,15 @@ test("keeps the theme, sign out, back, the title and the main action in their pl
   for (const kind of [short, full]) {
     expect(new Set(kind.map((name) => screens[name]?.title?.x)).size, kind.join()).toBe(1);
   }
+  // A page that waits shows nothing else: its ring stands in the middle of
+  // the page, as its footnote does, whatever the device. Not the middle of
+  // the window: where the system draws a scroll bar, as Chromium on Linux,
+  // the page keeps room for it (scrollbar-gutter in base.css).
+  expect(having("wait").map(([name]) => name)).toEqual(["sample: waiting"]);
+  const { wait, footer } = screens["sample: waiting"] ?? {};
+  const middle = (box: Box | undefined) => (box?.x ?? 0) + (box?.width ?? 0) / 2;
+  expect(footer).toBeDefined();
+  expect(Math.abs(middle(wait) - middle(footer))).toBeLessThanOrEqual(1);
   expect(new Set(full.map((name) => screens[name]?.title?.y)).size).toBe(1);
   // The rides have no screen before them, so no back: their title starts at
   // the same edge, higher up.

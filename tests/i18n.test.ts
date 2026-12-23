@@ -19,11 +19,11 @@ const root = new URL("../", import.meta.url);
 
 describe("t()", () => {
   it("gives the Dutch text for a key", () => {
-    expect(createTranslator("nl").t("footer.notAffiliated")).toBe("Niet van of verbonden aan De Lijn.");
+    expect(createTranslator("nl").t("footer.copyright")).toBe("© 2026 Turfer");
   });
 
   it("falls back to Dutch for a language without a file yet", () => {
-    expect(createTranslator("fr").t("footer.notAffiliated")).toBe("Niet van of verbonden aan De Lijn.");
+    expect(createTranslator("fr").t("footer.copyright")).toBe("© 2026 Turfer");
   });
 });
 
@@ -55,7 +55,7 @@ describe("formatting with Intl", () => {
 
 describe("translation keys", () => {
   it("finds a key that the code uses but no file has", () => {
-    const source = 't("footer.notAffiliated");\nt("does.not.exist", { n: 1 });\nt(\'also.missing\')';
+    const source = 't("footer.copyright");\nt("does.not.exist", { n: 1 });\nt(\'also.missing\')';
 
     expect(missingKeys(source, dictionaries.nl)).toEqual(["does.not.exist", "also.missing"]);
   });

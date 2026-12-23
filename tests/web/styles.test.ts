@@ -7,9 +7,29 @@ const read = (file: string) => readFileSync(new URL(`../../apps/web/src/styles/$
 const rule = (css: string, selector: string) =>
   new RegExp(`(^|\\n)${selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*\\{([^}]*)\\}`).exec(css)?.[2] ?? "";
 
+// The rules of a stylesheet outside and inside the media query for who does
+// not mind motion: what moves stands only inside.
+const motion = "@media (prefers-reduced-motion: no-preference)";
+function split(css: string): { still: string; moving: string } {
+  let still = css;
+  let moving = "";
+  for (let at = still.indexOf(motion); at !== -1; at = still.indexOf(motion)) {
+    const open = still.indexOf("{", at);
+    let depth = 1;
+    let end = open + 1;
+    for (; depth > 0; end++) depth += still[end] === "{" ? 1 : still[end] === "}" ? -1 : 0;
+    moving += still.slice(open + 1, end - 1);
+    still = still.slice(0, at) + still.slice(end);
+  }
+  return { still, moving };
+}
+// A rule inside a media query is indented.
+const nested = (css: string, selector: string) =>
+  new RegExp(`(^|\\n)\\s*${selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*\\{([^}]*)\\}`).exec(css)?.[2] ?? "";
+
 describe("styles across browsers", () => {
   // On iOS, 100vh counts the address bar that slides away, so the footnote
-  // about De Lijn fell just below the screen. dvh is the height you see.
+  // fell just below the screen. dvh is the height you see.
   it("make the page as tall as the visible screen", () => {
     expect(rule(read("base.css"), "body")).toMatch(/min-height:\s*var\(--screen\)/);
     expect(read("scale.css")).toMatch(/--screen:\s*100dvh;/);
@@ -37,13 +57,14 @@ describe("styles across browsers", () => {
     expect(blocks).not.toMatch(/\.notice/);
   });
 
-  // As in the prototype: the colours of the page turned around, so it stands
-  // out in either theme without a colour of its own.
-  it("draw the toast as a dark block on light, and a light one on dark", () => {
+  // A block in the style of the theme, with a line round it, so it stands
+  // out without the light block that the colours of the page turned around
+  // gave every dark theme.
+  it("draw the toast as a block in the style of the theme", () => {
     const toast = rule(read("components.css"), ".toast");
 
-    expect(toast).toMatch(/background:\s*var\(--text\)/);
-    expect(toast).toMatch(/color:\s*var\(--background\)/);
+    expect(toast).toMatch(/background:\s*var\(--message\)/);
+    expect(toast).toMatch(/color:\s*var\(--on-message\)/);
     expect(toast).toMatch(/position:\s*fixed/);
   });
 
@@ -104,17 +125,17 @@ describe("styles of the shared blocks", () => {
   });
 
   // A colour accent per kind: a line all round and a mark, in the signal
-  // colours that read on the turned-around block. Never a stripe along one
+  // colours that read on the block of a message. Never a stripe along one
   // side.
   it("give a message of each kind its colour, as a line all round and a mark", () => {
     for (const kind of ["success", "warning", "error"]) {
       const colour = kind === "success" ? "good" : kind;
-      expect(rule(blocks, `.toast--${kind}`), kind).toMatch(new RegExp(`--kind:\\s*var\\(--inverse-${colour}\\)`));
+      expect(rule(blocks, `.toast--${kind}`), kind).toMatch(new RegExp(`--kind:\\s*var\\(--message-${colour}\\)`));
     }
     // A plain message has the same line, in a neutral colour.
-    expect(rule(blocks, ".toast")).toMatch(/border:\s*var\(--border-strong\) solid var\(--kind, var\(--inverse-line\)\)/);
+    expect(rule(blocks, ".toast")).toMatch(/border:\s*var\(--border-strong\) solid var\(--kind, var\(--message-line\)\)/);
     expect(rule(blocks, ".toast__mark")).toMatch(/background:\s*var\(--kind\)/);
-    expect(rule(blocks, ".toast__mark")).toMatch(/color:\s*var\(--text\)/);
+    expect(rule(blocks, ".toast__mark")).toMatch(/color:\s*var\(--message\)/);
   });
 
   // The action goes under the text when there is no room beside it, so the
@@ -158,5 +179,61 @@ describe("styles of the shared blocks", () => {
   it("draw the mark of a disclosure and the switch itself", () => {
     expect(rule(blocks, ".disclosure summary")).toMatch(/list-style:\s*none/);
     expect(rule(blocks, ".toggle__input")).toMatch(/appearance:\s*none/);
+  });
+});
+
+// What the page shows while it waits for Turfer, and how what follows comes in.
+describe("styles of waiting", () => {
+  // A wait that is over within a moment shows nothing: a ring that flashes
+  // for a split second only makes the page restless. That holds whatever the
+  // visitor thinks of motion, as it moves nothing.
+  it("show the ring only once the wait lasts a moment", () => {
+    const { still } = split(read("components.css"));
+
+    const loading = nested(still, ".loading-state");
+    expect(loading).toMatch(/animation-name:\s*loading-wait;/);
+    expect(loading).toMatch(/animation-delay:\s*var\(--wait\);/);
+    expect(loading).toMatch(/animation-fill-mode:\s*both;/);
+    expect(loading).not.toMatch(/animation-duration/);
+    expect(still).toMatch(/@keyframes loading-wait\s*\{\s*from\s*\{\s*visibility:\s*hidden;\s*\}\s*\}/);
+    expect(read("scale.css")).toMatch(/--wait:\s*0\.3s;/);
+  });
+
+  // The ring turns, and the text is for a screen reader alone, only for who
+  // does not mind motion. Who asked for less motion sees a ring that stands
+  // still, with the text beside it, so the page still says that it waits.
+  it("turn the ring only for who does not mind motion, and shows the text to anyone else", () => {
+    const { still, moving } = split(read("components.css"));
+
+    expect(nested(still, ".loading-state__spinner")).not.toMatch(/animation/);
+    expect(nested(still, ".loading-state__text")).not.toMatch(/clip-path/);
+    expect(nested(moving, ".loading-state__spinner")).toMatch(/animation:\s*loading-turn var\(--spin\) linear infinite/);
+    expect(nested(moving, ".loading-state__text")).toMatch(/clip-path:\s*inset\(50%\)/);
+    expect(still).toMatch(/@keyframes loading-turn\s*\{\s*to\s*\{\s*transform:\s*rotate\(var\(--full-turn\)\);\s*\}\s*\}/);
+  });
+
+  // Flat and the same shape in every theme: a ring in the colour of a
+  // control's edge, with a quarter in Turfer's yellow.
+  it("draw a flat ring with a quarter in the accent", () => {
+    const ring = nested(split(read("components.css")).still, ".loading-state__spinner");
+
+    expect(ring).toMatch(/border:\s*var\(--spinner-line\) solid var\(--muted\)/);
+    expect(ring).toMatch(/border-block-start-color:\s*var\(--accent\)/);
+    expect(ring).toMatch(/border-radius:\s*var\(--radius-round\)/);
+    expect(ring).not.toMatch(/shadow|gradient/);
+  });
+
+  // A page that waits shows nothing else, so its ring stands in the middle.
+  it("stand the ring of a page that waits in the middle", () => {
+    expect(nested(read("components.css"), ".page-main--centred > .page-content > .loading-state:only-child")).toMatch(/justify-content:\s*center/);
+  });
+
+  // What follows a wait comes in gently, only for who does not mind motion.
+  it("let the content of a page come in gently after a wait", () => {
+    const { still, moving } = split(read("layout.css"));
+
+    expect(nested(still, ".page-main--appear")).toBe("");
+    expect(nested(moving, ".page-main--appear")).toMatch(/animation:\s*page-appear var\(--duration\) ease-out/);
+    expect(still).toMatch(/@keyframes page-appear\s*\{\s*from\s*\{\s*opacity:\s*0;\s*\}\s*\}/);
   });
 });

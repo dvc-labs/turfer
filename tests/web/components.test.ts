@@ -9,6 +9,7 @@ import { button } from "../../apps/web/src/components/button.ts";
 import { choiceGroup } from "../../apps/web/src/components/choice-group.ts";
 import { confirmDialog } from "../../apps/web/src/components/dialog.ts";
 import { emptyState } from "../../apps/web/src/components/empty-state.ts";
+import { loadingState } from "../../apps/web/src/components/loading-state.ts";
 import { field } from "../../apps/web/src/components/field.ts";
 import { showToast } from "../../apps/web/src/components/toast.ts";
 import { renderPage } from "../../apps/web/src/components/page.ts";
@@ -393,7 +394,7 @@ describe("the page", () => {
   const { t } = createTranslator("nl");
   const zones = () => [...(document.querySelector("main")?.children ?? [])].map((zone) => zone.className);
 
-  it("has a skip link, a header with the theme choice, the content and the footnote about De Lijn", () => {
+  it("has a skip link, a header with the theme choice, the content and the footnote", () => {
     renderPage(t, { title: { text: "Ritten" }, content: [text("Inhoud")] });
 
     const skip = document.querySelector("a");
@@ -419,7 +420,7 @@ describe("the page", () => {
     ]);
     expect(document.querySelector("main")?.id).toBe("main");
     expect(document.querySelector("main .page-content")?.textContent).toBe("Inhoud");
-    expect(document.querySelector("footer")?.textContent).toBe("Niet van of verbonden aan De Lijn.");
+    expect(document.querySelector("footer")?.textContent).toBe("© 2026 Turfer");
     // The name in the header leads back to the home page.
     expect(document.querySelector("header .brand")?.tagName).toBe("A");
     expect(document.querySelector("header .brand")?.getAttribute("href")).toBe("/");
@@ -512,6 +513,32 @@ describe("the page", () => {
     expect(document.querySelector("main")?.className).toBe("page-main page-main--centred");
 
     renderPage(t, { title: { text: "Ritten" } });
+    expect(document.querySelector("main")?.className).toBe("page-main");
+  });
+
+  // While Turfer asks who is signed in, nothing says yet which screen comes:
+  // the page waits with the header and the footnote in their places, and no
+  // title of its own.
+  it("waits without a title", () => {
+    renderPage(t, { content: [loadingState("Laden…")], centred: true });
+
+    expect(document.querySelector("h1")).toBeNull();
+    expect(document.querySelector("main [role=status]")?.textContent).toBe("Laden…");
+    expect(document.querySelector("header .page-header__theme")).not.toBeNull();
+    expect(document.querySelector("footer")?.textContent).toBe("© 2026 Turfer");
+  });
+
+  // What follows a wait comes in gently, instead of jumping onto the screen.
+  // A screen that is drawn again, as after a ride was wiped, stays put.
+  it("lets the content come in gently after a wait, and only then", () => {
+    document.body.replaceChildren();
+    renderPage(t, { title: { text: "Ritten" }, content: [loadingState("Ritten laden…")] });
+    expect(document.querySelector("main")?.classList.contains("page-main--appear")).toBe(false);
+
+    renderPage(t, { title: { text: "Ritten" }, content: [text("12 ritten")] });
+    expect(document.querySelector("main")?.className).toBe("page-main page-main--appear");
+
+    renderPage(t, { title: { text: "Ritten" }, content: [text("11 ritten")] });
     expect(document.querySelector("main")?.className).toBe("page-main");
   });
 });

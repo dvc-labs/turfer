@@ -39,6 +39,9 @@ function server(answers: Record<string, (body: unknown) => Response>) {
 
 const signedOut = () => Response.json({ signed_in: false });
 const signedInAnswer = () => Response.json({ signed_in: true });
+// The account's settings, as GET /v1/me gives them.
+const account = (theme: string, version = 3) => () => Response.json({ locale: "nl", theme, share_dashboard: false, version });
+const checkedTheme = () => document.querySelector<HTMLInputElement>("header input[name=theme]:checked")?.value;
 // Where the server sends the browser; the page only checks that it is https.
 const googleUrl = "https://provider.example/authorize?client_id=invented";
 
@@ -76,10 +79,14 @@ async function open(answers: Record<string, (body: unknown) => Response>, { path
     storage,
   });
   await show(session);
+  // The account may answer after the screen is drawn: it does not wait.
+  await settle();
   return { calls, sent, navigate, address, queries, session };
 }
 
-const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+function settle() {
+  return new Promise((resolve) => setTimeout(resolve, 0));
+}
 
 // What the tab remembers, by the names the page uses.
 const returnKey = "turfer.return";
@@ -523,30 +530,210 @@ describe("a session question answered late", () => {
     expect(screen).not.toHaveBeenCalled();
   });
 
-  // After the session, the account is asked for its theme: that answer may
-  // come late as well.
-  it("draws nothing over another screen when the account answers late", async () => {
-    const { fetch } = server({ "GET /v1/session": signedInAnswer, "GET /v1/me": () => Response.json({ locale: "nl", theme: "system", share_dashboard: false, version: 1 }) });
+  // After the session, the account is asked for its theme, while the screen
+  // already loads what it shows: that answer may come after the visitor went
+  // on. It then changes the theme, and draws nothing.
+  it("only changes the theme when the account answers late", async () => {
+    const { fetch } = server({ "GET /v1/session": signedInAnswer, "GET /v1/me": () => Response.json({ locale: "nl", theme: "dark", share_dashboard: false, version: 1 }) });
     const gate = later();
-    let asked = false;
     const slow: typeof globalThis.fetch = async (input, init) => {
-      if (typeof input === "string" && input.endsWith("/v1/me")) {
-        asked = true;
-        await gate.promise;
-      }
+      if (typeof input === "string" && input.endsWith("/v1/me")) await gate.promise;
       return fetch(input, init);
     };
     const session = createSession(t, { fetch: slow, navigate: vi.fn(), path: () => "/app/rides", search: () => "", setSearch: vi.fn(), storage: () => sessionStorage });
     let onShow = true;
     const screen = vi.fn();
 
-    const opening = session.open(() => onShow, screen);
-    await vi.waitFor(() => expect(asked).toBe(true));
+    await session.open(() => onShow, screen);
     onShow = false;
+    renderPage(t, { title: { text: "Een ander scherm" } });
+    gate.resolve();
+    await settle();
+
+    expect(screen).toHaveBeenCalledOnce();
+    expect(document.querySelector("h1")?.textContent).toBe("Een ander scherm");
+    expect(document.documentElement.dataset["theme"]).toBe("dark");
+    expect(document.querySelector<HTMLInputElement>("header input[name=theme]:checked")?.value).toBe("dark");
+  });
+});
+
+// Signed in, a screen needs three answers before it shows what it is about:
+// who is signed in, the account, and its own data. The visitor sees a page
+// that waits instead of an empty one, and the screen does not wait for the
+// account, so that it can ask for its data at the same time.
+describe("the way into a screen", () => {
+  const later = () => Promise.withResolvers<void>();
+
+  function gated(answers: Record<string, (body: unknown) => Response>, path: string) {
+    const { fetch, calls, sent } = server(answers);
+    const gate = later();
+    const slow: typeof globalThis.fetch = async (input, init) => {
+      if (typeof input === "string" && input.endsWith(path)) await gate.promise;
+      return fetch(input, init);
+    };
+    const session = createSession(t, { fetch: slow, navigate: vi.fn(), path: () => "/app/rides", search: () => "", setSearch: vi.fn(), storage: () => sessionStorage });
+    return { session, gate, calls, sent };
+  }
+
+  it("shows a page that waits while it asks who is signed in", async () => {
+    const { session, gate } = gated({ "GET /v1/session": signedInAnswer, "GET /v1/me": account("system") }, "/v1/session");
+
+    const opening = show(session);
+
+    expect(document.querySelector("main [role=status]")?.textContent).toBe("Laden…");
+    expect(document.querySelector("h1")).toBeNull();
+    // Nobody is known to be signed in yet: nothing to sign out of.
+    expect(document.querySelectorAll("header button")).toHaveLength(0);
     gate.resolve();
     await opening;
+    expect(document.querySelector("main")?.textContent).toContain("Het scherm van wie aangemeld is.");
+  });
 
-    expect(screen).not.toHaveBeenCalled();
+  it("waits for nothing once it knows who is signed in", async () => {
+    const { session } = gated({ "GET /v1/session": signedInAnswer, "GET /v1/me": account("system") }, "/never");
+    await show(session);
+    document.body.replaceChildren();
+
+    const again = show(session);
+
+    expect(document.querySelector("[role=status]")).toBeNull();
+    expect(document.querySelector("main")?.textContent).toContain("Het scherm van wie aangemeld is.");
+    await again;
+  });
+
+  it("draws the screen without waiting for the account, and takes its theme when it comes", async () => {
+    localStorage.setItem("turfer.theme", "light");
+    const { session, gate } = gated({ "GET /v1/session": signedInAnswer, "GET /v1/me": account("dark") }, "/v1/me");
+
+    await show(session);
+
+    expect(document.querySelector("main")?.textContent).toContain("Het scherm van wie aangemeld is.");
+    expect(checkedTheme()).toBe("light");
+    gate.resolve();
+    await settle();
+    expect(document.documentElement.dataset["theme"]).toBe("dark");
+    expect(checkedTheme()).toBe("dark");
+  });
+
+  // The page that waits already offers the theme. A theme picked there,
+  // before anyone is known to be signed in, is newer than the account's as
+  // well: it stays, and goes to the account once it is known who is there.
+  it("keeps a theme chosen on the page that waits, and keeps it in the account", async () => {
+    const { session, gate, sent } = gated(
+      {
+        "GET /v1/session": signedInAnswer,
+        "GET /v1/me": account("dark", 3),
+        "PUT /v1/me": (body) => Response.json({ locale: "nl", theme: (body as { theme: string }).theme, share_dashboard: false, version: 4 }),
+      },
+      "/v1/session",
+    );
+    const opening = show(session);
+
+    document.querySelector<HTMLInputElement>("header input[value=light]")?.click();
+    gate.resolve();
+    await opening;
+    await settle();
+    await settle();
+
+    expect(document.documentElement.dataset["theme"]).toBe("light");
+    expect(checkedTheme()).toBe("light");
+    expect(sent).toEqual([{ key: "PUT /v1/me", body: { theme: "light", base_version: 3 } }]);
+  });
+
+  // Nobody is signed in: the choice is this browser's, as on sign-in itself.
+  it("keeps a theme chosen on the page that waits in this browser when nobody is signed in", async () => {
+    const { session, gate, calls } = gated({ "GET /v1/session": signedOut }, "/v1/session");
+    const opening = show(session);
+
+    document.querySelector<HTMLInputElement>("header input[value=dark]")?.click();
+    gate.resolve();
+    await opening;
+    await settle();
+
+    expect(localStorage.getItem("turfer.theme")).toBe("dark");
+    expect(calls.map((call) => `${call.method} ${call.url}`)).toEqual(["GET /v1/session"]);
+  });
+
+  // The session ran out while the account was still answering, as after
+  // signing out in another tab: sign-in takes the place of the screen. The
+  // late answer of the account then belongs to nobody, and changes nothing.
+  it("lets an account that answers after the session ran out change nothing", async () => {
+    localStorage.setItem("turfer.theme", "light");
+    const { session, gate, sent } = gated(
+      {
+        "GET /v1/session": signedInAnswer,
+        "GET /v1/me": account("dark", 3),
+        "PUT /v1/me": () => Response.json({ locale: "nl", theme: "oled", share_dashboard: false, version: 4 }),
+      },
+      "/v1/me",
+    );
+    await show(session);
+
+    session.expired();
+    document.querySelector<HTMLInputElement>("header input[value=oled]")?.click();
+    gate.resolve();
+    await settle();
+    await settle();
+
+    expect(document.documentElement.dataset["theme"]).toBe("oled");
+    expect(checkedTheme()).toBe("oled");
+    expect(localStorage.getItem("turfer.theme")).toBe("oled");
+    expect(sent).toEqual([]);
+  });
+
+  it("lets an account that answers after the session ran out change nothing, also when no theme was chosen", async () => {
+    localStorage.setItem("turfer.theme", "light");
+    const { session, gate } = gated({ "GET /v1/session": signedInAnswer, "GET /v1/me": account("dark", 3) }, "/v1/me");
+    await show(session);
+
+    session.expired();
+    gate.resolve();
+    await settle();
+
+    expect(localStorage.getItem("turfer.theme")).toBe("light");
+    expect(checkedTheme()).toBe("light");
+  });
+
+  // A screen may draw a page of its own before the account answers, such as
+  // not-found for a ride that is gone. Its theme choice knows nothing of the
+  // session, but a theme picked there is newer than the account's all the
+  // same: on whichever screen it was picked, the late answer gives way.
+  it("keeps a theme chosen on any screen while the account was still answering", async () => {
+    localStorage.setItem("turfer.theme", "light");
+    const { session, gate } = gated({ "GET /v1/session": signedInAnswer, "GET /v1/me": account("dark", 3) }, "/v1/me");
+    await show(session);
+
+    renderPage(t, { title: { text: "Niet gevonden" }, centred: true });
+    document.querySelector<HTMLInputElement>("header input[value=oled]")?.click();
+    gate.resolve();
+    await settle();
+
+    expect(document.documentElement.dataset["theme"]).toBe("oled");
+    expect(localStorage.getItem("turfer.theme")).toBe("oled");
+    expect(checkedTheme()).toBe("oled");
+  });
+
+  // A theme picked before the account answered is newer than the account's:
+  // it stays, and goes to the account on the version that the account gives.
+  it("keeps a theme chosen while the account was still answering, and keeps it in the account", async () => {
+    const { session, gate, sent } = gated(
+      {
+        "GET /v1/session": signedInAnswer,
+        "GET /v1/me": account("dark", 3),
+        "PUT /v1/me": (body) => Response.json({ locale: "nl", theme: (body as { theme: string }).theme, share_dashboard: false, version: 4 }),
+      },
+      "/v1/me",
+    );
+    await show(session);
+
+    document.querySelector<HTMLInputElement>("header input[value=light]")?.click();
+    gate.resolve();
+    await settle();
+    await settle();
+
+    expect(document.documentElement.dataset["theme"]).toBe("light");
+    expect(checkedTheme()).toBe("light");
+    expect(sent).toEqual([{ key: "PUT /v1/me", body: { theme: "light", base_version: 3 } }]);
   });
 });
 
@@ -600,9 +787,6 @@ describe("the message on the home page after signing out", () => {
   });
 });
 
-// The account's settings, as GET /v1/me gives them.
-const account = (theme: string, version = 3) => () => Response.json({ locale: "nl", theme, share_dashboard: false, version });
-const checkedTheme = () => document.querySelector<HTMLInputElement>("header input[name=theme]:checked")?.value;
 
 describe("the theme of a signed-in Turfer", () => {
   it("comes from the account, so that it is the same on every device", async () => {
@@ -703,5 +887,18 @@ describe("the theme of a signed-in Turfer", () => {
 
     expect(localStorage.getItem("turfer.theme")).toBe("light");
     expect(document.querySelector("main")?.textContent).toContain("Het scherm van wie aangemeld is.");
+  });
+
+  // Without the account's version there is nothing to build on: the choice
+  // is this browser's, as it was before the account could be read.
+  it("keeps a choice in this browser alone when the account cannot be read", async () => {
+    const { sent } = await open({ "GET /v1/session": signedInAnswer, "GET /v1/me": () => Response.json({ code: "internal_error" }, { status: 500 }) });
+
+    document.querySelector<HTMLInputElement>("header input[value=dark]")?.click();
+    await settle();
+
+    expect(localStorage.getItem("turfer.theme")).toBe("dark");
+    expect(sent).toEqual([]);
+    expect(document.querySelector("[role=status]")).toBeNull();
   });
 });

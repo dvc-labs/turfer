@@ -288,12 +288,15 @@ test("lets good news go by itself, and keeps an error until it is closed, withou
       const mark = element.querySelector(".toast__mark");
       return [getComputedStyle(element).borderTopColor, mark ? getComputedStyle(mark).backgroundColor : null];
     });
+  // In the light theme a message is a white card, with the signals of the
+  // light theme.
 
   await page.getByRole("button", { name: "Toon een bevestiging" }).click();
   await expect(toast).toHaveText("Rit bewaard");
   await expect(page.getByRole("status").filter({ hasText: "Rit bewaard" })).toBeVisible();
   // Good news in green, with a check.
-  expect(await accent()).toEqual(["rgb(25, 160, 112)", "rgb(25, 160, 112)"]);
+  expect(await toast.evaluate((element) => getComputedStyle(element).backgroundColor)).toBe("rgb(255, 255, 255)");
+  expect(await accent()).toEqual(["rgb(11, 122, 82)", "rgb(11, 122, 82)"]);
   await expect(toast.locator(".toast__mark--check")).toBeVisible();
   const good = await toast.boundingBox();
   await page.clock.fastForward(5_000);
@@ -307,7 +310,7 @@ test("lets good news go by itself, and keeps an error until it is closed, withou
   await page.clock.fastForward(600_000);
   await expect(toast).toBeVisible();
   // An error in red, with an exclamation mark: never colour alone.
-  expect(await accent()).toEqual(["rgb(255, 128, 116)", "rgb(255, 128, 116)"]);
+  expect(await accent()).toEqual(["rgb(179, 38, 30)", "rgb(179, 38, 30)"]);
   await expect(toast.locator(".toast__mark--alert")).toBeVisible();
 
   // Room to read: the action stands beside the text only when the text
@@ -339,7 +342,7 @@ test("lets good news go by itself, and keeps an error until it is closed, withou
   expect(parts.cross.left).toBeGreaterThanOrEqual(Math.max(parts.text.right, parts.action.right) - 1);
 
   // The same place and the same look as the one that went away: the bottom
-  // of the screen, in the middle, the colours of the page turned around.
+  // of the screen, in the middle, a white card with the text of the page.
   const bad = await toast.boundingBox();
   const height = page.viewportSize()?.height ?? 0;
   expect(Math.round((bad?.y ?? 0) + (bad?.height ?? 0))).toBe(Math.round((good?.y ?? 0) + (good?.height ?? 0)));
@@ -349,11 +352,7 @@ test("lets good news go by itself, and keeps an error until it is closed, withou
       const style = getComputedStyle(element);
       return [style.backgroundColor, style.color, style.boxShadow];
     }),
-  ).toEqual([
-    await page.evaluate(() => getComputedStyle(document.body).color),
-    await page.evaluate(() => getComputedStyle(document.body).backgroundColor),
-    "none",
-  ]);
+  ).toEqual(["rgb(255, 255, 255)", await page.evaluate(() => getComputedStyle(document.body).color), "none"]);
 
   // At the end of the page it lies over nothing: the footnote stands above it.
   await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));

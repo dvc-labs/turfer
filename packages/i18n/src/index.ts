@@ -8,7 +8,7 @@ import nl from "./locales/nl.json" with { type: "json" };
 
 type Dictionary = { [key: string]: string | Dictionary };
 
-// "footer.notAffiliated" for { footer: { notAffiliated: "..." } }.
+// "footer.copyright" for { footer: { copyright: "..." } }.
 type Keys<T, Prefix extends string = ""> = {
   [K in keyof T & string]: T[K] extends string ? `${Prefix}${K}` : Keys<T[K], `${Prefix}${K}.`>;
 }[keyof T & string];

@@ -1,20 +1,22 @@
 // The layout of every screen, with the same zones in the same order, so the
 // same thing sits in the same place everywhere: a skip link; the header with
 // the name (a link to the home page), sign out and the theme choice; then
-// back, the title, the content and the one main action; and the footnote
-// about De Lijn. A screen fills the zones; it never moves them. Back is a
-// link to the address of the screen before, as is a main action that goes
-// somewhere else.
+// back, the title, the content and the one main action; and the footnote.
+// A screen fills the zones; it never moves them. Back is a link to the
+// address of the screen before, as is a main action that goes somewhere
+// else. What follows a wait comes in gently.
 import { themeChoices } from "@turfer/core";
 import type { Translator } from "@turfer/i18n";
 import { el } from "../dom.ts";
-import { chooseTheme, storedChoice, type ThemeChoice } from "../theme.ts";
+import { pickTheme, storedChoice, type ThemeChoice } from "../theme.ts";
 import { button, buttonLink, buttonRow } from "./button.ts";
-import { choiceGroup } from "./choice-group.ts";
+import { choiceGroup, setChoice } from "./choice-group.ts";
 import { titleBlock } from "./title-block.ts";
 
 export interface PageOptions {
-  title: { text: string; label?: string; subtitle?: string; display?: boolean };
+  // Every screen has one. Only a page that waits to know which screen comes,
+  // while Turfer asks who is signed in, has none yet.
+  title?: { text: string; label?: string; subtitle?: string; display?: boolean };
   content?: (Node | null | false)[];
   // The address of the screen before this one, such as /app/rides: always
   // left, under the header.
@@ -47,7 +49,7 @@ function themeControl(t: T, onThemeChosen: PageOptions["onThemeChosen"]): HTMLEl
     })),
     value: storedChoice(),
     onChange: (choice) => {
-      chooseTheme(choice);
+      pickTheme(choice);
       onThemeChosen?.(choice);
     },
   });
@@ -68,6 +70,10 @@ export function renderPage(t: T, { title, content = [], back, mainAction, signOu
   // So does the keyboard on the content, where the router put it on the way
   // to this screen: a screen that loads is drawn again once it has its data.
   const onContent = document.activeElement?.id === "main";
+  // What comes after a wait comes in gently; a screen that is drawn again,
+  // as after a ride was wiped, stays put.
+  const waited = document.querySelector("main .loading-state") !== null;
+  const mainClass = ["page-main", centred ? "page-main--centred" : null, waited ? "page-main--appear" : null].filter(Boolean).join(" ");
 
   document.body.replaceChildren(
     el("a", { class: "skip-link", attrs: { href: "#main" } }, t("app.skipToContent")),
@@ -80,14 +86,21 @@ export function renderPage(t: T, { title, content = [], back, mainAction, signOu
     ),
     el(
       "main",
-      { class: centred ? "page-main page-main--centred" : "page-main", attrs: { id: "main", tabindex: "-1" } },
+      { class: mainClass, attrs: { id: "main", tabindex: "-1" } },
       back ? el("div", { class: "page-back" }, buttonLink({ label: t("nav.back"), href: back, kind: "text", size: "compact" })) : null,
-      titleBlock({ title: title.text, label: title.label, subtitle: title.subtitle, display: title.display }),
+      title ? titleBlock({ title: title.text, label: title.label, subtitle: title.subtitle, display: title.display }) : null,
       shown.length > 0 ? el("div", { class: "page-content" }, ...shown) : null,
       main ? el("div", { class: "page-action" }, buttonRow(main)) : null,
     ),
-    el("footer", { class: "page-footer" }, el("p", {}, t("footer.notAffiliated"))),
+    el("footer", { class: "page-footer" }, el("p", {}, t("footer.copyright"))),
     ...(message ? [message] : []),
   );
   if (onContent) document.getElementById("main")?.focus();
+}
+
+// Shows another theme as chosen in the header, as when the account names its
+// theme after the page was drawn.
+export function showThemeChoice(choice: ThemeChoice): void {
+  const group = document.querySelector(".page-header__theme fieldset");
+  if (group instanceof HTMLFieldSetElement) setChoice(group, choice);
 }

@@ -41,7 +41,7 @@ for (const path of [
     // Sideways, the title must not eat the screen: at most a third of it.
     expect(layout.title).toBeLessThanOrEqual(layout.height / 3);
     if (!path.includes("error=")) {
-      // The whole page fits, so the footnote about De Lijn shows without scrolling.
+      // The whole page fits, so the footnote shows without scrolling.
       await expect(page.getByRole("contentinfo")).toBeInViewport({ ratio: 1 });
       return;
     }

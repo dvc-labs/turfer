@@ -262,6 +262,7 @@ function blocks(): Node[] {
       subheading("Toestanden"),
       emptyState({ title: "Nog geen ritten", text: "Turf je eerste rit.", action: { label: "Rit toevoegen", onClick: nothing } }),
       loadingState("Ritten laden…"),
+      text("De ring toont pas na een korte wachttijd. Met beweging beperken staat ze stil, met de tekst ernaast; anders draait ze en is de tekst alleen voor een schermlezer."),
     ],
   });
   const folded = card({
@@ -286,13 +287,13 @@ function blocks(): Node[] {
           "--surface": "Kaart, dialoog, keuzelijst.",
           "--deep": "Pil, een optie onder de muis.",
           "--line": "Scheidingslijnen, de rand van een kaart.",
-          "--muted": "De rand van een bedieningselement, voorbeeldtekst.",
-          "--text": "Gewone tekst, en het blok van een melding.",
+          "--muted": "De rand van een bedieningselement, voorbeeldtekst, de ring van een wachttijd.",
+          "--text": "Gewone tekst.",
           "--text-soft": "Labels, hulptekst, details.",
           "--heading": "Titels, links, tekstknoppen.",
           "--title": "Het blok achter de naam Turfer.",
           "--on-title": "De letters op dat blok.",
-          "--accent": "De primaire knop, en wat gekozen is.",
+          "--accent": "De primaire knop, wat gekozen is, en het kwart dat draait in de ring van een wachttijd.",
           "--accent-strong": "De primaire knop onder de muis.",
           "--on-accent": "Letters op het accent.",
           "--focus": "De focusrand, en vandaag in het maandrooster.",
@@ -302,10 +303,12 @@ function blocks(): Node[] {
           "--late": "Te laat (vlak).",
           "--on-time": "Op tijd (vlak).",
           "--on-signal": "Letters op zo'n vlak.",
-          "--inverse-good": "Goed nieuws in een melding.",
-          "--inverse-warning": "Een waarschuwing in een melding.",
-          "--inverse-error": "Een fout in een melding.",
-          "--inverse-line": "De lijn rond een gewone melding.",
+          "--message": "Het blok van een melding: de stijl van het thema ernaast.",
+          "--on-message": "De tekst van een melding.",
+          "--message-good": "Goed nieuws in een melding.",
+          "--message-warning": "Een waarschuwing in een melding.",
+          "--message-error": "Een fout in een melding.",
+          "--message-line": "De lijn rond een gewone melding.",
         },
       }),
     ],
@@ -341,6 +344,10 @@ if (screen === "short") {
     mainAction: { label: "Nieuwe rit", onClick: nothing },
     signOut: nothing,
   });
+} else if (screen === "waiting") {
+  // While Turfer asks who is signed in: no title yet, the header and the
+  // footnote in their places, and the ring after a moment.
+  renderPage(t, { content: [loadingState(t("app.loading"))], centred: true });
 } else if (screen === "not-found") {
   // The screen of Turfer itself, as an address that has nothing shows it.
   showNotFound(t);

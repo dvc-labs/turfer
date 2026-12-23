@@ -29,13 +29,16 @@
   --late: #E40521;
   --on-time: #0056A4;
   --on-signal: #FFFFFF;
-  /* A message has the colours of the page turned around: its background is
-     the colour of the text. These are the signals as they read there, and
-     the neutral line round a plain message. */
-  --inverse-good: #0B7A52;
-  --inverse-warning: #9A5200;
-  --inverse-error: #B3261E;
-  --inverse-line: #444B4F;
+  /* A message is a block in the style of the theme next to this one, so it
+     stands out without leaving the theme: here the black of Dark (OLED).
+     The signals are those of this theme, and a plain message has a neutral
+     line round it, which sets it apart from the page. */
+  --message: #000000;
+  --on-message: #F7F7F9;
+  --message-good: #19A070;
+  --message-warning: #F2A24F;
+  --message-error: #FF8074;
+  --message-line: #757D82;
 }
 
 :root[data-theme="light"] {
@@ -63,10 +66,13 @@
   --late: #E40521;
   --on-time: #0056A4;
   --on-signal: #FFFFFF;
-  --inverse-good: #19A070;
-  --inverse-warning: #F2A24F;
-  --inverse-error: #FF8074;
-  --inverse-line: #CED2D5;
+  /* A message is a white card with a line round it. */
+  --message: #FFFFFF;
+  --on-message: #1A1D1F;
+  --message-good: #0B7A52;
+  --message-warning: #9A5200;
+  --message-error: #B3261E;
+  --message-line: #6B7378;
 }
 
 :root[data-theme="oled"] {
@@ -94,10 +100,13 @@
   --late: #E40521;
   --on-time: #0056A4;
   --on-signal: #FFFFFF;
-  --inverse-good: #0B7A52;
-  --inverse-warning: #9A5200;
-  --inverse-error: #B3261E;
-  --inverse-line: #444B4F;
+  /* A message is a block of the dark theme on the black page. */
+  --message: #1E2224;
+  --on-message: #F7F7F9;
+  --message-good: #19A070;
+  --message-warning: #F2A24F;
+  --message-error: #FF8074;
+  --message-line: #757D82;
 }
 
 /*

@@ -1,7 +1,10 @@
 // The session of the app: every screen under /app opens through it. Someone
 // who is not signed in gets sign-in with Google at that address, with a clear
 // answer when the account may not get in; someone who is gets the screen,
-// with sign out in the header and the theme of the account.
+// with sign out in the header and the theme of the account. While Turfer
+// answers, the page waits with the header and the footnote in their places,
+// never empty, and the screen does not wait for the account: it asks for its
+// own data at the same time.
 //
 // After signing in the browser comes back to the address it opened: the page
 // names its path, and the server sends the browser back to it if it is the
@@ -10,11 +13,12 @@
 import { Me, SessionState, type SignInRequest, SignInStart, type ThemeChoice, signInRefused } from "@turfer/core";
 import type { Translator } from "@turfer/i18n";
 import { setBusy } from "./components/button.ts";
-import { type PageOptions, renderPage } from "./components/page.ts";
+import { loadingState } from "./components/loading-state.ts";
+import { type PageOptions, renderPage, showThemeChoice } from "./components/page.ts";
 import type { Still } from "./components/router.ts";
 import { text } from "./components/text.ts";
 import { clearToast, showToast } from "./components/toast.ts";
-import { chooseTheme } from "./theme.ts";
+import { chooseTheme, visitorPicks } from "./theme.ts";
 
 type T = Translator["t"];
 
@@ -136,25 +140,31 @@ async function account(deps: AppPageDeps): Promise<Me | null> {
 
 // A theme chosen while signed in goes to the account, with the version it
 // builds on. One change at a time, so that each builds on the one before.
-function keepInAccount(t: T, deps: AppPageDeps, me: Me) {
-  let version = me.version;
-  let queue = Promise.resolve();
-  const put = (theme: ThemeChoice) =>
+// The account may still be on its way: the first change waits for it. When
+// it cannot be read there is no version to build on, and a choice stays in
+// this browser.
+function keepInAccount(t: T, deps: AppPageDeps, me: Promise<Me | null>) {
+  let version: number | null = null;
+  let queue = me.then((settings) => {
+    version = settings?.version ?? null;
+  });
+  const put = (theme: ThemeChoice, base: number) =>
     deps.fetch("/v1/me", {
       method: "PUT",
       headers: { ...json, "content-type": "application/json" },
-      body: JSON.stringify({ theme, base_version: version }),
+      body: JSON.stringify({ theme, base_version: base }),
     });
   const save = async (theme: ThemeChoice) => {
+    if (version === null) return;
     try {
-      let response = await put(theme);
+      let response = await put(theme, version);
       // Another device changed the account after this page loaded. The
       // choice made here is newer still, so it goes on the account's version.
       if (response.status === 409) {
         const latest = await account(deps);
         if (latest) {
           version = latest.version;
-          response = await put(theme);
+          response = await put(theme, version);
         }
       }
       if (!response.ok) throw new Error(`theme ${String(response.status)}`);
@@ -233,28 +243,55 @@ export function createSession(t: T, deps: AppPageDeps = browserDeps()): Session 
   let frame: Frame | undefined;
   // Why sign-in sent the browser back without a session, if it did. Told once.
   let error = comeBack(deps);
+  // A theme chosen on the page that waits, before it is known who is there.
+  // For someone who is signed in it goes to the account; for anyone else it
+  // stays in this browser, as on sign-in.
+  let chosenWhileWaiting: ThemeChoice | null = null;
 
-  const frameOf = (me: Me | null): Frame => ({
-    signOut: (out) => {
-      setBusy(out, true);
-      void (async () => {
-        try {
-          const response = await deps.fetch("/v1/auth/sign-out", { method: "POST" });
-          if (!response.ok) throw new Error(`sign-out ${String(response.status)}`);
-          frame = undefined;
-          // On to the home page, which says that it worked. Sign out stays
-          // busy until the browser is there.
-          forget(deps.storage, returnKey);
-          remember(deps.storage, signedOutKey, "1");
-          deps.navigate("/");
-        } catch {
-          setBusy(out, false);
-          failed(t, "signIn.unreachable");
-        }
-      })();
-    },
-    ...(me ? { onThemeChosen: keepInAccount(t, deps, me) } : {}),
-  });
+  const signOut = (out: HTMLButtonElement) => {
+    setBusy(out, true);
+    void (async () => {
+      try {
+        const response = await deps.fetch("/v1/auth/sign-out", { method: "POST" });
+        if (!response.ok) throw new Error(`sign-out ${String(response.status)}`);
+        frame = undefined;
+        // On to the home page, which says that it worked. Sign out stays
+        // busy until the browser is there.
+        forget(deps.storage, returnKey);
+        remember(deps.storage, signedOutKey, "1");
+        deps.navigate("/");
+      } catch {
+        setBusy(out, false);
+        failed(t, "signIn.unreachable");
+      }
+    })();
+  };
+
+  // The account answers while the screen already loads. Its theme wins, so
+  // that it is the same on every device, unless the visitor picked one in the
+  // meantime: that one is newer. That holds for a pick on the page that
+  // waited, which goes to the account, and for a pick on any screen after it,
+  // also one that draws a page of its own, such as not-found. The theme is
+  // also kept in this browser, which applies it before the page is drawn the
+  // next time. An answer that comes after the session ran out, or after
+  // signing out, belongs to nobody any more and changes nothing.
+  const frameOf = (me: Promise<Me | null>, chosenBefore: ThemeChoice | null): Frame => {
+    let chosen = false;
+    const picksBefore = visitorPicks();
+    const keep = keepInAccount(t, deps, me);
+    const choose = (theme: ThemeChoice) => {
+      chosen = true;
+      keep(theme);
+    };
+    const built: Frame = { signOut, onThemeChosen: choose };
+    void me.then((settings) => {
+      if (!settings || chosen || visitorPicks() !== picksBefore || frame !== built) return;
+      chooseTheme(settings.theme);
+      showThemeChoice(settings.theme);
+    });
+    if (chosenBefore !== null) choose(chosenBefore);
+    return built;
+  };
 
   return {
     expired() {
@@ -266,6 +303,17 @@ export function createSession(t: T, deps: AppPageDeps = browserDeps()): Session 
     async open(still, screen) {
       if (frame) return screen(frame);
 
+      // Who is signed in is not known yet, so neither is the screen: the
+      // page waits, rather than standing empty.
+      if (still()) {
+        renderPage(t, {
+          content: [loadingState(t("app.loading"))],
+          centred: true,
+          onThemeChosen: (theme) => {
+            chosenWhileWaiting = theme;
+          },
+        });
+      }
       let state;
       try {
         state = await sessionState(deps);
@@ -278,19 +326,15 @@ export function createSession(t: T, deps: AppPageDeps = browserDeps()): Session 
       }
       if (!still()) return;
       if (!state.signed_in) {
+        chosenWhileWaiting = null;
         showSignedOut(t, deps);
         if (error !== null) failed(t, error === signInRefused ? "signIn.refused" : "signIn.failed");
         error = null;
         return;
       }
-      // Once signed in, the theme of the account wins, so that it is the same
-      // on every device. It is also kept in this browser, which applies it
-      // before the page is drawn the next time.
       error = null;
-      const me = await account(deps);
-      if (me) chooseTheme(me.theme);
-      frame = frameOf(me);
-      if (!still()) return;
+      frame = frameOf(account(deps), chosenWhileWaiting);
+      chosenWhileWaiting = null;
       return screen(frame);
     },
   };

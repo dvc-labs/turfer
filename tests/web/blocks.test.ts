@@ -500,11 +500,16 @@ describe("region", () => {
 });
 
 describe("loading state", () => {
-  it("says politely that something is on its way", () => {
+  it("says politely that something is on its way, with a ring for the eye", () => {
     const loading = loadingState("Ritten laden…");
 
     expect(loading.getAttribute("role")).toBe("status");
+    // A screen reader says the text, and nothing of the ring.
     expect(loading.textContent).toBe("Ritten laden…");
+    expect([...loading.children].map((part) => [part.className, part.getAttribute("aria-hidden")])).toEqual([
+      ["loading-state__spinner", "true"],
+      ["loading-state__text", null],
+    ]);
   });
 });
 
