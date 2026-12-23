@@ -120,6 +120,42 @@ describe("configuration", () => {
     expect(failure.message).not.toContain(local["AUTH_SERVER_SECRET"]);
   });
 
+  // Step 3.5c: a second Google account may get in while registration is
+  // closed. Coolify hands the variable over empty when it has no value.
+  describe("GOOGLE_ALLOWED_SUB_TWO", () => {
+    it.each([
+      ["absent", undefined],
+      ["empty", ""],
+      ["blank", "  "],
+    ])("means no second account when it is %s", (_, value) => {
+      const env = value === undefined ? local : { ...local, GOOGLE_ALLOWED_SUB_TWO: value };
+
+      expect(loadConfig(env).GOOGLE_ALLOWED_SUB_TWO).toBeUndefined();
+    });
+
+    it("takes a second account", () => {
+      expect(loadConfig({ ...local, GOOGLE_ALLOWED_SUB_TWO: "100000000000000000002" }).GOOGLE_ALLOWED_SUB_TWO).toBe(
+        "100000000000000000002",
+      );
+    });
+
+    it.each([
+      ["a space", "has a space"],
+      ["256 characters", "1".repeat(256)],
+    ])("rejects a value with %s", (_, value) => {
+      expect(failureOf({ ...local, GOOGLE_ALLOWED_SUB_TWO: value }).invalid).toEqual(["GOOGLE_ALLOWED_SUB_TWO"]);
+    });
+
+    // The same account twice is a mistake: the second was meant to be another.
+    it("refuses the same account as GOOGLE_ALLOWED_SUB, without naming it", () => {
+      const sub = local["GOOGLE_ALLOWED_SUB"] ?? "";
+      const failure = failureOf({ ...local, GOOGLE_ALLOWED_SUB_TWO: sub });
+
+      expect(failure.invalid).toEqual(["GOOGLE_ALLOWED_SUB_TWO"]);
+      expect(failure.message).not.toContain(sub);
+    });
+  });
+
   // The key of the notes is a list of versions, so that a new key can join
   // while the notes written with the old one stay readable.
   describe("NOTE_KEYS", () => {

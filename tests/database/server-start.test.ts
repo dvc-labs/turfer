@@ -36,13 +36,14 @@ afterEach(async () => {
   env = undefined;
 });
 
-function start(database: Env) {
+function start(database: Env, extra: Record<string, string> = {}) {
   const child = spawn(process.execPath, ["apps/server/src/index.ts"], {
     cwd: root,
     env: {
       ...settings,
       DATABASE_URL: database.url("turfer_app"),
       AUTH_DATABASE_URL: database.url("turfer_auth"),
+      ...extra,
     },
   });
   server = child;
@@ -115,5 +116,26 @@ describe("starting the server", () => {
     expect(s.output()).toContain("9999_newer");
     expect(s.output()).not.toContain("Server listening at");
     expectNoAddress(env, s.output());
+  });
+
+  // Step 3.5c: Coolify hands GOOGLE_ALLOWED_SUB_TWO over empty when it has no
+  // value, as on production. That is no second account, and no reason to stop.
+  it("listens with an empty GOOGLE_ALLOWED_SUB_TWO", async () => {
+    env = await freshDatabase();
+    const s = start(env, { GOOGLE_ALLOWED_SUB_TWO: "" });
+
+    expect(await s.seen("Server listening at"), s.output()).toBe(true);
+    s.child.kill("SIGTERM");
+    expect(await s.exited).toBe(0);
+  });
+
+  it("stops at once when GOOGLE_ALLOWED_SUB_TWO is the account of GOOGLE_ALLOWED_SUB, naming it without the value", async () => {
+    env = await freshDatabase();
+    const s = start(env, { GOOGLE_ALLOWED_SUB_TWO: settings.GOOGLE_ALLOWED_SUB });
+
+    expect(await s.exited).toBe(1);
+    expect(s.output()).toContain("GOOGLE_ALLOWED_SUB_TWO");
+    expect(s.output()).not.toContain(settings.GOOGLE_ALLOWED_SUB);
+    expect(s.output()).not.toContain("Server listening at");
   });
 });

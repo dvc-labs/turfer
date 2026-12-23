@@ -649,3 +649,107 @@ describe("the log of sign-in", () => {
     expect(lines.join("")).not.toContain(stranger.email);
   });
 });
+
+// Step 3.5c: while registration is closed, a second Google account may get in
+// as well, so that two accounts can be tried against each other in a browser
+// on staging. Empty or absent means no second account. Every other account is
+// refused as before, and leaves nothing behind.
+describe("a second allowed account, in GOOGLE_ALLOWED_SUB_TWO", () => {
+  const second: Identity = { sub: "100000000000000000002", email: "second@example.test", name: "Invented Second" };
+  const third: Identity = { sub: "100000000000000000003", email: "third@example.test", name: "Invented Third" };
+
+  // An app that also lets the second account in, on the app's own database
+  // as well, so that the account can open its profile.
+  let door: App;
+  beforeAll(() => {
+    const config = testConfig({
+      DATABASE_URL: env.url("turfer_app"),
+      AUTH_DATABASE_URL: env.url("turfer_auth"),
+      GOOGLE_ALLOWED_SUB_TWO: second.sub,
+    });
+    door = buildApp({ logger: createLogger({ write: (line) => void lines.push(line) }), config });
+    apps.push(door);
+  });
+
+  const profileOf = async (email: string) =>
+    (await env.owner.query<{ profileId: string }>(`select "profileId" from auth."user" where email = $1`, [email])).rows[0]
+      ?.profileId;
+
+  it("is refused without the variable, and leaves no trace", async () => {
+    const before = await counts();
+
+    const { back, browser } = await signIn(app, google, second);
+
+    expect(new URL(back.headers.location ?? "", origin).searchParams.get("error")).toBe("account_not_allowed");
+    expect(browser.jar.has(sessionCookie)).toBe(false);
+    expect(await counts()).toEqual(before);
+    expect(await everything()).not.toContain(second.email);
+    expect(await everything()).not.toContain(second.sub);
+  });
+
+  it("lets the second account in, with a user and a profile of its own", async () => {
+    const { back, browser } = await signIn(door, google, second);
+
+    expect(back.headers.location).toBe("/app");
+    expect(browser.jar.has(sessionCookie)).toBe(true);
+    expect(await signedIn(door, browser)).toBe(true);
+    // The profile is made on first use.
+    expect((await door.inject({ method: "GET", url: "/v1/me", headers: browser.headers({ origin }) })).statusCode).toBe(200);
+
+    const mine = await profileOf(second.email);
+    const owners = await profileOf(owner.email);
+    const profiles = await env.owner.query<{ id: string }>(`select id from app.profile`);
+    const accounts = await env.owner.query<Record<string, unknown>>(
+      `select "providerId", "accountId" from auth.account where "accountId" = $1`,
+      [second.sub],
+    );
+
+    expect(mine).toMatch(/^[0-9a-f-]{36}$/);
+    expect(mine).not.toBe(owners);
+    expect(profiles.rows.map((row) => row.id)).toContain(mine);
+    expect(accounts.rows).toEqual([{ providerId: "google", accountId: second.sub }]);
+  });
+
+  it("lets the first account in next to it", async () => {
+    const { back, browser } = await signIn(door, google, owner);
+
+    expect(back.headers.location).toBe("/app");
+    expect(await signedIn(door, browser)).toBe(true);
+  });
+
+  it("still refuses any third account neatly, and leaves no trace", async () => {
+    const before = await counts();
+
+    const { back, browser } = await signIn(door, google, third);
+
+    expect(back.statusCode).toBe(302);
+    expect(new URL(back.headers.location ?? "", origin).searchParams.get("error")).toBe("account_not_allowed");
+    expect(browser.jar.has(sessionCookie)).toBe(false);
+    expect(await signedIn(door, browser)).toBe(false);
+    expect(await counts()).toEqual(before);
+    expect(await everything()).not.toContain(third.email);
+    expect(await everything()).not.toContain(third.sub);
+  });
+
+  // Without a second account the variable is undefined, and so is the sub of
+  // a profile that has none: the two must never count as a match.
+  it.each([
+    ["without", undefined],
+    ["with", second.sub],
+  ])("never lets a Google profile without a sub in, %s a second account", (_, two) => {
+    const options = authOptions({
+      config: testConfig({ AUTH_DATABASE_URL: env.url("turfer_auth"), ...(two ? { GOOGLE_ALLOWED_SUB_TWO: two } : {}) }),
+      pool: env.pool("turfer_auth"),
+      logger: createLogger({ write: () => undefined }),
+    });
+    const check = (profile: Record<string, unknown>) =>
+      options.user.validateUserInfo({
+        user: {},
+        source: { action: "create-user", method: "oauth", oauth: { providerId: "google", profile } },
+      });
+
+    expect(check({})).toEqual({ error: "account_not_allowed" });
+    expect(check({ sub: undefined })).toEqual({ error: "account_not_allowed" });
+    expect(check({ sub: owner.sub })).toBeUndefined();
+  });
+});
