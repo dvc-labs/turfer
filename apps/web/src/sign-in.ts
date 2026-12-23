@@ -271,7 +271,8 @@ export function createSession(t: T, deps: AppPageDeps = browserDeps()): Session 
   // that it is the same on every device, unless one was chosen here in the
   // meantime, also on the page that waited: that one is newer. The theme is
   // also kept in this browser, which applies it before the page is drawn the
-  // next time.
+  // next time. An answer that comes after the session ran out, or after
+  // signing out, belongs to nobody any more and changes nothing.
   const frameOf = (me: Promise<Me | null>, chosenBefore: ThemeChoice | null): Frame => {
     let chosen = false;
     const keep = keepInAccount(t, deps, me);
@@ -279,13 +280,14 @@ export function createSession(t: T, deps: AppPageDeps = browserDeps()): Session 
       chosen = true;
       keep(theme);
     };
+    const built: Frame = { signOut, onThemeChosen: choose };
     void me.then((settings) => {
-      if (!settings || chosen) return;
+      if (!settings || chosen || frame !== built) return;
       chooseTheme(settings.theme);
       showThemeChoice(settings.theme);
     });
     if (chosenBefore !== null) choose(chosenBefore);
-    return { signOut, onThemeChosen: choose };
+    return built;
   };
 
   return {

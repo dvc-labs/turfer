@@ -654,6 +654,46 @@ describe("the way into a screen", () => {
     expect(calls.map((call) => `${call.method} ${call.url}`)).toEqual(["GET /v1/session"]);
   });
 
+  // The session ran out while the account was still answering, as after
+  // signing out in another tab: sign-in takes the place of the screen. The
+  // late answer of the account then belongs to nobody, and changes nothing.
+  it("lets an account that answers after the session ran out change nothing", async () => {
+    localStorage.setItem("turfer.theme", "light");
+    const { session, gate, sent } = gated(
+      {
+        "GET /v1/session": signedInAnswer,
+        "GET /v1/me": account("dark", 3),
+        "PUT /v1/me": () => Response.json({ locale: "nl", theme: "oled", share_dashboard: false, version: 4 }),
+      },
+      "/v1/me",
+    );
+    await show(session);
+
+    session.expired();
+    document.querySelector<HTMLInputElement>("header input[value=oled]")?.click();
+    gate.resolve();
+    await settle();
+    await settle();
+
+    expect(document.documentElement.dataset["theme"]).toBe("oled");
+    expect(checkedTheme()).toBe("oled");
+    expect(localStorage.getItem("turfer.theme")).toBe("oled");
+    expect(sent).toEqual([]);
+  });
+
+  it("lets an account that answers after the session ran out change nothing, also when no theme was chosen", async () => {
+    localStorage.setItem("turfer.theme", "light");
+    const { session, gate } = gated({ "GET /v1/session": signedInAnswer, "GET /v1/me": account("dark", 3) }, "/v1/me");
+    await show(session);
+
+    session.expired();
+    gate.resolve();
+    await settle();
+
+    expect(localStorage.getItem("turfer.theme")).toBe("light");
+    expect(checkedTheme()).toBe("light");
+  });
+
   // A theme picked before the account answered is newer than the account's:
   // it stays, and goes to the account on the version that the account gives.
   it("keeps a theme chosen while the account was still answering, and keeps it in the account", async () => {
