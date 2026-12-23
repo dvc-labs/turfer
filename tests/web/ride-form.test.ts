@@ -966,14 +966,17 @@ describe("a ride that cannot be kept", () => {
   // gone by the second try, wiped on another device, the form does not look
   // for another stop of the same name: it says so at the field, sends
   // nothing, and the list no longer offers it.
-  it("refuses a picked stop that is gone by the second try, and does not take another of its name", async () => {
+  it.each([
+    ["Van (halte)", "from_stop_id"],
+    ["Naar (halte)", "to_stop_id"],
+  ] as const)("refuses a picked stop in %s that is gone by the second try, and does not take another of its name", async (label, key) => {
     const market = (n: number, municipality: string) => ({ id: playedId(30 + n), name: "Markt", municipality, version: 30 + n, deleted: false });
     const [inTeststad, inVoorbeeldgem] = [market(1, "Teststad"), market(2, "Voorbeeldgem")];
     const { api, went } = await open({ stops: [...network.stops, inTeststad, inVoorbeeldgem] });
-    const options = () => listOf("Naar (halte)").map((option) => option.textContent);
+    const options = () => listOf(label).map((option) => option.textContent);
     fill();
-    type(fieldOf("Naar (halte)"), "markt");
-    listOf("Naar (halte)").find((option) => option.textContent === "Markt, Teststad")?.click();
+    type(fieldOf(label), "markt");
+    listOf(label).find((option) => option.textContent === "Markt, Teststad")?.click();
     api.hooks.before = (request) => (request.method === "PUT" ? "offline" : undefined);
     submit();
     await vi.waitFor(() => expect(formError()).toBe(t("rideForm.error.notSaved")));
@@ -984,7 +987,7 @@ describe("a ride that cannot be kept", () => {
 
     submit();
 
-    await vi.waitFor(() => expect(errorOf("Naar (halte)")).toBe(t("rideForm.error.stopGone")));
+    await vi.waitFor(() => expect(errorOf(label)).toBe(t("rideForm.error.stopGone")));
     expect(rideWrites(api)).toHaveLength(1);
     expect(api.state.rides).toEqual([]);
     expect(went).toEqual([]);
@@ -993,15 +996,15 @@ describe("a ride that cannot be kept", () => {
     submit();
     await vi.waitFor(() => expect(api.calls.filter((call) => call.url.startsWith("/v1/changes"))).toHaveLength(3));
     await new Promise((settle) => setTimeout(settle, 20));
-    expect(errorOf("Naar (halte)")).toBe(t("rideForm.error.stopGone"));
+    expect(errorOf(label)).toBe(t("rideForm.error.stopGone"));
     expect(rideWrites(api)).toHaveLength(1);
 
-    type(fieldOf("Naar (halte)"), "markt");
+    type(fieldOf(label), "markt");
     expect(options()).toEqual(["Markt, Voorbeeldgem", "Teststad Markt"]);
-    listOf("Naar (halte)").find((option) => option.textContent === "Markt, Voorbeeldgem")?.click();
+    listOf(label).find((option) => option.textContent === "Markt, Voorbeeldgem")?.click();
     submit();
     await vi.waitFor(() => expect(went).toEqual(["/app/rides"]));
-    expect(rideWrites(api).at(-1)?.body).toMatchObject({ to_stop_id: inVoorbeeldgem.id });
+    expect(rideWrites(api).at(-1)?.body).toMatchObject({ [key]: inVoorbeeldgem.id });
   });
 
   // A second try reads first. Someone who left the form while it read sent
