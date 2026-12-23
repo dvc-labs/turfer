@@ -83,6 +83,10 @@ function schemaFor(production: boolean) {
       GOOGLE_CLIENT_SECRET: text,
       // While registration is closed, only this Google account gets in.
       GOOGLE_ALLOWED_SUB: googleSub,
+      // Optional: a second Google account that gets in as well, so that two
+      // accounts can be tried against each other on staging. Production leaves
+      // it empty. It goes, with GOOGLE_ALLOWED_SUB, once registration opens.
+      GOOGLE_ALLOWED_SUB_TWO: googleSub.optional(),
       // Signs the session cookies and encrypts what Better Auth encrypts.
       AUTH_SERVER_SECRET: key,
       // Hashes the codes and identifiers that Better Auth stores, with HMAC.
@@ -90,6 +94,11 @@ function schemaFor(production: boolean) {
       // Encrypt the notes of rides.
       NOTE_KEYS: noteKeys,
       TRUSTED_PROXIES: proxies,
+    })
+    // A second account that is the first one is a mistake.
+    .refine((config) => config.GOOGLE_ALLOWED_SUB_TWO !== config.GOOGLE_ALLOWED_SUB, {
+      path: ["GOOGLE_ALLOWED_SUB_TWO"],
+      message: "Equal to GOOGLE_ALLOWED_SUB",
     })
     // Each key has one job, so that replacing one leaves the other's work alone.
     .refine((config) => config.AUTH_HMAC_KEY !== config.AUTH_SERVER_SECRET, {

@@ -18,6 +18,10 @@ export const inventedEnv = {
   NOTE_KEYS: "1:invented-note-key-0123456789abcdefghijklmnopq",
 } as const;
 
-export function testConfig(overrides: Partial<Record<keyof typeof inventedEnv, string>> = {}): Config {
+// GOOGLE_ALLOWED_SUB_TWO is optional, so it is not in inventedEnv: a test that
+// wants a second account names it.
+type Setting = keyof typeof inventedEnv | "GOOGLE_ALLOWED_SUB_TWO";
+
+export function testConfig(overrides: Partial<Record<Setting, string>> = {}): Config {
   return loadConfig({ ...inventedEnv, ...overrides });
 }

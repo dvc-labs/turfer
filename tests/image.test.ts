@@ -39,8 +39,10 @@ const settings: Record<string, string> = {
   HOST_PORT: "18099",
 };
 const settingNames = [...variableNames, ...migrationVariableNames].filter((name) => name !== "NODE_ENV");
-// Without TRUSTED_PROXIES the server starts and trusts no proxy header.
-const requiredNames = variableNames.filter((name) => name !== "NODE_ENV" && name !== "TRUSTED_PROXIES");
+// Without TRUSTED_PROXIES the server starts and trusts no proxy header;
+// without GOOGLE_ALLOWED_SUB_TWO it lets no second account in.
+const optionalNames = ["NODE_ENV", "TRUSTED_PROXIES", "GOOGLE_ALLOWED_SUB_TWO"];
+const requiredNames = variableNames.filter((name) => !optionalNames.includes(name));
 
 function docker(args: string[], env: Record<string, string> = {}) {
   const result = spawnSync("docker", args, {
