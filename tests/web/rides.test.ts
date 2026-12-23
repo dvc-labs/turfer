@@ -350,6 +350,18 @@ describe("wiping a ride", () => {
     expect(api.calls.at(-1)?.url).toBe(`/v1/rides/${rides[1]?.id ?? ""}?base_version=500`);
   });
 
+  // A ride that is gone on the server altogether gets the same words, and
+  // the list loads again.
+  it("says the same, and loads the list again, when the ride is not found", async () => {
+    const { api } = await open();
+    api.hooks.before = (request) => (request.method === "DELETE" ? { status: 404, body: { code: "not_found" } } : undefined);
+    api.state.rides.push(rideOf(9, { service_date: "2026-12-19", version: 501 }));
+    named("Wis", rows()[1]).click();
+
+    await vi.waitFor(() => expect(toast()?.querySelector(".toast__text")?.textContent).toBe(t("rides.wipeConflict")));
+    await vi.waitFor(() => expect(rows()).toHaveLength(4));
+  });
+
   // The list that loads again after such a refusal belongs to the list too:
   // someone who went elsewhere meanwhile sees nothing of it.
   it.each([

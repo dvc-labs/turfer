@@ -407,6 +407,18 @@ describe("the stops of a ride", () => {
       expect(rideWrites(api)[0]?.body).toMatchObject({ to_stop_id: inVoorbeeldgem.id });
     });
 
+    // Typing the same name again drops the pick, but not the ride's own stop.
+    it("keeps a ride on its own stop when its name is typed again", async () => {
+      const ride = rideOf(8, { to_stop_id: inVoorbeeldgem.id });
+      const { api, went } = await open({ ...twins, rides: [ride] }, `?id=${ride.id}`, showRideEdit);
+      type(fieldOf("Naar (halte)"), "Markt");
+      type(fieldOf("Notitie (optioneel)"), "Rustig");
+      submit();
+
+      await vi.waitFor(() => expect(went).toEqual(["/app/rides"]));
+      expect(rideWrites(api)[0]?.body).toMatchObject({ to_stop_id: inVoorbeeldgem.id, note: "Rustig" });
+    });
+
     it("moves a ride to the other stop of the name when that one is picked", async () => {
       const ride = rideOf(8, { to_stop_id: inVoorbeeldgem.id });
       const { api, went } = await open({ ...twins, rides: [ride] }, `?id=${ride.id}`, showRideEdit);
@@ -445,6 +457,20 @@ describe("the stops of a ride", () => {
       type(fieldOf("Naar (halte)"), "foo");
 
       expect(listOf("Naar (halte)").map((option) => option.textContent)).toEqual(["Foo, Bar", "Foo (Bar)"]);
+    });
+
+    // Written exactly as one of them, it is that one, though without
+    // capitals and punctuation it fits another as well.
+    it("takes the stop that is written exactly as typed when another fits without punctuation", async () => {
+      const dashed = { id: playedId(33), name: "Foo-Bar", municipality: "Baz", version: 33, deleted: false };
+      const { api, went } = await open({ ...alike, stops: [...alike.stops, dashed] });
+      fill();
+      type(fieldOf("Naar (halte)"), "Foo-Bar");
+      submit();
+
+      await vi.waitFor(() => expect(went).toEqual(["/app/rides"]));
+      expect(api.writes()).toEqual([`PUT /v1/rides/${playedId(901)}`]);
+      expect(rideWrites(api)[0]?.body).toMatchObject({ to_stop_id: dashed.id });
     });
 
     it("asks to pick from the list when what is typed fits two names, and sends nothing", async () => {
@@ -892,6 +918,34 @@ describe("a ride that cannot be kept", () => {
     expect(rideWrites(api)[0]?.body).toMatchObject({ vehicle_number: "5512", note: "Druk", detour: false, wallet_item_id: null });
     expect(api.calls.find((call) => call.url.startsWith("/v1/line-colors/"))?.body).toEqual({ color: "#0056A4", base_version: 0 });
     expect(api.state.lines.filter((line) => line.public_number === "3")).toHaveLength(1);
+  });
+
+  // A second try reads first, and still sends what the form held at the
+  // click: a stop typed while it read is no part of the ride.
+  it("sends the stops of the click for a second try, whatever is typed while it reads", async () => {
+    const api = playedApi({ today, ...network });
+    const { app, went } = appAround(api);
+    await showNewRide(app, still);
+    fill();
+    api.hooks.before = (request) => (request.method === "PUT" ? "offline" : undefined);
+    submit();
+    await vi.waitFor(() => expect(formError()).toBe(t("rideForm.error.notSaved")));
+    delete api.hooks.before;
+    const { promise, resolve } = Promise.withResolvers<void>();
+    let reading = false;
+    api.hooks.wait = (request) => {
+      if (!request.url.startsWith("/v1/changes")) return undefined;
+      reading = true;
+      return promise;
+    };
+
+    submit();
+    await vi.waitFor(() => expect(reading).toBe(true));
+    type(fieldOf("Naar (halte)"), "Voorbeeldgem Kerk");
+    resolve();
+
+    await vi.waitFor(() => expect(went).toEqual(["/app/rides"]));
+    expect(rideWrites(api).at(-1)?.body).toMatchObject({ from_stop_id: stops.station.id, to_stop_id: stops.market.id });
   });
 
   // A second try reads first. Someone who left the form while it read sent
