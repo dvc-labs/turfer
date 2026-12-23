@@ -615,6 +615,45 @@ describe("the way into a screen", () => {
     expect(checkedTheme()).toBe("dark");
   });
 
+  // The page that waits already offers the theme. A theme picked there,
+  // before anyone is known to be signed in, is newer than the account's as
+  // well: it stays, and goes to the account once it is known who is there.
+  it("keeps a theme chosen on the page that waits, and keeps it in the account", async () => {
+    const { session, gate, sent } = gated(
+      {
+        "GET /v1/session": signedInAnswer,
+        "GET /v1/me": account("dark", 3),
+        "PUT /v1/me": (body) => Response.json({ locale: "nl", theme: (body as { theme: string }).theme, share_dashboard: false, version: 4 }),
+      },
+      "/v1/session",
+    );
+    const opening = show(session);
+
+    document.querySelector<HTMLInputElement>("header input[value=light]")?.click();
+    gate.resolve();
+    await opening;
+    await settle();
+    await settle();
+
+    expect(document.documentElement.dataset["theme"]).toBe("light");
+    expect(checkedTheme()).toBe("light");
+    expect(sent).toEqual([{ key: "PUT /v1/me", body: { theme: "light", base_version: 3 } }]);
+  });
+
+  // Nobody is signed in: the choice is this browser's, as on sign-in itself.
+  it("keeps a theme chosen on the page that waits in this browser when nobody is signed in", async () => {
+    const { session, gate, calls } = gated({ "GET /v1/session": signedOut }, "/v1/session");
+    const opening = show(session);
+
+    document.querySelector<HTMLInputElement>("header input[value=dark]")?.click();
+    gate.resolve();
+    await opening;
+    await settle();
+
+    expect(localStorage.getItem("turfer.theme")).toBe("dark");
+    expect(calls.map((call) => `${call.method} ${call.url}`)).toEqual(["GET /v1/session"]);
+  });
+
   // A theme picked before the account answered is newer than the account's:
   // it stays, and goes to the account on the version that the account gives.
   it("keeps a theme chosen while the account was still answering, and keeps it in the account", async () => {

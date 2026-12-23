@@ -243,6 +243,10 @@ export function createSession(t: T, deps: AppPageDeps = browserDeps()): Session 
   let frame: Frame | undefined;
   // Why sign-in sent the browser back without a session, if it did. Told once.
   let error = comeBack(deps);
+  // A theme chosen on the page that waits, before it is known who is there.
+  // For someone who is signed in it goes to the account; for anyone else it
+  // stays in this browser, as on sign-in.
+  let chosenWhileWaiting: ThemeChoice | null = null;
 
   const signOut = (out: HTMLButtonElement) => {
     setBusy(out, true);
@@ -265,23 +269,23 @@ export function createSession(t: T, deps: AppPageDeps = browserDeps()): Session 
 
   // The account answers while the screen already loads. Its theme wins, so
   // that it is the same on every device, unless one was chosen here in the
-  // meantime: that one is newer. The theme is also kept in this browser,
-  // which applies it before the page is drawn the next time.
-  const frameOf = (me: Promise<Me | null>): Frame => {
+  // meantime, also on the page that waited: that one is newer. The theme is
+  // also kept in this browser, which applies it before the page is drawn the
+  // next time.
+  const frameOf = (me: Promise<Me | null>, chosenBefore: ThemeChoice | null): Frame => {
     let chosen = false;
     const keep = keepInAccount(t, deps, me);
+    const choose = (theme: ThemeChoice) => {
+      chosen = true;
+      keep(theme);
+    };
     void me.then((settings) => {
       if (!settings || chosen) return;
       chooseTheme(settings.theme);
       showThemeChoice(settings.theme);
     });
-    return {
-      signOut,
-      onThemeChosen: (theme) => {
-        chosen = true;
-        keep(theme);
-      },
-    };
+    if (chosenBefore !== null) choose(chosenBefore);
+    return { signOut, onThemeChosen: choose };
   };
 
   return {
@@ -296,7 +300,15 @@ export function createSession(t: T, deps: AppPageDeps = browserDeps()): Session 
 
       // Who is signed in is not known yet, so neither is the screen: the
       // page waits, rather than standing empty.
-      if (still()) renderPage(t, { content: [loadingState(t("app.loading"))], centred: true });
+      if (still()) {
+        renderPage(t, {
+          content: [loadingState(t("app.loading"))],
+          centred: true,
+          onThemeChosen: (theme) => {
+            chosenWhileWaiting = theme;
+          },
+        });
+      }
       let state;
       try {
         state = await sessionState(deps);
@@ -309,13 +321,15 @@ export function createSession(t: T, deps: AppPageDeps = browserDeps()): Session 
       }
       if (!still()) return;
       if (!state.signed_in) {
+        chosenWhileWaiting = null;
         showSignedOut(t, deps);
         if (error !== null) failed(t, error === signInRefused ? "signIn.refused" : "signIn.failed");
         error = null;
         return;
       }
       error = null;
-      frame = frameOf(account(deps));
+      frame = frameOf(account(deps), chosenWhileWaiting);
+      chosenWhileWaiting = null;
       return screen(frame);
     },
   };
