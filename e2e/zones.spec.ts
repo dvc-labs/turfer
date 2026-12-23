@@ -14,7 +14,7 @@ interface Box {
   width: number;
   height: number;
 }
-type Measured = Partial<Record<"theme" | "signOut" | "back" | "title" | "main" | "wait", Box>> & { primaryButtons: number };
+type Measured = Partial<Record<"theme" | "signOut" | "back" | "title" | "main" | "wait" | "footer", Box>> & { primaryButtons: number };
 
 // Measured at the top of the page, with the letters loaded. A page that
 // waits has no title yet; its ring shows after a moment.
@@ -37,6 +37,7 @@ async function measure(page: Page, waits = false): Promise<Measured> {
       main: box(document.querySelector("main .button--primary")),
       // The ring of a page that waits, not one inside a block.
       wait: box(document.querySelector("main > .page-content > .loading-state .loading-state__spinner")),
+      footer: box(document.querySelector("footer")),
       primaryButtons: document.querySelectorAll(".button--primary").length,
     };
     return Object.fromEntries(Object.entries(measured).filter(([, value]) => value !== undefined)) as Measured;
@@ -97,13 +98,14 @@ test("keeps the theme, sign out, back, the title and the main action in their pl
     expect(new Set(kind.map((name) => screens[name]?.title?.x)).size, kind.join()).toBe(1);
   }
   // A page that waits shows nothing else: its ring stands in the middle of
-  // the page, whatever the device. The page keeps room for a scroll bar
-  // where the system draws one (scrollbar-gutter in base.css), so the middle
-  // is that of the page, not of the window.
+  // the page, as its footnote does, whatever the device. Not the middle of
+  // the window: where the system draws a scroll bar, as Chromium on Linux,
+  // the page keeps room for it (scrollbar-gutter in base.css).
   expect(having("wait").map(([name]) => name)).toEqual(["sample: waiting"]);
-  const wait = screens["sample: waiting"]?.wait;
-  const pageWidth = await page.evaluate(() => document.documentElement.clientWidth);
-  expect(Math.abs((wait?.x ?? 0) + (wait?.width ?? 0) / 2 - pageWidth / 2)).toBeLessThanOrEqual(1);
+  const { wait, footer } = screens["sample: waiting"] ?? {};
+  const middle = (box: Box | undefined) => (box?.x ?? 0) + (box?.width ?? 0) / 2;
+  expect(footer).toBeDefined();
+  expect(Math.abs(middle(wait) - middle(footer))).toBeLessThanOrEqual(1);
   expect(new Set(full.map((name) => screens[name]?.title?.y)).size).toBe(1);
   // The rides have no screen before them, so no back: their title starts at
   // the same edge, higher up.
