@@ -39,6 +39,8 @@ const choose = (name: string) => {
 const hints = () => texts("form [role=status]").filter(Boolean);
 const formError = () => document.querySelector(".form__error")?.textContent;
 const errorOf = (label: string) => document.getElementById(`${fieldOf(label).id}-error`)?.textContent;
+// The options of the list under a field, as they are on show.
+const listOf = (label: string) => [...(document.getElementById(fieldOf(label).getAttribute("aria-controls") ?? "")?.querySelectorAll<HTMLElement>("[role=option]") ?? [])];
 const rideWrites = (api: ReturnType<typeof playedApi>) => api.calls.filter((call) => call.method === "PUT" && call.url.startsWith("/v1/rides/"));
 
 // The ride most tests log: line 3 from the station to the market.
@@ -290,6 +292,20 @@ describe("the line of a ride", () => {
     expect(rideWrites(api)[0]?.body).toMatchObject({ line_id: twin.id });
   });
 
+  // Bus or tram was asked for a number that is new. A number that one line
+  // of the account carries needs no answer: the form shows that line at once,
+  // with its quick choice and its colour, whatever was answered before.
+  it("shows a line that needs no bus or tram, also after tram was chosen for a new number", async () => {
+    await open({ lineColors: [{ line_id: lines.three.id, color: "#E40521", version: 50, deleted: false }] });
+    type(fieldOf("Lijn"), "44");
+    choose("Tram");
+
+    type(fieldOf("Lijn"), "3");
+
+    expect(radio("Lijn 3").checked).toBe(true);
+    expect(radio("Rood").checked).toBe(true);
+  });
+
   it("knows a line whatever the case it is typed in", async () => {
     const { api, went } = await open();
     fill();
@@ -353,17 +369,93 @@ describe("the stops of a ride", () => {
     expect(rideWrites(api)[0]?.body).toMatchObject({ to_stop_id: playedId(901) });
   });
 
-  // "Foo (Bar)" can be the stop Foo in Bar, and "Foo Bar" a stop of that
-  // whole name: two stops, and without capitals and brackets one spelling.
-  describe("with two stops that are spelled alike", () => {
+  // As at De Lijn, what stands between brackets is part of the name of a
+  // stop: "Gent Jan van Gentstraat (Dampoortstraat)". A stop is shown by its
+  // name alone; a municipality that came with it through the API is a second
+  // line in the list, never brackets after the name.
+  describe("with stops that carry one name", () => {
+    const market = (n: number, municipality: string) => ({ id: playedId(30 + n), name: "Markt", municipality, version: 30 + n, deleted: false });
+    const [inTeststad, inVoorbeeldgem] = [market(1, "Teststad"), market(2, "Voorbeeldgem")];
+    const twins = { lines: network.lines, stops: [...network.stops, inTeststad, inVoorbeeldgem] };
+    const options = () => listOf("Naar (halte)").map((option) => option.textContent);
+    const pick = (text: string) => {
+      const option = listOf("Naar (halte)").find((candidate) => candidate.textContent === text);
+      if (!option) throw new Error(`No option ${text}`);
+      option.click();
+    };
+
+    it("refuses a name that fits more than one stop, and sends nothing", async () => {
+      const { api, went } = await open(twins);
+      fill();
+      type(fieldOf("Naar (halte)"), "Markt");
+      submit();
+
+      expect(errorOf("Naar (halte)")).toBe(t("rideForm.error.stopUnclear"));
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(api.writes()).toEqual([]);
+      expect(went).toEqual([]);
+    });
+
+    it("tells them apart in the list by their municipality, and takes the one that is picked", async () => {
+      const { api, went } = await open(twins);
+      fill();
+      type(fieldOf("Naar (halte)"), "markt");
+      expect(options()).toEqual(["Markt, Teststad", "Markt, Voorbeeldgem", "Teststad Markt"]);
+      pick("Markt, Voorbeeldgem");
+      expect(fieldOf("Naar (halte)").value).toBe("Markt");
+      submit();
+
+      await vi.waitFor(() => expect(went).toEqual(["/app/rides"]));
+      expect(api.writes()).toEqual([`PUT /v1/rides/${playedId(901)}`]);
+      expect(rideWrites(api)[0]?.body).toMatchObject({ to_stop_id: inVoorbeeldgem.id });
+    });
+
+    it("keeps a ride on its own stop while the stop is not changed", async () => {
+      const ride = rideOf(8, { to_stop_id: inVoorbeeldgem.id });
+      const { api, went } = await open({ ...twins, rides: [ride] }, `?id=${ride.id}`, showRideEdit);
+      expect(fieldOf("Naar (halte)").value).toBe("Markt");
+      type(fieldOf("Notitie (optioneel)"), "Rustig");
+      submit();
+
+      await vi.waitFor(() => expect(went).toEqual(["/app/rides"]));
+      expect(rideWrites(api)[0]?.body).toMatchObject({ to_stop_id: inVoorbeeldgem.id });
+    });
+
+    // Typing the same name again drops the pick, but not the ride's own stop.
+    it("keeps a ride on its own stop when its name is typed again", async () => {
+      const ride = rideOf(8, { to_stop_id: inVoorbeeldgem.id });
+      const { api, went } = await open({ ...twins, rides: [ride] }, `?id=${ride.id}`, showRideEdit);
+      type(fieldOf("Naar (halte)"), "Markt");
+      type(fieldOf("Notitie (optioneel)"), "Rustig");
+      submit();
+
+      await vi.waitFor(() => expect(went).toEqual(["/app/rides"]));
+      expect(rideWrites(api)[0]?.body).toMatchObject({ to_stop_id: inVoorbeeldgem.id, note: "Rustig" });
+    });
+
+    it("moves a ride to the other stop of the name when that one is picked", async () => {
+      const ride = rideOf(8, { to_stop_id: inVoorbeeldgem.id });
+      const { api, went } = await open({ ...twins, rides: [ride] }, `?id=${ride.id}`, showRideEdit);
+      type(fieldOf("Naar (halte)"), "markt");
+      pick("Markt, Teststad");
+      submit();
+
+      await vi.waitFor(() => expect(went).toEqual(["/app/rides"]));
+      expect(rideWrites(api)[0]?.body).toMatchObject({ to_stop_id: inTeststad.id });
+    });
+  });
+
+  // "Foo (Bar)" is a stop of that whole name, and Foo with the municipality
+  // Bar another stop: both can be picked, and typed.
+  describe("with a name in brackets and a municipality", () => {
     const inBar = { id: playedId(31), name: "Foo", municipality: "Bar", version: 31, deleted: false };
-    const fooBar = { id: playedId(32), name: "Foo Bar", municipality: null, version: 32, deleted: false };
+    const fooBar = { id: playedId(32), name: "Foo (Bar)", municipality: null, version: 32, deleted: false };
     const alike = { lines: network.lines, stops: [...network.stops, inBar, fooBar] };
 
     it.each([
-      ["Foo (Bar)", inBar.id],
-      ["Foo Bar", fooBar.id],
-    ])("takes the stop that is written exactly as %s", async (typed, id) => {
+      ["Foo (Bar)", fooBar.id],
+      ["Foo", inBar.id],
+    ])("takes the stop whose name is written as %s", async (typed, id) => {
       const { api, went } = await open(alike);
       fill();
       type(fieldOf("Naar (halte)"), typed);
@@ -374,8 +466,30 @@ describe("the stops of a ride", () => {
       expect(rideWrites(api)[0]?.body).toMatchObject({ to_stop_id: id });
     });
 
-    it("asks to pick from the list when what is typed fits both, and sends nothing", async () => {
-      const { api } = await open(alike);
+    it("offers both in the list, each under its own name", async () => {
+      await open(alike);
+      type(fieldOf("Naar (halte)"), "foo");
+
+      expect(listOf("Naar (halte)").map((option) => option.textContent)).toEqual(["Foo, Bar", "Foo (Bar)"]);
+    });
+
+    // Written exactly as one of them, it is that one, though without
+    // capitals and punctuation it fits another as well.
+    it("takes the stop that is written exactly as typed when another fits without punctuation", async () => {
+      const dashed = { id: playedId(33), name: "Foo-Bar", municipality: "Baz", version: 33, deleted: false };
+      const { api, went } = await open({ ...alike, stops: [...alike.stops, dashed] });
+      fill();
+      type(fieldOf("Naar (halte)"), "Foo-Bar");
+      submit();
+
+      await vi.waitFor(() => expect(went).toEqual(["/app/rides"]));
+      expect(api.writes()).toEqual([`PUT /v1/rides/${playedId(901)}`]);
+      expect(rideWrites(api)[0]?.body).toMatchObject({ to_stop_id: dashed.id });
+    });
+
+    it("asks to pick from the list when what is typed fits two names, and sends nothing", async () => {
+      const dashed = { id: playedId(33), name: "Foo-Bar", municipality: "Baz", version: 33, deleted: false };
+      const { api } = await open({ ...alike, stops: [...alike.stops, dashed] });
       fill();
       type(fieldOf("Naar (halte)"), "foo bar");
       submit();
@@ -383,28 +497,6 @@ describe("the stops of a ride", () => {
       expect(errorOf("Naar (halte)")).toBe(t("rideForm.error.stopUnclear"));
       expect(api.writes()).toEqual([]);
     });
-
-    it("keeps a ride on its own stop while the stop is not changed", async () => {
-      const ride = rideOf(8, { to_stop_id: fooBar.id });
-      const { api, went } = await open({ ...alike, rides: [ride] }, `?id=${ride.id}`, showRideEdit);
-      expect(fieldOf("Naar (halte)").value).toBe("Foo Bar");
-      type(fieldOf("Notitie (optioneel)"), "Rustig");
-      submit();
-
-      await vi.waitFor(() => expect(went).toEqual(["/app/rides"]));
-      expect(rideWrites(api)[0]?.body).toMatchObject({ to_stop_id: fooBar.id });
-    });
-  });
-
-  it("tells two stops of one name apart by their municipality", async () => {
-    const twin = { ...stops.market, id: playedId(29), name: "Markt", municipality: "Voorbeeldgem", version: 19 };
-    const { api, went } = await open({ stops: [...network.stops, twin, { ...twin, id: playedId(28), municipality: "Teststad", version: 18 }] });
-    fill();
-    type(fieldOf("Naar (halte)"), "Markt (Voorbeeldgem)");
-    submit();
-
-    await vi.waitFor(() => expect(went).toEqual(["/app/rides"]));
-    expect(rideWrites(api)[0]?.body).toMatchObject({ to_stop_id: twin.id });
   });
 });
 
@@ -644,12 +736,14 @@ describe("a ride that cannot be kept", () => {
 
   // The server made the line and the stop, but its answers got lost. The
   // second try sends the same ids, so it finds them made: no second line, and
-  // no stop refused because its name is taken.
+  // no stop refused because its name is taken. That holds also when the
+  // second try cannot read first what the server has.
   it("makes a new line and a new stop once, however often it has to try", async () => {
     const { api, went } = await open();
     fill();
     type(fieldOf("Lijn"), "44");
     type(fieldOf("Naar (halte)"), "Teststad Park");
+    api.hooks.before = (request) => (request.url.startsWith("/v1/changes") ? "offline" : undefined);
     api.hooks.after = (request) => (request.method === "PUT" && request.url.startsWith("/v1/lines/") ? "offline" : undefined);
     submit();
     await vi.waitFor(() => expect(formError()).toBe(t("rideForm.error.notSaved")));
@@ -764,6 +858,187 @@ describe("a ride that cannot be kept", () => {
     expect(went).toEqual([]);
   });
 
+  // Every code the form handles has its own words, and the form stays as it
+  // was. An answer that does not fit the schema of a ride is a fault of the
+  // server: not kept.
+  it.each([
+    ["a ride that is gone", { status: 404, body: { code: "not_found" } }, "rideForm.error.conflict"],
+    ["a line or stop that is gone", { status: 400, body: { code: "reference_not_found" } }, "rideForm.error.gone"],
+    ["too many lines", { status: 409, body: { code: "line_limit_reached" } }, "rideForm.error.lineLimit"],
+    ["too many stops", { status: 409, body: { code: "stop_limit_reached" } }, "rideForm.error.stopLimit"],
+    ["an answer that is no ride", { status: 200, body: { id: "nonsense" } }, "rideForm.error.notSaved"],
+  ] as const)("says what %s means, and keeps the form", async (_name, answer, key) => {
+    const { api, went } = await open();
+    api.hooks.before = (request) => (request.method === "PUT" ? answer : undefined);
+    fill();
+    type(fieldOf("Notitie (optioneel)"), "Druk");
+    submit();
+
+    await vi.waitFor(() => expect(formError()).toBe(t(key)));
+    expect(went).toEqual([]);
+    expect(fieldOf("Notitie (optioneel)").value).toBe("Druk");
+    expect(named("Rit opslaan").hasAttribute("disabled")).toBe(false);
+  });
+
+  // The server made the stop, and its answer got lost; then the visitor
+  // writes its name in another way. The next try reads what the server has
+  // first, and finds the stop: no write the server refuses for good.
+  it("finds a stop that an earlier try made, also when its name is written another way since", async () => {
+    const { api, went } = await open();
+    fill();
+    type(fieldOf("Naar (halte)"), "Teststad Park");
+    api.hooks.after = (request) => (request.method === "PUT" && request.url.startsWith("/v1/stops/") ? "offline" : undefined);
+    submit();
+    await vi.waitFor(() => expect(formError()).toBe(t("rideForm.error.notSaved")));
+
+    delete api.hooks.after;
+    type(fieldOf("Naar (halte)"), "teststad park");
+    submit();
+    await vi.waitFor(() => expect(went).toEqual(["/app/rides"]));
+
+    expect(api.writes()).toEqual([`PUT /v1/stops/${playedId(901)}`, `PUT /v1/rides/${playedId(902)}`]);
+    expect(api.state.stops.filter((stop) => stop.name === "Teststad Park")).toHaveLength(1);
+    expect(api.state.rides).toMatchObject([{ to_stop_id: playedId(901) }]);
+  });
+
+  // What is typed while the ride is on its way is not part of it: the ride
+  // is what the form held at the click.
+  it("sends what the form held at the click, whatever is typed while a new stop is on its way", async () => {
+    const pass = { id: playedId(40), kind: "own" as const, name: "Winterpas", price_cents: 3100, first_day: "2026-12-01", last_day: "2027-02-28", minimum_rides: 10, version: 30, deleted: false };
+    const { api, went } = await open({ wallet: [pass] });
+    fill();
+    type(fieldOf("Naar (halte)"), "Teststad Park");
+    type(fieldOf("Voertuignummer (optioneel)"), "5512");
+    type(fieldOf("Notitie (optioneel)"), "Druk");
+    choose("Donkerblauw");
+    const { promise, resolve } = Promise.withResolvers<void>();
+    let onItsWay = false;
+    api.hooks.wait = (request) => {
+      if (!request.url.startsWith("/v1/stops/")) return undefined;
+      onItsWay = true;
+      return promise;
+    };
+    submit();
+    await vi.waitFor(() => expect(onItsWay).toBe(true));
+
+    type(fieldOf("Voertuignummer (optioneel)"), "9999");
+    type(fieldOf("Notitie (optioneel)"), "Anders");
+    fieldOf("Omleiding of extra route").click();
+    choose("Winterpas");
+    choose("Rood");
+    resolve();
+
+    await vi.waitFor(() => expect(went).toEqual(["/app/rides"]));
+    expect(rideWrites(api)[0]?.body).toMatchObject({ vehicle_number: "5512", note: "Druk", detour: false, wallet_item_id: null });
+    expect(api.calls.find((call) => call.url.startsWith("/v1/line-colors/"))?.body).toEqual({ color: "#0056A4", base_version: 0 });
+    expect(api.state.lines.filter((line) => line.public_number === "3")).toHaveLength(1);
+  });
+
+  // A second try reads first, and still sends what the form held at the
+  // click: a stop typed while it read is no part of the ride.
+  it("sends the stops of the click for a second try, whatever is typed while it reads", async () => {
+    const api = playedApi({ today, ...network });
+    const { app, went } = appAround(api);
+    await showNewRide(app, still);
+    fill();
+    api.hooks.before = (request) => (request.method === "PUT" ? "offline" : undefined);
+    submit();
+    await vi.waitFor(() => expect(formError()).toBe(t("rideForm.error.notSaved")));
+    delete api.hooks.before;
+    const { promise, resolve } = Promise.withResolvers<void>();
+    let reading = false;
+    api.hooks.wait = (request) => {
+      if (!request.url.startsWith("/v1/changes")) return undefined;
+      reading = true;
+      return promise;
+    };
+
+    submit();
+    await vi.waitFor(() => expect(reading).toBe(true));
+    type(fieldOf("Naar (halte)"), "Voorbeeldgem Kerk");
+    resolve();
+
+    await vi.waitFor(() => expect(went).toEqual(["/app/rides"]));
+    expect(rideWrites(api).at(-1)?.body).toMatchObject({ from_stop_id: stops.station.id, to_stop_id: stops.market.id });
+  });
+
+  // A stop that was picked from the list is that stop, by its id. When it is
+  // gone by the second try, wiped on another device, the form does not look
+  // for another stop of the same name: it says so at the field, sends
+  // nothing, and the list no longer offers it.
+  it.each([
+    ["Van (halte)", "from_stop_id"],
+    ["Naar (halte)", "to_stop_id"],
+  ] as const)("refuses a picked stop in %s that is gone by the second try, and does not take another of its name", async (label, key) => {
+    const market = (n: number, municipality: string) => ({ id: playedId(30 + n), name: "Markt", municipality, version: 30 + n, deleted: false });
+    const [inTeststad, inVoorbeeldgem] = [market(1, "Teststad"), market(2, "Voorbeeldgem")];
+    const { api, went } = await open({ stops: [...network.stops, inTeststad, inVoorbeeldgem] });
+    const options = () => listOf(label).map((option) => option.textContent);
+    fill();
+    type(fieldOf(label), "markt");
+    listOf(label).find((option) => option.textContent === "Markt, Teststad")?.click();
+    api.hooks.before = (request) => (request.method === "PUT" ? "offline" : undefined);
+    submit();
+    await vi.waitFor(() => expect(formError()).toBe(t("rideForm.error.notSaved")));
+    delete api.hooks.before;
+    // Another device wipes the stop that was picked.
+    const wiped = api.state.stops.find((stop) => stop.id === inTeststad.id);
+    if (wiped) Object.assign(wiped, { deleted: true, version: 600 });
+
+    submit();
+
+    await vi.waitFor(() => expect(errorOf(label)).toBe(t("rideForm.error.stopGone")));
+    expect(rideWrites(api)).toHaveLength(1);
+    expect(api.state.rides).toEqual([]);
+    expect(went).toEqual([]);
+
+    // Another try changes nothing: the stop has to be picked or typed again.
+    submit();
+    await vi.waitFor(() => expect(api.calls.filter((call) => call.url.startsWith("/v1/changes"))).toHaveLength(3));
+    await new Promise((settle) => setTimeout(settle, 20));
+    expect(errorOf(label)).toBe(t("rideForm.error.stopGone"));
+    expect(rideWrites(api)).toHaveLength(1);
+
+    type(fieldOf(label), "markt");
+    expect(options()).toEqual(["Markt, Voorbeeldgem", "Teststad Markt"]);
+    listOf(label).find((option) => option.textContent === "Markt, Voorbeeldgem")?.click();
+    submit();
+    await vi.waitFor(() => expect(went).toEqual(["/app/rides"]));
+    expect(rideWrites(api).at(-1)?.body).toMatchObject({ [key]: inVoorbeeldgem.id });
+  });
+
+  // A second try reads first. Someone who left the form while it read sent
+  // nothing: the ride stays as it was, and no message or window shows.
+  it("sends nothing for a second try when the visitor left while it read", async () => {
+    let onShow = true;
+    const api = playedApi({ today, ...network });
+    const { app, went } = appAround(api);
+    await showNewRide(app, () => onShow);
+    fill();
+    api.hooks.before = (request) => (request.method === "PUT" ? "offline" : undefined);
+    submit();
+    await vi.waitFor(() => expect(formError()).toBe(t("rideForm.error.notSaved")));
+    delete api.hooks.before;
+    const { promise, resolve } = Promise.withResolvers<void>();
+    let reading = false;
+    api.hooks.wait = (request) => {
+      if (!request.url.startsWith("/v1/changes")) return undefined;
+      reading = true;
+      return promise;
+    };
+
+    submit();
+    await vi.waitFor(() => expect(reading).toBe(true));
+    onShow = false;
+    resolve();
+    await new Promise((settle) => setTimeout(settle, 20));
+
+    expect(rideWrites(api)).toHaveLength(1);
+    expect(api.state.rides).toEqual([]);
+    expect(went).toEqual([]);
+    expect(dialog()).toBeNull();
+  });
+
   it("switches the button off while the ride is on its way", async () => {
     const { went } = await open();
     fill();
@@ -821,6 +1096,18 @@ describe("the form of a ride that exists", () => {
 
     await vi.waitFor(() => expect(went).toEqual(["/app/rides"]));
     expect(rideWrites(api)[0]?.body).toMatchObject({ route_id: taken.id, note: "Rustig" });
+  });
+
+  // A ride that was logged without a route took no route the form knows of.
+  // A route that fits now is not one it took: it stays without one.
+  it("keeps a ride without a route without one while its line and stops stay as they were", async () => {
+    const fits = { id: playedId(61), line_id: lines.three.id, stop_ids: [stops.station.id, stops.market.id], version: 61, deleted: false };
+    const { api, went } = await edit({ rides: [{ ...ride, route_id: null }], routes: [fits] }, `?id=${ride.id}`);
+    type(fieldOf("Notitie (optioneel)"), "Rustig");
+    submit();
+
+    await vi.waitFor(() => expect(went).toEqual(["/app/rides"]));
+    expect(rideWrites(api)[0]?.body).toMatchObject({ route_id: null, note: "Rustig" });
   });
 
   it("takes the route that fits once the stops of a ride change", async () => {

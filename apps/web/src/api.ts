@@ -19,7 +19,10 @@ import {
   stopPair,
 } from "@turfer/core";
 
-// A code of the API, or "unreachable" when no answer came at all.
+// A code of the API, or "unreachable" when no answer came at all. An answer
+// that is not one of the API, such as the error page of a proxy, or one that
+// does not fit its schema, is "internal_error": an answer came, so the
+// connection is not what failed.
 export type FailureCode = ErrorCode | "unreachable";
 
 export class ApiFailure extends Error {
@@ -101,7 +104,7 @@ export function createClient(fetch: typeof window.fetch): Client {
     try {
       answer = await response.json();
     } catch {
-      throw new ApiFailure(response.ok ? "internal_error" : "unreachable");
+      throw new ApiFailure("internal_error");
     }
     if (!response.ok) {
       const refusal = ApiErrorBody.safeParse(answer);
@@ -130,7 +133,9 @@ export function createClient(fetch: typeof window.fetch): Client {
       for (const segment of changes.segments) keep(segments, stopPair(segment.stop_a_id, segment.stop_b_id).join(" "), segment);
       for (const item of changes.wallet) keep(wallet, item.id, item);
       for (const colour of changes.line_colors) keep(colours, colour.line_id, colour);
-      cursor = changes.cursor;
+      // An answer that was asked before another may come after it: the
+      // cursor never goes back.
+      cursor = Math.max(cursor, changes.cursor);
       return book();
     },
     book,

@@ -196,6 +196,15 @@ test("opens the month grid and the lists inside the screen, and takes what is pi
   await page.getByRole("listbox", { name: "Naar (halte)" }).getByRole("option", { name: "Zwijnaarde Dorp" }).click();
   await expect(to).toHaveValue("Zwijnaarde Dorp");
 
+  // Two stops of one name: the municipality under each, inside the screen.
+  await to.fill("markt");
+  const toList = page.getByRole("listbox", { name: "Naar (halte)" });
+  await expectInside(page, toList);
+  await expect(toList.getByRole("option")).toHaveText(["Gent Korenmarkt", "Markt, Melle", "Markt, Merelbeke"]);
+  await toList.getByRole("option").filter({ hasText: "Merelbeke" }).click();
+  await expect(to).toHaveValue("Markt");
+  expect(await stickingOut(page)).toEqual([]);
+
   // The time tidies itself.
   const departure = page.getByRole("textbox", { name: "Gepland vertrek" });
   await departure.fill("742");

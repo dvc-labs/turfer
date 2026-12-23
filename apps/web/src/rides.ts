@@ -33,8 +33,7 @@ const latestFirst = (a: Ride, b: Ride) =>
 
 export async function showRides(app: App, still: Still): Promise<void> {
   const { t, client } = app;
-  await app.session.open(async (frame) => {
-    if (!still()) return;
+  await app.session.open(still, async (frame) => {
     document.title = t("rides.title");
     const page = (content: Node[], main = true) =>
       renderPage(t, {
@@ -76,7 +75,7 @@ function draw(app: App, frame: Frame, still: Still): void {
   const lead = (day: string) =>
     [weekday.format(atNoon(day)).replace(".", ""), (day.slice(0, 4) === today.slice(0, 4) ? date : dated).format(atNoon(day))] as const;
 
-  const failed = (key: "rides.wipeFailed" | "rides.undoFailed") => showToast({ kind: "error", text: t(key), close: t("message.close") });
+  const failed = (key: "rides.wipeFailed" | "rides.wipeConflict" | "rides.wipeConflictNotLoaded" | "rides.undoFailed") => showToast({ kind: "error", text: t(key), close: t("message.close") });
 
   // After a ride went or came back: the list and the days of the calendar.
   const redraw = () => {
@@ -85,6 +84,24 @@ function draw(app: App, frame: Frame, still: Still): void {
     rides.show([rideList()]);
     grid.refresh();
   };
+
+  // What changed elsewhere since the list loaded, as after a wipe that was
+  // refused because another device changed the ride. It says whether the
+  // list on show is the new one; null for someone who went elsewhere
+  // meanwhile, or whose session is gone.
+  async function reload(): Promise<boolean | null> {
+    try {
+      await client.load();
+    } catch (error) {
+      if (!still()) return null;
+      if (failureOf(error) !== "unauthenticated") return false;
+      app.session.expired();
+      return null;
+    }
+    if (!still()) return null;
+    redraw();
+    return true;
+  }
 
   async function bringBack(tombstone: Ride) {
     // The same ride on the version of its tombstone: nothing new is made.
@@ -120,9 +137,18 @@ function draw(app: App, frame: Frame, still: Still): void {
     } catch (error) {
       setBusy(control, false);
       if (!still()) return;
+      const code = failureOf(error);
       // Nobody is signed in any more: sign-in takes the place of the list.
-      if (failureOf(error) === "unauthenticated") app.session.expired();
-      else failed("rides.wipeFailed");
+      if (code === "unauthenticated") app.session.expired();
+      // Another device changed the ride, or wiped it, since the list loaded.
+      // A wipe on the version this list saw stays refused: the list loads
+      // again, and the next wipe goes on the version it then shows. The
+      // message comes once that is done, and says the list was loaded again
+      // only when it was.
+      else if (code === "version_conflict" || code === "not_found") {
+        const loaded = await reload();
+        if (loaded !== null) failed(loaded ? "rides.wipeConflict" : "rides.wipeConflictNotLoaded");
+      } else failed("rides.wipeFailed");
     }
   }
 

@@ -5,13 +5,12 @@
 import "./components/styles.ts";
 import { createTranslator, pickLocale } from "@turfer/i18n";
 import { createClient } from "./api.ts";
-import type { App, Still } from "./app.ts";
+import type { App } from "./app.ts";
 import { renderPage } from "./components/page.ts";
-import { type Router, appBase, createRouter, isAppPath } from "./components/router.ts";
+import { type Router, createRouter, isAppPath } from "./components/router.ts";
 import { text } from "./components/text.ts";
 import { showNotFound } from "./not-found.ts";
-import { showNewRide, showRideEdit } from "./ride-form.ts";
-import { editRideAddress, newRideAddress, ridesAddress, showRides } from "./rides.ts";
+import { appScreens } from "./screens.ts";
 import { createSession, showSignedOutMessage } from "./sign-in.ts";
 import { applyTheme, followSystem } from "./theme.ts";
 
@@ -26,13 +25,6 @@ followSystem();
 const inBrussels = () => Temporal.Instant.fromEpochMilliseconds(Date.now()).toZonedDateTimeISO("Europe/Brussels");
 
 function startApp(): void {
-  // Each visit to a screen has a number: what a screen fetched may arrive
-  // after the visitor went on, and then draws nothing.
-  let visit = 0;
-  const screen = (show: (still: Still) => void) => () => {
-    const mine = ++visit;
-    show(() => mine === visit);
-  };
   const app: App = {
     t,
     locale,
@@ -44,21 +36,7 @@ function startApp(): void {
     now: () => inBrussels().toPlainTime().toString({ smallestUnit: "minute" }),
     newId: () => crypto.randomUUID(),
   };
-  const router: Router = createRouter({
-    screens: {
-      // Sign-in comes back here. Someone who is signed in goes on to the
-      // rides, which take the place of this address.
-      [appBase]: screen((still) => {
-        void app.session.open(() => {
-          if (still()) router.go(ridesAddress, { replace: true });
-        });
-      }),
-      [ridesAddress]: screen((still) => void showRides(app, still)),
-      [newRideAddress]: screen((still) => void showNewRide(app, still)),
-      [editRideAddress]: screen((still) => void showRideEdit(app, still)),
-    },
-    notFound: screen(() => showNotFound(t)),
-  });
+  const router: Router = createRouter(appScreens(app));
   router.start();
 }
 

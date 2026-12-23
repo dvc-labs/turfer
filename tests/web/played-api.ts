@@ -35,6 +35,9 @@ export interface PlayedRequest {
 export interface PlayedAnswer {
   status: number;
   body: unknown;
+  // A page that is no answer of the API, such as the error page of a proxy:
+  // the body is its HTML.
+  html?: true;
 }
 
 export interface PlayedState {
@@ -100,9 +103,12 @@ export function playedApi({ today, ridesPerDay = 10, ...seed }: PlayedOptions) {
   // "offline" for a request that never arrives.
   // After: the server did the work, and the test decides what comes back,
   // such as nothing at all for an answer that got lost on the way.
+  // Wait: the request arrives only once the promise is kept, for an answer
+  // that comes after the visitor went on.
   const hooks: {
     before?: (request: PlayedRequest) => PlayedAnswer | "offline" | undefined;
     after?: (request: PlayedRequest, answer: PlayedAnswer) => PlayedAnswer | "offline" | undefined;
+    wait?: (request: PlayedRequest) => Promise<void> | undefined;
   } = {};
 
   const parsed = <T>(schema: { safeParse: (value: unknown) => { success: true; data: T } | { success: false; error: { issues: unknown[] } } }, value: unknown): T => {
@@ -304,8 +310,11 @@ export function playedFetch(api: PlayedApi): typeof fetch {
     const request = new Request(new URL(address, "http://turfer.invalid"), init);
     const { pathname, search } = new URL(request.url);
     const text = await request.text();
-    const answer = api.handle({ method: request.method, url: `${pathname}${search}`, ...(text === "" ? {} : { body: JSON.parse(text) as unknown }) });
+    const played = { method: request.method, url: `${pathname}${search}`, ...(text === "" ? {} : { body: JSON.parse(text) as unknown }) };
+    await api.hooks.wait?.(played);
+    const answer = api.handle(played);
     if (answer === "offline") throw new TypeError("Failed to fetch");
+    if (answer.html) return new Response(String(answer.body), { status: answer.status, headers: { "content-type": "text/html" } });
     return Response.json(answer.body, { status: answer.status });
   };
 }

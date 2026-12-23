@@ -84,6 +84,8 @@
     "restored": "Rit teruggezet",
     "saved": "Rit bewaard",
     "wipeFailed": "De rit is niet gewist. Probeer het opnieuw.",
+    "wipeConflict": "De rit is niet gewist: ze is intussen op een ander toestel gewijzigd. Je ritten zijn opnieuw geladen.",
+    "wipeConflictNotLoaded": "De rit is niet gewist: ze is intussen op een ander toestel gewijzigd. Je ritten konden niet opnieuw geladen worden.",
     "undoFailed": "De rit is niet teruggezet. Probeer het opnieuw.",
     "refused": {
       "close": "Begrepen",
@@ -168,6 +170,7 @@
       "to": "Vul de halte in waar je uitstapte.",
       "stopName": "Een haltenaam heeft minstens één letter of cijfer.",
       "stopUnclear": "Deze naam past bij meer dan één halte. Kies de halte in de lijst.",
+      "stopGone": "Deze halte bestaat niet meer. Kies een halte in de lijst of typ haar naam.",
       "sameStop": "Kies een andere halte dan die waar je opstapte.",
       "time": "Vul een uur in, zoals 07:42.",
       "delay": "Vul een aantal minuten in, zoals +3, -2 of 0.",

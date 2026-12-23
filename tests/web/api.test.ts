@@ -75,6 +75,30 @@ describe("the client of the API", () => {
     expect(client.book().rides).toEqual([]);
   });
 
+  // Two lists of changes may cross: the one that was asked first can come
+  // last. The next question starts where the newest answer ended.
+  it("never moves its cursor back for an answer that comes late", async () => {
+    const { api, client } = start();
+    await client.load();
+    await client.putLine(playedId(901), { public_number: "44", mode: "bus", base_version: 0 });
+    await client.load();
+    api.hooks.before = (request) =>
+      request.url.startsWith("/v1/changes")
+        ? { status: 200, body: { cursor: 102, me: null, rides: [], line_colors: [], wallet: [], lines: [], stops: [], routes: [], segments: [] } }
+        : undefined;
+    await client.load();
+    delete api.hooks.before;
+
+    await client.load();
+
+    expect(asked(api).filter((call) => call.startsWith("GET"))).toEqual([
+      "GET /v1/changes?since=0",
+      "GET /v1/changes?since=102",
+      "GET /v1/changes?since=103",
+      "GET /v1/changes?since=103",
+    ]);
+  });
+
   it("writes the colour of a line on the row the account has, or as a new one", async () => {
     const { api, client } = start();
     await client.load();
@@ -125,12 +149,37 @@ describe("a refusal of the API", () => {
     expect(failureOf(error)).toBe("unreachable");
   });
 
-  it("is a fault of the server when the answer is not what the API gives", async () => {
+  // Four cases, each with its own code: no answer at all, an answer that is
+  // no answer of the API, an answer of the API that does not fit, and a
+  // refusal of the API.
+  it("is a fault of the server when a proxy answers with a page of its own", async () => {
     const { api, client } = start();
-    api.hooks.before = () => ({ status: 502, body: "Bad Gateway" });
+    api.hooks.before = () => ({ status: 502, body: "<html><body>Bad Gateway</body></html>", html: true });
+    // As a proxy gives it: HTML, no JSON.
+    const page = await playedFetch(api)("/v1/changes?since=0");
+    expect([page.status, page.headers.get("content-type"), await page.text()]).toEqual([502, "text/html", "<html><body>Bad Gateway</body></html>"]);
     expect(await codeOf(client.load())).toBe("internal_error");
 
+    api.hooks.before = () => ({ status: 200, body: "<html><body>Even geduld</body></html>", html: true });
+    expect(await codeOf(client.load())).toBe("internal_error");
+
+    api.hooks.before = () => ({ status: 502, body: "Bad Gateway" });
+    expect(await codeOf(client.load())).toBe("internal_error");
+  });
+
+  it("is a fault of the server when the answer does not fit the schema of the API", async () => {
+    const { api, client } = start();
     api.hooks.before = () => ({ status: 200, body: { cursor: "nothing" } });
+    expect(await codeOf(client.load())).toBe("internal_error");
+
+    delete api.hooks.before;
+    await client.load();
+    api.hooks.before = (request) => (request.method === "PUT" ? { status: 200, body: { ...rideOf(1), version: "new" } } : undefined);
+    expect(await codeOf(client.putRide(rideOf(1).id, { ...write, base_version: 101 }))).toBe("internal_error");
+    // What did not fit is not kept.
+    expect(client.ride(rideOf(1).id)?.version).toBe(101);
+
+    api.hooks.before = () => ({ status: 409, body: { code: "no_such_code" } });
     expect(await codeOf(client.load())).toBe("internal_error");
   });
 });

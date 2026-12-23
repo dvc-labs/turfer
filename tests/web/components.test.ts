@@ -369,6 +369,27 @@ describe("the page", () => {
     expect(document.querySelectorAll(".toast")).toHaveLength(1);
   });
 
+  // The router puts the keyboard on the content of a new screen. A screen
+  // that loads draws itself again once its data is there: the keyboard stays
+  // on the content, instead of falling back to the start of the page.
+  it("keeps the keyboard on the content when a screen is drawn again", () => {
+    renderPage(t, { title: { text: "Ritten" }, content: [text("Laden…")] });
+    document.getElementById("main")?.focus();
+
+    renderPage(t, { title: { text: "Ritten" }, content: [text("12 ritten")] });
+
+    expect(document.activeElement?.id).toBe("main");
+    expect(document.activeElement?.textContent).toContain("12 ritten");
+  });
+
+  it("leaves the keyboard where it was when it was not on the content", () => {
+    renderPage(t, { title: { text: "Ritten" } });
+    document.getElementById("main")?.blur();
+    renderPage(t, { title: { text: "Ritten" }, content: [text("12 ritten")] });
+
+    expect(document.activeElement).toBe(document.body);
+  });
+
   const { t } = createTranslator("nl");
   const zones = () => [...(document.querySelector("main")?.children ?? [])].map((zone) => zone.className);
 

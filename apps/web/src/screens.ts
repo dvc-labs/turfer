@@ -1,0 +1,22 @@
+// The screens of the app under /app, each at its own address, as the router
+// shows them. main.ts starts the router with these; a test starts the same
+// router with the same screens, around the played API.
+import type { App } from "./app.ts";
+import { type RouterOptions, appBase } from "./components/router.ts";
+import { showNotFound } from "./not-found.ts";
+import { showNewRide, showRideEdit } from "./ride-form.ts";
+import { editRideAddress, newRideAddress, ridesAddress, showRides } from "./rides.ts";
+
+export function appScreens(app: App): RouterOptions {
+  return {
+    screens: {
+      // Sign-in comes back here. Someone who is signed in goes on to the
+      // rides, which take the place of this address.
+      [appBase]: (still) => void app.session.open(still, () => app.go(ridesAddress, { replace: true })),
+      [ridesAddress]: (still) => void showRides(app, still),
+      [newRideAddress]: (still) => void showNewRide(app, still),
+      [editRideAddress]: (still) => void showRideEdit(app, still),
+    },
+    notFound: () => showNotFound(app.t),
+  };
+}

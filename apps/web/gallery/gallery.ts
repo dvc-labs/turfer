@@ -51,6 +51,12 @@ const lines = [
   { value: "N70a", label: "Lijn N70a", colour: "#E40521" },
 ];
 const stops = ["Gent Zuid", "Gent Korenmarkt", "Gent Sint-Pietersstation", "Zwijnaarde Dorp", "Melle Leeuw"];
+// Two stops of one name that came through the API with a municipality: the
+// municipality is a second line under each.
+const twins = [
+  { label: "Markt", value: "markt-melle", detail: "Melle" },
+  { label: "Markt", value: "markt-merelbeke", detail: "Merelbeke" },
+];
 
 const ridesOn = (day: string) => (["2026-12-03", "2026-12-20"].includes(day) ? { detail: "2", name: "2 ritten", marked: true } : undefined);
 
@@ -109,7 +115,7 @@ function rideForm() {
       combobox({ label: "Lijn", name: "line", options: lines.map((line) => line.value), labels: { toggle: t("list.show") }, heading: "Je lijnen" }).root,
       formWide(choiceGroup({ legend: "Lijn snel kiezen", name: "quick-line", options: lines, value: "34", onChange: nothing, look: "lines", legendShown: true })),
       combobox({ label: "Van (halte)", name: "from", options: stops, labels: { toggle: t("list.show") }, heading: "Je haltes" }).root,
-      combobox({ label: "Naar (halte)", name: "to", options: stops, labels: { toggle: t("list.show") }, heading: "Je haltes" }).root,
+      combobox({ label: "Naar (halte)", name: "to", options: [...stops, ...twins], labels: { toggle: t("list.show") }, heading: "Je haltes" }).root,
       departure.root,
       distance.root,
       formWide(toggle({ label: "Omleiding of extra route", name: "detour", hint: "Die afstand wordt niet hergebruikt voor andere ritten." }).root),

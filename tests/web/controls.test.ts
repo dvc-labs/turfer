@@ -835,6 +835,67 @@ describe("list to type in", () => {
     expect(onChange).toHaveBeenLastCalledWith("Zwijnaarde Dorp");
   });
 
+  // Two stops may carry one name: a second line tells them apart, and the
+  // field says which one was picked, by its value, not by its name.
+  describe("with options that carry a value", () => {
+    const markets = [
+      { label: "Markt", value: "first", detail: "Teststad" },
+      { label: "Markt", value: "second", detail: "Voorbeeldgem" },
+      { label: "Gent Zuid", value: "third" },
+    ];
+    const buildMarkets = (onChange = vi.fn()) => {
+      const stop = combobox({ label: "Naar (halte)", name: "to", options: markets, labels: { toggle: "Toon de lijst" }, onChange });
+      document.body.append(stop.root);
+      return stop;
+    };
+    const details = () => [...document.querySelectorAll("[role=option]")].map((option) => option.querySelector(".combobox__detail")?.textContent ?? null);
+
+    it("shows the second line under the name, and finds an option by it too", () => {
+      const stop = buildMarkets();
+      type(stop.input, "markt");
+
+      expect(shown()).toEqual(["Markt, Teststad", "Markt, Voorbeeldgem"]);
+      expect(details()).toEqual(["Teststad", "Voorbeeldgem"]);
+
+      type(stop.input, "voorbeeld");
+      expect(shown()).toEqual(["Markt, Voorbeeldgem"]);
+    });
+
+    it("says which option was picked, by tap or by Enter, until the text is changed", () => {
+      const onChange = vi.fn();
+      const stop = buildMarkets(onChange);
+      expect(stop.picked()).toBeNull();
+
+      type(stop.input, "markt");
+      document.querySelectorAll<HTMLElement>("[role=option]")[1]?.click();
+      expect(stop.input.value).toBe("Markt");
+      expect(stop.picked()).toBe("second");
+      expect(onChange).toHaveBeenLastCalledWith("Markt");
+
+      type(stop.input, "Markt ");
+      expect(stop.picked()).toBeNull();
+      // Typed back to the same name, it is a name that two options carry,
+      // no longer a pick.
+      type(stop.input, "Markt");
+      expect(stop.picked()).toBeNull();
+
+      press(stop.input, "ArrowDown");
+      press(stop.input, "Enter");
+      expect(stop.input.value).toBe("Markt");
+      expect(stop.picked()).toBe("first");
+
+      // Text that is set without typing, such as a quick choice, is no pick.
+      stop.input.value = "Gent Zuid";
+      expect(stop.picked()).toBeNull();
+    });
+
+    it("starts with the value it is given, as long as the text is its name", () => {
+      const stop = combobox({ label: "Naar (halte)", name: "to", options: markets, labels: { toggle: "Toon de lijst" }, value: "Markt", picked: "second" });
+
+      expect(stop.picked()).toBe("second");
+    });
+  });
+
   it("lets a press on the field itself through, to put the cursor there", () => {
     const stop = build();
     const onField = new MouseEvent("mousedown", { bubbles: true, cancelable: true });
