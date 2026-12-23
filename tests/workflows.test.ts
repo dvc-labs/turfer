@@ -52,13 +52,16 @@ describe("GitHub workflows", () => {
       "check",
       "secrets",
       "image",
+      "e2e-part",
       "e2e",
       "deploy-staging",
     ]);
     expect(Object.keys(workflow("codeql.yml").jobs)).toEqual(["codeql"]);
+    // A matrix gives its jobs other names. Only the halves of the pages have
+    // one: they are not required, the check e2e that waits for them is.
     for (const [id, job] of jobs()) {
       expect(job.name, id).toBeUndefined();
-      expect(job.strategy, id).toBeUndefined();
+      if (id !== "e2e-part") expect(job.strategy, id).toBeUndefined();
     }
   });
 
@@ -122,13 +125,12 @@ describe("GitHub workflows", () => {
     }
   });
 
-  // Ten minutes for every job but the one that opens the pages in every
-  // browser and on every phone: that one takes about eight minutes by
-  // itself, and gets twenty.
+  // Ten minutes for every job but the halves that open the pages in every
+  // browser and on every phone: those get twenty, for a slow mirror.
   it("stops a job that hangs", () => {
     for (const [id, job] of jobs()) {
       expect(job["timeout-minutes"], id).toBeGreaterThan(0);
-      expect(job["timeout-minutes"], id).toBeLessThanOrEqual(id === "e2e" ? 20 : 10);
+      expect(job["timeout-minutes"], id).toBeLessThanOrEqual(id === "e2e-part" ? 20 : 10);
     }
   });
 
@@ -146,7 +148,7 @@ describe("GitHub workflows", () => {
   it.each([
     ["check", "npm run check"],
     ["image", "npm run test:image"],
-    ["e2e", "npm run test:e2e"],
+    ["e2e-part", "npm run test:e2e"],
   ])("runs %s against the test Postgres of compose.dev.yml", (job, command) => {
     const { steps, start, env } = startsTestPostgres(job);
     const run = steps.findIndex((step) => step.run?.includes(command));
@@ -214,14 +216,15 @@ describe("GitHub workflows", () => {
 
     expect(on["schedule"]).toEqual([{ cron: expect.stringMatching(/^\d+ \d+ \* \* \d$/) as string }]);
     expect(condition("image")).toBeUndefined();
-    for (const id of ["check", "secrets", "e2e"]) {
+    for (const id of ["check", "secrets", "e2e-part"]) {
       expect(condition(id), id).toBe("github.event_name != 'schedule'");
     }
+    expect(condition("e2e")).toBe("${{ !cancelled() && github.event_name != 'schedule' }}");
     expect(condition("deploy-staging")).toContain("github.event_name == 'push'");
   });
 
   it("opens the pages in a real browser", () => {
-    const script = stepsOf("ci.yml", "e2e")
+    const script = stepsOf("ci.yml", "e2e-part")
       .map((step) => step.run ?? "")
       .join("\n");
 
@@ -229,6 +232,70 @@ describe("GitHub workflows", () => {
     expect(script).toContain("npx playwright install-deps chromium firefox webkit");
     expect(script).toContain("npx playwright install chromium firefox webkit");
     expect(script).toContain("npm run test:e2e");
+  });
+
+  // The pages take most of the time, and more with every screen: two runners
+  // each open half of them at once. Both halves run to the end, also when
+  // one fails, so that a pull request shows every failing test.
+  it("opens the pages in two halves at once", () => {
+    const part = workflow("ci.yml").jobs["e2e-part"];
+    const open = part?.steps.find((step) => step.run?.includes("npm run test:e2e"));
+
+    expect(part?.strategy).toEqual({ "fail-fast": false, matrix: { part: [1, 2] } });
+    expect(open?.env).toEqual({ INDEX: "${{ strategy.job-index }}", TOTAL: "${{ strategy.job-total }}" });
+  });
+
+  // The flag comes from the place of the job in the matrix and the number of
+  // jobs in it, so that another runner is only another number in the matrix.
+  it.each([
+    ["0", "2", "--shard=1/2"],
+    ["1", "2", "--shard=2/2"],
+    ["0", "3", "--shard=1/3"],
+    ["2", "3", "--shard=3/3"],
+  ])("gives the job with index %s of %s the flag %s", (index, total, flag) => {
+    const script = stepsOf("ci.yml", "e2e-part").find((step) => step.run?.includes("npm run test:e2e"))?.run ?? "exit 99";
+    const bin = mkdtempSync(join(tmpdir(), "turfer-ci-"));
+    try {
+      writeFileSync(join(bin, "npm"), `#!/bin/sh\necho "$*" > "${bin}/args"\n`, { mode: 0o755 });
+      const { status } = spawnSync("bash", ["-e", "-c", script], {
+        env: { PATH: `${bin}:/usr/bin:/bin`, INDEX: index, TOTAL: total },
+        encoding: "utf8",
+      });
+
+      expect(status).toBe(0);
+      expect(readFileSync(join(bin, "args"), "utf8").trim()).toBe(`run test:e2e -- ${flag}`);
+    } finally {
+      rmSync(bin, { recursive: true });
+    }
+  });
+
+  // The ruleset requires a check named e2e. The halves carry other names, so
+  // a short job with that name waits for both and passes only when both
+  // passed. It must also run when a half failed: a required check that was
+  // skipped counts as passed.
+  describe("the check e2e", () => {
+    const check = () => workflow("ci.yml").jobs["e2e"];
+    const verdict = (result: string) => {
+      const step = check()?.steps[0];
+      return spawnSync("bash", ["-e", "-c", step?.run ?? "exit 99"], {
+        env: { PATH: "/usr/bin:/bin", RESULT: result },
+        encoding: "utf8",
+      }).status;
+    };
+
+    it("waits for both halves, and only reads their result", () => {
+      expect(check()?.needs).toEqual(["e2e-part"]);
+      expect(check()?.steps).toHaveLength(1);
+      expect(check()?.steps[0]?.env).toEqual({ RESULT: "${{ needs.e2e-part.result }}" });
+    });
+
+    it("passes when both halves passed", () => {
+      expect(verdict("success")).toBe(0);
+    });
+
+    it.each(["failure", "cancelled", "skipped", ""])("fails when the halves ended with %j", (result) => {
+      expect(verdict(result)).not.toBe(0);
+    });
   });
 
   it("analyzes the code and the workflows themselves", () => {
@@ -274,7 +341,7 @@ esac
 
   describe("the system packages of the browsers", () => {
     const install = (failures: number) =>
-      run("e2e", "Install the system packages of the browsers", ["sudo"], "playwright install-deps", failures);
+      run("e2e-part", "Install the system packages of the browsers", ["sudo"], "playwright install-deps", failures);
     const limitOf = (call: string | undefined) => Number(/timeout --kill-after=10 (\d+) /.exec(call ?? "")?.[1]);
 
     it("asks once when the nearby mirror answers in time", () => {
@@ -303,14 +370,15 @@ esac
     });
 
     // The rest of the job takes about ten minutes: one to set up, and the
-    // pages took seven and a half with 747 tests. With two minutes it was
-    // once reckoned, and a slow mirror then ran the job out of time.
+    // pages took seven and a half with 747 tests on one runner, before they
+    // were split in two halves. With two minutes it was once reckoned, and a
+    // slow mirror then ran the job out of time.
     it("leaves the job time for the pages after two slow tries", () => {
       const { downloads } = install(1);
       const seconds = downloads.map(limitOf).reduce((sum, limit) => sum + limit, 0);
 
       expect(seconds).toBeGreaterThan(0);
-      expect(seconds + 600).toBeLessThanOrEqual((workflow("ci.yml").jobs["e2e"]?.["timeout-minutes"] ?? 0) * 60);
+      expect(seconds + 600).toBeLessThanOrEqual((workflow("ci.yml").jobs["e2e-part"]?.["timeout-minutes"] ?? 0) * 60);
     });
   });
 

@@ -115,13 +115,22 @@ jobs:
           scan --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --ignorefile /ignore.yaml
 
   # Opens the pages in a real browser, against the real server and its headers.
-  e2e:
+  # The pages, opened in two halves at once on two runners: they take most
+  # of the time, and more with every screen. Both halves run to the end, also
+  # when one fails, so that a pull request shows every failing test.
+  e2e-part:
     if: github.event_name != 'schedule'
     runs-on: ubuntu-24.04
     # Longer than the other jobs: the pages are opened in three browsers and
-    # on phones, which takes about eight minutes and grows with every screen,
-    # and the packages of the browsers can take six more on a slow mirror.
+    # on phones, and the packages of the browsers can take six more minutes
+    # on a slow mirror.
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      # Another runner is another number here: each job takes its share of
+      # the pages from its place in the matrix and the number of jobs.
+      matrix:
+        part: [1, 2]
     env:
       # The server starts only on a database with its migrations:
       # e2e/server.ts makes one, as the database tests do.
@@ -161,7 +170,24 @@ jobs:
       - name: Install the browsers
         run: npx playwright install chromium firefox webkit
       - name: Open the pages
-        run: npm run test:e2e
+        env:
+          INDEX: ${{ strategy.job-index }}
+          TOTAL: ${{ strategy.job-total }}
+        run: npm run test:e2e -- --shard="$((INDEX + 1))/$TOTAL"
+
+  # The check that the ruleset requires by name. It passes only when both
+  # halves passed, and it runs when one failed too: a required check that was
+  # skipped would count as passed.
+  e2e:
+    if: ${{ !cancelled() && github.event_name != 'schedule' }}
+    needs: [e2e-part]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Both halves opened every page
+        env:
+          RESULT: ${{ needs.e2e-part.result }}
+        run: test "$RESULT" = success
 
   # Not a required check: it only runs after a merge. Production stays a
   # deliberate click in Coolify.
