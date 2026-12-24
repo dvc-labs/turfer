@@ -203,8 +203,9 @@ function draw(app: App, still: Still, editing: { route: Route; line: Line } | un
     lineField.setError(null);
   }
 
-  // The stops of the route, in order.
-  const keyOf = (id: string | null, name: string) => id ?? `new ${nameKey(name)}`;
+  // The stops of the route, in order. A key holds no space, so that two keys
+  // joined with one name one pair (second review of Codex on turfer#58).
+  const keyOf = (id: string | null, name: string) => id ?? `new:${encodeURIComponent(nameKey(name))}`;
   const nameOf = (id: string) => book().stops.find((stop) => stop.id === id)?.name ?? "?";
   let entries: Entry[] = (editing?.route.stop_ids ?? []).map((id) => ({ key: id, id, name: nameOf(id) }));
 
@@ -428,6 +429,13 @@ function draw(app: App, still: Still, editing: { route: Route; line: Line } | un
   // builds on what the server answered, so the version of the route and the
   // segment of each pair follow every write that came through.
   let routeVersion = editing?.route.version ?? 0;
+  // A write whose answer never came may have come through. Only the write
+  // that was on its way when a try failed without an answer of the API: the
+  // next try reads first, and builds on what the server then has. A refusal
+  // wrote nothing, so a version conflict stays one.
+  type Write = { route: true } | { pair: string; stops: readonly [string, string] };
+  let onItsWay: Write | null = null;
+  let unknown: Write | null = null;
   const idOf = new Map<string, string>();
   const idFor = (what: string) => idOf.get(what) ?? idOf.set(what, app.newId()).get(what) ?? "";
   let failedBefore = false;
@@ -470,7 +478,7 @@ function draw(app: App, still: Still, editing: { route: Route; line: Line } | un
       pairs: entries.slice(1).map((to, index) => {
         const from = entries[index]!;
         const fields = fieldsOf(from, to);
-        return { from, to, fields, typed: fields.values(), seen: seenOfPair.get(pairKey(from, to))! };
+        return { from, to, fields, typed: fields.values() };
       }),
     };
     stops.setError(null);
@@ -497,15 +505,29 @@ function draw(app: App, still: Still, editing: { route: Route; line: Line } | un
     try {
       // A try that failed may have made a line or a stop: read first, so the
       // next one finds them instead of making them again.
+      const routeId = editing?.route.id ?? idFor("route");
       if (failedBefore) {
         await client.load().catch(() => undefined);
         if (!still()) return;
         stopField.setOptions(stopOptions());
+        if (unknown && "route" in unknown) routeVersion = book().routes.find((known) => known.id === routeId)?.version ?? routeVersion;
+        if (unknown && "pair" in unknown) {
+          const known = client.segment(...unknown.stops);
+          const live = known !== undefined && !known.deleted;
+          seenOfPair.set(unknown.pair, { version: known?.version ?? 0, live, distance_m: live ? known.distance_m : null, duration_s: live ? known.duration_s : null });
+        }
+        unknown = null;
+      }
+      // Looked up again after reading: another device may have made a second
+      // line of the number and kind meanwhile. Nothing tells them apart.
+      const named = editing?.line ?? lineNamed(at.number, at.mode, at.modeAsked);
+      if (named === null) {
+        setBusy(save, false);
+        lineField?.setError(t("routeForm.error.lineUnclear", { line: at.number }));
+        return stops.setError(t("routeForm.error.check"));
       }
       const line =
-        editing?.line ??
-        lineNamed(at.number, at.mode, at.modeAsked) ??
-        (await client.putLine(idFor(`line ${lineKey(at.number)} ${at.mode}`), { public_number: at.number, mode: at.mode, base_version: 0 }));
+        named ?? (await client.putLine(idFor(`line ${lineKey(at.number)} ${at.mode}`), { public_number: at.number, mode: at.mode, base_version: 0 }));
       // A new stop is looked up again by its name: the first try may have
       // made it.
       const ids = new Map<string, string>();
@@ -516,11 +538,16 @@ function draw(app: App, still: Still, editing: { route: Route; line: Line } | un
       }
       if (at.colour !== null && at.colour !== book().colours.get(line.id)) await client.paintLine(line.id, at.colour);
       const stopIds = at.entries.map((entry) => ids.get(entry.key)!);
-      routeVersion = (await client.putRoute(editing?.route.id ?? idFor("route"), { line_id: line.id, stop_ids: stopIds, base_version: routeVersion })).version;
-      // Only what the visitor changed, on the version this screen saw.
-      for (const { from, to, typed, seen } of at.pairs) {
+      onItsWay = { route: true };
+      routeVersion = (await client.putRoute(routeId, { line_id: line.id, stop_ids: stopIds, base_version: routeVersion })).version;
+      // Only what the visitor changed, on the version this screen saw or
+      // last wrote.
+      for (const { from, to, typed } of at.pairs) {
+        const pair = pairKey(from, to);
+        const seen = seenOfPair.get(pair)!;
         if (typed.distance_m === seen.distance_m && typed.duration_s === seen.duration_s) continue;
         const [a, b] = [ids.get(from.key)!, ids.get(to.key)!];
+        onItsWay = { pair, stops: [a, b] };
         const distance_m = typed.distance_m ?? null;
         const duration_s = typed.duration_s ?? null;
         if (distance_m === null && duration_s === null) {
@@ -528,13 +555,14 @@ function draw(app: App, still: Still, editing: { route: Route; line: Line } | un
           if (seen.live) {
             const [stop_a_id, stop_b_id] = stopPair(a, b);
             const gone = await client.wipeSegment({ stop_a_id, stop_b_id, distance_m: seen.distance_m, duration_s: seen.duration_s, version: seen.version, deleted: false } satisfies Segment);
-            seenOfPair.set(pairKey(from, to), { version: gone.version, live: false, distance_m: null, duration_s: null });
+            seenOfPair.set(pair, { version: gone.version, live: false, distance_m: null, duration_s: null });
           }
           continue;
         }
         const kept = await client.putSegment(a, b, { distance_m, duration_s, base_version: seen.version });
-        seenOfPair.set(pairKey(from, to), { version: kept.version, live: true, distance_m: kept.distance_m, duration_s: kept.duration_s });
+        seenOfPair.set(pair, { version: kept.version, live: true, distance_m: kept.distance_m, duration_s: kept.duration_s });
       }
+      onItsWay = null;
       // Someone who left the screen meanwhile stays where they are.
       if (!still()) return;
       app.go(routesAddress);
@@ -542,8 +570,11 @@ function draw(app: App, still: Still, editing: { route: Route; line: Line } | un
     } catch (error) {
       failedBefore = true;
       setBusy(save, false);
+      const code = failureOf(error);
+      if (code === "unreachable" || code === "internal_error") unknown = onItsWay;
+      onItsWay = null;
       if (!still()) return;
-      stops.setError(notSaved(failureOf(error)));
+      stops.setError(notSaved(code));
     }
   }
 

@@ -416,6 +416,79 @@ describe("keeping a route", () => {
     expect(api.state.routes[0]?.stop_ids).toEqual([stops.church.id, stops.station.id, stops.market.id]);
   });
 
+  // A write whose answer got lost may have come through: the next try reads
+  // first, and builds on what the server has (second review of Codex on
+  // turfer#58).
+  it("builds the next try on a segment whose answer got lost", async () => {
+    const { api, went } = await openEdit();
+    const stationMarket = `/v1/segments/${stops.station.id}/${stops.market.id}`;
+    api.hooks.after = (request) => (request.url === stationMarket ? "offline" : undefined);
+    type(distanceOf("Teststad Station", "Teststad Markt"), "0,9");
+    save();
+    await vi.waitFor(() => expect(formError()).toContain("De route is niet bewaard."));
+    expect(api.state.segments[0]?.distance_m).toBe(900);
+    delete api.hooks.after;
+
+    type(distanceOf("Teststad Station", "Teststad Markt"), "0,8");
+    save();
+
+    await vi.waitFor(() => expect(went).toEqual(["/app/routes"]));
+    expect(api.state.segments[0]?.distance_m).toBe(800);
+  });
+
+  it("builds the next try on a route whose answer got lost", async () => {
+    const { api, went } = await openEdit();
+    api.hooks.after = (request) => (request.url.startsWith("/v1/routes") ? "offline" : undefined);
+    named("Voorbeeldgem Kerk omhoog").click();
+    type(distanceOf("Teststad Station", "Voorbeeldgem Kerk"), "2");
+    save();
+    await vi.waitFor(() => expect(formError()).toContain("De route is niet bewaard."));
+    delete api.hooks.after;
+
+    named("Voorbeeldgem Kerk omhoog").click();
+    save();
+
+    await vi.waitFor(() => expect(went).toEqual(["/app/routes"]));
+    expect(api.state.routes[0]?.stop_ids).toEqual([stops.church.id, stops.station.id, stops.market.id]);
+  });
+
+  it("asks again which line is meant when another line of the number came in between two tries", async () => {
+    const bus71 = { ...lines.three, id: playedId(17), public_number: "71" };
+    const { api } = await openNew({ lines: [...network.lines, bus71] });
+    type(inputOf("Lijn"), "71");
+    addStop("Teststad Station");
+    api.hooks.before = (request) => (request.url.startsWith("/v1/routes") ? { status: 500, body: { code: "internal_error" } } : undefined);
+    save();
+    await vi.waitFor(() => expect(formError()).toContain("De route is niet bewaard."));
+    delete api.hooks.before;
+    // Another device adds a second bus 71.
+    api.state.lines.push({ ...bus71, id: playedId(18), version: 990 });
+
+    save();
+
+    await vi.waitFor(() => expect(fieldErrors()).toContain("Je hebt twee lijnen 71 van dezelfde soort. Een nieuwe route kan op geen van beide: kies eerst welke lijn je wilt houden."));
+    expect(api.state.lines).toHaveLength(4);
+    expect(api.state.routes).toEqual([]);
+  });
+
+  // Four new stops whose names, as keys, could make two pairs look alike
+  // (second review of Codex on turfer#58).
+  it("keeps each pair of stops apart, whatever their names", async () => {
+    const { api, went } = await openNew({ segments: [] });
+    type(inputOf("Lijn"), "3");
+    for (const name of ["Kerk", "New Plein", "Kerk New", "Plein"]) addStop(name);
+    type(distanceOf("Kerk", "New Plein"), "1");
+    type(distanceOf("Kerk New", "Plein"), "2");
+
+    expect(distanceOf("Kerk", "New Plein").value).toBe("1");
+    expect(distanceOf("Kerk New", "Plein").value).toBe("2");
+    expect(facts()).toBe("4 haltes · nog 1 stukje zonder afstand · nog 3 stukjes zonder rittijd");
+    save();
+
+    await vi.waitFor(() => expect(went).toEqual(["/app/routes"]));
+    expect(api.state.segments.map((segment) => segment.distance_m).sort()).toEqual([1000, 2000]);
+  });
+
   // What the visitor did not change is not written: also not the colour of
   // the line, when another device changed it meanwhile (review of Codex on
   // turfer#58).
@@ -449,6 +522,12 @@ describe("keeping a route", () => {
     // What was filled in stays, and the button works again.
     expect(ladder()).toEqual(["Teststad Station", "Voorbeeldgem Kerk", "Teststad Markt"]);
     expect((named("Route opslaan") as HTMLButtonElement).disabled).toBe(false);
+    // A refusal wrote nothing: the next try is refused as well, and what the
+    // other device wrote stays.
+    document.querySelector(".form__error")?.replaceChildren();
+    save();
+    await vi.waitFor(() => expect(formError()).toContain("intussen op een ander toestel gewijzigd"));
+    expect(api.state.routes[0]?.stop_ids).toEqual([stops.station.id]);
   });
 
   it("says plainly what the server refused", async () => {
