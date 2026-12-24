@@ -37,6 +37,20 @@ async function writeStops(trx: Trx, turfer: Turfer, id: string, stopIds: readonl
     from unnest(${stopIds}::uuid[]) with ordinality as t (stop_id, nth)`.execute(trx);
 }
 
+// Every stop named is on the route. A ride that takes a route rides between
+// two of its stops; a route without them would make every sum of its
+// segments wrong. Call it inside forWrite: the route cannot change meanwhile.
+export async function requireOnRoute(trx: Trx, turfer: Turfer, routeId: string, stopIds: readonly string[]): Promise<void> {
+  const wanted = [...new Set(stopIds)];
+  const on = await one(
+    sql<{ n: number }>`select count(distinct stop_id)::int as n from app.route_stop
+      where route_id = ${routeId} and stop_id = any(${wanted}::uuid[])
+        and (profile_id is null or profile_id = ${turfer.profileId})`,
+    trx,
+  );
+  if (on?.n !== wanted.length) throw new ApiError(400, "reference_not_found");
+}
+
 // The database holds a ride to a route on its own line, also a wiped ride.
 async function requireNoRide(trx: Trx, turfer: Turfer, id: string) {
   const ride = await one(sql`select 1 from app.ride where profile_id = ${turfer.profileId} and route_id = ${id} limit 1`, trx);

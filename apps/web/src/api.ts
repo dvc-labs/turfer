@@ -13,8 +13,10 @@ import {
   Reward,
   Ride,
   type RideWrite,
-  type Route,
-  type Segment,
+  Route,
+  type RouteWrite,
+  Segment,
+  type SegmentWrite,
   Stop,
   type StopWrite,
   Tariffs,
@@ -71,10 +73,18 @@ export interface Client {
   // product it was logged with.
   ride: (id: string) => Ride | undefined;
   product: (id: string) => WalletItem | undefined;
+  // The segment of two stops, in either order, also one that was wiped: a
+  // pair keeps its one row, so a new write builds on the version of its
+  // tombstone.
+  segment: (stopId: string, otherStopId: string) => Segment | undefined;
   putRide: (id: string, write: RideWrite) => Promise<Ride>;
   wipeRide: (ride: Ride) => Promise<Ride>;
   putLine: (id: string, write: LineWrite) => Promise<Line>;
   putStop: (id: string, write: StopWrite) => Promise<Stop>;
+  putRoute: (id: string, write: RouteWrite) => Promise<Route>;
+  wipeRoute: (route: Route) => Promise<Route>;
+  putSegment: (stopId: string, otherStopId: string, write: SegmentWrite) => Promise<Segment>;
+  wipeSegment: (segment: Segment) => Promise<Segment>;
   // The colour of a line: one per line, written on the row the account has.
   paintLine: (lineId: string, color: string) => Promise<void>;
 }
@@ -104,6 +114,8 @@ export function createClient(fetch: typeof window.fetch): Client {
     return row;
   };
   const live = <R extends Versioned>(rows: Map<string, R>) => [...rows.values()].filter((row) => !row.deleted);
+  // A segment is kept by its pair of stops, in the one order of stopPair.
+  const pairKey = (stopId: string, otherStopId: string) => stopPair(stopId, otherStopId).join(" ");
 
   async function call<T>(method: string, address: string, schema: { parse: (value: unknown) => T }, body?: unknown): Promise<T> {
     let response: Response;
@@ -147,7 +159,7 @@ export function createClient(fetch: typeof window.fetch): Client {
       for (const line of changes.lines) keep(lines, line.id, line);
       for (const stop of changes.stops) keep(stops, stop.id, stop);
       for (const route of changes.routes) keep(routes, route.id, route);
-      for (const segment of changes.segments) keep(segments, stopPair(segment.stop_a_id, segment.stop_b_id).join(" "), segment);
+      for (const segment of changes.segments) keep(segments, pairKey(segment.stop_a_id, segment.stop_b_id), segment);
       for (const item of changes.wallet) keep(wallet, item.id, item);
       for (const colour of changes.line_colors) keep(colours, colour.line_id, colour);
       for (const group of changes.age_groups) keep(ageGroups, group.id, group);
@@ -169,10 +181,17 @@ export function createClient(fetch: typeof window.fetch): Client {
     },
     ride: (id) => rides.get(id),
     product: (id) => wallet.get(id),
+    segment: (stopId, otherStopId) => segments.get(pairKey(stopId, otherStopId)),
     putRide: async (id, write) => keep(rides, id, await call("PUT", `/v1/rides/${id}`, Ride, write)),
     wipeRide: async (ride) => keep(rides, ride.id, await call("DELETE", `/v1/rides/${ride.id}?base_version=${String(ride.version)}`, Ride)),
     putLine: async (id, write) => keep(lines, id, await call("PUT", `/v1/lines/${id}`, Line, write)),
     putStop: async (id, write) => keep(stops, id, await call("PUT", `/v1/stops/${id}`, Stop, write)),
+    putRoute: async (id, write) => keep(routes, id, await call("PUT", `/v1/routes/${id}`, Route, write)),
+    wipeRoute: async (route) => keep(routes, route.id, await call("DELETE", `/v1/routes/${route.id}?base_version=${String(route.version)}`, Route)),
+    putSegment: async (stopId, otherStopId, write) =>
+      keep(segments, pairKey(stopId, otherStopId), await call("PUT", `/v1/segments/${stopId}/${otherStopId}`, Segment, write)),
+    wipeSegment: async ({ stop_a_id, stop_b_id, version }) =>
+      keep(segments, pairKey(stop_a_id, stop_b_id), await call("DELETE", `/v1/segments/${stop_a_id}/${stop_b_id}?base_version=${String(version)}`, Segment)),
     async paintLine(lineId, color) {
       const base_version = colours.get(lineId)?.version ?? 0;
       keep(colours, lineId, await call("PUT", `/v1/line-colors/${lineId}`, LineColor, { color, base_version }));

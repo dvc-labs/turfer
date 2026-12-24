@@ -13,6 +13,7 @@ import { brusselsDay } from "../clock.ts";
 import { ApiError } from "../http/errors.ts";
 import { type AnyApp, addRoute } from "../http/routes.ts";
 import { createSettings } from "../settings.ts";
+import { requireOnRoute } from "./line-routes.ts";
 import { deleteRideRoute, listRidesRoute, putRideRoute } from "./openapi.ts";
 import { requireLive } from "./own.ts";
 import { type Api, type Trx, type Turfer, forProfile, forWrite, one, putVersioned, translated, wipeVersioned } from "./profile.ts";
@@ -111,12 +112,15 @@ async function enterDay(api: Api, trx: Trx, day: string, except: string) {
 }
 
 // A ride points only at a line and stops that still exist. The route is
-// different: it can be wiped under a ride, and a ride that took it keeps it.
+// different: it can be wiped under a ride, or lose a stop, and a ride that
+// took it keeps it. A route that is new to the ride must still exist and
+// have both its stops: the ride rode between two stops of its route.
 async function checkPlaces(trx: Trx, turfer: Turfer, body: RideWrite, current?: Ride) {
   await requireLive(trx, turfer, "app.line", [body.line_id]);
   await requireLive(trx, turfer, "app.stop", [body.from_stop_id, body.to_stop_id]);
   if (body.route_id !== null && body.route_id !== current?.route_id) {
     await requireLive(trx, turfer, "app.route", [body.route_id]);
+    await requireOnRoute(trx, turfer, body.route_id, [body.from_stop_id, body.to_stop_id]);
   }
 }
 

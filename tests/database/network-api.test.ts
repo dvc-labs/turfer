@@ -327,6 +327,30 @@ describe("what is still in use", () => {
     expect(changed.row).toMatchObject({ route_id: route.id, detour: true });
     expect(codeOf((await putRide(t, { route_id: route.id })).response)).toEqual([400, "reference_not_found"]);
   });
+
+  // A ride rides between two stops of its route: a route without them would
+  // make every later sum of its segments wrong. Only a route that is new to
+  // the ride is checked, as with a wiped route: a ride that had the route
+  // keeps it, also once the route lost one of its stops.
+  it("a ride takes a route only with both its stops on it, and keeps one it had", async () => {
+    const t = await turfer();
+    const route = (await putRoute(t, { stop_ids: [stops[0], stops[2]] })).row;
+
+    expect(codeOf((await putRide(t, { route_id: route.id })).response)).toEqual([400, "reference_not_found"]);
+    const otherPair = { route_id: route.id, from_stop_id: stops[1], to_stop_id: stops[2] };
+    expect(codeOf((await putRide(t, otherPair)).response)).toEqual([400, "reference_not_found"]);
+    const ride = (await putRide(t, { route_id: route.id, to_stop_id: stops[2] })).row;
+    // The other way along the route.
+    const back = { route_id: route.id, from_stop_id: stops[2], to_stop_id: stops[0], service_date: "2026-12-15" };
+    expect((await putRide(t, back)).response.statusCode).toBe(200);
+
+    const shorter = await putRoute(t, { stop_ids: [stops[0], stops[1]], base_version: route.version }, route.id);
+    expect(shorter.response.statusCode).toBe(200);
+    const kept = await putRide(t, { route_id: route.id, to_stop_id: stops[2], vehicle_number: "4021", base_version: ride.version }, ride.id);
+    expect(kept.row).toMatchObject({ route_id: route.id, vehicle_number: "4021" });
+    const later = { route_id: route.id, to_stop_id: stops[2], service_date: "2026-12-16" };
+    expect(codeOf((await putRide(t, later)).response)).toEqual([400, "reference_not_found"]);
+  });
 });
 
 describe("segments", () => {

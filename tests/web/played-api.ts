@@ -21,13 +21,16 @@ import {
   type Ride,
   type RideWrite,
   type Route,
+  type RouteWrite,
   type Segment,
+  type SegmentWrite,
   type Stop,
   type StopWrite,
   type Tariffs,
   type WalletItem,
   returnAddress,
   sameStop,
+  stopPair,
 } from "@turfer/core";
 import type { z } from "zod";
 import { routes as serverRoutes } from "../../apps/server/src/api/openapi.ts";
@@ -113,6 +116,10 @@ export const playedOperations: ReadonlySet<string> = new Set([
   "deleteRide",
   "putLine",
   "putStop",
+  "putRoute",
+  "deleteRoute",
+  "putSegment",
+  "deleteSegment",
   "putLineColor",
   "listRewards",
   "getTariffs",
@@ -239,7 +246,7 @@ export function playedApi({ today, settings = {}, ...seed }: PlayedOptions) {
 
   // As enterOwn on the server: a row that joins the account's own, new or
   // back from a wipe, must leave room.
-  const enterOwn = (rows: Versioned[], key: "own_lines" | "own_stops", code: ErrorCode) => {
+  const enterOwn = (rows: Versioned[], key: "own_lines" | "own_stops" | "own_routes" | "own_segments", code: ErrorCode) => {
     if (rows.filter((row) => !row.deleted).length >= setting(key)) throw refusal(409, code);
   };
 
@@ -250,10 +257,11 @@ export function playedApi({ today, settings = {}, ...seed }: PlayedOptions) {
     const { base_version, ...values } = body;
     const fields = Object.keys(values) as (keyof typeof values)[];
     // As checkPlaces: a line and stops that still exist, and a route that
-    // still exists unless the ride had it already.
+    // still exists and has both stops, unless the ride had it already.
     const checkPlaces = () => {
       const places = live(state.lines, body.line_id) && live(state.stops, body.from_stop_id) && live(state.stops, body.to_stop_id);
-      const route = body.route_id === null || body.route_id === current?.route_id || live(state.routes, body.route_id);
+      const onRoute = (route: Route) => !route.deleted && route.stop_ids.includes(body.from_stop_id) && route.stop_ids.includes(body.to_stop_id);
+      const route = body.route_id === null || body.route_id === current?.route_id || state.routes.some((known) => known.id === body.route_id && onRoute(known));
       if (!places || !route) throw refusal(400, "reference_not_found");
     };
     // As enterDay: a ride that comes onto a day must leave room on it.
@@ -352,6 +360,70 @@ export function playedApi({ today, settings = {}, ...seed }: PlayedOptions) {
     );
   }
 
+  // As line-routes.ts: a route no longer than the setting, on a line and
+  // stops that still exist, and on its line once a ride took it.
+  function putRoute(id: string, { base_version, ...values }: RouteWrite): Route {
+    const check = () => {
+      if (values.stop_ids.length > setting("stops_per_route")) throw refusal(409, "route_too_long");
+      if (!live(state.lines, values.line_id) || !values.stop_ids.every((stop) => live(state.stops, stop))) throw refusal(400, "reference_not_found");
+    };
+    const write = (): Route => replace(state.routes, (route) => route.id === id, { ...values, id, version: ++clock, deleted: false });
+    return put(
+      state.routes.find((route) => route.id === id),
+      base_version,
+      (route) => route.line_id === values.line_id && route.stop_ids.join() === values.stop_ids.join(),
+      () => {
+        check();
+        enterOwn(state.routes, "own_routes", "route_limit_reached");
+        return write();
+      },
+      (route) => {
+        check();
+        // As requireNoRide: a ride on the route, also a wiped one, keeps it
+        // on the line of that ride.
+        if (route.line_id !== values.line_id && state.rides.some((ride) => ride.route_id === id)) throw refusal(409, "in_use");
+        if (route.deleted) enterOwn(state.routes, "own_routes", "route_limit_reached");
+        return write();
+      },
+    );
+  }
+
+  // A ride keeps a route that is wiped: nothing else is asked.
+  function wipeRoute(id: string, baseVersion: number): Route {
+    const stored = state.routes.find((route) => route.id === id);
+    return wipe(stored, baseVersion, () => replace(state.routes, (route) => route.id === id, { ...stored!, version: ++clock, deleted: true }));
+  }
+
+  // As segments.ts: one row per pair of stops, whichever way the address
+  // names them, also after a wipe.
+  const ofPair = ([a, b]: [string, string]) => (segment: Segment) => segment.stop_a_id === a && segment.stop_b_id === b;
+
+  function putSegment(stopId: string, otherStopId: string, { base_version, ...values }: SegmentWrite): Segment {
+    const pair = stopPair(stopId, otherStopId);
+    // The stops are in the address: one that is gone is not found.
+    if (!pair.every((stop) => live(state.stops, stop))) throw refusal(404, "not_found");
+    const write = (): Segment => replace(state.segments, ofPair(pair), { stop_a_id: pair[0], stop_b_id: pair[1], ...values, version: ++clock, deleted: false });
+    return put(
+      state.segments.find(ofPair(pair)),
+      base_version,
+      (segment) => segment.distance_m === values.distance_m && segment.duration_s === values.duration_s,
+      () => {
+        enterOwn(state.segments, "own_segments", "segment_limit_reached");
+        return write();
+      },
+      (segment) => {
+        if (segment.deleted) enterOwn(state.segments, "own_segments", "segment_limit_reached");
+        return write();
+      },
+    );
+  }
+
+  function wipeSegment(stopId: string, otherStopId: string, baseVersion: number): Segment {
+    const pair = stopPair(stopId, otherStopId);
+    const stored = state.segments.find(ofPair(pair));
+    return wipe(stored, baseVersion, () => replace(state.segments, ofPair(pair), { ...stored!, version: ++clock, deleted: true }));
+  }
+
   // A colour is written on the one row of its line, also after a wipe. The
   // database asks only that the line exists, also when it was wiped.
   function putLineColor(lineId: string, { base_version, color }: z.output<typeof LineColorWrite>): LineColor {
@@ -406,6 +478,10 @@ export function playedApi({ today, settings = {}, ...seed }: PlayedOptions) {
     deleteRide: ({ params, query }) => wipeRide(params["id"]!, query["base_version"] as number),
     putLine: ({ params, body }) => putLine(params["id"]!, body as LineWrite),
     putStop: ({ params, body }) => putStop(params["id"]!, body as StopWrite),
+    putRoute: ({ params, body }) => putRoute(params["id"]!, body as RouteWrite),
+    deleteRoute: ({ params, query }) => wipeRoute(params["id"]!, query["base_version"] as number),
+    putSegment: ({ params, body }) => putSegment(params["stop_id"]!, params["other_stop_id"]!, body as SegmentWrite),
+    deleteSegment: ({ params, query }) => wipeSegment(params["stop_id"]!, params["other_stop_id"]!, query["base_version"] as number),
     putLineColor: ({ params, body }) => putLineColor(params["line_id"]!, body as z.output<typeof LineColorWrite>),
     // The active rewards whose rule this version can read, in the order of
     // the server.

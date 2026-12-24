@@ -175,6 +175,45 @@ describe("the client of the API", () => {
     expect(client.book().lines).toContainEqual(line);
     expect(client.book().stops).toContainEqual(stop);
   });
+
+  it("makes a route, changes its stops and wipes it on the version it has", async () => {
+    const { api, client } = start();
+    await client.load();
+    const id = playedId(903);
+
+    const made = await client.putRoute(id, { line_id: lines.three.id, stop_ids: [stops.station.id, stops.market.id], base_version: 0 });
+    const order = [stops.station.id, stops.church.id, stops.market.id];
+    const changed = await client.putRoute(id, { line_id: lines.three.id, stop_ids: order, base_version: made.version });
+    expect(client.book().routes).toEqual([changed]);
+    const tombstone = await client.wipeRoute(changed);
+
+    expect(asked(api).slice(-3)).toEqual([`PUT /v1/routes/${id}`, `PUT /v1/routes/${id}`, `DELETE /v1/routes/${id}?base_version=${String(changed.version)}`]);
+    expect(changed.stop_ids).toEqual(order);
+    expect(tombstone).toMatchObject({ id, deleted: true });
+    expect(client.book().routes).toEqual([]);
+  });
+
+  // A pair of stops has one segment, kept after a wipe: a new write builds on
+  // the version of its tombstone, or the server answers version_conflict.
+  it("writes a segment by its two stops, and keeps a wiped one to write on its version", async () => {
+    const { api, client } = start();
+    await client.load();
+
+    const made = await client.putSegment(stops.market.id, stops.station.id, { distance_m: 600, duration_s: 0, base_version: 0 });
+    expect(client.book().segments).toEqual([made]);
+    expect(client.segment(stops.station.id, stops.market.id)).toEqual(made);
+    const tombstone = await client.wipeSegment(made);
+
+    expect(asked(api).slice(-2)).toEqual([
+      `PUT /v1/segments/${stops.market.id}/${stops.station.id}`,
+      `DELETE /v1/segments/${made.stop_a_id}/${made.stop_b_id}?base_version=${String(made.version)}`,
+    ]);
+    expect(client.book().segments).toEqual([]);
+    expect(client.segment(stops.market.id, stops.station.id)).toEqual(tombstone);
+    const back = await client.putSegment(stops.station.id, stops.market.id, { distance_m: 700, duration_s: 60, base_version: tombstone.version });
+    expect(client.book().segments).toEqual([back]);
+    expect(client.segment(stops.station.id, stops.church.id)).toBeUndefined();
+  });
 });
 
 describe("a refusal of the API", () => {
