@@ -122,19 +122,32 @@ describe("migrations", () => {
       for (let i = names.indexOf("0014_reward_texts"); i < names.length; i++) await migrateDownOne(fresh.db("turfer_migrate"));
       const before = await fresh.owner.query<{ id: string }>(
         `insert into app.reward (code, turfs, rule) values ('night_owl', 5, '{"type": "ride_count", "rides": 3}'),
-          ('transfer', 2, '{"type": "transfer", "within_minutes": 30}') returning id`,
+          ('transfer', 2, '{"type": "transfer", "within_minutes": 30}'), ('untyped', 1, '{}'), ('text_rule', 1, '"weekend"') returning id`,
       );
+      // One of them was earned: it must keep its id, so the earning stays.
+      const profile = await fresh.createProfile();
+      await fresh.owner.query("insert into app.reward_earned (profile_id, reward_id) values ($1, $2)", [profile, before.rows[2]?.id]);
       await migrateUp(fresh.db("turfer_migrate"));
       const { rows } = await fresh.owner.query<{ id: string; code: string; name: unknown; sort_order: number; rule: unknown }>(
         "select id, code, name, sort_order, rule from app.reward order by sort_order, code",
       );
 
       expect(names).toContain("0014_reward_texts");
-      expect(rows).toHaveLength(12);
+      expect(rows).toHaveLength(14);
       const owl = rows.find((row) => row.code === "night_owl");
       expect(owl).toMatchObject({ id: before.rows[0]?.id, name: { nl: "night_owl" }, rule: { type: "ride_count", rides: 3 } });
       expect(owl?.sort_order).toBeGreaterThan(11);
       expect(rows.find((row) => row.code === "transfer")).toMatchObject({ id: before.rows[1]?.id, rule: { type: "transfer", within_minutes: 30 } });
+      // A rule that names no type cannot be read by Turfer: the reward is
+      // switched off, with its old rule kept inside, and stays earned.
+      const switchedOff = await fresh.owner.query<{ code: string; active: boolean; rule: unknown }>(
+        "select code, active, rule from app.reward where code in ('untyped', 'text_rule') order by code",
+      );
+      expect(switchedOff.rows).toEqual([
+        { code: "text_rule", active: false, rule: { type: "unknown", was: "weekend" } },
+        { code: "untyped", active: false, rule: { type: "unknown", was: {} } },
+      ]);
+      expect((await fresh.owner.query("select 1 from app.reward_earned where reward_id = $1", [before.rows[2]?.id])).rowCount).toBe(1);
     } finally {
       await fresh.drop();
     }

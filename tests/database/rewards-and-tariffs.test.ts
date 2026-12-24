@@ -119,6 +119,22 @@ describe("GET /v1/rewards", () => {
       await env.owner.query("update app.reward set active = true where code = 'double_day'");
     }
   });
+
+  // A rule type that this version of Turfer does not know yet, such as one
+  // the admin of a later version wrote, leaves out that one reward and never
+  // breaks the list.
+  it("leaves out a reward whose rule this version cannot read", async () => {
+    await env.owner.query(`insert into app.reward (code, rule, name, sort_order) values ('probe_streak', '{"type": "streak", "days": 7}', '{"nl": "Reeks"}', 0)`);
+    try {
+      const response = await world.appWith().inject({ method: "GET", url: "/v1/rewards", headers: { origin } });
+
+      expect(response.statusCode).toBe(200);
+      expect(Reward.array().parse(response.json()).map((one) => one.code)).not.toContain("probe_streak");
+      expect(Reward.array().parse(response.json())).toHaveLength(11);
+    } finally {
+      await env.owner.query("delete from app.reward where code = 'probe_streak'");
+    }
+  });
 });
 
 describe("GET /v1/tariffs", () => {

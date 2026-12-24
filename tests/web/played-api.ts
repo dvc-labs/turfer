@@ -13,7 +13,7 @@ import {
   type Me,
   MeWrite,
   type ProfileAgeGroup,
-  type Reward,
+  Reward,
   type Ride,
   RideWrite,
   type Route,
@@ -238,8 +238,9 @@ export function playedApi({ today, ridesPerDay = 10, ...seed }: PlayedOptions) {
     const route = `${method} /v1/${resource ?? ""}${key === undefined ? "" : "/:id"}`;
     if (route === "GET /v1/session") return { signed_in: state.signedIn };
     // Shared data needs no session, as on the server. The state holds the
-    // active rewards only; the server leaves the others out.
-    if (route === "GET /v1/rewards") return [...state.rewards].sort((a, b) => a.sort_order - b.sort_order);
+    // active rewards only; the server leaves the others out, and also one
+    // whose rule this version cannot read.
+    if (route === "GET /v1/rewards") return state.rewards.filter((reward) => Reward.safeParse(reward).success).sort((a, b) => a.sort_order - b.sort_order);
     if (route === "GET /v1/tariffs") return state.tariffs;
     if (pathname === "/v1/auth/sign-out" && method === "POST") {
       state.signedIn = false;
