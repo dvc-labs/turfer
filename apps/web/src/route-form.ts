@@ -445,6 +445,7 @@ function draw(app: App, still: Still, editing: { route: Route; line: Line } | un
   // and what another device wrote meanwhile stays a conflict. A refusal
   // wrote nothing, so a version conflict stays one.
   type Write =
+    | { colour: { lineId: string; color: string } }
     | { route: { line_id: string; stop_ids: string[] } }
     | { pair: string; stops: readonly [string, string]; distance_m: number | null; duration_s: number | null };
   let onItsWay: Write | null = null;
@@ -530,6 +531,11 @@ function draw(app: App, still: Still, editing: { route: Route; line: Line } | un
         // server has can tell: without a read this try sends nothing, and the
         // next one looks again (fourth review of Codex on turfer#58).
         if (!read && unknown) throw new ApiFailure("unreachable");
+        if (unknown && "colour" in unknown) {
+          const sent = unknown.colour;
+          const known = client.colour(sent.lineId);
+          if (known && !known.deleted && known.color === sent.color) colourSeen = { lineId: sent.lineId, version: known.version };
+        }
         if (unknown && "route" in unknown) {
           const sent = unknown.route;
           const known = book().routes.find((route) => route.id === routeId);
@@ -577,6 +583,7 @@ function draw(app: App, still: Still, editing: { route: Route; line: Line } | un
       }
       if (at.colour !== null && at.colour !== book().colours.get(line.id)) {
         const base = colourSeen?.lineId === line.id ? colourSeen.version : (client.colour(line.id)?.version ?? 0);
+        onItsWay = { colour: { lineId: line.id, color: at.colour } };
         colourSeen = { lineId: line.id, version: (await client.paintLine(line.id, at.colour, base)).version };
       }
       const stopIds = at.entries.map((entry) => ids.get(entry.key)!);

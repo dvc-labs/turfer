@@ -650,6 +650,42 @@ describe("keeping a route", () => {
     expect(api.state.lineColors[0]?.color).not.toBe("#E40521");
   });
 
+  // A colour write may also come through without its answer (seventh
+  // review of Codex on turfer#58).
+  it("builds the next try on a colour whose answer got lost", async () => {
+    const colour = { line_id: lines.three.id, color: "#0056A4", version: 50, deleted: false };
+    const { api, went } = await openEdit({ lineColors: [colour] });
+    const pick = (name: string) => [...document.querySelectorAll<HTMLLabelElement>("fieldset label")].find((label) => label.textContent === name)?.click();
+    api.hooks.after = (request) => (request.url.includes("line-colors") ? "offline" : undefined);
+    pick("Rood");
+    save();
+    await vi.waitFor(() => expect(formError()).toContain("De route is niet bewaard. Controleer je verbinding"));
+    expect(api.state.lineColors[0]?.color).toBe("#E40521");
+    delete api.hooks.after;
+
+    pick("Groen");
+    save();
+
+    await vi.waitFor(() => expect(went).toEqual(["/app/routes"]));
+    expect(api.state.lineColors[0]?.color).not.toBe("#E40521");
+  });
+
+  it("keeps a conflict for a colour whose write never arrived and that another device changed", async () => {
+    const colour = { line_id: lines.three.id, color: "#0056A4", version: 50, deleted: false };
+    const { api } = await openEdit({ lineColors: [colour] });
+    api.hooks.before = (request) => (request.url.includes("line-colors") ? "offline" : undefined);
+    [...document.querySelectorAll<HTMLLabelElement>("fieldset label")].find((label) => label.textContent === "Rood")?.click();
+    save();
+    await vi.waitFor(() => expect(formError()).toContain("De route is niet bewaard. Controleer je verbinding"));
+    delete api.hooks.before;
+    api.state.lineColors[0] = { ...colour, color: "#15882E", version: 990 };
+
+    save();
+
+    await vi.waitFor(() => expect(formError()).toContain("intussen op een ander toestel gewijzigd"));
+    expect(api.state.lineColors[0]?.color).toBe("#15882E");
+  });
+
   it("says another device changed the route, and how to go on", async () => {
     const { api } = await openEdit();
     Object.assign(api.state.routes[0]!, { stop_ids: [stops.station.id], version: 800 });
