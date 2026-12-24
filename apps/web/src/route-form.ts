@@ -29,7 +29,7 @@ import {
   stretchAlong,
 } from "@turfer/core";
 import { routesAddress } from "./addresses.ts";
-import { type FailureCode, failureOf } from "./api.ts";
+import { ApiFailure, type FailureCode, failureOf } from "./api.ts";
 import type { App, Still } from "./app.ts";
 import { button, setBusy } from "./components/button.ts";
 import { card } from "./components/card.ts";
@@ -507,9 +507,16 @@ function draw(app: App, still: Still, editing: { route: Route; line: Line } | un
       // next one finds them instead of making them again.
       const routeId = editing?.route.id ?? idFor("route");
       if (failedBefore) {
-        await client.load().catch(() => undefined);
+        const read = await client.load().then(
+          () => true,
+          () => false,
+        );
         if (!still()) return;
         stopField.setOptions(stopOptions());
+        // Whether a write without an answer came through, only what the
+        // server has can tell: without a read this try sends nothing, and the
+        // next one looks again (fourth review of Codex on turfer#58).
+        if (!read && unknown) throw new ApiFailure("unreachable");
         if (unknown && "route" in unknown) routeVersion = book().routes.find((known) => known.id === routeId)?.version ?? routeVersion;
         if (unknown && "pair" in unknown) {
           const known = client.segment(...unknown.stops);
@@ -584,7 +591,7 @@ function draw(app: App, still: Still, editing: { route: Route; line: Line } | un
       failedBefore = true;
       setBusy(save, false);
       const code = failureOf(error);
-      if (code === "unreachable" || code === "internal_error") unknown = onItsWay;
+      if (code === "unreachable" || code === "internal_error") unknown = onItsWay ?? unknown;
       onItsWay = null;
       if (!still()) return;
       stops.setError(notSaved(code));

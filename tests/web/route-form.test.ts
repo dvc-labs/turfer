@@ -436,6 +436,32 @@ describe("keeping a route", () => {
     expect(api.state.segments[0]?.distance_m).toBe(800);
   });
 
+  // Without a read, nobody knows whether that write came through: the try
+  // stops, and the next one looks again (fourth review of Codex on turfer#58).
+  it("sends nothing on a try whose read fails after a write whose answer got lost, and looks again on the next", async () => {
+    const { api, went } = await openEdit();
+    const stationMarket = `/v1/segments/${stops.station.id}/${stops.market.id}`;
+    api.hooks.after = (request) => (request.url === stationMarket ? "offline" : undefined);
+    type(distanceOf("Teststad Station", "Teststad Markt"), "0,9");
+    save();
+    await vi.waitFor(() => expect(formError()).toContain("De route is niet bewaard. Controleer je verbinding"));
+    delete api.hooks.after;
+    const written = api.writes().length;
+
+    type(distanceOf("Teststad Station", "Teststad Markt"), "0,8");
+    api.hooks.before = (request) => (request.url.startsWith("/v1/changes") ? "offline" : undefined);
+    document.querySelector(".form__error")?.replaceChildren();
+    save();
+    await vi.waitFor(() => expect(formError()).toContain("De route is niet bewaard. Controleer je verbinding"));
+    expect(api.writes()).toHaveLength(written);
+    delete api.hooks.before;
+
+    save();
+
+    await vi.waitFor(() => expect(went).toEqual(["/app/routes"]));
+    expect(api.state.segments[0]?.distance_m).toBe(800);
+  });
+
   it("builds the next try on a route whose answer got lost", async () => {
     const { api, went } = await openEdit();
     api.hooks.after = (request) => (request.url.startsWith("/v1/routes") ? "offline" : undefined);
