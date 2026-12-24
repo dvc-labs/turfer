@@ -181,6 +181,13 @@ function draw(app: App, still: Still, editing: { route: Route; line: Line } | un
   const colourOf = (line: Line | null | undefined) => (line ? (book().colours.get(line.id) ?? null) : null);
   let colour: string | null = colourOf(editing?.line);
   let colourPicked = false;
+  // The version of the colour row of the line on show, as the screen saw it:
+  // a colour the visitor picks is written on it, also on a next try after a
+  // read, so that what another device chose meanwhile stays a conflict
+  // (sixth review of Codex on turfer#58). It follows every write that came
+  // through.
+  const colourRowOf = (line: Line | null | undefined) => (line ? { lineId: line.id, version: client.colour(line.id)?.version ?? 0 } : null);
+  let colourSeen = colourRowOf(editing?.line);
   const colours = choiceGroup<string>({
     legend: t("routeForm.colour"),
     name: "line_colour",
@@ -197,7 +204,9 @@ function draw(app: App, still: Still, editing: { route: Route; line: Line } | un
   function lineChanged() {
     if (!lineField) return;
     askMode(modeNeed(lineField.input.value));
-    colour = colourOf(lineNamed(lineField.input.value));
+    const known = lineNamed(lineField.input.value);
+    colour = colourOf(known);
+    colourSeen = colourRowOf(known);
     colourPicked = false;
     setChoice(colours, colour);
     lineField.setError(null);
@@ -566,7 +575,10 @@ function draw(app: App, still: Still, editing: { route: Route; line: Line } | un
       for (const entry of toMake) {
         ids.set(entry.key, (await client.putStop(idFor(`stop ${nameKey(entry.name)}`), { name: entry.name, municipality: null, base_version: 0 })).id);
       }
-      if (at.colour !== null && at.colour !== book().colours.get(line.id)) await client.paintLine(line.id, at.colour);
+      if (at.colour !== null && at.colour !== book().colours.get(line.id)) {
+        const base = colourSeen?.lineId === line.id ? colourSeen.version : (client.colour(line.id)?.version ?? 0);
+        colourSeen = { lineId: line.id, version: (await client.paintLine(line.id, at.colour, base)).version };
+      }
       const stopIds = at.entries.map((entry) => ids.get(entry.key)!);
       onItsWay = { route: { line_id: line.id, stop_ids: stopIds } };
       routeVersion = (await client.putRoute(routeId, { line_id: line.id, stop_ids: stopIds, base_version: routeVersion })).version;

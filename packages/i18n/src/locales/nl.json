@@ -500,7 +500,7 @@
       "distance": "Vul een afstand in kilometer in, zoals 0,6: hoogstens 200 km.",
       "duration": "Vul een heel aantal minuten in, zoals 3, of 0 als het minder dan een minuut is: hoogstens 240.",
       "notSaved": "De route is niet bewaard. Controleer je verbinding en probeer het opnieuw. Wat je invulde, blijft staan.",
-      "conflict": "De route is niet bewaard: ze of een van haar stukjes is intussen op een ander toestel gewijzigd. Ga terug naar je routes en open ze opnieuw.",
+      "conflict": "De route is niet bewaard: ze, een van haar stukjes of de kleur van de lijn is intussen op een ander toestel gewijzigd. Ga terug naar je routes en open ze opnieuw.",
       "gone": "De route is niet bewaard: de lijn of een halte bestaat niet meer. Kies ze opnieuw.",
       "tooLong": "De route is niet bewaard: ze heeft meer haltes dan een route mag hebben.",
       "routeLimit": "De route is niet bewaard: je hebt het hoogste aantal routes bereikt.",

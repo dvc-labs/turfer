@@ -589,6 +589,67 @@ describe("keeping a route", () => {
     expect(api.state.lineColors[0]?.color).toBe("#E40521");
   });
 
+  // A colour the visitor picked goes on the version the screen saw, also on
+  // the next try after a read: what another device chose meanwhile stays a
+  // conflict, not an overwrite (sixth review of Codex on turfer#58).
+  it("keeps a conflict for a colour that another device changed, also on the next try", async () => {
+    const colour = { line_id: lines.three.id, color: "#0056A4", version: 50, deleted: false };
+    const { api } = await openEdit({ lineColors: [colour] });
+    const red = [...document.querySelectorAll<HTMLLabelElement>("fieldset label")].find((label) => label.textContent === "Rood");
+    red?.click();
+    // Another device paints the line meanwhile.
+    api.state.lineColors[0] = { ...colour, color: "#15882E", version: 990 };
+
+    save();
+    await vi.waitFor(() => expect(formError()).toContain("intussen op een ander toestel gewijzigd"));
+    document.querySelector(".form__error")?.replaceChildren();
+    save();
+    await vi.waitFor(() => expect(formError()).toContain("intussen op een ander toestel gewijzigd"));
+
+    expect(api.state.lineColors[0]?.color).toBe("#15882E");
+    expect(api.calls.filter((call) => call.url.includes("line-colors")).map((call) => call.body)).toEqual([
+      { color: "#E40521", base_version: 50 },
+      { color: "#E40521", base_version: 50 },
+    ]);
+  });
+
+  it("keeps a conflict for the colour of a line typed for a new route, also on the next try", async () => {
+    const colour = { line_id: lines.three.id, color: "#0056A4", version: 50, deleted: false };
+    const { api } = await openNew({ lineColors: [colour] });
+    type(inputOf("Lijn"), "3");
+    const red = [...document.querySelectorAll<HTMLLabelElement>("fieldset label")].find((label) => label.textContent === "Rood");
+    red?.click();
+    addStop("Teststad Station");
+    api.state.lineColors[0] = { ...colour, color: "#15882E", version: 990 };
+
+    save();
+    await vi.waitFor(() => expect(formError()).toContain("intussen op een ander toestel gewijzigd"));
+    document.querySelector(".form__error")?.replaceChildren();
+    save();
+    await vi.waitFor(() => expect(formError()).toContain("intussen op een ander toestel gewijzigd"));
+
+    expect(api.state.lineColors[0]?.color).toBe("#15882E");
+    expect(api.state.routes).toEqual([]);
+  });
+
+  it("builds the next try on a colour that the first one wrote before it failed", async () => {
+    const colour = { line_id: lines.three.id, color: "#0056A4", version: 50, deleted: false };
+    const { api, went } = await openEdit({ lineColors: [colour] });
+    const pick = (name: string) => [...document.querySelectorAll<HTMLLabelElement>("fieldset label")].find((label) => label.textContent === name)?.click();
+    api.hooks.before = (request) => (request.url.startsWith("/v1/routes") ? { status: 500, body: { code: "internal_error" } } : undefined);
+    pick("Rood");
+    save();
+    await vi.waitFor(() => expect(formError()).toContain("De route is niet bewaard."));
+    expect(api.state.lineColors[0]?.color).toBe("#E40521");
+    delete api.hooks.before;
+
+    pick("Groen");
+    save();
+
+    await vi.waitFor(() => expect(went).toEqual(["/app/routes"]));
+    expect(api.state.lineColors[0]?.color).not.toBe("#E40521");
+  });
+
   it("says another device changed the route, and how to go on", async () => {
     const { api } = await openEdit();
     Object.assign(api.state.routes[0]!, { stop_ids: [stops.station.id], version: 800 });
@@ -597,7 +658,7 @@ describe("keeping a route", () => {
     save();
 
     await vi.waitFor(() =>
-      expect(formError()).toBe("De route is niet bewaard: ze of een van haar stukjes is intussen op een ander toestel gewijzigd. Ga terug naar je routes en open ze opnieuw."),
+      expect(formError()).toBe("De route is niet bewaard: ze, een van haar stukjes of de kleur van de lijn is intussen op een ander toestel gewijzigd. Ga terug naar je routes en open ze opnieuw."),
     );
     // What was filled in stays, and the button works again.
     expect(ladder()).toEqual(["Teststad Station", "Voorbeeldgem Kerk", "Teststad Markt"]);
