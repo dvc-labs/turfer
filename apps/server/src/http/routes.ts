@@ -23,9 +23,13 @@ export interface RouteSpec {
   path: `/v1/${string}`;
   operationId: string;
   // "profile": works on the data of the signed-in profile, so it needs an IDOR
-  // test with two users. "public": reaches no profile's data, such as the
-  // same answer for everyone, or whether this browser is signed in.
-  access: "profile" | "public";
+  // test with two users. "session": reaches no profile's data, such as the
+  // rewards and tariffs that are the same for everyone, but only a signed-in
+  // Turfer needs it, so it asks for the session too. "public": needs no
+  // session, and is only whether this browser is signed in. A test keeps the
+  // public routes to that one: every route without a session is a door that
+  // anyone can knock on.
+  access: "profile" | "session" | "public";
   params?: z.ZodObject;
   query?: z.ZodObject;
   body?: z.ZodType;

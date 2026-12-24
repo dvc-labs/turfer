@@ -177,6 +177,18 @@ describe("the statistics, when something is in the way", () => {
     expect(document.body.textContent).not.toContain("konden niet geladen worden");
   });
 
+  // The rewards and tariffs need a session too: when they are the first to
+  // find it gone, that is sign-in as well.
+  it("show sign-in when the shared data finds the session gone", async () => {
+    const played = playedApi({ today: goldenToday, ...structuredClone(goldenAccount) });
+    played.hooks.before = (request) => (request.url === "/v1/rewards" ? { status: 401, body: { code: "unauthenticated" } } : undefined);
+    await showStats(appAround(played, { day: goldenToday }).app, still);
+
+    expect(named("Aanmelden met Google")).toBeTruthy();
+    expect(document.body.textContent).not.toContain("konden niet geladen worden");
+    expect(document.querySelector(".tile")).toBeNull();
+  });
+
   it("say that they cannot load when the shared data does not come", async () => {
     const played = playedApi({ today: goldenToday, ...structuredClone(goldenAccount) });
     played.hooks.before = (request) => (request.url === "/v1/tariffs" ? "offline" : undefined);

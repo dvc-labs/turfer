@@ -85,6 +85,19 @@ describe("the client of the API", () => {
     expect(asked(api).filter((call) => call === "GET /v1/rewards")).toHaveLength(2);
   });
 
+  // As on the server: shared data, but only for a signed-in Turfer.
+  it("gets no shared data without a session", async () => {
+    const { api, client } = start({ signedIn: false });
+    for (const url of ["/v1/rewards", "/v1/tariffs"]) {
+      expect([url, api.handle({ method: "GET", url })]).toEqual([url, expect.objectContaining({ status: 401, body: { code: "unauthenticated" } })]);
+    }
+
+    expect(await codeOf(client.shared())).toBe("unauthenticated");
+    // Signed in again, it asks again.
+    api.state.signedIn = true;
+    expect((await client.shared()).rewards).toEqual([]);
+  });
+
   it("refuses shared data that does not fit its schema", async () => {
     const { api, client } = start();
     api.hooks.before = (request) => (request.url === "/v1/rewards" ? { status: 200, body: [{ code: "first_stop" }] } : undefined);

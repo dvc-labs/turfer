@@ -102,11 +102,11 @@ describe("the rewards of the artefact", () => {
 });
 
 describe("GET /v1/rewards", () => {
-  it("gives every active reward in its order, with its name per language, to anyone", async () => {
+  it("gives every active reward in its order, with its name per language, to a signed-in Turfer", async () => {
     await env.owner.query(`update app.reward set name = '{"nl":"Eerste halte","en":"First stop"}' where code = 'first_stop'`);
     await env.owner.query("update app.reward set active = false where code = 'double_day'");
     try {
-      const response = await world.appWith().inject({ method: "GET", url: "/v1/rewards", headers: { origin } });
+      const response = await (await turfer()).call("GET", "/v1/rewards");
       const rewards = Reward.array().parse(response.json());
 
       expect(response.statusCode).toBe(200);
@@ -126,7 +126,7 @@ describe("GET /v1/rewards", () => {
   it("leaves out a reward whose rule this version cannot read", async () => {
     await env.owner.query(`insert into app.reward (code, rule, name, sort_order) values ('probe_streak', '{"type": "streak", "days": 7}', '{"nl": "Reeks"}', 0)`);
     try {
-      const response = await world.appWith().inject({ method: "GET", url: "/v1/rewards", headers: { origin } });
+      const response = await (await turfer()).call("GET", "/v1/rewards");
 
       expect(response.statusCode).toBe(200);
       expect(Reward.array().parse(response.json()).map((one) => one.code)).not.toContain("probe_streak");
@@ -138,7 +138,7 @@ describe("GET /v1/rewards", () => {
 });
 
 describe("GET /v1/tariffs", () => {
-  it("gives the age groups, the products and their prices, the same to anyone, never a price of its own", async () => {
+  it("gives the age groups, the products and their prices, the same to every Turfer, never a price of its own", async () => {
     const adult = await env.owner.query<{ id: string }>(
       "insert into app.age_group (code, min_age, max_age, sort_order) values ('probe_adult', 25, 64, 1) returning id",
     );
@@ -150,10 +150,13 @@ describe("GET /v1/tariffs", () => {
       [single.rows[0]?.id, adult.rows[0]?.id],
     );
     try {
-      const response = await world.appWith().inject({ method: "GET", url: "/v1/tariffs", headers: { origin } });
+      const response = await (await turfer()).call("GET", "/v1/tariffs");
       const answer = Tariffs.parse(response.json());
+      // Shared data: another Turfer gets the same answer.
+      const other = await (await turfer()).call("GET", "/v1/tariffs");
 
       expect(response.statusCode).toBe(200);
+      expect(other.json()).toEqual(response.json());
       expect(answer.age_groups).toContainEqual({ code: "probe_adult", min_age: 25, max_age: 64, sort_order: 1 });
       expect(answer.products).toContainEqual({ code: "probe_card", kind: "ride_card", rides: 10, period_months: null });
       expect(answer.tariffs).toContainEqual({
@@ -169,6 +172,34 @@ describe("GET /v1/tariffs", () => {
       await env.owner.query("delete from app.tariff");
       await env.owner.query("delete from app.product where code like 'probe_%'");
       await env.owner.query("delete from app.age_group where code like 'probe_%'");
+    }
+  });
+});
+
+// Shared data needs no profile, but it does need a session: only a
+// signed-in Turfer has a use for it, and a route without a session lets
+// anyone make the database work.
+describe("the rewards and the tariffs without a session", () => {
+  it("answer unauthenticated, and give no reward and no price", async () => {
+    const app = world.appWith();
+    for (const url of ["/v1/rewards", "/v1/tariffs"]) {
+      const response = await app.inject({ method: "GET", url, headers: { origin } });
+
+      expect([url, response.statusCode, response.json<{ code: string }>().code]).toEqual([url, 401, "unauthenticated"]);
+      expect(response.body).not.toContain("first_stop");
+      expect(response.body).not.toContain("age_groups");
+    }
+  });
+
+  it("answer unauthenticated after signing out", async () => {
+    const t = await turfer();
+    expect((await t.call("GET", "/v1/rewards")).statusCode).toBe(200);
+    // The browser keeps its cookie: the server itself must have ended the session.
+    expect((await t.app.inject({ method: "POST", url: "/v1/auth/sign-out", headers: t.headers() })).statusCode).toBe(200);
+
+    for (const url of ["/v1/rewards", "/v1/tariffs"]) {
+      const response = await t.call("GET", url);
+      expect([url, response.statusCode, response.json<{ code: string }>().code]).toEqual([url, 401, "unauthenticated"]);
     }
   });
 });
