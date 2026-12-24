@@ -139,6 +139,14 @@ function importCard(app: App, still: Still, show: Show): HTMLElement {
     const lineOfBook = (id: string) => book.lines.find((line) => line.id === id)?.public_number ?? t("rides.unknown");
     const stopOfBook = (id: string) => book.stops.find((stop) => stop.id === id)?.name ?? t("rides.unknown");
     const lineOfFile = (id: string) => read.lines.find((line) => line.id === id);
+    // The route of a ride, by its first and last stop and its length: two
+    // rides that differ only in their route must not look alike.
+    const routeText = (stopIds: readonly string[] | undefined, stopName: (id: string) => string) =>
+      stopIds && stopIds.length > 0
+        ? [t("export.conflict.route", { from: stopName(stopIds[0]!), to: stopName(stopIds.at(-1)!), stops: counted(t, "routes.stops", stopIds.length) })]
+        : [];
+    const bookRoute = (id: string | null) => (id === null ? undefined : client.book().routes.find((route) => route.id === id)?.stop_ids);
+    const fileRoute = (id: string | null) => (id === null ? undefined : read.routes.find((route) => route.id === id)?.stop_ids);
     const stopOfFile = (id: string) => read.stops.find((stop) => stop.id === id)?.name ?? t("rides.unknown");
 
     // At each ride of the account the file has another ride for: keep the
@@ -160,7 +168,13 @@ function importCard(app: App, still: Still, show: Show): HTMLElement {
           mine
             ? stack([
                 text([t("export.conflict.mine"), " ", ...rideTitle(t, { line: lineOfBook(mine.line_id), colour: book.colours.get(mine.line_id), from: stopOfBook(mine.from_stop_id), to: stopOfBook(mine.to_stop_id) })]),
-                text(rideFacts(app, mine, mine.wallet_item_id === null ? undefined : client.product(mine.wallet_item_id)?.name).join(" · "), { soft: true }),
+                text(
+                  [
+                    ...rideFacts(app, mine, mine.wallet_item_id === null ? undefined : client.product(mine.wallet_item_id)?.name),
+                    ...routeText(bookRoute(mine.route_id), stopOfBook),
+                  ].join(" · "),
+                  { soft: true },
+                ),
               ])
             : null,
           theirs
@@ -170,7 +184,10 @@ function importCard(app: App, still: Still, show: Show): HTMLElement {
                   " ",
                   ...rideTitle(t, { line: lineOfFile(theirs.line_id)?.public_number ?? t("rides.unknown"), colour: lineOfFile(theirs.line_id)?.color ?? undefined, from: stopOfFile(theirs.from_stop_id), to: stopOfFile(theirs.to_stop_id) }),
                 ]),
-                text(rideFacts(app, theirs, read.wallet.find((item) => item.id === theirs.wallet_item_id)?.name).join(" · "), { soft: true }),
+                text(
+                  [...rideFacts(app, theirs, read.wallet.find((item) => item.id === theirs.wallet_item_id)?.name), ...routeText(fileRoute(theirs.route_id), stopOfFile)].join(" · "),
+                  { soft: true },
+                ),
               ])
             : null,
           choiceGroup({

@@ -5,7 +5,7 @@
 // e2e/export.spec.ts drives the same screen in real browsers.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { showExportImport } from "../../apps/web/src/export-import.ts";
-import { appAround, lines, named, network, rideOf, still, stops, texts, today } from "./app-fixture.ts";
+import { appAround, lines, named, network, rideOf, routeOf, still, stops, texts, today } from "./app-fixture.ts";
 import { type PlayedOptions, playedApi, playedId } from "./played-api.ts";
 
 beforeEach(() => {
@@ -147,6 +147,15 @@ describe("an import", () => {
 
     expect(document.body.textContent).toContain("07:42 tot 07:51 · 9 min · 2,3 km · Testpas");
     expect(document.body.textContent).toContain("07:42 tot 07:51 · 9 min · 2,1 km · Uit het bestand");
+  });
+
+  it("shows the route of a ride, so that two rides that differ only there do not look alike", async () => {
+    const route = routeOf(1, lines.three.id, [stops.station.id, stops.market.id, stops.church.id]);
+    await open({ routes: [route], rides: [rideOf(1, { route_id: route.id, note: "Uit het bestand" })] });
+    await pick(JSON.stringify(theirFile()));
+
+    expect(document.body.textContent).toContain("07:42 tot 07:51 · 9 min · 2,1 km · Uit het bestand · route van Teststad Station tot Voorbeeldgem Kerk, 3 haltes");
+    expect(document.body.textContent).toContain("Uit het bestand: 3Lijn 3 Teststad Station →naar Teststad Markt07:42 tot 07:51 · 9 min · 2,1 km · Uit het bestandWelke rit behoud je");
   });
 
   it("keeps the account's ride unless the Turfer keeps the file's, and goes back to the rides", async () => {

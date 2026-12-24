@@ -621,6 +621,7 @@
       "legend": "Welke rit behoud je op {{day}} om {{time}}?",
       "mine": "Jouw rit:",
       "file": "Uit het bestand:",
+      "route": "route van {{from}} tot {{to}}, {{stops}}",
       "keepMine": "Jouw rit",
       "keepFile": "Uit het bestand"
     },
