@@ -144,10 +144,23 @@ describe("migrations", () => {
         "select code, active, rule from app.reward where code in ('untyped', 'text_rule') order by code",
       );
       expect(switchedOff.rows).toEqual([
-        { code: "text_rule", active: false, rule: { type: "unknown", was: "weekend" } },
-        { code: "untyped", active: false, rule: { type: "unknown", was: {} } },
+        { code: "text_rule", active: false, rule: { type: "unknown", was: "weekend", was_active: true } },
+        { code: "untyped", active: false, rule: { type: "unknown", was: {}, was_active: true } },
       ]);
       expect((await fresh.owner.query("select 1 from app.reward_earned where reward_id = $1", [before.rows[2]?.id])).rowCount).toBe(1);
+
+      // Back down: the start rewards go, and every reward that was there
+      // before comes back as it was, with its id, rule and Turfs.
+      await migrateDownOne(fresh.db("turfer_migrate"));
+      const back = await fresh.owner.query<{ id: string; code: string; turfs: number; rule: unknown; active: boolean }>(
+        "select id, code, turfs, rule, active from app.reward order by code",
+      );
+      expect(back.rows).toEqual([
+        { id: before.rows[0]?.id, code: "night_owl", turfs: 5, rule: { type: "ride_count", rides: 3 }, active: true },
+        { id: before.rows[3]?.id, code: "text_rule", turfs: 1, rule: "weekend", active: true },
+        { id: before.rows[1]?.id, code: "transfer", turfs: 2, rule: { type: "transfer", within_minutes: 30 }, active: true },
+        { id: before.rows[2]?.id, code: "untyped", turfs: 1, rule: {}, active: true },
+      ]);
     } finally {
       await fresh.drop();
     }
