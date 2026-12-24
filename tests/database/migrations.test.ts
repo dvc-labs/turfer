@@ -149,8 +149,10 @@ describe("migrations", () => {
       ]);
       expect((await fresh.owner.query("select 1 from app.reward_earned where reward_id = $1", [before.rows[2]?.id])).rowCount).toBe(1);
 
-      // Back down: the start rewards go, and every reward that was there
-      // before comes back as it was, with its id, rule and Turfs.
+      // Back down: the start rewards go, also one whose name the admin
+      // changed, and every reward that was there before comes back as it
+      // was, with its id, rule and Turfs.
+      await fresh.owner.query(`update app.reward set name = '{"nl": "Eerste rit"}' where code = 'first_stop'`);
       await migrateDownOne(fresh.db("turfer_migrate"));
       const back = await fresh.owner.query<{ id: string; code: string; turfs: number; rule: unknown; active: boolean }>(
         "select id, code, turfs, rule, active from app.reward order by code",
