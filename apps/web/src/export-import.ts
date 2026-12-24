@@ -25,17 +25,12 @@ import { ridesAddress } from "./rides.ts";
 export { exportAddress } from "./addresses.ts";
 
 type T = App["t"];
-type MainAction = { label: string; onClick: (button: HTMLButtonElement) => void };
-// Draws the page again around the same cards, with a main action or none,
-// and gives the main action it drew.
-type Show = (mainAction?: MainAction) => HTMLButtonElement | null;
 
 export async function showExportImport(app: App, still: Still): Promise<void> {
   const { t, client } = app;
   await app.session.open(still, async (frame) => {
     document.title = t("export.title");
-    const page = (content: Node[], mainAction?: MainAction) =>
-      renderPage(t, { title: { text: t("export.heading"), label: t("rides.heading") }, back: ridesAddress, content, ...(mainAction ? { mainAction } : {}), ...frame });
+    const page = (content: Node[]) => renderPage(t, { title: { text: t("export.heading"), label: t("rides.heading") }, back: ridesAddress, content, ...frame });
     page([loadingState(t("export.loading"))]);
     try {
       await client.load();
@@ -46,12 +41,10 @@ export async function showExportImport(app: App, still: Still): Promise<void> {
       return;
     }
     if (!still()) return;
-    // Both cards stay; the import is the main action of the screen, in its
-    // place after the content, once a preview says it writes something.
-    const both: Node[] = [];
-    const show: Show = (mainAction) => page(both, mainAction) as HTMLButtonElement | null;
-    both.push(columns([exportCard(app, still), importCard(app, still, show)]));
-    show();
+    // Two cards side by side, each with its own action: the import's comes
+    // at the end of its card, once a preview says it writes something
+    // (Beslissingen, 2026-12-25). The screen has no main action of its own.
+    page([columns([exportCard(app, still), importCard(app, still)])]);
   });
 }
 
@@ -95,7 +88,7 @@ const refusals: Partial<Record<FailureCode, Key>> = {
   route_too_long: "export.import.routeTooLong",
 };
 
-function importCard(app: App, still: Still, show: Show): HTMLElement {
+function importCard(app: App, still: Still): HTMLElement {
   const { t, client } = app;
   const preview = region([]);
   const fail = (key: Key) => showToast({ kind: "error", text: t(key), close: t("message.close") });
@@ -121,14 +114,11 @@ function importCard(app: App, still: Still, show: Show): HTMLElement {
         return;
       }
       preview.show([]);
-      show();
       fail(refusals[code] ?? "export.import.unreachable");
       return;
     }
     if (!current(pick)) return;
-    const drawn = drawPreview(file, pick, result);
-    preview.show(drawn.content);
-    drawn.shown(show(drawn.mainAction));
+    preview.show(drawPreview(file, pick, result));
     if (said) fail(said);
   }
 
@@ -150,13 +140,10 @@ function importCard(app: App, still: Still, show: Show): HTMLElement {
     const stopOfFile = (id: string) => read.stops.find((stop) => stop.id === id)?.name ?? t("rides.unknown");
 
     // At each ride of the account the file has another ride for: keep the
-    // account's, unless the Turfer chooses the file's. The main action is red
+    // account's, unless the Turfer chooses the file's. The import is red
     // while a ride of the file replaces one of the account's.
     const keep = new Map<string, number>();
-    let main: HTMLButtonElement | null = null;
-    const paint = () => {
-      if (main) setKind(main, keep.size > 0 ? "danger" : "primary");
-    };
+    const paint = () => setKind(go, keep.size > 0 ? "danger" : "primary");
     const conflicts = result.conflicts.map((conflict) => {
       const mine = client.ride(conflict.ride_id);
       const theirs = fileRides.get(conflict.file_ride_id);
@@ -211,11 +198,11 @@ function importCard(app: App, still: Still, show: Show): HTMLElement {
     const { counts } = result;
     const writes = counts.rides.added + result.conflicts.length + networkAdded(counts) > 0;
     const fallsAway = counts.rides.before_first_day + counts.rides.in_future + counts.rides.day_full + counts.rides.unclear + networkUnclear(counts) > 0;
-    const go: MainAction = {
+    const go: HTMLButtonElement = button({
       label: t("export.import.button"),
-      onClick: (action) => {
+      onClick: () => {
         void (async () => {
-          setBusy(action, true);
+          setBusy(go, true);
           // No other file comes in while this one is written.
           setFileBusy(picker, true);
           const choices = [...keep].map(([ride_id, version]) => ({ ride_id, version }));
@@ -232,7 +219,7 @@ function importCard(app: App, still: Still, show: Show): HTMLElement {
             }
             const refused = code === "version_conflict" ? undefined : refusals[code];
             if (refused) {
-              setBusy(action, false);
+              setBusy(go, false);
               fail(refused);
               return;
             }
@@ -240,7 +227,6 @@ function importCard(app: App, still: Still, show: Show): HTMLElement {
             // import may have been written. Read again and show what the
             // import does now, with every choice back on the account's ride.
             preview.show([loadingState(t("export.import.reading"))]);
-            show();
             await previewOf(file, pick, code === "version_conflict" ? "export.import.changed" : "export.import.unknown");
             return;
           }
@@ -250,19 +236,15 @@ function importCard(app: App, still: Still, show: Show): HTMLElement {
           showToast({ kind: "success", text: doneText(t, done.counts), close: t("message.close") });
         })();
       },
-    };
-    const content = [
+    });
+    return [
       subheading(t("export.preview.title")),
       list({ items: countLines(t, app.locale, counts).map((line) => listRow({ title: line })), label: t("export.preview.title") }),
       writes ? null : text(t(fallsAway ? "export.preview.nothingAdded" : "export.preview.nothing")),
       conflicts.length > 0 ? subheading(t("export.conflict.title")) : null,
       ...conflicts,
+      writes ? buttonRow(go) : null,
     ].filter((node): node is HTMLElement => node !== null);
-    const shown = (drawn: HTMLButtonElement | null) => {
-      main = drawn;
-      paint();
-    };
-    return writes ? { content, mainAction: go, shown } : { content, shown };
   }
 
   const picker = fileButton({
@@ -272,9 +254,6 @@ function importCard(app: App, still: Still, show: Show): HTMLElement {
     onPick: (picked) => {
       const pick = ++picks;
       void (async () => {
-        // The main action of an earlier file goes first, then the wait: a
-        // page drawn again while it waits would come in anew.
-        show();
         preview.show([loadingState(t("export.import.reading"))]);
         let content: string;
         try {

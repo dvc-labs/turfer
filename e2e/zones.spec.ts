@@ -9,23 +9,6 @@ import { network, rideOf } from "../tests/web/invented.ts";
 import { galleryUrl } from "./gallery-address.ts";
 import { playApi } from "./played.ts";
 
-// A file of another account, with a ride the account does not have.
-const otherFile = () => ({
-  format: "turfer",
-  version: 1,
-  lines: [{ id: rideOf(1).line_id, public_number: "3", mode: "bus", color: null }],
-  stops: network.stops.map(({ id, name, municipality }) => ({ id, name, municipality })),
-  routes: [],
-  segments: [],
-  wallet: [],
-  rides: [{ ...rideOf(9, { planned_departure: "18:00" }), version: undefined, deleted: undefined }].map((ride) => {
-    const row: Record<string, unknown> = { ...ride };
-    delete row["version"];
-    delete row["deleted"];
-    return row;
-  }),
-});
-
 interface Box {
   x: number;
   y: number;
@@ -99,19 +82,11 @@ test("keeps the theme, sign out, back, the title and the main action in their pl
   await page.goto("/app/routes/new");
   await expect(page.getByRole("button", { name: "Route opslaan" })).toBeVisible();
   screens["route form"] = await measure(page);
-  // Export and import (step 3.8): no main action until a preview says the
-  // import writes something.
+  // Export and import (step 3.8): two cards, each with its own action, and
+  // no main action of the page (Beslissingen, 2026-12-25).
   await page.goto("/app/export");
   await expect(page.getByRole("button", { name: "Bestand bewaren" })).toBeVisible();
   screens["export"] = await measure(page);
-  // With a preview that writes, the import is the main action of the page.
-  await page.locator("input[type=file]").setInputFiles({
-    name: "turfer-export.json",
-    mimeType: "application/json",
-    buffer: Buffer.from(JSON.stringify(otherFile())),
-  });
-  await expect(page.getByRole("button", { name: "Importeren" })).toBeVisible();
-  screens["export with preview"] = await measure(page);
   // The statistics and the payback of a pass (step 3.6), on the made-up
   // rides of the golden test.
   await page.unrouteAll();
@@ -143,7 +118,6 @@ test("keeps the theme, sign out, back, the title and the main action in their pl
     "routes",
     "route form",
     "export",
-    "export with preview",
     "stats",
     "payback",
   ]);
@@ -160,7 +134,6 @@ test("keeps the theme, sign out, back, the title and the main action in their pl
     "routes",
     "route form",
     "export",
-    "export with preview",
     "stats",
     "payback",
   ]);
@@ -170,7 +143,7 @@ test("keeps the theme, sign out, back, the title and the main action in their pl
   // screen sits in the middle, as wide as a line of text; a screen of the
   // app uses the width of the screen. Under back it has the same height.
   const short = ["coming soon", "sign in", "not found", "sample: short", "sample: not found"];
-  const full = ["sample: list", "sample: form", "sample: stats", "sample: blocks", "ride form", "ride edit form", "routes", "route form", "export", "export with preview", "stats", "payback"];
+  const full = ["sample: list", "sample: form", "sample: stats", "sample: blocks", "ride form", "ride edit form", "routes", "route form", "export", "stats", "payback"];
   for (const kind of [short, full]) {
     expect(new Set(kind.map((name) => screens[name]?.title?.x)).size, kind.join()).toBe(1);
   }
@@ -207,7 +180,6 @@ test("keeps the theme, sign out, back, the title and the main action in their pl
     "ride edit form",
     "routes",
     "route form",
-    "export with preview",
   ]);
   for (const [name, box] of mains) {
     expect(box.x, name).toBe(screens[name]?.title?.x);
