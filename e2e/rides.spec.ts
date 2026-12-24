@@ -58,6 +58,30 @@ test("logs a ride, with a line and stops that are new", async ({ page }) => {
   expect(errors).toEqual([]);
 });
 
+// Typed on a keypad of digits, as on a phone: the colon comes as soon as the
+// digits make a time, before the field is left. A new ride starts on time.
+test("shows the colon while a time is typed, and starts a new ride on time", async ({ page }) => {
+  const errors = errorsOf(page);
+  await playApi(page, network);
+  await page.goto("/app/rides/new");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Nieuwe rit");
+
+  await field(page, "Gepland vertrek").click();
+  await page.keyboard.type("0224");
+  await expect(field(page, "Gepland vertrek")).toHaveValue("02:24");
+  await expect(field(page, "Gepland vertrek")).toBeFocused();
+  await field(page, "Geplande aankomst").click();
+  await page.keyboard.type("742");
+  await expect(field(page, "Geplande aankomst")).toHaveValue("7:42");
+  await page.keyboard.press("Tab");
+  await expect(field(page, "Geplande aankomst")).toHaveValue("07:42");
+  // The screen heard both times, also in Safari: from 02:24 to 07:42.
+  await expect(page.getByText("Reistijd: 5 u 18 min.")).toBeVisible();
+  await expect(field(page, "Vertraging bij vertrek in minuten (optioneel)")).toHaveValue("0");
+  await expect(field(page, "Vertraging bij aankomst in minuten (optioneel)")).toHaveValue("0");
+  expect(errors).toEqual([]);
+});
+
 test("changes a ride", async ({ page }) => {
   const errors = errorsOf(page);
   const api = await playApi(page, { ...network, rides: [rideOf(1)] });

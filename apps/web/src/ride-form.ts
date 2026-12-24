@@ -324,8 +324,11 @@ function draw(app: App, still: Still, heading: string, start: Start): HTMLElemen
       labels: { less: t("rideForm.less"), more: t("rideForm.more") },
       onChange: () => showTravelTime(),
     });
-  const departureDelay = lateField(t("rideForm.departureDelay"), "departure_delay_min", editing?.departure_delay_min ?? null);
-  const arrivalDelay = lateField(t("rideForm.arrivalDelay"), "arrival_delay_min", editing?.arrival_delay_min ?? null);
+  // A new ride, a return too, starts on time at both ends. A ride that is
+  // changed shows what it has: an empty delay stays empty, unknown.
+  const startDelay = (kept: number | null | undefined) => (editing ? (kept ?? null) : 0);
+  const departureDelay = lateField(t("rideForm.departureDelay"), "departure_delay_min", startDelay(editing?.departure_delay_min));
+  const arrivalDelay = lateField(t("rideForm.arrivalDelay"), "arrival_delay_min", startDelay(editing?.arrival_delay_min));
 
   // A distance that the form filled in may be replaced by the form; one that
   // was typed is the Turfer's.

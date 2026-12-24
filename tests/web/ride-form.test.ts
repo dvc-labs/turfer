@@ -52,6 +52,7 @@ function fill() {
   type(fieldOf("Geplande aankomst"), "7:51");
 }
 
+// A new ride starts on time at both ends.
 const plain = {
   service_date: today,
   line_id: lines.three.id,
@@ -60,8 +61,8 @@ const plain = {
   to_stop_id: stops.market.id,
   planned_departure: "07:42",
   planned_arrival: "07:51",
-  departure_delay_min: null,
-  arrival_delay_min: null,
+  departure_delay_min: 0,
+  arrival_delay_min: 0,
   distance_m: null,
   detour: false,
   vehicle_number: null,
@@ -623,15 +624,16 @@ describe("what the form fills in by itself", () => {
     expect(fieldOf("Gepland vertrek").value).toBe("08:15");
   });
 
-  // A new ride starts without a delay: unknown, and it counts for nothing
-  // in the punctuality until one is typed or stepped to.
-  it("starts a delay empty and steps it a minute at a time", async () => {
+  // A new ride starts on time at both ends: an empty field where everyone
+  // has to type 0 confused more than it helped. So a ride whose delays nobody
+  // touched counts as on time in the punctuality.
+  it("starts a new ride on time at both ends, and steps a delay a minute at a time", async () => {
     await open();
     const delay = fieldOf("Vertraging bij vertrek in minuten (optioneel)");
     const beside = delay.parentElement ?? document;
 
-    expect(delay.value).toBe("");
-    expect(fieldOf("Vertraging bij aankomst in minuten (optioneel)").value).toBe("");
+    expect(delay.value).toBe("0");
+    expect(fieldOf("Vertraging bij aankomst in minuten (optioneel)").value).toBe("0");
     expect([...beside.querySelectorAll("button")].map((step) => step.getAttribute("aria-label") ?? step.textContent)).toEqual([
       "Een minuut minder",
       "Een minuut meer",
@@ -642,6 +644,27 @@ describe("what the form fills in by itself", () => {
     expect(delay.value).toBe("0");
     named("Een minuut minder", beside).click();
     expect(delay.value).toBe("-1");
+  });
+
+  // A return is a new ride: it takes the stops the other way round, not the
+  // delays of the way there.
+  it("starts a return on time too", async () => {
+    const out = rideOf(7, { service_date: "2026-12-18", departure_delay_min: 4, arrival_delay_min: 6 });
+    await open({ rides: [out] }, `?return=${out.id}`);
+
+    expect(fieldOf("Vertraging bij vertrek in minuten (optioneel)").value).toBe("0");
+    expect(fieldOf("Vertraging bij aankomst in minuten (optioneel)").value).toBe("0");
+  });
+
+  // Emptied, a delay is unknown again, and counts for nothing.
+  it("sends an emptied delay as unknown", async () => {
+    const { api, went } = await open();
+    fill();
+    type(fieldOf("Vertraging bij vertrek in minuten (optioneel)"), "");
+    submit();
+
+    await vi.waitFor(() => expect(went).toEqual(["/app/rides"]));
+    expect(rideWrites(api)[0]?.body).toMatchObject({ departure_delay_min: null, arrival_delay_min: 0 });
   });
 
   // The form says what +3 and -2 mean with the placeholder of the field
@@ -1189,6 +1212,21 @@ describe("the form of a ride that exists", () => {
     expect(fieldOf("Voertuignummer (optioneel)").value).toBe("5512");
     expect(fieldOf("Notitie (optioneel)").value).toBe("Druk");
     expect(fieldOf("Omleiding of extra route").checked).toBe(true);
+  });
+
+  // A ride that is changed shows what it has. An empty delay stays empty:
+  // saving changes nothing that was not touched.
+  it("keeps an empty delay empty", async () => {
+    const unknown = { ...ride, departure_delay_min: null, arrival_delay_min: null };
+    const { api, went } = await edit({ rides: [unknown] }, `?id=${ride.id}`);
+
+    expect(fieldOf("Vertraging bij vertrek in minuten (optioneel)").value).toBe("");
+    expect(fieldOf("Vertraging bij aankomst in minuten (optioneel)").value).toBe("");
+    type(fieldOf("Notitie (optioneel)"), "Rustig");
+    submit();
+
+    await vi.waitFor(() => expect(went).toEqual(["/app/rides"]));
+    expect(rideWrites(api)[0]?.body).toMatchObject({ departure_delay_min: null, arrival_delay_min: null, note: "Rustig" });
   });
 
   it("writes the change on the version it saw", async () => {

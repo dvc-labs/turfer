@@ -11,7 +11,7 @@ import { choiceGroup, setChoice } from "../../apps/web/src/components/choice-gro
 import { combobox } from "../../apps/web/src/components/combobox.ts";
 import { dateField, parseDay } from "../../apps/web/src/components/date-field.ts";
 import { delayField, parseDelay, showDelay } from "../../apps/web/src/components/delay-field.ts";
-import { field, parseClockTime } from "../../apps/web/src/components/field.ts";
+import { field, parseClockTime, typingClockTime } from "../../apps/web/src/components/field.ts";
 import { timeField } from "../../apps/web/src/components/time-field.ts";
 import { monthGrid } from "../../apps/web/src/components/month-grid.ts";
 import { select } from "../../apps/web/src/components/select.ts";
@@ -228,6 +228,85 @@ describe("time field", () => {
 
   it.each(["", "7", "24:00", "12:60", "half acht", "1:2:3"])("reads %j as no time", (typed) => {
     expect(parseClockTime(typed)).toBeNull();
+  });
+
+  // While a time is typed, the colon comes as soon as the digits make a
+  // time: a keypad of digits has none. Three digits make a time only from
+  // 3 on (742 is 7:42); 022 or 123 may still become 02:24 or 12:30.
+  it.each([
+    ["0224", "02:24"],
+    ["1230", "12:30"],
+    ["742", "7:42"],
+    ["7:425", "7:425"],
+    ["7:42", "7:42"],
+    ["022", "022"],
+    ["123", "123"],
+    ["07", "07"],
+    ["2460", "2460"],
+    ["999", "999"],
+    ["12345", "12345"],
+    ["7u42", "7u42"],
+  ])("shows %j as %j while it is typed", (typed, shown) => {
+    expect(typingClockTime(typed)).toBe(shown);
+  });
+
+  it("puts in the colon as the digits are typed, and leaves a deletion alone", () => {
+    const departure = field({ label: "Gepland vertrek", name: "departure", type: "time" });
+    document.body.append(departure.root);
+    const press = (value: string, inputType: string) => {
+      departure.input.value = value;
+      departure.input.setSelectionRange(value.length, value.length);
+      departure.input.dispatchEvent(new InputEvent("input", { bubbles: true, inputType }));
+      return departure.input.value;
+    };
+
+    expect(["0", "02", "022", "0224"].map((value) => press(value, "insertText"))).toEqual(["0", "02", "022", "02:24"]);
+    expect(press("02:2", "deleteContentBackward")).toBe("02:2");
+    expect(press("02:22", "insertText")).toBe("02:22");
+  });
+
+  // Safari fires no change on leaving a field whose value a script set last,
+  // as the colon: the field tells it then, once, so the screen still hears
+  // of the time and the time is tidied.
+  it("tells the time on leaving, also when the browser fires no change after the colon", () => {
+    const told: string[] = [];
+    const departure = field({ label: "Gepland vertrek", name: "departure", type: "time" });
+    document.body.append(departure.root);
+    departure.input.addEventListener("change", () => told.push(departure.input.value));
+    departure.input.focus();
+    departure.input.value = "742";
+    departure.input.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertText" }));
+    departure.input.blur();
+
+    expect(told).toEqual(["07:42"]);
+    expect(departure.input.value).toBe("07:42");
+  });
+
+  it("tells the time once when the browser fires the change itself", () => {
+    const told: string[] = [];
+    const departure = field({ label: "Gepland vertrek", name: "departure", type: "time" });
+    document.body.append(departure.root);
+    departure.input.addEventListener("change", () => told.push(departure.input.value));
+    departure.input.focus();
+    departure.input.value = "742";
+    departure.input.dispatchEvent(new Event("change", { bubbles: true }));
+    departure.input.blur();
+    departure.input.focus();
+    departure.input.blur();
+
+    expect(told).toEqual(["07:42"]);
+  });
+
+  // Typed in the middle, the field waits: a colon put in would move what
+  // is being typed.
+  it("leaves the time alone while something is typed in the middle", () => {
+    const departure = field({ label: "Gepland vertrek", name: "departure", type: "time" });
+    document.body.append(departure.root);
+    departure.input.value = "0224";
+    departure.input.setSelectionRange(2, 2);
+    departure.input.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertText" }));
+
+    expect(departure.input.value).toBe("0224");
   });
 
   // A field of Turfer's own: the browser draws no clock.

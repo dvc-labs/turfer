@@ -46,6 +46,7 @@ const shownThrough: Record<string, string> = {
 // that the catalogue shows.
 const drawsNothing = new Set([
   "parseClockTime",
+  "typingClockTime",
   "parseDay",
   "parseDelay",
   "showDelay",
