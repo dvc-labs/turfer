@@ -5,7 +5,7 @@
 // case, with hyphens, and the same for every language. An address the app
 // does not know shows the not-found screen.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { type Router, type Still, createRouter } from "../../apps/web/src/components/router.ts";
+import { type Router, type Still, createRouter, isAppPath } from "../../apps/web/src/components/router.ts";
 import { showToast } from "../../apps/web/src/components/toast.ts";
 import { el } from "../../apps/web/src/dom.ts";
 
@@ -302,4 +302,19 @@ describe("the router", () => {
       expect(() => createRouter({ screens: { [address]: () => undefined }, notFound: () => undefined })).toThrow(/address of a screen/);
     },
   );
+});
+
+// What lies under /app is the app's; a path that only starts with the same
+// letters is not.
+describe("an address of the app", () => {
+  it.each([
+    ["/app", true],
+    ["/app/rides", true],
+    ["/app/rides/new", true],
+    ["/apple", false],
+    ["/", false],
+    ["/v1/rides", false],
+  ])("knows %s as %s", (path, ofTheApp) => {
+    expect(isAppPath(path)).toBe(ofTheApp);
+  });
 });

@@ -37,7 +37,7 @@ describe("styles across browsers", () => {
 
   // iOS enlarges text by itself when a phone is turned sideways.
   it("keep iOS from resizing text", () => {
-    expect(rule(read("base.css"), "html")).toMatch(/text-size-adjust:\s*100%/);
+    expect(rule(read("base.css"), "html")).toMatch(/text-size-adjust:\s*var\(--full\)/);
   });
 
   // Older Safari, Firefox and Chrome do not pass variables down to ::backdrop,
@@ -85,11 +85,24 @@ describe("styles of the shared blocks", () => {
     for (const selector of [
       ".choice-group__option input:checked + label",
       ".select__option input:checked + label,\n.combobox__list li[aria-selected=\"true\"]",
-      ".month-grid__day--chosen,\n.month-grid__day--marked",
+      ".month-grid__day--chosen",
     ]) {
       expect(rule(blocks, selector), selector).toMatch(/background:\s*var\(--accent\)/);
       expect(rule(blocks, selector), selector).toMatch(/color:\s*var\(--on-accent\)/);
     }
+  });
+
+  // A day with rides is no day that was picked: in the calendar of the rides
+  // both can be on show at once, so each has a look of its own. A day that
+  // is both stays the block in the accent, with its count of rides.
+  it("give a day with rides a look of its own, apart from the day that was picked", () => {
+    const marked = rule(blocks, ".month-grid__day--marked");
+
+    expect(marked).toMatch(/background:\s*var\(--deep\)/);
+    expect(marked).toMatch(/border-color:\s*var\(--text-soft\)/);
+    expect(marked).toMatch(/font-weight:\s*var\(--weight-display\)/);
+    expect(marked).not.toMatch(/var\(--accent\)/);
+    expect(blocks.indexOf(".month-grid__day--chosen {")).toBeGreaterThan(blocks.indexOf(".month-grid__day--marked {"));
   });
 
   it("make a button and a field equally tall, and a compact control never too small to tap", () => {
@@ -107,7 +120,7 @@ describe("styles of the shared blocks", () => {
     expect(rule(layout, ".page-main")).toMatch(/max-width:\s*var\(--page-width\)/);
     expect(rule(layout, ".page-header")).toMatch(/max-width:\s*var\(--page-width\)/);
     expect(rule(layout, ".page-main--centred")).toMatch(/max-width:\s*var\(--content-width\)/);
-    expect(rule(blocks, ".columns")).toMatch(/repeat\(auto-fit,\s*minmax\(min\(100%,\s*var\(--column-width\)\),\s*1fr\)\)/);
+    expect(rule(blocks, ".columns")).toMatch(/repeat\(auto-fit,\s*minmax\(min\(var\(--full\),\s*var\(--column-width\)\),\s*1fr\)\)/);
     // Side by side they are equally tall: two cards then have one outline.
     expect(rule(blocks, ".columns")).not.toMatch(/align-items/);
     expect(rule(blocks, ".text,\n.hint,\n.title-block__subtitle,\n.form,\n.empty-state")).toMatch(
@@ -208,7 +221,7 @@ describe("styles of waiting", () => {
     expect(nested(still, ".loading-state__spinner")).not.toMatch(/animation/);
     expect(nested(still, ".loading-state__text")).not.toMatch(/clip-path/);
     expect(nested(moving, ".loading-state__spinner")).toMatch(/animation:\s*loading-turn var\(--spin\) linear infinite/);
-    expect(nested(moving, ".loading-state__text")).toMatch(/clip-path:\s*inset\(50%\)/);
+    expect(nested(moving, ".loading-state__text")).toMatch(/clip-path:\s*inset\(var\(--half\)\)/);
     expect(still).toMatch(/@keyframes loading-turn\s*\{\s*to\s*\{\s*transform:\s*rotate\(var\(--full-turn\)\);\s*\}\s*\}/);
   });
 

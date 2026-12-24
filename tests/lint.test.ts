@@ -64,8 +64,9 @@ describe("lint: HTML injection sinks", () => {
     expect(await brokenRules(code)).toContain("no-restricted-syntax");
   });
 
+  // As a way to show text it is safe; only a block writes in an element.
   it("accepts textContent", async () => {
-    expect(await brokenRules("document.body.textContent = location.hash;")).toEqual([]);
+    expect(await brokenRules("document.body.textContent = location.hash;", "apps/web/src/components/probe.ts")).toEqual([]);
   });
 
   it("skips local reference material", async () => {
@@ -142,10 +143,70 @@ describe("lint: screens build with the shared blocks", () => {
     ["a class as an attribute", 'document.body.setAttribute("class", "mine");', "no-restricted-syntax"],
     ["a stylesheet of its own", "document.adoptedStyleSheets = [new CSSStyleSheet()];", "no-restricted-syntax"],
     ["a stylesheet it brings along", 'import "./rides.css";', "no-restricted-imports"],
+    // The browser's own dialogs look like no part of Turfer and stop the page.
+    ["an alert of the browser", 'alert("Opgeslagen");', "no-restricted-syntax"],
+    ["a question of the browser", 'export const sure = window.confirm("Wissen?");', "no-restricted-syntax"],
+    ["a prompt of the browser", 'export const name = globalThis.prompt("Naam?");', "no-restricted-syntax"],
+    ["a dialog of the browser through bracket access", 'window["alert"]("Opgeslagen");', "no-restricted-syntax"],
+    // Elements the browser makes from a string or by itself, past the helper.
+    ["a page parsed from text", 'export const page = new DOMParser().parseFromString(location.hash, "text/html");', "no-restricted-syntax"],
+    ["an image made by the browser", "export const picture = new Image();", "no-restricted-syntax"],
+    ["an option made by the browser", 'export const choice = new Option("34");', "no-restricted-syntax"],
+    ["a sound made by the browser", "export const sound = new Audio();", "no-restricted-syntax"],
+    // What a block shows and how it works is the block's: a screen does not
+    // hide it, rename it, change its kind or write in it.
+    ["hiding an element", "document.body.hidden = true;", "no-restricted-syntax"],
+    ["an id of its own", 'document.body.id = "mine";', "no-restricted-syntax"],
+    ["another kind of button", 'document.body.querySelector("button").type = "submit";', "no-restricted-syntax"],
+    ["writing in a field", 'document.querySelector("input").value = "07:42";', "no-restricted-syntax"],
+    ["writing in a field through bracket access", 'document.querySelector("input")["value"] = "07:42";', "no-restricted-syntax"],
+    ["writing in an element", 'document.body.textContent = "3,1 km";', "no-restricted-syntax"],
+    ["writing in an element as text", 'document.body.innerText = "3,1 km";', "no-restricted-syntax"],
   ])("rejects %s in a screen", async (_name, code, rule) => {
     for (const screen of screens) {
       expect(await brokenRules(code, screen), screen).toContain(rule);
     }
+  });
+
+  // A screen in another kind of TypeScript file is still a screen.
+  it.each(["apps/web/src/stats.mts", "apps/web/src/stats.cts", "apps/web/src/stats.tsx"])("checks %s as a screen", async (file) => {
+    expect(await brokenRules('import { el } from "./dom.ts";\nexport const save = el("button");', file)).toContain("no-restricted-imports");
+    expect(await brokenRules("document.body.innerHTML = location.hash;", file)).toContain("no-restricted-syntax");
+    expect(await brokenRules('alert("Opgeslagen");', file)).toContain("no-restricted-syntax");
+  });
+
+  it("checks a block in another kind of TypeScript file", async () => {
+    expect(await brokenRules('export const ask = document.createElement("dialog");', "apps/web/src/components/probe.mts")).toContain("no-restricted-syntax");
+  });
+
+  it("lets a screen read a field, name the page and use ids of its data", async () => {
+    const code = [
+      'import { field } from "./components/field.ts";',
+      'const departure = field({ label: "Vertrek", name: "departure" });',
+      "export const typed = departure.input.value;",
+      'export const ride = { id: "a", type: "bus" };',
+      "export const same = ride.id === typed && ride.type === typed;",
+      'document.title = "Ritten";',
+      'departure.setValue("07:42");',
+    ].join("\n");
+
+    expect(await brokenRules(code, "apps/web/src/rides.ts")).toEqual([]);
+  });
+
+  it("lets a block write in its own elements", async () => {
+    const code = [
+      'import { el } from "../dom.ts";',
+      'export const said = el("p", { class: "hint" });',
+      'said.textContent = "3,1 km";',
+      'said.hidden = false;',
+    ].join("\n");
+
+    expect(await brokenRules(code, block)).toEqual([]);
+  });
+
+  it("rejects a page parsed from text in a block too", async () => {
+    expect(await brokenRules('export const page = new DOMParser().parseFromString(location.hash, "text/html");', block)).toContain("no-restricted-syntax");
+    expect(await brokenRules("export const picture = new Image();", block)).toContain("no-restricted-syntax");
   });
 
   it("accepts a screen made of blocks", async () => {

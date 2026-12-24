@@ -86,7 +86,7 @@
    equally tall, so that two cards have the same outline. */
 .columns {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--column-width)), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(var(--full), var(--column-width)), 1fr));
   gap: var(--space-4);
 }
 
@@ -229,7 +229,7 @@
 .progress__done {
   display: block;
   width: var(--progress);
-  height: 100%;
+  height: var(--full);
   border-radius: inherit;
   background: var(--accent);
 }
@@ -569,7 +569,7 @@
 }
 
 .button--wide {
-  width: 100%;
+  width: var(--full);
 }
 
 .button:disabled {
@@ -659,7 +659,7 @@
 .field input,
 .select__button {
   flex: 1 1 0;
-  width: 100%;
+  width: var(--full);
   min-width: 0;
   min-height: var(--control);
   padding: var(--space-2) var(--space-3);
@@ -706,7 +706,7 @@
 /* What opens under a control: a line around it, never a shadow. */
 .popup {
   position: absolute;
-  inset-block-start: calc(100% + var(--space-1));
+  inset-block-start: calc(var(--full) + var(--space-1));
   inset-inline: 0;
   z-index: var(--layer-popup);
   padding: var(--space-1);
@@ -1015,8 +1015,18 @@
   border-color: var(--focus);
 }
 
-.month-grid__day--chosen,
+/* A day with rides, as in the calendar of the rides: a flat block of its
+   own, so it is never taken for the day that was picked. */
 .month-grid__day--marked {
+  border-color: var(--text-soft);
+  background: var(--deep);
+  font-weight: var(--weight-display);
+}
+
+/* The day that was picked: the block in the accent, as what is chosen is in
+   every control. It comes after a day with rides, so a picked day with
+   rides is the accent, with its count. */
+.month-grid__day--chosen {
   border-color: var(--accent);
   background: var(--accent);
   color: var(--on-accent);
@@ -1030,8 +1040,8 @@
 /* Dialog */
 
 .dialog {
-  width: 100%;
-  max-width: min(var(--dialog-width), calc(100% - 2 * var(--space-4)));
+  width: var(--full);
+  max-width: min(var(--dialog-width), calc(var(--full) - 2 * var(--space-4)));
   padding: var(--space-5);
   border: var(--border) solid var(--line);
   border-radius: var(--radius-large);
@@ -1182,7 +1192,7 @@
   bottom: var(--space-5);
   inset-inline: auto;
   align-self: center;
-  max-width: min(var(--message-width), calc(100% - 2 * var(--space-4)));
+  max-width: min(var(--message-width), calc(var(--full) - 2 * var(--space-4)));
   margin-block: 0 var(--space-5);
 }
 
@@ -1278,7 +1288,7 @@
     width: var(--hidden);
     height: var(--hidden);
     overflow: hidden;
-    clip-path: inset(50%);
+    clip-path: inset(var(--half));
     white-space: nowrap;
   }
 

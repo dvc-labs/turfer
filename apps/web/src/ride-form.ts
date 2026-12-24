@@ -27,13 +27,15 @@ import { button, buttonLink, setBusy } from "./components/button.ts";
 import { choiceGroup, setChoice } from "./components/choice-group.ts";
 import { combobox } from "./components/combobox.ts";
 import { dateField } from "./components/date-field.ts";
+import { delayField, parseDelay } from "./components/delay-field.ts";
 import { disclosure } from "./components/disclosure.ts";
 import { type Field, field, parseClockTime } from "./components/field.ts";
 import { form, formWide } from "./components/form.ts";
 import { loadingState } from "./components/loading-state.ts";
 import { renderPage } from "./components/page.ts";
 import { select } from "./components/select.ts";
-import { hint, region, text } from "./components/text.ts";
+import { hint, region, setHint, text } from "./components/text.ts";
+import { timeField } from "./components/time-field.ts";
 import { showToast } from "./components/toast.ts";
 import { toggle } from "./components/toggle.ts";
 import { showNotFound } from "./not-found.ts";
@@ -84,17 +86,6 @@ async function open(app: App, still: Still, editing: boolean): Promise<void> {
     else showNotFound(t);
   });
 }
-
-// A delay as someone types it: +3, -2, 0. Null for an empty field, and
-// undefined for what is no number of minutes.
-function parseDelay(typed: string): number | null | undefined {
-  const value = typed.trim().replace("−", "-");
-  if (value === "") return null;
-  if (!/^[+-]?\d{1,4}$/.test(value)) return undefined;
-  const minutes = Number(value);
-  return Math.abs(minutes) <= 1440 ? minutes : undefined;
-}
-const showDelay = (minutes: number | null) => (minutes === null ? "" : minutes > 0 ? `+${String(minutes)}` : String(minutes));
 
 // Kilometres as someone types them, with a comma or a point, in metres.
 function parseDistance(typed: string): number | null | undefined {
@@ -210,7 +201,7 @@ function draw(app: App, still: Still, heading: string, start: Start): HTMLElemen
           })),
           value: first.line?.public_number ?? null,
           onChange: (number) => {
-            line.input.value = number;
+            line.setValue(number);
             lineChanged();
           },
           look: "lines",
@@ -287,36 +278,24 @@ function draw(app: App, still: Still, heading: string, start: Start): HTMLElemen
   const fromStop = stopField(t("rideForm.from"), "from_stop", first.from, opened.from);
   const toStop = stopField(t("rideForm.to"), "to_stop", first.to, opened.to);
 
-  const timeField = (label: string, name: string, value: string | null, changed: () => void): Field => {
-    const time = field({
+  const clockField = (label: string, name: string, value: string | null, changed: () => void): Field =>
+    timeField({
       label,
       name,
-      type: "time",
       placeholder: t("time.placeholder"),
       value: value ?? "",
-      actions: [
-        button({
-          label: t("rideForm.now"),
-          kind: "secondary",
-          size: "compact",
-          onClick: () => {
-            time.input.value = app.now();
-            changed();
-          },
-        }),
-      ],
+      labels: { now: t("rideForm.now") },
+      now: () => app.now(),
+      onChange: changed,
     });
-    time.input.addEventListener("change", changed);
-    return time;
-  };
   // An arrival that the form filled in from a route may be replaced by the
   // form; one that was typed is the Turfer's.
   let arrivalFilled = false;
-  const departure = timeField(t("rideForm.departure"), "planned_departure", editing?.planned_departure ?? null, () => {
+  const departure = clockField(t("rideForm.departure"), "planned_departure", editing?.planned_departure ?? null, () => {
     fillDistance();
     fillArrival();
   });
-  const arrival = timeField(t("rideForm.arrival"), "planned_arrival", editing?.planned_arrival ?? null, () => {
+  const arrival = clockField(t("rideForm.arrival"), "planned_arrival", editing?.planned_arrival ?? null, () => {
     arrivalFilled = false;
     showTravelTime();
   });
@@ -325,37 +304,18 @@ function draw(app: App, still: Still, heading: string, start: Start): HTMLElemen
   });
   const arrivalHint = hint("", { live: true });
 
-  const delayField = (label: string, name: string, value: number | null): Field => {
-    const step = (by: number) => {
-      const now = parseDelay(delay.input.value) ?? 0;
-      delay.input.value = showDelay(Math.max(-1440, Math.min(1440, now + by)));
-      showTravelTime();
-    };
-    const delay = field({
+  const lateField = (label: string, name: string, value: number | null): Field =>
+    delayField({
       label,
       name,
-      type: "number",
       optional,
       placeholder: t("rideForm.delayPlaceholder"),
-      value: showDelay(value),
-      actions: [
-        button({ label: "−", kind: "secondary", size: "compact", name: t("rideForm.less"), onClick: () => step(-1) }),
-        button({ label: "+", kind: "secondary", size: "compact", name: t("rideForm.more"), onClick: () => step(1) }),
-        button({
-          label: t("rideForm.onTime"),
-          kind: "secondary",
-          size: "compact",
-          onClick: () => {
-            delay.input.value = "0";
-            showTravelTime();
-          },
-        }),
-      ],
+      value,
+      labels: { less: t("rideForm.less"), more: t("rideForm.more") },
+      onChange: () => showTravelTime(),
     });
-    return delay;
-  };
-  const departureDelay = delayField(t("rideForm.departureDelay"), "departure_delay_min", editing?.departure_delay_min ?? null);
-  const arrivalDelay = delayField(t("rideForm.arrivalDelay"), "arrival_delay_min", editing?.arrival_delay_min ?? null);
+  const departureDelay = lateField(t("rideForm.departureDelay"), "departure_delay_min", editing?.departure_delay_min ?? null);
+  const arrivalDelay = lateField(t("rideForm.arrivalDelay"), "arrival_delay_min", editing?.arrival_delay_min ?? null);
 
   // A distance that the form filled in may be replaced by the form; one that
   // was typed is the Turfer's.
@@ -370,7 +330,7 @@ function draw(app: App, still: Still, heading: string, start: Start): HTMLElemen
   });
   distance.input.addEventListener("input", () => {
     distanceFilled = false;
-    distanceHint.textContent = "";
+    setHint(distanceHint, "");
   });
   const distanceHint = hint("", { live: true });
 
@@ -419,9 +379,9 @@ function draw(app: App, still: Still, heading: string, start: Start): HTMLElemen
   function fillDistance() {
     if (distance.input.value.trim() !== "" && !distanceFilled) return;
     const clear = () => {
-      if (distanceFilled) distance.input.value = "";
+      if (distanceFilled) distance.setValue("");
       distanceFilled = false;
-      distanceHint.textContent = "";
+      setHint(distanceHint, "");
     };
     const asked = trip();
     // A detour is longer than the way itself.
@@ -432,15 +392,17 @@ function draw(app: App, still: Still, heading: string, start: Start): HTMLElemen
     const before = { service_date: date.value() ?? today, planned_departure: parseClockTime(departure.input.value) };
     const metres = stretch?.distance_m ?? earlierDistance(book().rides, asked, { exceptId: editing?.id, before });
     if (metres === null) return clear();
-    distance.input.value = kilometres.format(metres / 1000);
+    distance.setValue(kilometres.format(metres / 1000));
     distanceFilled = true;
     const number = lineNamed(line.input.value)?.public_number ?? "";
-    distanceHint.textContent =
+    setHint(
+      distanceHint,
       stretch?.distance_m == null
         ? t("rideForm.distanceEarlier")
         : stretch.parts === 1
           ? t("rideForm.distanceFromRoute.one", { line: number })
-          : t("rideForm.distanceFromRoute.other", { line: number, count: stretch.parts });
+          : t("rideForm.distanceFromRoute.other", { line: number, count: stretch.parts }),
+    );
   }
 
   // Planned departure and the durations of the segments give the planned
@@ -453,13 +415,13 @@ function draw(app: App, still: Still, heading: string, start: Start): HTMLElemen
     const leaves = parseClockTime(departure.input.value);
     if (!typed && seconds !== null && leaves !== null) {
       const minutes = Math.round(seconds / 60);
-      arrival.input.value = clockAfter(leaves, minutes);
+      arrival.setValue(clockAfter(leaves, minutes));
       arrivalFilled = true;
-      arrivalHint.textContent = t("rideForm.arrivalFromRoute", { line: lineNamed(line.input.value)?.public_number ?? "", time: minutesText(t, minutes) });
+      setHint(arrivalHint, t("rideForm.arrivalFromRoute", { line: lineNamed(line.input.value)?.public_number ?? "", time: minutesText(t, minutes) }));
     } else if (!typed) {
-      if (arrivalFilled) arrival.input.value = "";
+      if (arrivalFilled) arrival.setValue("");
       arrivalFilled = false;
-      arrivalHint.textContent = "";
+      setHint(arrivalHint, "");
     }
     showTravelTime();
   }
@@ -476,7 +438,7 @@ function draw(app: App, still: Still, heading: string, start: Start): HTMLElemen
             departure_delay_min: parseDelay(departureDelay.input.value) ?? null,
             arrival_delay_min: parseDelay(arrivalDelay.input.value) ?? null,
           });
-    travelTime.textContent = minutes === null ? t("rideForm.travelTimeEmpty") : t("rideForm.travelTime", { time: minutesText(t, minutes) });
+    setHint(travelTime, minutes === null ? t("rideForm.travelTimeEmpty") : t("rideForm.travelTime", { time: minutesText(t, minutes) }));
   }
 
   function tripChanged() {
@@ -686,7 +648,6 @@ function draw(app: App, still: Still, heading: string, start: Start): HTMLElemen
       arrival.root,
       departureDelay.root,
       arrivalDelay.root,
-      formWide(hint(t("rideForm.delayHint"))),
       distance.root,
       product.root,
       vehicle.root,

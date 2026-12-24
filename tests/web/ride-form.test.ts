@@ -520,18 +520,34 @@ describe("what the form fills in by itself", () => {
     expect(fieldOf("Gepland vertrek").value).toBe("08:15");
   });
 
-  it("steps a delay a minute at a time, and sets it to on time", async () => {
+  // A new ride starts without a delay: unknown, and it counts for nothing
+  // in the punctuality until one is typed or stepped to.
+  it("starts a delay empty and steps it a minute at a time", async () => {
     await open();
     const delay = fieldOf("Vertraging bij vertrek in minuten (optioneel)");
     const beside = delay.parentElement ?? document;
 
+    expect(delay.value).toBe("");
+    expect(fieldOf("Vertraging bij aankomst in minuten (optioneel)").value).toBe("");
+    expect([...beside.querySelectorAll("button")].map((step) => step.getAttribute("aria-label") ?? step.textContent)).toEqual([
+      "Een minuut minder",
+      "Een minuut meer",
+    ]);
     named("Een minuut meer", beside).click();
     expect(delay.value).toBe("+1");
     named("Een minuut minder", beside).click();
+    expect(delay.value).toBe("0");
     named("Een minuut minder", beside).click();
     expect(delay.value).toBe("-1");
-    named("op tijd", beside).click();
-    expect(delay.value).toBe("0");
+  });
+
+  // The form says what +3 and -2 mean with the placeholder of the field
+  // alone: no paragraph under the delays.
+  it("explains the delays with no paragraph of their own", async () => {
+    await open();
+
+    expect(document.querySelector("form")?.textContent).not.toContain("te laat");
+    expect(document.querySelector("form")?.textContent).not.toContain("onbekend");
   });
 
   it("takes the distance typed before between the same stops, unless this ride is a detour", async () => {

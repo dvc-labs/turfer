@@ -10,7 +10,9 @@ import { button } from "../../apps/web/src/components/button.ts";
 import { choiceGroup, setChoice } from "../../apps/web/src/components/choice-group.ts";
 import { combobox } from "../../apps/web/src/components/combobox.ts";
 import { dateField, parseDay } from "../../apps/web/src/components/date-field.ts";
+import { delayField, parseDelay, showDelay } from "../../apps/web/src/components/delay-field.ts";
 import { field, parseClockTime } from "../../apps/web/src/components/field.ts";
+import { timeField } from "../../apps/web/src/components/time-field.ts";
 import { monthGrid } from "../../apps/web/src/components/month-grid.ts";
 import { select } from "../../apps/web/src/components/select.ts";
 import { toggle } from "../../apps/web/src/components/toggle.ts";
@@ -70,6 +72,132 @@ describe("form field", () => {
     const departure = field({ label: "Gepland vertrek", name: "departure", type: "time", actions: [now] });
 
     expect(departure.root.querySelector(".field__control")?.lastElementChild).toBe(now);
+  });
+
+  // A screen fills a field through the block, never on the input itself, so
+  // what a field does with its value stays in one place.
+  it("takes a value from the screen without telling it back as typed", () => {
+    const distance = field({ label: "Afstand in km", name: "distance", type: "decimal" });
+    const typed = vi.fn();
+    distance.input.addEventListener("input", typed);
+    distance.input.addEventListener("change", typed);
+
+    distance.setValue("6,5");
+    expect(distance.input.value).toBe("6,5");
+    distance.setValue("");
+    expect(distance.input.value).toBe("");
+    expect(typed).not.toHaveBeenCalled();
+  });
+});
+
+describe("time field with now", () => {
+  const labels = { now: "nu" };
+
+  it("is a time field with a button beside it that fills in the time now", () => {
+    const changed = vi.fn();
+    const departure = timeField({ label: "Gepland vertrek", name: "departure", labels, now: () => "07:42", onChange: changed });
+    document.body.append(departure.root);
+    const now = departure.root.querySelector<HTMLButtonElement>(".field__control button");
+
+    expect([departure.input.type, departure.input.inputMode]).toEqual(["text", "numeric"]);
+    expect(now?.textContent).toBe("nu");
+    expect(now?.type).toBe("button");
+    now?.click();
+    expect(departure.input.value).toBe("07:42");
+    expect(changed).toHaveBeenCalledTimes(1);
+  });
+
+  it("tidies a typed time before it tells the screen", () => {
+    const seen: string[] = [];
+    const departure = timeField({ label: "Gepland vertrek", name: "departure", labels, now: () => "07:42", onChange: () => seen.push(departure.input.value) });
+    type(departure.input, "742", "change");
+
+    expect(seen).toEqual(["07:42"]);
+  });
+
+  it("starts with the time of a ride that is changed", () => {
+    const arrival = timeField({ label: "Geplande aankomst", name: "arrival", labels, now: () => "07:42", value: "08:10" });
+
+    expect(arrival.input.value).toBe("08:10");
+  });
+});
+
+describe("delay field", () => {
+  const labels = { less: "Een minuut minder", more: "Een minuut meer" };
+
+  it.each([
+    ["+3", 3],
+    ["3", 3],
+    ["-2", -2],
+    ["−2", -2],
+    ["0", 0],
+    ["", null],
+    [" +1440 ", 1440],
+    ["-1440", -1440],
+  ])("reads %j as %j minutes", (typed, minutes) => {
+    expect(parseDelay(typed)).toBe(minutes);
+  });
+
+  it.each(["1441", "-1441", "drie", "+", "1,5", "12345"])("reads %j as no delay", (typed) => {
+    expect(parseDelay(typed)).toBeUndefined();
+  });
+
+  it("shows a delay with its sign, and nothing for none", () => {
+    expect([showDelay(3), showDelay(-2), showDelay(0), showDelay(null)]).toEqual(["+3", "-2", "0", ""]);
+  });
+
+  // Two buttons, no more: on time is 0, reached with a step or typed. An
+  // empty field stays unknown, so a ride without a delay counts for nothing.
+  it("steps a minute at a time with − and +, and has no other button", () => {
+    const changed = vi.fn();
+    const late = delayField({ label: "Vertraging bij vertrek", name: "late", labels, value: null, onChange: changed });
+    document.body.append(late.root);
+    const buttons = [...late.root.querySelectorAll<HTMLButtonElement>(".field__control button")];
+    const [less, more] = buttons;
+
+    expect(late.input.value).toBe("");
+    expect(buttons.map((step) => step.textContent)).toEqual(["−", "+"]);
+    expect([less?.getAttribute("aria-label"), more?.getAttribute("aria-label")]).toEqual(["Een minuut minder", "Een minuut meer"]);
+    more?.click();
+    more?.click();
+    expect(late.input.value).toBe("+2");
+    less?.click();
+    less?.click();
+    expect(late.input.value).toBe("0");
+    less?.click();
+    expect(late.input.value).toBe("-1");
+    expect(changed).toHaveBeenCalledTimes(5);
+  });
+
+  it("asks a phone for digits and starts with the delay of a ride that is changed", () => {
+    const late = delayField({ label: "Vertraging bij aankomst", name: "late_in", labels, value: 4 });
+
+    expect([late.input.type, late.input.inputMode]).toEqual(["text", "numeric"]);
+    expect(late.input.value).toBe("+4");
+  });
+
+  // A day late at most, as the server allows: a step never goes past it.
+  it("never steps past a day", () => {
+    const late = delayField({ label: "Vertraging bij vertrek", name: "late", labels, value: 1440 });
+    const [less, more] = late.root.querySelectorAll<HTMLButtonElement>(".field__control button");
+    more?.click();
+    expect(late.input.value).toBe("+1440");
+
+    late.setValue("-1440");
+    less?.click();
+    expect(late.input.value).toBe("-1440");
+  });
+
+  it("steps on from what was typed, and from nothing when that is no delay", () => {
+    const late = delayField({ label: "Vertraging bij vertrek", name: "late", labels, value: null });
+    const [, more] = late.root.querySelectorAll<HTMLButtonElement>(".field__control button");
+    type(late.input, "+5");
+    more?.click();
+    expect(late.input.value).toBe("+6");
+
+    type(late.input, "veel");
+    more?.click();
+    expect(late.input.value).toBe("+1");
   });
 });
 

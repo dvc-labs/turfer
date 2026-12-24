@@ -12,6 +12,7 @@ import { card } from "../src/components/card.ts";
 import { choiceGroup } from "../src/components/choice-group.ts";
 import { combobox } from "../src/components/combobox.ts";
 import { dateField } from "../src/components/date-field.ts";
+import { delayField } from "../src/components/delay-field.ts";
 import { confirmDialog, messageDialog } from "../src/components/dialog.ts";
 import { disclosure } from "../src/components/disclosure.ts";
 import { emptyState } from "../src/components/empty-state.ts";
@@ -28,6 +29,7 @@ import { subheading } from "../src/components/section.ts";
 import { select } from "../src/components/select.ts";
 import { columns, hint, label, link, row, sign, stack, text } from "../src/components/text.ts";
 import { tile, tileGrid } from "../src/components/tile.ts";
+import { timeField } from "../src/components/time-field.ts";
 import { showToast } from "../src/components/toast.ts";
 import { toggle } from "../src/components/toggle.ts";
 import { colourTokens } from "../src/components/tokens.ts";
@@ -90,12 +92,20 @@ const rideTiles = () =>
   ]);
 
 function rideForm() {
-  const departure = field({
+  const departure = timeField({
     label: "Gepland vertrek",
     name: "departure",
-    type: "time",
     placeholder: t("time.placeholder"),
-    actions: [button({ label: "nu", kind: "secondary", size: "compact", onClick: () => (departure.input.value = "07:42") })],
+    labels: { now: "nu" },
+    now: () => "07:42",
+  });
+  const late = delayField({
+    label: "Vertraging bij vertrek",
+    name: "late",
+    optional: "optioneel",
+    placeholder: t("rideForm.delayPlaceholder"),
+    value: 3,
+    labels: { less: t("rideForm.less"), more: t("rideForm.more") },
   });
   const distance = field({ label: "Afstand in km", name: "distance", type: "decimal", optional: "optioneel", hint: "Bijvoorbeeld 6,5." });
   const ride = form({
@@ -117,6 +127,7 @@ function rideForm() {
       combobox({ label: "Van (halte)", name: "from", options: stops, labels: { toggle: t("list.show") }, heading: "Je haltes" }).root,
       combobox({ label: "Naar (halte)", name: "to", options: [...stops, ...twins], labels: { toggle: t("list.show") }, heading: "Je haltes" }).root,
       departure.root,
+      late.root,
       distance.root,
       formWide(toggle({ label: "Omleiding of extra route", name: "detour", hint: "Die afstand wordt niet hergebruikt voor andere ritten." }).root),
     ],
@@ -215,6 +226,8 @@ function blocks(): Node[] {
       monthGrid({
         month: "2026-12",
         today,
+        // A day picked, beside two days with rides: each has its own look.
+        selected: "2026-12-10",
         locale,
         labels: calendar,
         onPick: nothing,

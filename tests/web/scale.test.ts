@@ -13,8 +13,10 @@ const scale = read("scale.css");
 const sizes = new Map([...scale.matchAll(/(--[\w-]+):\s*([^;]+);/g)].map(([, name = "", value = ""]) => [name, value.trim()]));
 const pixels = (name: string) => Number(/^(\d+)px$/.exec(sizes.get(name) ?? "")?.[1]);
 
-// A number with a unit: a length, a time or an angle.
-const measure = /\d*\.?\d+(px|rem|em|vw|vh|dvh|svh|lvh|vmin|vmax|ch|ex|pt|cm|mm|in|ms|s|deg)\b/g;
+// A number with a unit: a length, a share, a time or an angle. Every unit
+// of the screen, of a container and of a letter counts, as does a percentage.
+const measure =
+  /\d*\.?\d+((px|rem|em|ex|ch|cap|ic|lh|rlh|rex|rch|ric|rcap|vw|vh|vi|vb|vmin|vmax|dvw|dvh|dvi|dvb|dvmin|dvmax|svw|svh|svi|svb|svmin|svmax|lvw|lvh|lvi|lvb|lvmin|lvmax|cqw|cqh|cqi|cqb|cqmin|cqmax|pt|pc|cm|mm|in|q|ms|s|deg|rad|grad|turn)\b|%)/gi;
 // A media query cannot read a variable, so its sizes stand here instead.
 const mediaQueries = ["(max-height: 480px)", "(min-width: 560px)", "(prefers-reduced-motion: no-preference)"];
 const media = /@media\s*([^{]+?)\s*\{/g;
@@ -72,6 +74,17 @@ describe("stylesheets", () => {
       const found = read(file).replace(media, "").match(measure) ?? [];
       expect(found, file).toEqual([]);
     }
+  });
+
+  // The test above must catch each kind of unit, also those no stylesheet
+  // uses yet.
+  it.each(["100%", "50%", "-200%", "100dvw", "50svw", "10cqi", "2lh", "1.5turn", "3Q"])("count %s as a size of its own", (size) => {
+    expect(`.probe { width: ${size}; }`.match(measure)).not.toBeNull();
+  });
+
+  it("know a whole and a half, for what fills its place or hides off it", () => {
+    expect(sizes.get("--full")).toBe("100%");
+    expect(sizes.get("--half")).toBe("50%");
   });
 
   it("know only the two breakpoints: a wide screen and a low one", () => {

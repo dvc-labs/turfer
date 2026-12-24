@@ -27,16 +27,21 @@ const htmlSinks = [
   { selector: `TemplateElement[value.cooked=${sinks}]`, message },
   { selector: documentWrite, message },
   { selector: takenOffDocument, message },
+  // DOMParser turns a string into a whole page.
+  { selector: "Identifier[name='DOMParser']", message },
 ];
 
 // Only the DOM helper makes an element: it refuses HTML, listeners as
 // attributes and script links.
 const makers = "/^(createElement|createElementNS|cloneNode|importNode)$/";
 const makerMessage = "Make elements with el() from dom.ts, inside a shared block.";
+// The browser also makes an image, an option or a sound by itself.
+const madeByTheBrowser = "/^(Image|Option|Audio)$/";
 const elementMakers = [
   { selector: `Identifier[name=${makers}]`, message: makerMessage },
   { selector: `Literal[value=${makers}]`, message: makerMessage },
   { selector: `TemplateElement[value.cooked=${makers}]`, message: makerMessage },
+  { selector: `NewExpression[callee.name=${madeByTheBrowser}]`, message: makerMessage },
 ];
 
 // A screen is built from the shared blocks in apps/web/src/components. It
@@ -49,6 +54,28 @@ const ownLook = [
   { selector: `Literal[value=${looks}]`, message: blockMessage },
   { selector: `TemplateElement[value.cooked=${looks}]`, message: blockMessage },
   { selector: "ImportExpression", message: blockMessage },
+];
+// The browser's own dialogs look like no part of Turfer and stop the page:
+// a screen says something with a message or a dialog from the shared set.
+const browserDialogs = "/^(alert|confirm|prompt)$/";
+const dialogMessage = "Use a message or a dialog from apps/web/src/components, not the browser's own.";
+const ownDialogs = [
+  { selector: `CallExpression[callee.type='Identifier'][callee.name=${browserDialogs}]`, message: dialogMessage },
+  {
+    selector: `MemberExpression[object.name=/^(window|globalThis|self|top|parent)$/]:matches([property.name=${browserDialogs}], [property.value=${browserDialogs}])`,
+    message: dialogMessage,
+  },
+];
+// What a block shows and how it works is the block's: a screen does not hide
+// it, rename it, change its kind or write in it. A field takes a value with
+// setValue, a hint its words with setHint.
+const owned = "/^(hidden|id|type|value|textContent|innerText|outerText|nodeValue)$/";
+const ownedMessage = "Let the block do this: use its setter, such as setValue or setHint, or add one to the block.";
+const ownWrites = [
+  {
+    selector: `AssignmentExpression > MemberExpression.left:matches([property.name=${owned}], [property.value=${owned}])`,
+    message: ownedMessage,
+  },
 ];
 // The entries of the page and the catalogue load Temporal where the browser
 // lacks it before the app, so they may load exactly these modules later, and
@@ -66,6 +93,11 @@ const ownElements = {
     { regex: "\\.css$", message: blockMessage },
   ],
 };
+
+// Every kind of TypeScript file: one in another kind is held to the same
+// rules, not let through.
+const typeScript = ["**/*.ts", "**/*.mts", "**/*.cts", "**/*.tsx"];
+const web = typeScript.map((pattern) => `apps/web/${pattern}`);
 
 // Every environment variable is read, and validated, in one place.
 const envMessage = "Only the configuration module reads the environment.";
@@ -100,15 +132,15 @@ export default defineConfig(
     },
   },
   {
-    files: ["apps/web/**/*.ts"],
+    files: web,
     ignores: ["apps/web/src/dom.ts"],
     rules: { "no-restricted-syntax": ["error", ...htmlSinks, ...htmlAttribute, ...elementMakers] },
   },
   {
-    files: ["apps/web/**/*.ts"],
+    files: web,
     ignores: ["apps/web/src/dom.ts", "apps/web/src/components/**", "apps/web/vite.config.ts"],
     rules: {
-      "no-restricted-syntax": ["error", ...htmlSinks, ...htmlAttribute, ...elementMakers, ...ownLook],
+      "no-restricted-syntax": ["error", ...htmlSinks, ...htmlAttribute, ...elementMakers, ...ownLook, ...ownDialogs, ...ownWrites],
       "no-restricted-imports": [
         "error",
         { paths: ["process", "node:process"].map((name) => ({ name, ...envImport })), ...ownElements },
@@ -118,7 +150,7 @@ export default defineConfig(
   {
     files: entries,
     rules: {
-      "no-restricted-syntax": ["error", ...htmlSinks, ...htmlAttribute, ...elementMakers, ...entryLook],
+      "no-restricted-syntax": ["error", ...htmlSinks, ...htmlAttribute, ...elementMakers, ...entryLook, ...ownDialogs, ...ownWrites],
     },
   },
   {
@@ -154,7 +186,7 @@ export default defineConfig(
     },
   },
   {
-    files: ["**/*.ts"],
+    files: typeScript,
     extends: [tseslint.configs.recommendedTypeChecked],
     languageOptions: {
       parserOptions: { projectService: true, tsconfigRootDir: import.meta.dirname },

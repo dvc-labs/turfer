@@ -21,6 +21,12 @@ export function hint(content: Content, { live = false }: { live?: boolean } = {}
   return el("p", { class: "hint", attrs: live ? { role: "status" } : {} }, ...children(content));
 }
 
+// Gives a hint new words, or none: a screen never writes in the element
+// itself. A live hint announces the new words.
+export function setHint(target: HTMLParagraphElement, content: Content): void {
+  target.replaceChildren(...children(content));
+}
+
 export interface LinkOptions {
   label: string;
   href: string;

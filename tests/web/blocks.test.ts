@@ -18,7 +18,7 @@ import { loadingState } from "../../apps/web/src/components/loading-state.ts";
 import { palette, themeColours } from "../../apps/web/src/components/palette.ts";
 import { badge, pill } from "../../apps/web/src/components/pill.ts";
 import { sectionHeader, subheading } from "../../apps/web/src/components/section.ts";
-import { columns, hint, label, link, region, row, sign, stack, text } from "../../apps/web/src/components/text.ts";
+import { columns, hint, label, link, region, row, setHint, sign, stack, text } from "../../apps/web/src/components/text.ts";
 import { progressBar, tile, tileGrid } from "../../apps/web/src/components/tile.ts";
 import { titleBlock } from "../../apps/web/src/components/title-block.ts";
 import { el } from "../../apps/web/src/dom.ts";
@@ -188,6 +188,21 @@ describe("text", () => {
     expect(label("Binnenkort").className).toBe("label");
     expect(hint("Leeg laten mag.").getAttribute("role")).toBeNull();
     expect(hint("3,1 km uit je route.", { live: true }).getAttribute("role")).toBe("status");
+  });
+
+  // A screen says something new in a hint through the block, never by
+  // writing in the element itself.
+  it("lets a screen change what a hint says, or empty it", () => {
+    const said = hint("", { live: true });
+
+    setHint(said, "Uit je route van lijn 34: 3 stukjes opgeteld.");
+    expect(said.textContent).toBe("Uit je route van lijn 34: 3 stukjes opgeteld.");
+    setHint(said, ["Gent ", sign("→", "naar"), " Zelzate"]);
+    expect(said.querySelector(".sign__shown")?.textContent).toBe("→");
+    expect(said.textContent).toBe("Gent →naar Zelzate");
+    setHint(said, "");
+    expect(said.textContent).toBe("");
+    expect(said.getAttribute("role")).toBe("status");
   });
 
   it("stacks blocks, or sets them side by side", () => {

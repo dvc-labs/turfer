@@ -7,8 +7,8 @@ html {
   background: var(--background);
   color: var(--text);
   /* iOS enlarges text by itself when a phone is turned sideways. */
-  -webkit-text-size-adjust: 100%;
-  text-size-adjust: 100%;
+  -webkit-text-size-adjust: var(--full);
+  text-size-adjust: var(--full);
   /* Keeps room for the scrollbar on a short page too, so the header does
      not shift between a short screen and a long one. */
   scrollbar-gutter: stable;
@@ -88,6 +88,6 @@ h3 {
   padding: 0;
   border: 0;
   overflow: hidden;
-  clip-path: inset(50%);
+  clip-path: inset(var(--half));
   white-space: nowrap;
 }
