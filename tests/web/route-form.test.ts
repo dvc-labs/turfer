@@ -462,6 +462,40 @@ describe("keeping a route", () => {
     expect(api.state.segments[0]?.distance_m).toBe(800);
   });
 
+  // A write without an answer that never came through is no reason to take
+  // what another device wrote meanwhile: only a row that holds what this
+  // screen sent is its own (fifth review of Codex on turfer#58).
+  it("keeps a conflict when a write that never arrived meets a change from another device", async () => {
+    const { api } = await openEdit();
+    api.hooks.before = (request) => (request.url.startsWith("/v1/routes") ? "offline" : undefined);
+    named("Voorbeeldgem Kerk omhoog").click();
+    save();
+    await vi.waitFor(() => expect(formError()).toContain("De route is niet bewaard. Controleer je verbinding"));
+    delete api.hooks.before;
+    Object.assign(api.state.routes[0]!, { stop_ids: [stops.market.id, stops.station.id], version: 990 });
+
+    save();
+
+    await vi.waitFor(() => expect(formError()).toContain("intussen op een ander toestel gewijzigd"));
+    expect(api.state.routes[0]?.stop_ids).toEqual([stops.market.id, stops.station.id]);
+  });
+
+  it("keeps a conflict for a segment whose write never arrived and that another device changed", async () => {
+    const { api } = await openEdit();
+    const stationMarket = `/v1/segments/${stops.station.id}/${stops.market.id}`;
+    api.hooks.before = (request) => (request.url === stationMarket ? "offline" : undefined);
+    type(distanceOf("Teststad Station", "Teststad Markt"), "0,9");
+    save();
+    await vi.waitFor(() => expect(formError()).toContain("De route is niet bewaard. Controleer je verbinding"));
+    delete api.hooks.before;
+    Object.assign(api.state.segments[0]!, { distance_m: 950, version: 990 });
+
+    save();
+
+    await vi.waitFor(() => expect(formError()).toContain("intussen op een ander toestel gewijzigd"));
+    expect(api.state.segments[0]?.distance_m).toBe(950);
+  });
+
   it("builds the next try on a route whose answer got lost", async () => {
     const { api, went } = await openEdit();
     api.hooks.after = (request) => (request.url.startsWith("/v1/routes") ? "offline" : undefined);

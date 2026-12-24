@@ -431,9 +431,13 @@ function draw(app: App, still: Still, editing: { route: Route; line: Line } | un
   let routeVersion = editing?.route.version ?? 0;
   // A write whose answer never came may have come through. Only the write
   // that was on its way when a try failed without an answer of the API: the
-  // next try reads first, and builds on what the server then has. A refusal
+  // next try reads first, and takes the version the server then has only
+  // when that row holds what was sent. Otherwise the write never arrived,
+  // and what another device wrote meanwhile stays a conflict. A refusal
   // wrote nothing, so a version conflict stays one.
-  type Write = { route: true } | { pair: string; stops: readonly [string, string] };
+  type Write =
+    | { route: { line_id: string; stop_ids: string[] } }
+    | { pair: string; stops: readonly [string, string]; distance_m: number | null; duration_s: number | null };
   let onItsWay: Write | null = null;
   let unknown: Write | null = null;
   const idOf = new Map<string, string>();
@@ -517,11 +521,17 @@ function draw(app: App, still: Still, editing: { route: Route; line: Line } | un
         // server has can tell: without a read this try sends nothing, and the
         // next one looks again (fourth review of Codex on turfer#58).
         if (!read && unknown) throw new ApiFailure("unreachable");
-        if (unknown && "route" in unknown) routeVersion = book().routes.find((known) => known.id === routeId)?.version ?? routeVersion;
+        if (unknown && "route" in unknown) {
+          const sent = unknown.route;
+          const known = book().routes.find((route) => route.id === routeId);
+          if (known && known.line_id === sent.line_id && known.stop_ids.join() === sent.stop_ids.join()) routeVersion = known.version;
+        }
         if (unknown && "pair" in unknown) {
           const known = client.segment(...unknown.stops);
-          const live = known !== undefined && !known.deleted;
-          seenOfPair.set(unknown.pair, { version: known?.version ?? 0, live, distance_m: live ? known.distance_m : null, duration_s: live ? known.duration_s : null });
+          // A wipe sends nothing to keep; a write sends its two values.
+          const wiped = unknown.distance_m === null && unknown.duration_s === null;
+          const arrived = known !== undefined && (wiped ? known.deleted : !known.deleted && known.distance_m === unknown.distance_m && known.duration_s === unknown.duration_s);
+          if (arrived) seenOfPair.set(unknown.pair, { version: known.version, live: !wiped, distance_m: unknown.distance_m, duration_s: unknown.duration_s });
         }
         unknown = null;
       }
@@ -558,7 +568,7 @@ function draw(app: App, still: Still, editing: { route: Route; line: Line } | un
       }
       if (at.colour !== null && at.colour !== book().colours.get(line.id)) await client.paintLine(line.id, at.colour);
       const stopIds = at.entries.map((entry) => ids.get(entry.key)!);
-      onItsWay = { route: true };
+      onItsWay = { route: { line_id: line.id, stop_ids: stopIds } };
       routeVersion = (await client.putRoute(routeId, { line_id: line.id, stop_ids: stopIds, base_version: routeVersion })).version;
       // Only what the visitor changed, on the version this screen saw or
       // last wrote.
@@ -567,9 +577,9 @@ function draw(app: App, still: Still, editing: { route: Route; line: Line } | un
         const seen = seenOfPair.get(pair)!;
         if (typed.distance_m === seen.distance_m && typed.duration_s === seen.duration_s) continue;
         const [a, b] = [ids.get(from.key)!, ids.get(to.key)!];
-        onItsWay = { pair, stops: [a, b] };
         const distance_m = typed.distance_m ?? null;
         const duration_s = typed.duration_s ?? null;
+        onItsWay = { pair, stops: [a, b], distance_m, duration_s };
         if (distance_m === null && duration_s === null) {
           // A segment that knows nothing is no segment.
           if (seen.live) {
