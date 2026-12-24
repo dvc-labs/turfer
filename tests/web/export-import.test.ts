@@ -171,6 +171,27 @@ describe("an import", () => {
     expect(document.body.textContent).not.toContain("route van");
   });
 
+  it("shows the route of the account that the file's ride would take, not the file's older one", async () => {
+    // An older export of this account: its route went from the station to
+    // the market; the account's route now goes on to the church.
+    const route = routeOf(1, lines.three.id, [stops.station.id, stops.market.id, stops.church.id]);
+    const old = {
+      format: "turfer",
+      version: 1,
+      lines: [{ id: lines.three.id, public_number: "3", mode: "bus", color: null }],
+      stops: Object.values(stops).map(({ id, name, municipality }) => ({ id, name, municipality })),
+      routes: [{ id: route.id, line_id: lines.three.id, stop_ids: [stops.station.id, stops.market.id] }],
+      segments: [],
+      wallet: [],
+      rides: [{ ...theirFile().rides[0]!, line_id: lines.three.id, from_stop_id: stops.station.id, to_stop_id: stops.market.id, route_id: route.id }],
+    };
+    await open({ routes: [route] });
+    await pick(JSON.stringify(old));
+
+    expect(document.body.textContent).toContain("Uit het bestand · route van Teststad Station tot Voorbeeldgem Kerk, 3 haltes");
+    expect(document.body.textContent).not.toContain("2 haltes");
+  });
+
   it("keeps the account's ride unless the Turfer keeps the file's, and goes back to the rides", async () => {
     const { api, went } = await open();
     await pick(JSON.stringify(theirFile()));

@@ -176,7 +176,13 @@ function importCard(app: App, still: Still): HTMLElement {
                 text(
                   [
                     ...rideFacts(app, theirs, conflict.without_product ? undefined : read.wallet.find((item) => item.id === theirs.wallet_item_id)?.name),
-                    ...(conflict.without_route ? [t("export.conflict.withoutRoute")] : routeText(fileRoute(theirs.route_id), stopOfFile)),
+                    // A route that lands on one of the account's is that
+                    // route as the account has it now.
+                    ...(conflict.without_route
+                      ? [t("export.conflict.withoutRoute")]
+                      : conflict.account_route_id !== null
+                        ? routeText(bookRoute(conflict.account_route_id), stopOfBook)
+                        : routeText(fileRoute(theirs.route_id), stopOfFile)),
                     ...(conflict.without_product ? [t("export.conflict.withoutProduct")] : []),
                   ].join(" · "),
                   { soft: true },

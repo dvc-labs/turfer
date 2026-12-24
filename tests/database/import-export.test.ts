@@ -201,7 +201,7 @@ describe("an import", () => {
     const told = ok<ImportResult>(await preview(t, other));
     const conflict = { ride_id: made.rides.morning, version: made.morningVersion };
 
-    expect(told.conflicts).toEqual([{ ...conflict, file_ride_id: other.rides[0]!.id, without_route: false, without_product: false }]);
+    expect(told.conflicts).toEqual([{ ...conflict, file_ride_id: other.rides[0]!.id, without_route: false, without_product: false, account_route_id: made.route }]);
     expect(told.counts.rides).toMatchObject({ kept: 1, replaced: 0 });
 
     // A choice on another version than the preview showed, as after a change

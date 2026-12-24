@@ -420,7 +420,9 @@ describe("a ride at a departure that the account has already", () => {
   it("is shown next to the account's ride, and the account's ride stays without a choice", () => {
     const result = planned(frozenFile(), other);
 
-    expect(result.conflicts).toEqual([{ ride_id: mine.id, version: 50, file_ride_id: fileId(42), without_route: false, without_product: true }]);
+    expect(result.conflicts).toEqual([
+      { ride_id: mine.id, version: 50, file_ride_id: fileId(42), without_route: false, without_product: true, account_route_id: once.routes[0]!.id },
+    ]);
     expect(result.rides).toEqual([]);
     expect(result.counts.rides).toMatchObject({ added: 0, present: 2, replaced: 0, kept: 1 });
     // Only a ride that is written counts as losing its product.
@@ -455,6 +457,13 @@ describe("a ride at a departure that the account has already", () => {
     expect(result.conflicts).toMatchObject([{ ride_id: mine.id, without_route: true, without_product: true }]);
     const kept = planned(frozenFile(), { ...other, wallet: [walletRow(31, { id: fileId(31) })] });
     expect(kept.conflicts).toMatchObject([{ without_route: false, without_product: false }]);
+  });
+
+  it("names the route of the account the file's ride would take, and none for a route that comes from the file", () => {
+    const fromFile = { ...once, rides: other.rides, routes: [] };
+
+    expect(planned(frozenFile(), other).conflicts[0]?.account_route_id).toBe(once.routes[0]!.id);
+    expect(planned(frozenFile(), fromFile).conflicts[0]?.account_route_id).toBeNull();
   });
 
   it("is a conflict when the account's ride changed after the Turfer chose", () => {
