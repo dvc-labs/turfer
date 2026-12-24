@@ -181,13 +181,17 @@ function draw(app: App, still: Still, editing: { route: Route; line: Line } | un
   const colourOf = (line: Line | null | undefined) => (line ? (book().colours.get(line.id) ?? null) : null);
   let colour: string | null = colourOf(editing?.line);
   let colourPicked = false;
-  // The version of the colour row of the line on show, as the screen saw it:
-  // a colour the visitor picks is written on it, also on a next try after a
-  // read, so that what another device chose meanwhile stays a conflict
-  // (sixth review of Codex on turfer#58). It follows every write that came
-  // through.
-  const colourRowOf = (line: Line | null | undefined) => (line ? { lineId: line.id, version: client.colour(line.id)?.version ?? 0 } : null);
-  let colourSeen = colourRowOf(editing?.line);
+  // The version of the colour row of each line on show, as the screen first
+  // saw it: a colour the visitor picks is written on it, also on a next try
+  // after a read, so that what another device chose meanwhile stays a
+  // conflict (sixth review of Codex on turfer#58). Each line keeps its own,
+  // and moves on only with a write for that line that came through (eighth
+  // review).
+  const colourSeen = new Map<string, number>();
+  const seeColour = (line: Line | null | undefined) => {
+    if (line && !colourSeen.has(line.id)) colourSeen.set(line.id, client.colour(line.id)?.version ?? 0);
+  };
+  seeColour(editing?.line);
   const colours = choiceGroup<string>({
     legend: t("routeForm.colour"),
     name: "line_colour",
@@ -206,7 +210,7 @@ function draw(app: App, still: Still, editing: { route: Route; line: Line } | un
     askMode(modeNeed(lineField.input.value));
     const known = lineNamed(lineField.input.value);
     colour = colourOf(known);
-    colourSeen = colourRowOf(known);
+    seeColour(known);
     colourPicked = false;
     setChoice(colours, colour);
     lineField.setError(null);
@@ -487,6 +491,7 @@ function draw(app: App, still: Still, editing: { route: Route; line: Line } | un
       number: lineField?.input.value.trim() ?? "",
       mode,
       modeAsked: modeAsked !== null,
+      need: modeAsked,
       colour: colourPicked ? colour : null,
       entries: [...entries],
       pairs: entries.slice(1).map((to, index) => {
@@ -534,7 +539,7 @@ function draw(app: App, still: Still, editing: { route: Route; line: Line } | un
         if (unknown && "colour" in unknown) {
           const sent = unknown.colour;
           const known = client.colour(sent.lineId);
-          if (known && !known.deleted && known.color === sent.color) colourSeen = { lineId: sent.lineId, version: known.version };
+          if (known && !known.deleted && known.color === sent.color) colourSeen.set(sent.lineId, known.version);
         }
         if (unknown && "route" in unknown) {
           const sent = unknown.route;
@@ -549,6 +554,15 @@ function draw(app: App, still: Still, editing: { route: Route; line: Line } | un
           if (arrived) seenOfPair.set(unknown.pair, { version: known.version, live: !wiped, distance_m: unknown.distance_m, duration_s: unknown.duration_s });
         }
         unknown = null;
+      }
+      // A number that one kind of line carried needs no question; once both a
+      // bus and a tram carry it, the visitor says which (eighth review of
+      // Codex on turfer#58).
+      if (lineField && at.need === null && modeNeed(at.number) === "both") {
+        setBusy(save, false);
+        askMode("both");
+        lineField.setError(t("routeForm.error.modeNow", { line: at.number }));
+        return stops.setError(t("routeForm.error.check"));
       }
       // Looked up again after reading: another device may have made a second
       // line of the number and kind meanwhile. Nothing tells them apart.
@@ -582,9 +596,9 @@ function draw(app: App, still: Still, editing: { route: Route; line: Line } | un
         ids.set(entry.key, (await client.putStop(idFor(`stop ${nameKey(entry.name)}`), { name: entry.name, municipality: null, base_version: 0 })).id);
       }
       if (at.colour !== null && at.colour !== book().colours.get(line.id)) {
-        const base = colourSeen?.lineId === line.id ? colourSeen.version : (client.colour(line.id)?.version ?? 0);
+        const base = colourSeen.get(line.id) ?? client.colour(line.id)?.version ?? 0;
         onItsWay = { colour: { lineId: line.id, color: at.colour } };
-        colourSeen = { lineId: line.id, version: (await client.paintLine(line.id, at.colour, base)).version };
+        colourSeen.set(line.id, (await client.paintLine(line.id, at.colour, base)).version);
       }
       const stopIds = at.entries.map((entry) => ids.get(entry.key)!);
       onItsWay = { route: { line_id: line.id, stop_ids: stopIds } };

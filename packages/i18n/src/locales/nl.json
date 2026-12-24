@@ -490,6 +490,7 @@
       "check": "Kijk de velden na.",
       "line": "Vul eerst de lijn in, bijvoorbeeld 70a.",
       "lineUnclear": "Je hebt twee lijnen {{line}} van dezelfde soort. Een nieuwe route kan op geen van beide: kies eerst welke lijn je wilt houden.",
+      "modeNow": "Je hebt nu een bus en een tram met nummer {{line}}: kies voor welke deze route is.",
       "stop": "Vul de naam van de halte in.",
       "stopName": "Een haltenaam heeft minstens één letter of cijfer.",
       "stopUnclear": "Deze naam past bij meer dan één halte. Kies de halte in de lijst.",

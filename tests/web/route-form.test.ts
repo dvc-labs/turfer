@@ -551,6 +551,30 @@ describe("keeping a route", () => {
     expect(api.state.routes).toEqual([]);
   });
 
+  // A number one tram carries needs no question; a bus of that number that
+  // came in between two tries does (eighth review of Codex on turfer#58).
+  it("asks bus or tram again when a line of the other kind came in between two tries", async () => {
+    const { api } = await openNew({ segments: [] });
+    type(inputOf("Lijn"), "70a");
+    expect(document.querySelector("main")?.textContent).not.toContain("kies voor welke deze route is");
+    addStop("Teststad Station");
+    api.hooks.before = (request) => (request.url.startsWith("/v1/routes") ? { status: 500, body: { code: "internal_error" } } : undefined);
+    save();
+    await vi.waitFor(() => expect(formError()).toContain("De route is niet bewaard."));
+    delete api.hooks.before;
+    // Another device adds a bus 70a.
+    api.state.lines.push({ ...lines.seventy, id: playedId(19), mode: "bus", version: 990 });
+
+    save();
+    await vi.waitFor(() => expect(fieldErrors()).toContain("Je hebt nu een bus en een tram met nummer 70a: kies voor welke deze route is."));
+    expect(api.state.routes).toEqual([]);
+    [...document.querySelectorAll<HTMLLabelElement>("fieldset label")].find((label) => label.textContent === "Tram")?.click();
+    save();
+
+    await vi.waitFor(() => expect(api.state.routes).toHaveLength(1));
+    expect(api.state.routes[0]?.line_id).toBe(lines.seventy.id);
+  });
+
   // Four new stops whose names, as keys, could make two pairs look alike
   // (second review of Codex on turfer#58).
   it("keeps each pair of stops apart, whatever their names", async () => {
@@ -684,6 +708,34 @@ describe("keeping a route", () => {
 
     await vi.waitFor(() => expect(formError()).toContain("intussen op een ander toestel gewijzigd"));
     expect(api.state.lineColors[0]?.color).toBe("#15882E");
+  });
+
+  // Each line keeps its own colour baseline: looking again at a colour
+  // written for one line leaves that of another as it was (eighth review of
+  // Codex on turfer#58).
+  it("keeps the colour baseline of each line apart after a colour write without an answer", async () => {
+    const [three, seventy] = [
+      { line_id: lines.three.id, color: "#0056A4", version: 50, deleted: false },
+      { line_id: lines.seventy.id, color: "#15882E", version: 51, deleted: false },
+    ];
+    const { api } = await openNew({ lineColors: [three, seventy], segments: [] });
+    const pick = (name: string) => [...document.querySelectorAll<HTMLLabelElement>("fieldset label")].find((label) => label.textContent === name)?.click();
+    type(inputOf("Lijn"), "3");
+    pick("Rood");
+    addStop("Teststad Station");
+    api.hooks.after = (request) => (request.url.includes("line-colors") ? "offline" : undefined);
+    save();
+    await vi.waitFor(() => expect(formError()).toContain("De route is niet bewaard. Controleer je verbinding"));
+    delete api.hooks.after;
+    type(inputOf("Lijn"), "70a");
+    pick("Paars");
+    // Another device paints line 70a meanwhile.
+    api.state.lineColors[1] = { ...seventy, color: "#E40521", version: 990 };
+
+    save();
+
+    await vi.waitFor(() => expect(formError()).toContain("intussen op een ander toestel gewijzigd"));
+    expect(api.state.lineColors[1]?.color).toBe("#E40521");
   });
 
   it("says another device changed the route, and how to go on", async () => {
