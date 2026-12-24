@@ -40,6 +40,23 @@ export function parseClockTime(typed: string): string | null {
   return `${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}`;
 }
 
+// While a time is typed: the colon comes as soon as the digits make a time,
+// as a keypad of digits has none. Four digits make uu:mm (0224 is 02:24).
+// Three make u:mm only from 3 on (742 is 7:42): 022 or 123 may still become
+// 02:24 or 12:30, so they wait. What makes no time stays as it is typed, and
+// leaving the field tidies it (parseClockTime).
+export function typingClockTime(typed: string): string {
+  if (!/^[\d:]+$/.test(typed)) return typed;
+  const digits = typed.replaceAll(":", "");
+  const shown =
+    digits.length === 4
+      ? `${digits.slice(0, 2)}:${digits.slice(2)}`
+      : digits.length === 3 && Number(digits[0]) >= 3
+        ? `${digits.slice(0, 1)}:${digits.slice(1)}`
+        : null;
+  return shown !== null && parseClockTime(shown) !== null ? shown : typed;
+}
+
 const keyboards = { text: null, number: "numeric", decimal: "decimal", time: "numeric" } as const;
 
 export function field({
@@ -74,8 +91,28 @@ export function field({
   });
   if (value !== undefined) input.value = value;
   if (type === "time") {
+    // Only at the end, and never on a deletion: a colon put in would move
+    // what is being typed, or come back as it is taken away.
+    input.addEventListener("input", (event) => {
+      const deleting = event instanceof InputEvent && event.inputType.startsWith("delete");
+      if (deleting || input.selectionStart !== input.value.length) return;
+      const shown = typingClockTime(input.value);
+      if (shown !== input.value) input.value = shown;
+    });
+    // Safari fires no change on leaving a field whose value a script set
+    // last, as the colon above: then the field tells it itself, once.
+    let atFocus = input.value;
+    let told = false;
+    input.addEventListener("focus", () => {
+      atFocus = input.value;
+      told = false;
+    });
     input.addEventListener("change", () => {
+      told = true;
       input.value = parseClockTime(input.value) ?? input.value;
+    });
+    input.addEventListener("blur", () => {
+      if (!told && input.value !== atFocus) input.dispatchEvent(new Event("change", { bubbles: true }));
     });
   }
   const error = el("p", { class: "field__error", attrs: { id: errorId, "aria-live": "polite" } });

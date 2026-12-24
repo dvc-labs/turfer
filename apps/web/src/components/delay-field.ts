@@ -1,7 +1,8 @@
 // A delay in minutes, early or late, with − and + to step a minute: on a
 // phone that is quicker than typing a sign. On time is 0. An empty field is
-// a delay nobody knows, which counts for nothing in the punctuality, so the
-// field starts empty and never fills itself in.
+// a delay nobody knows, which counts for nothing in the punctuality. The
+// field starts with what the screen gives it, such as 0 for a new ride or
+// nothing for a ride whose delay is unknown, and never fills itself in.
 import { delayLimitMin } from "@turfer/core";
 import { button } from "./button.ts";
 import { type Field, type FieldOptions, field } from "./field.ts";
