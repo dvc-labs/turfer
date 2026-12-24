@@ -5,14 +5,14 @@
 // Each one is accessible: a role, a name, and the link between a field and
 // its error.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { button } from "../../apps/web/src/components/button.ts";
+import { button, closeButton } from "../../apps/web/src/components/button.ts";
 import { choiceGroup } from "../../apps/web/src/components/choice-group.ts";
 import { confirmDialog } from "../../apps/web/src/components/dialog.ts";
 import { emptyState } from "../../apps/web/src/components/empty-state.ts";
 import { loadingState } from "../../apps/web/src/components/loading-state.ts";
 import { field } from "../../apps/web/src/components/field.ts";
-import { showToast } from "../../apps/web/src/components/toast.ts";
-import { renderPage } from "../../apps/web/src/components/page.ts";
+import { clearToast, showToast } from "../../apps/web/src/components/toast.ts";
+import { renderPage, showThemeChoice } from "../../apps/web/src/components/page.ts";
 import { text } from "../../apps/web/src/components/text.ts";
 import { createTranslator } from "@turfer/i18n";
 
@@ -27,6 +27,19 @@ describe("button", () => {
     expect(primary.textContent).toBe("Opslaan");
     expect(primary.className).toBe("button button--primary");
     expect(click).toHaveBeenCalledOnce();
+  });
+
+  // The cross of a message: drawn by Turfer, named for a screen reader.
+  it("closes with a cross that has a name but no letters", () => {
+    const close = vi.fn();
+    const cross = closeButton({ name: "Sluiten", onClick: close });
+    cross.click();
+
+    expect(cross.type).toBe("button");
+    expect(cross.getAttribute("aria-label")).toBe("Sluiten");
+    expect(cross.textContent).toBe("");
+    expect(cross.className).toBe("button button--close");
+    expect(close).toHaveBeenCalledOnce();
   });
 
   it("comes in a secondary and a dangerous kind", () => {
@@ -116,6 +129,16 @@ describe("message", () => {
   const toasts = () => [...document.querySelectorAll<HTMLElement>(".toast")];
   const shown = () => toasts().filter((toast) => toast.classList.contains("toast--shown"));
   const cross = () => toasts()[0]?.querySelector<HTMLButtonElement>(".button--close");
+
+  // Another screen starts without the message of the last one.
+  it("goes away at once when the screen changes", () => {
+    showToast({ kind: "error", text: "Dat lukte niet.", close: "Sluiten" });
+    clearToast();
+
+    expect(toasts()).toEqual([]);
+    clearToast();
+    expect(toasts()).toEqual([]);
+  });
 
   it("says its text politely, and goes away after a few seconds", () => {
     showToast({ text: "Je bent afgemeld.", close: "Sluiten" });
@@ -425,6 +448,16 @@ describe("the page", () => {
     expect(document.querySelector("header .brand")?.tagName).toBe("A");
     expect(document.querySelector("header .brand")?.getAttribute("href")).toBe("/");
     expect(document.querySelector("header .brand")?.textContent).toBe("Turfer");
+  });
+
+  // The account may name its theme after the page was drawn: the header
+  // then shows that one as chosen, without a pick of the visitor.
+  it("shows another theme as chosen when the account names it later", () => {
+    renderPage(t, { title: { text: "Ritten" } });
+    showThemeChoice("oled");
+
+    expect(document.querySelector<HTMLInputElement>("header input[value=oled]")?.checked).toBe(true);
+    expect(document.querySelector<HTMLInputElement>("header input[value=system]")?.checked).toBe(false);
   });
 
   it("changes the theme when the visitor picks one", () => {

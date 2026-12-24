@@ -138,4 +138,44 @@ describe("colour variables", () => {
       expect(readFileSync(new URL(file, styles), "utf8"), file).not.toMatch(/#[0-9a-f]{3,8}\b|rgba?\(|hsla?\(/i);
     }
   });
+
+  // A colour written another way escapes the themes just the same: by its
+  // name, or with a newer function of CSS. Not even tokens.css uses them, so
+  // every colour is a hex value that the contrast tests can read.
+  it("are never a colour by name or by a colour function", () => {
+    for (const file of readdirSync(styles).filter((name) => name.endsWith(".css"))) {
+      const css = readFileSync(new URL(file, styles), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+      expect(css, file).not.toMatch(/\b(oklch|oklab|lab|lch|hwb|color|color-mix|light-dark|device-cmyk)\(/i);
+      // The declarations inside each rule, not its selector.
+      const declarations = [...css.matchAll(/\{([^{}]*)\}/g)].flatMap(([, body = ""]) => body.split(";"));
+      for (const declaration of declarations) {
+        const [property = "", ...value] = declaration.split(":");
+        const words = value.join(":").toLowerCase().match(/[a-z]+/g) ?? [];
+        expect(words.filter((word) => colourNames.has(word)), `${file}: ${property.trim()}`).toEqual([]);
+      }
+    }
+  });
 });
+
+// The named colours of CSS. transparent and currentColor are no colour of
+// their own and stay allowed.
+const colourNames = new Set(
+  (
+    "aliceblue antiquewhite aqua aquamarine azure beige bisque black blanchedalmond blue blueviolet brown " +
+    "burlywood cadetblue chartreuse chocolate coral cornflowerblue cornsilk crimson cyan darkblue darkcyan " +
+    "darkgoldenrod darkgray darkgreen darkgrey darkkhaki darkmagenta darkolivegreen darkorange darkorchid darkred " +
+    "darksalmon darkseagreen darkslateblue darkslategray darkslategrey darkturquoise darkviolet deeppink " +
+    "deepskyblue dimgray dimgrey dodgerblue firebrick floralwhite forestgreen fuchsia gainsboro ghostwhite gold " +
+    "goldenrod gray green greenyellow grey honeydew hotpink indianred indigo ivory khaki lavender lavenderblush " +
+    "lawngreen lemonchiffon lightblue lightcoral lightcyan lightgoldenrodyellow lightgray lightgreen lightgrey " +
+    "lightpink lightsalmon lightseagreen lightskyblue lightslategray lightslategrey lightsteelblue lightyellow lime " +
+    "limegreen linen magenta maroon mediumaquamarine mediumblue mediumorchid mediumpurple mediumseagreen " +
+    "mediumslateblue mediumspringgreen mediumturquoise mediumvioletred midnightblue mintcream mistyrose moccasin " +
+    "navajowhite navy oldlace olive olivedrab orange orangered orchid palegoldenrod palegreen paleturquoise " +
+    "palevioletred papayawhip peachpuff peru pink plum powderblue purple rebeccapurple red rosybrown royalblue " +
+    "saddlebrown salmon sandybrown seagreen seashell sienna silver skyblue slateblue slategray slategrey snow " +
+    "springgreen steelblue tan teal thistle tomato turquoise violet wheat white whitesmoke yellow yellowgreen " +
+    "canvas canvastext linktext visitedtext activetext buttonface buttontext buttonborder field fieldtext highlight " +
+    "highlighttext selecteditem selecteditemtext mark marktext graytext accentcolor accentcolortext"
+  ).split(" "),
+);

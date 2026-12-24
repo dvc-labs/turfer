@@ -26,6 +26,9 @@ export interface Field {
   // The input with what stands beside it.
   control: HTMLElement;
   setError: (message: string | null) => void;
+  // Fills the field from the screen, such as a time worked out. It is not
+  // told back as typed: the screen knows what it filled in.
+  setValue: (value: string) => void;
 }
 
 // A time as someone types it: 7:42, 742, 7u42, 07.42. Null when it is none.
@@ -89,6 +92,9 @@ export function field({
     ),
     input,
     control,
+    setValue(next) {
+      input.value = next;
+    },
     setError(message) {
       error.textContent = message ?? "";
       const described = [hint ? hintId : null, message ? errorId : null].filter(Boolean).join(" ");

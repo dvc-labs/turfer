@@ -474,7 +474,7 @@ test("draws what is chosen the same way in every control and theme", async ({ pa
     await page.getByRole("button", { name: "Op deze plek" }).click();
 
     const chosen = await page.evaluate(() =>
-      [".page-header input:checked + label", ".select__option input:checked + label", ".month-grid__day--marked"].map((selector) => {
+      [".page-header input:checked + label", ".select__option input:checked + label", ".month-grid__day--chosen"].map((selector) => {
         const element = document.querySelector(selector);
         if (!element) throw new Error(`No ${selector}`);
         const style = getComputedStyle(element);
@@ -483,5 +483,22 @@ test("draws what is chosen the same way in every control and theme", async ({ pa
     );
 
     expect(chosen, theme).toEqual(Array.from({ length: 3 }, () => ["rgb(255, 216, 0)", "rgb(26, 29, 31)", "none", "none"]));
+
+    // A day with rides is no day that was picked: a flat block of its own,
+    // the deep colour of the theme, never the accent.
+    const marked = await page.evaluate(() => {
+      const day = document.querySelector(".month-grid__day--marked:not(.month-grid__day--chosen)");
+      if (!day) throw new Error("No day with rides");
+      const probe = document.createElement("i");
+      probe.style.color = "var(--deep)";
+      document.body.append(probe);
+      const deep = getComputedStyle(probe).color;
+      probe.remove();
+      const style = getComputedStyle(day);
+      return { background: style.backgroundColor, deep, shadow: style.boxShadow };
+    });
+    expect(marked.background, theme).toBe(marked.deep);
+    expect(marked.background, theme).not.toBe("rgb(255, 216, 0)");
+    expect(marked.shadow, theme).toBe("none");
   }
 });

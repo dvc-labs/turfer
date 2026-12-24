@@ -89,6 +89,10 @@
   /* dvh is the height you see: on iOS, vh also counts the address bar that
      slides away, which pushed the footnote off the screen. */
   --screen: 100dvh;
+  /* A share of what holds it: the whole of it, for what fills its place,
+     and half of it, to clip away what only a screen reader reads. */
+  --full: 100%;
+  --half: 50%;
   --hidden: 1px;
 
   /* Motion, only for who does not mind it. */

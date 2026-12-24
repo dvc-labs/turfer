@@ -140,8 +140,6 @@
     "delayPlaceholder": "bv. +3 of -2",
     "less": "Een minuut minder",
     "more": "Een minuut meer",
-    "onTime": "op tijd",
-    "delayHint": "+3 is 3 minuten te laat, -2 is 2 minuten te vroeg, 0 is op tijd. Leeg laten betekent onbekend en telt niet mee.",
     "distance": "Afstand in km",
     "distancePlaceholder": "bv. 6,5",
     "distanceEarlier": "Eerder ingevuld op dit traject.",

@@ -12,7 +12,9 @@ export const firstRideDay = "2026-12-01";
 // Turfer typed. Never an estimate.
 export const distanceSources = ["catalogue", "manual"] as const;
 
-const delay = z.int().min(-1440).max(1440);
+// A delay of at most a day, early or late, in minutes.
+export const delayLimitMin = 1440;
+const delay = z.int().min(-delayLimitMin).max(delayLimitMin);
 
 // A remark, not a diary: short on purpose. It is stored encrypted.
 export const RideNote = z.string().min(1).max(30);
