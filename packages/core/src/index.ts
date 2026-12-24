@@ -1,7 +1,12 @@
 // Pure logic shared by server and app: the rules for input, how lines share
-// stops and segments, the statistics and the payback screen, and later the export. The browser checks a form
-// with the same schemas as the server checks a request.
+// stops and segments, the statistics and the payback screen, and the export
+// and import. The browser checks a form with the same schemas as the server
+// checks a request.
+export * from "./export/export.ts";
+export * from "./export/format.ts";
+export * from "./export/import.ts";
 export * from "./network/line-palette.ts";
+export * from "./network/lines.ts";
 export * from "./network/segments.ts";
 export * from "./network/stops.ts";
 export * from "./network/stretch.ts";

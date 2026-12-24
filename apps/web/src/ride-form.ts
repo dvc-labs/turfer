@@ -15,6 +15,7 @@ import {
   arrivesBeforeDeparture,
   earlierDistance,
   firstRideDay,
+  lineKey,
   linePalette,
   modes,
   nameKey,
@@ -127,7 +128,6 @@ function draw(app: App, still: Still, heading: string, start: Start): HTMLElemen
   let mode: Mode = book().lines.find((known) => known.id === (editing?.line_id ?? from?.line_id))?.mode ?? "bus";
 
   // Lines and stops, as the fields name them.
-  const lineKey = (number: string) => number.trim().toLowerCase();
   // Two lines may carry one number, a bus and a tram: bus or tram, asked in
   // the form, then tells them apart.
   const linesNumbered = (number: string) => book().lines.filter((line) => lineKey(line.public_number) === lineKey(number));

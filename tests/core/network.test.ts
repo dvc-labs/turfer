@@ -35,6 +35,8 @@ describe("two stops", () => {
     expect(sameStop(typed, { name: "Markt", municipality: null })).toBe(false);
     expect(sameStop({ name: "Markt", municipality: null }, { name: "markt", municipality: null })).toBe(true);
     expect(sameStop(typed, { name: "Marktplein", municipality: "Teststad" })).toBe(false);
+    // The name and the municipality never run together into one name.
+    expect(sameStop({ name: "Markt", municipality: "Oost" }, { name: "Marktoost", municipality: null })).toBe(false);
   });
 });
 

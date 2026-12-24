@@ -6,7 +6,7 @@
 // - ride_departure_taken: a second ride of the account that leaves at the
 //   same time on the same day, refused by a unique index;
 // - ride_day_full: more rides on a day than the setting rides_per_day allows.
-import type { Ride, RideWrite } from "@turfer/core";
+import { type Ride, type RideWrite, sameRide } from "@turfer/core";
 import type { FastifyBaseLogger } from "fastify";
 import { sql } from "kysely";
 import { brusselsDay } from "../clock.ts";
@@ -73,26 +73,6 @@ export async function rideOf(row: RideRow, api: Api): Promise<Ride> {
     ...(await openNote(row, api)),
   };
 }
-
-// What a device writes, compared with what the row holds.
-const written = [
-  "service_date",
-  "line_id",
-  "route_id",
-  "from_stop_id",
-  "to_stop_id",
-  "planned_departure",
-  "planned_arrival",
-  "departure_delay_min",
-  "arrival_delay_min",
-  "distance_m",
-  "detour",
-  "vehicle_number",
-  "wallet_item_id",
-  "note",
-] as const;
-
-const sameRide = (ride: Ride, body: RideWrite) => written.every((field) => ride[field] === body[field]);
 
 const codes = {
   reference: [400, "reference_not_found"],
