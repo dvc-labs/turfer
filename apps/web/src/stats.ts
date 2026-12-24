@@ -58,6 +58,7 @@ function draw(app: App, book: Book, shared: Shared): Node[] {
     locale,
     stats,
     lineName,
+    lineMode: (id) => lineOf(id)?.mode,
     rideStops: (id) => {
       const ride = rides.find((candidate) => candidate.id === id);
       return ride ? { from: stopName(ride.from_stop_id), to: stopName(ride.to_stop_id) } : null;

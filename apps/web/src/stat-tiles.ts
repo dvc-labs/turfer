@@ -1,10 +1,10 @@
 // The tiles of the statistics screen, each a module in one list: an id, a
 // label as a key of the translations, and what it shows, worked out from the
-// statistics of packages/core. The screen draws the list in this order, the
-// order of the artefact. A tile more or less is one module and one test,
-// without opening the screen. Arranging and hiding them per Turfer is step
-// 6.3b; the ids are what it will keep.
-import type { Locale, RideStatistics } from "@turfer/core";
+// statistics of packages/core. The screen draws the list in this order: the
+// ten of the artefact in its order, then those of Turfer itself. A tile more
+// or less is one module and one test, without opening the screen. Arranging
+// and hiding them per Turfer is step 6.3b; the ids are what it will keep.
+import { type Locale, type Mode, type RideStatistics, ridesByMode } from "@turfer/core";
 import { type Key, type Translator, formatDistance } from "@turfer/i18n";
 import { minutesText } from "./ride-text.ts";
 
@@ -14,6 +14,8 @@ export interface TileFacts {
   stats: RideStatistics;
   // The public number of a line, by its id.
   lineName: (lineId: string) => string;
+  // Bus or tram, by the id of a line; nothing for a line no longer known.
+  lineMode: (lineId: string) => Mode | undefined;
   // The stops of a ride, by its id: the tile names the ride with them.
   rideStops: (rideId: string) => { from: string; to: string } | null;
 }
@@ -33,6 +35,20 @@ export interface StatTile {
 const oneDecimal = (value: number, locale: Locale) => new Intl.NumberFormat(locale, { maximumFractionDigits: 1 }).format(value);
 // Kilometres with one decimal: 18 450 m is 18,5 km, as in the artefact.
 const distance = (metres: number, locale: Locale) => formatDistance(metres, locale);
+
+// The rides by bus or by tram, and their share of all rides.
+const byMode = (id: string, label: Key, mode: Mode): StatTile => ({
+  id,
+  label,
+  show: ({ t, locale, stats, lineMode }) => {
+    if (stats.rides === 0) return { value: t("stats.value.none") };
+    const count = ridesByMode(stats, lineMode)[mode];
+    return {
+      value: new Intl.NumberFormat(locale).format(count),
+      detail: t("stats.detail.share", { percent: Math.round((count / stats.rides) * 100) }),
+    };
+  },
+});
 
 export const statTiles: readonly StatTile[] = [
   {
@@ -138,4 +154,7 @@ export const statTiles: readonly StatTile[] = [
         : { value: t("stats.value.none") };
     },
   },
+  // Not in the artefact: every line of Turfer is a bus or a tram.
+  byMode("by-bus", "stats.tile.byBus", "bus"),
+  byMode("by-tram", "stats.tile.byTram", "tram"),
 ];

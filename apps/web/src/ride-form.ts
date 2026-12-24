@@ -6,6 +6,7 @@
 // earlier ride between the same stops.
 import {
   type Line,
+  type Mode,
   type Ride,
   RideWrite,
   type Stop,
@@ -44,8 +45,6 @@ import { showNotFound } from "./not-found.ts";
 import { cheerText, milestoneOf } from "./payback-text.ts";
 import { clockAfter, explainRule, minutesText, rideRuleOf } from "./ride-text.ts";
 import { ridesAddress } from "./rides.ts";
-
-type Mode = (typeof modes)[number];
 
 // What the form starts from: a ride to change, or a ride to go back from.
 interface Start {

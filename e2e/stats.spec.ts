@@ -1,7 +1,8 @@
 // The statistics and the payback screen in real browsers, on every device:
 // for the made-up rides of the golden test they show what the artefact
-// showed (tests/core/golden.json). The API is played (e2e/played.ts); the
-// page, its files and its headers come from the real server.
+// showed (tests/core/golden.json), and then the tiles of Turfer itself. The
+// API is played (e2e/played.ts); the page, its files and its headers come
+// from the real server.
 import type { Page } from "@playwright/test";
 import { expect, test } from "./test.ts";
 import golden from "../tests/core/golden.json" with { type: "json" };
@@ -22,7 +23,14 @@ test("shows the figures of the artefact for the same rides", async ({ page }) =>
   await expect(page.getByRole("heading", { level: 1, name: "Statistieken" })).toBeVisible();
   await expect(page.locator(".tile").first()).toBeVisible();
 
-  expect(Object.fromEntries(await tilesOf(page))).toEqual(golden.statistics.shown);
+  const tiles = await tilesOf(page);
+  const ofArtefact = Object.keys(golden.statistics.shown).length;
+  expect(Object.fromEntries(tiles.slice(0, ofArtefact))).toEqual(golden.statistics.shown);
+  // The lines of T2 are a tram, the others a bus.
+  expect(tiles.slice(ofArtefact)).toEqual([
+    ["Met de bus", "27"],
+    ["Met de tram", "2"],
+  ]);
   await expect(page.getByRole("list", { name: "Lijnen" }).getByRole("listitem")).toHaveCount(5);
   await expect(page.getByText("11 van 11", { exact: true })).toBeVisible();
   expect(errors).toEqual([]);

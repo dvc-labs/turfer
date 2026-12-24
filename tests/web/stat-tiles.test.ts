@@ -1,7 +1,7 @@
 // The tiles of the statistics screen, each module against what the artefact
 // showed for the same made-up rides (tests/core/golden.json, statistics
 // shown). The figures come from packages/core; a tile only rounds and words
-// them.
+// them. After the ten of the artefact come the tiles of Turfer itself.
 import { inPass, rideStatistics } from "@turfer/core";
 import { createTranslator } from "@turfer/i18n";
 import { describe, expect, it } from "vitest";
@@ -17,12 +17,20 @@ for (const [, , line, from, to] of rows) {
   names.set(stopId(to), to);
 }
 
+// As in the account of the golden test: a line whose number starts with T
+// is a tram.
+const modeOf = (id: string) => {
+  const name = names.get(id);
+  return name === undefined ? undefined : name.startsWith("T") ? ("tram" as const) : ("bus" as const);
+};
+
 function factsOf(chosen: typeof rides): TileFacts {
   return {
     t,
     locale: "nl",
     stats: rideStatistics(chosen),
     lineName: (id) => names.get(id) ?? "?",
+    lineMode: modeOf,
     rideStops: (id) => {
       const ride = chosen.find((candidate) => candidate.id === id);
       return ride ? { from: names.get(ride.from_stop_id) ?? "?", to: names.get(ride.to_stop_id) ?? "?" } : null;
@@ -32,10 +40,12 @@ function factsOf(chosen: typeof rides): TileFacts {
 
 const facts = factsOf(rides.filter((ride) => inPass(passes.basic, ride.service_date)));
 const shown = golden.statistics.shown as Record<string, string>;
+const artefact = statTiles.slice(0, Object.keys(shown).length);
 
 describe("the tiles of the statistics", () => {
-  it("are the ten of the artefact, in its order", () => {
-    expect(statTiles.map((tile) => t(tile.label))).toEqual(Object.keys(shown));
+  it("are the ten of the artefact, in its order, and then those of Turfer", () => {
+    expect(artefact.map((tile) => t(tile.label))).toEqual(Object.keys(shown));
+    expect(statTiles.slice(artefact.length).map((tile) => t(tile.label))).toEqual(["Met de bus", "Met de tram"]);
   });
 
   // Step 6.3b keeps the order and the hidden tiles of a Turfer by these ids:
@@ -52,10 +62,12 @@ describe("the tiles of the statistics", () => {
       "average-delay",
       "total-delay",
       "top-line",
+      "by-bus",
+      "by-tram",
     ]);
   });
 
-  it.each(statTiles.map((tile) => [tile.id, tile] as const))("show what the artefact showed: %s", (_id, tile) => {
+  it.each(artefact.map((tile) => [tile.id, tile] as const))("show what the artefact showed: %s", (_id, tile) => {
     expect(tile.show(facts).value).toBe(shown[t(tile.label)]);
   });
 
@@ -70,6 +82,29 @@ describe("the tiles of the statistics", () => {
     expect(detail("average-delay")).toBe("bij 13 vertraagde ritten, max +12 min");
     expect(detail("total-delay")).toBe("gemiddeld +3,9 min per rit");
     expect(detail("top-line")).toBe("9×");
+  });
+
+  // 27 of the 29 rides of the pass are on a bus line, 2 on tram T2.
+  it("count the rides by bus and by tram, with their share", () => {
+    const shownBy = (id: string) => statTiles.find((tile) => tile.id === id)?.show(facts);
+
+    expect(shownBy("by-bus")).toEqual({ value: "27", detail: "93% van je ritten" });
+    expect(shownBy("by-tram")).toEqual({ value: "2", detail: "7% van je ritten" });
+  });
+
+  // The share is of all rides: one whose line is gone counts for neither
+  // mode, but still among the rides.
+  it("give the share of all rides, also when a line is gone", () => {
+    const gone = { ...facts, lineMode: (id: string) => (names.get(id) === "T2" ? undefined : modeOf(id)) };
+
+    expect(statTiles.find((tile) => tile.id === "by-bus")?.show(gone)).toEqual({ value: "27", detail: "93% van je ritten" });
+    expect(statTiles.find((tile) => tile.id === "by-tram")?.show(gone)).toEqual({ value: "0", detail: "0% van je ritten" });
+  });
+
+  it("show 0 for a mode without rides", () => {
+    const busOnly = factsOf(rides.filter((ride) => !(names.get(ride.line_id) ?? "").startsWith("T")).slice(0, 4));
+
+    expect(statTiles.find((tile) => tile.id === "by-tram")?.show(busOnly)).toEqual({ value: "0", detail: "0% van je ritten" });
   });
 
   it("show a dash and what to fill in, without rides", () => {
