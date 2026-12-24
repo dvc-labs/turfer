@@ -4,9 +4,9 @@
 // cannot be kept. The server is the played API; e2e/rides.spec.ts drives the
 // same form in real browsers.
 import { stopPair } from "@turfer/core";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { showNewRide, showRideEdit } from "../../apps/web/src/ride-form.ts";
-import { appAround, dialog, fieldOf, lines, named, network, rideOf, still, stops, submit, t, texts, toast, today, type } from "./app-fixture.ts";
+import { appAround, dialog, fieldOf, lines, named, network, rideOf, routeOf, segmentOf, still, stops, submit, t, texts, toast, today, type } from "./app-fixture.ts";
 import { type PlayedOptions, playedApi, playedId } from "./played-api.ts";
 
 beforeEach(() => {
@@ -1339,5 +1339,70 @@ describe("the return of a ride", () => {
     await vi.waitFor(() => expect(went).toEqual(["/app/rides"]));
     expect(rideWrites(api)[0]?.body).toMatchObject({ base_version: 0, from_stop_id: stops.station.id, to_stop_id: stops.church.id, distance_m: 8400 });
     expect(api.state.rides).toHaveLength(2);
+  });
+});
+
+// Beside the form on a wide screen, never on a phone: the stops of the route
+// of the line, as the route maker shows them but only to read (a wish of
+// 2026-12-22, built in step 3.7).
+describe("the stops of the line beside the form", () => {
+  const twoColumns = () => vi.spyOn(window, "getComputedStyle").mockReturnValue({ gridTemplateColumns: "416px 416px" } as CSSStyleDeclaration);
+  afterEach(() => vi.restoreAllMocks());
+  const route = routeOf(1, lines.three.id, [stops.station.id, stops.market.id, stops.church.id]);
+  const segments = [segmentOf(stops.station.id, stops.market.id, 800, 120)];
+  const overview = () => document.querySelector('[aria-label="Haltes van lijn 3"]');
+  const settled = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+  it("shows the stops of the route of the line, with what lies between them, once a line is chosen", async () => {
+    twoColumns();
+    await open({ routes: [route], segments });
+    await settled();
+    expect(overview()).toBeNull();
+    expect(document.querySelector("main")?.textContent).toContain("Kies een lijn met een route, en haar haltes staan hier.");
+
+    type(fieldOf("Lijn"), "3");
+
+    expect(texts(".route-stops__name")).toEqual(["Teststad Station", "Teststad Markt", "Voorbeeldgem Kerk"]);
+    expect(texts(".route-stops__segment")).toEqual(["0,8 km · 2 min", "Nog in te vullen"]);
+    expect(document.querySelector("main")?.textContent).toContain("3 haltes · nog 1 stukje zonder afstand · nog 1 stukje zonder rittijd");
+    // Only to read: no control in it.
+    expect(overview()?.querySelectorAll("button, input")).toHaveLength(0);
+  });
+
+  it("says when the line has no route yet", async () => {
+    twoColumns();
+    await open({ routes: [route], segments });
+    await settled();
+
+    type(fieldOf("Lijn"), "70a");
+
+    expect(overview()).toBeNull();
+    expect(document.querySelector("main")?.textContent).toContain("Lijn 70a heeft nog geen route.");
+  });
+
+  it("shows the route the ride takes when the line has more than one", async () => {
+    twoColumns();
+    const other = routeOf(2, lines.three.id, [stops.church.id, stops.market.id]);
+    await open({ routes: [route, other], segments });
+    await settled();
+
+    type(fieldOf("Lijn"), "3");
+    expect(texts(".route-stops__name")).toEqual(["Teststad Station", "Teststad Markt", "Voorbeeldgem Kerk"]);
+    type(fieldOf("Van (halte)"), "Voorbeeldgem Kerk");
+    type(fieldOf("Naar (halte)"), "Teststad Markt");
+
+    // Both routes share the way between the two stops: the one that runs
+    // the way the ride goes.
+    expect(texts(".route-stops__name")).toEqual(["Voorbeeldgem Kerk", "Teststad Markt"]);
+  });
+
+  it("is not there on a phone", async () => {
+    await open({ routes: [route], segments });
+    await settled();
+
+    type(fieldOf("Lijn"), "3");
+
+    expect(document.querySelector(".route-stops")).toBeNull();
+    expect(document.querySelector("main")?.textContent).not.toContain("Kies een lijn met een route");
   });
 });

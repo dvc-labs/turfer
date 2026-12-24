@@ -62,8 +62,13 @@ export function routeFor<R extends StretchRoute>(routes: readonly R[], trip: Tri
 // no route with both stops, or more than one way between them.
 export function routeStretch(routes: readonly StretchRoute[], segments: readonly StretchSegment[], trip: Trip): Stretch | null {
   const route = routeFor(routes, trip);
-  if (!route) return null;
-  const parts = segmentsOnRoute(along(route, trip), segments);
+  return route ? stretchAlong(along(route, trip), segments) : null;
+}
+
+// Stops in order, as a ride passes them or as a whole route has them: the sum
+// of their segments, and the pairs that still miss one.
+export function stretchAlong(stopIds: readonly string[], segments: readonly StretchSegment[]): Stretch {
+  const parts = segmentsOnRoute(stopIds, segments);
   const missing = (value: "distance_m" | "duration_s") =>
     parts.filter((part) => (part.segment?.[value] ?? null) === null).map((part): [string, string] => [part.from_stop_id, part.to_stop_id]);
   const sum = (value: "distance_m" | "duration_s") => parts.reduce((total, part) => total + (part.segment?.[value] ?? 0), 0);

@@ -74,6 +74,12 @@ describe("the list of rides", () => {
     expect(named("Afmelden")).toBeTruthy();
   });
 
+  it("links to the other screens about the rides: statistics, payback and routes", async () => {
+    await open();
+
+    expect(["Statistieken", "Terugverdienen", "Routes"].map((name) => named(name).getAttribute("href"))).toEqual(["/app/stats", "/app/payback", "/app/routes"]);
+  });
+
   it("gives each ride its return, its form and a way to wipe it", async () => {
     await open();
     const actions = [...(rows()[1]?.querySelectorAll(".list-row__actions > *") ?? [])];

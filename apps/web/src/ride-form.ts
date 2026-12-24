@@ -21,8 +21,11 @@ import {
   routeFor,
   routeStretch,
   ruleOf,
+  segmentsOnRoute,
+  stretchAlong,
   travelMinutes,
 } from "@turfer/core";
+import { formatDistance } from "@turfer/i18n";
 import { type FailureCode, type Shared, failureOf } from "./api.ts";
 import type { App, Still } from "./app.ts";
 import { button, buttonLink, setBusy } from "./components/button.ts";
@@ -37,7 +40,9 @@ import { form, formWide } from "./components/form.ts";
 import { loadingState } from "./components/loading-state.ts";
 import { renderPage } from "./components/page.ts";
 import { select } from "./components/select.ts";
-import { hint, region, setHint, text } from "./components/text.ts";
+import { card } from "./components/card.ts";
+import { routeStops } from "./components/route-stops.ts";
+import { columns, hint, region, setHint, text } from "./components/text.ts";
 import { timeField } from "./components/time-field.ts";
 import { showToast } from "./components/toast.ts";
 import { toggle } from "./components/toggle.ts";
@@ -45,6 +50,7 @@ import { showNotFound } from "./not-found.ts";
 import { cheerText, milestoneOf } from "./payback-text.ts";
 import { clockAfter, explainRule, minutesText, rideRuleOf } from "./ride-text.ts";
 import { ridesAddress } from "./rides.ts";
+import { durationText, routeFacts } from "./route-text.ts";
 
 // What the form starts from: a ride to change, or a ride to go back from.
 interface Start {
@@ -463,11 +469,51 @@ function draw(app: App, still: Still, heading: string, start: Start): HTMLElemen
   function tripChanged() {
     fillDistance();
     fillArrival();
+    showOverview();
+  }
+
+  // Beside the form on a wide screen, never on a phone: the stops of the
+  // route of the line, only to read, with what lies between them. The route
+  // the ride takes, when its stops tell; else the first route of the line.
+  let wide = false;
+  const overview = region();
+  function showOverview() {
+    if (!wide) return overview.show([]);
+    const number = line.input.value.trim();
+    const known = number === "" ? undefined : lineNamed(number);
+    const ofLine = known ? book().routes.filter((route) => route.line_id === known.id) : [];
+    const from = stopNamed(fromStop.input.value, fromStop.picked());
+    const to = stopNamed(toStop.input.value, toStop.picked());
+    const route = (known && from && to ? routeFor(ofLine, { line_id: known.id, from_stop_id: from.id, to_stop_id: to.id }) : undefined) ?? ofLine[0];
+    const said = (seconds: number | null, metres: number | null) =>
+      metres === null && seconds === null
+        ? t("routeForm.toFill")
+        : [metres === null ? t("routeForm.distanceToFill") : formatDistance(metres, locale), seconds === null ? t("routeForm.durationToFill") : durationText(t, seconds)].join(" · ");
+    const name = (id: string) => book().stops.find((stop) => stop.id === id)?.name ?? "?";
+    const parts = route ? segmentsOnRoute(route.stop_ids, book().segments) : [];
+    overview.show([
+      card({
+        title: route ? t("rideForm.overview", { line: number }) : t("rideForm.overviewHeading"),
+        children: route
+          ? [
+              text(routeFacts(t, locale, route.stop_ids.length, stretchAlong(route.stop_ids, book().segments))),
+              routeStops({
+                label: t("routeForm.stopsOf", { line: number }),
+                stops: route.stop_ids.map((id, at) => {
+                  const segment = parts[at]?.segment ?? null;
+                  return { name: name(id), segment: [said(segment?.duration_s ?? null, segment?.distance_m ?? null)] };
+                }),
+              }),
+            ]
+          : [text(number === "" ? t("rideForm.overviewPick") : t("rideForm.overviewNone", { line: number }), { soft: true })],
+      }),
+    ]);
   }
 
   function lineChanged() {
     // First whether this number asks bus or tram: the line that is meant
     // depends on it, and the answer to an earlier number says nothing here.
+    // The overview follows through tripChanged.
     askMode(modeNeed(line.input.value));
     const known = lineNamed(line.input.value);
     if (quick) setChoice(quick, known?.public_number ?? null);
@@ -688,5 +734,10 @@ function draw(app: App, still: Still, heading: string, start: Start): HTMLElemen
   if (!editing) tripChanged();
   askMode(modeNeed(line.input.value));
   showTravelTime();
-  return ride.root;
+  return columns([ride.root, overview.root], {
+    onColumns: (count) => {
+      wide = count > 1;
+      showOverview();
+    },
+  });
 }

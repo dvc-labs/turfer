@@ -26,9 +26,11 @@ import { loadingState } from "../src/components/loading-state.ts";
 import { monthGrid } from "../src/components/month-grid.ts";
 import { renderPage } from "../src/components/page.ts";
 import { routeLine } from "../src/components/route-line.ts";
+import { routeStops } from "../src/components/route-stops.ts";
 import { palette } from "../src/components/palette.ts";
 import { badge, pill } from "../src/components/pill.ts";
 import { subheading } from "../src/components/section.ts";
+import { segmentFields } from "../src/components/segment-fields.ts";
 import { select } from "../src/components/select.ts";
 import { columns, hint, label, link, row, sign, stack, text } from "../src/components/text.ts";
 import { tile, tileGrid } from "../src/components/tile.ts";
@@ -152,6 +154,46 @@ const payback = () =>
     summary: "De bus staat bij halte 9 van 15.",
   });
 
+// A route as the route maker shows it: each stop with up, down and wipe, and
+// between two stops the fields of their segment, one of them still empty.
+// Beside the ride form the same block only shows.
+const route = ["Gent Zuid", "Gent Korenmarkt", "Gent Sint-Pietersstation", "Zwijnaarde Dorp"];
+const segments = [
+  { distance: 600, duration: 120, note: "" },
+  { distance: null, duration: 180, note: "Afstand nog invullen · Ook op lijn 70a" },
+  { distance: 2100, duration: 0, note: "" },
+];
+const routeEditor = () =>
+  routeStops({
+    label: "Haltes van lijn 3",
+    stops: route.map((name, at) => ({
+      name,
+      actions: [
+        button({ label: "Omhoog", kind: "text", size: "compact", name: `${name} omhoog`, disabled: at === 0 }),
+        button({ label: "Omlaag", kind: "text", size: "compact", name: `${name} omlaag`, disabled: at === route.length - 1 }),
+        button({ label: "Wis", kind: "text", size: "compact", name: `${name} uit de route wissen` }),
+      ],
+      segment: segments[at]
+        ? [
+            segmentFields({
+              name: `segment-${String(at)}`,
+              labels: { distance: `Afstand van ${name} naar ${route[at + 1] ?? ""}, in km`, duration: `Rittijd van ${name} naar ${route[at + 1] ?? ""}, in minuten` },
+              units: { distance: "km", duration: "min" },
+              distance: segments[at].distance,
+              duration: segments[at].duration,
+              locale,
+              note: segments[at].note,
+            }).root,
+          ]
+        : [],
+    })),
+  });
+const routeOverview = () =>
+  routeStops({
+    label: "Haltes van lijn 3",
+    stops: route.map((name, at) => ({ name, segment: [["0,6 km · 2 min", "Nog in te vullen", "2,1 km · minder dan een minuut"][at] ?? ""] })),
+  });
+
 // Bars per line, and how often a line ran late.
 const lineBars = () =>
   bars({
@@ -263,6 +305,16 @@ function blocks(): Node[] {
     ],
   });
   const tiles = card({ title: "Tegels", children: [rideTiles()] });
+  const routes = card({
+    title: "Route",
+    children: [
+      text("Totaal 2,7 km · rittijd 11 min"),
+      hint("4 haltes · nog 1 stukje zonder afstand"),
+      routeEditor(),
+      subheading("Alleen te lezen, zoals naast het ritformulier"),
+      routeOverview(),
+    ],
+  });
   // A long list shows a part at a time, with a pager under it.
   const ridePages = () =>
     pager({ label: "Bladeren door de ritten", position: "1 tot 3 van 23", previous: { label: "Vorige" }, next: { label: "Volgende", onClick: nothing } }).root;
@@ -375,7 +427,7 @@ function blocks(): Node[] {
   });
 
   // Two columns on a wide screen, one under the other on a phone.
-  return [columns([stack([words, buttons, tiles, rides, folded, colours]), stack([fields, month, messages, progress])])];
+  return [columns([stack([words, buttons, tiles, rides, folded, colours]), stack([fields, routes, month, messages, progress])])];
 }
 
 const screen = new URLSearchParams(window.location.search).get("screen");

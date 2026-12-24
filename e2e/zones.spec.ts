@@ -74,6 +74,14 @@ test("keeps the theme, sign out, back, the title and the main action in their pl
   await page.goto(`/app/rides/edit?id=${rideOf(1).id}`);
   await expect(page.getByRole("button", { name: "Wijziging opslaan" })).toBeVisible();
   screens["ride edit form"] = await measure(page);
+  // The routes and the route maker (step 3.7), whose main action is the
+  // one of the page, after both cards.
+  await page.goto("/app/routes");
+  await expect(page.getByRole("link", { name: "Nieuwe route" })).toBeVisible();
+  screens["routes"] = await measure(page);
+  await page.goto("/app/routes/new");
+  await expect(page.getByRole("button", { name: "Route opslaan" })).toBeVisible();
+  screens["route form"] = await measure(page);
   // The statistics and the payback of a pass (step 3.6), on the made-up
   // rides of the golden test.
   await page.unrouteAll();
@@ -102,6 +110,8 @@ test("keeps the theme, sign out, back, the title and the main action in their pl
     "rides",
     "ride form",
     "ride edit form",
+    "routes",
+    "route form",
     "stats",
     "payback",
   ]);
@@ -115,6 +125,8 @@ test("keeps the theme, sign out, back, the title and the main action in their pl
     "sample: blocks",
     "ride form",
     "ride edit form",
+    "routes",
+    "route form",
     "stats",
     "payback",
   ]);
@@ -124,7 +136,7 @@ test("keeps the theme, sign out, back, the title and the main action in their pl
   // screen sits in the middle, as wide as a line of text; a screen of the
   // app uses the width of the screen. Under back it has the same height.
   const short = ["coming soon", "sign in", "not found", "sample: short", "sample: not found"];
-  const full = ["sample: list", "sample: form", "sample: stats", "sample: blocks", "ride form", "ride edit form", "stats", "payback"];
+  const full = ["sample: list", "sample: form", "sample: stats", "sample: blocks", "ride form", "ride edit form", "routes", "route form", "stats", "payback"];
   for (const kind of [short, full]) {
     expect(new Set(kind.map((name) => screens[name]?.title?.x)).size, kind.join()).toBe(1);
   }
@@ -159,6 +171,8 @@ test("keeps the theme, sign out, back, the title and the main action in their pl
     "rides",
     "ride form",
     "ride edit form",
+    "routes",
+    "route form",
   ]);
   for (const [name, box] of mains) {
     expect(box.x, name).toBe(screens[name]?.title?.x);

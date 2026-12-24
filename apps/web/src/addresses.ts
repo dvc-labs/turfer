@@ -2,3 +2,4 @@
 // screens themselves, so that the rides can name them without loading them.
 export const statsAddress = "/app/stats";
 export const paybackAddress = "/app/payback";
+export const routesAddress = "/app/routes";

@@ -3,7 +3,7 @@
 // for a few seconds to bring it back: the same ride, not a new one.
 import { type Ride, firstRideDay, travelMinutes } from "@turfer/core";
 import { formatDay, formatDistance } from "@turfer/i18n";
-import { paybackAddress, statsAddress } from "./addresses.ts";
+import { paybackAddress, routesAddress, statsAddress } from "./addresses.ts";
 import { failureOf } from "./api.ts";
 import type { App, Still } from "./app.ts";
 import { button, buttonLink, setBusy } from "./components/button.ts";
@@ -278,7 +278,11 @@ function draw(app: App, frame: Frame, still: Still): void {
     title: { text: t("rides.heading") },
     content: [
       // The other screens about the rides: real links, each at its address.
-      row([link({ label: t("rides.stats"), href: statsAddress }), link({ label: t("rides.payback"), href: paybackAddress })]),
+      row([
+        link({ label: t("rides.stats"), href: statsAddress }),
+        link({ label: t("rides.payback"), href: paybackAddress }),
+        link({ label: t("rides.routes"), href: routesAddress }),
+      ]),
       columns([rides.root, card({ title: t("rides.calendar"), children: [grid.root] })], {
         // Side by side there is room: eight rides at a time, and the month
         // before in the calendar. On a phone neither, to keep the page short.

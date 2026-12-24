@@ -107,6 +107,13 @@
   --bus-width: 44px;
   --bus-height: 26px;
 
+  /* The stops of a route, as in the artefact: a dot per stop, the line
+     between two stops, and the small fields of a segment, narrow enough for
+     both to stand on one line on the smallest phone. */
+  --route-dot: 12px;
+  --route-rail: 3px;
+  --segment-input: 72px;
+
   /* Confetti: how long a piece falls, and how far apart they start. */
   --confetti-fall: 2s;
   --confetti-spread: 0.4s;
