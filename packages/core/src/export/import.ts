@@ -49,8 +49,17 @@ export const ImportChoice = z.object({ ride_id: Uuid, version: z.int().min(1) })
 export type ImportChoice = z.infer<typeof ImportChoice>;
 
 // A ride of the account and a ride of the file that leave at one time on one
-// day, and differ.
-export const ImportConflict = z.object({ ride_id: Uuid, version: z.int(), file_ride_id: Uuid });
+// day, and differ. And what the file's ride would lose if it took the
+// account's ride's place: a route that cannot come along (unclear, or
+// without the ride's stops), and a product the account does not have. The
+// screen then shows the file's ride as the import would write it.
+export const ImportConflict = z.object({
+  ride_id: Uuid,
+  version: z.int(),
+  file_ride_id: Uuid,
+  without_route: z.boolean(),
+  without_product: z.boolean(),
+});
 export type ImportConflict = z.infer<typeof ImportConflict>;
 
 const count = z.int().min(0);
@@ -394,7 +403,13 @@ export function planImport({
         continue;
       }
       if (mine) {
-        conflicts.push({ ride_id: mine.id, version: mine.version, file_ride_id: ride.id });
+        conflicts.push({
+          ride_id: mine.id,
+          version: mine.version,
+          file_ride_id: ride.id,
+          without_route: ride.route_id !== null && !ready.onRoute,
+          without_product: ride.wallet_item_id !== null && ready.productId === null,
+        });
         const version = choices.get(mine.id);
         if (version === undefined) {
           rideCounts.kept++;

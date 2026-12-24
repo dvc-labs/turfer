@@ -158,6 +158,19 @@ describe("an import", () => {
     expect(document.body.textContent).toContain("Uit het bestand: 3Lijn 3 Teststad Station →naar Teststad Markt07:42 tot 07:51 · 9 min · 2,1 km · Uit het bestandWelke rit behoud je");
   });
 
+  it("shows the file's ride as the import would write it: without a route that cannot come along", async () => {
+    const file = theirFile();
+    // A route of the file without the stop the ride leaves from: it cannot
+    // come along with the ride.
+    const route = { id: playedId(630), line_id: playedId(601), stop_ids: [playedId(612)] };
+    const changed = { ...file, routes: [route], rides: file.rides.map((ride, n) => (n === 0 ? { ...ride, route_id: route.id } : ride)) };
+    await open();
+    await pick(JSON.stringify(changed));
+
+    expect(document.body.textContent).toContain("07:42 tot 07:51 · 9 min · 2,1 km · Uit het bestand · zonder route: die past hier niet");
+    expect(document.body.textContent).not.toContain("route van");
+  });
+
   it("keeps the account's ride unless the Turfer keeps the file's, and goes back to the rides", async () => {
     const { api, went } = await open();
     await pick(JSON.stringify(theirFile()));

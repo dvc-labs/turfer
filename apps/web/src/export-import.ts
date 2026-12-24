@@ -171,8 +171,14 @@ function importCard(app: App, still: Still): HTMLElement {
                   " ",
                   ...rideTitle(t, { line: lineOfFile(theirs.line_id)?.public_number ?? t("rides.unknown"), colour: lineOfFile(theirs.line_id)?.color ?? undefined, from: stopOfFile(theirs.from_stop_id), to: stopOfFile(theirs.to_stop_id) }),
                 ]),
+                // As the import would write it: a route or a product that
+                // cannot come along is said to stay behind, never shown.
                 text(
-                  [...rideFacts(app, theirs, read.wallet.find((item) => item.id === theirs.wallet_item_id)?.name), ...routeText(fileRoute(theirs.route_id), stopOfFile)].join(" · "),
+                  [
+                    ...rideFacts(app, theirs, conflict.without_product ? undefined : read.wallet.find((item) => item.id === theirs.wallet_item_id)?.name),
+                    ...(conflict.without_route ? [t("export.conflict.withoutRoute")] : routeText(fileRoute(theirs.route_id), stopOfFile)),
+                    ...(conflict.without_product ? [t("export.conflict.withoutProduct")] : []),
+                  ].join(" · "),
                   { soft: true },
                 ),
               ])

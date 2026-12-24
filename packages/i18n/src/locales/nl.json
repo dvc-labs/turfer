@@ -622,6 +622,8 @@
       "mine": "Jouw rit:",
       "file": "Uit het bestand:",
       "route": "route van {{from}} tot {{to}}, {{stops}}",
+      "withoutRoute": "zonder route: die past hier niet",
+      "withoutProduct": "zonder product: Turfer leest de wallet nog niet in",
       "keepMine": "Jouw rit",
       "keepFile": "Uit het bestand"
     },
