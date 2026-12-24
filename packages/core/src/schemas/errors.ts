@@ -1,6 +1,8 @@
 // Every error of the API is one body with a code, never a sentence: the web
 // and the app translate the code.
 import { z } from "zod";
+// Sets zod to jitless before this module makes a schema (core-schemas.test.ts).
+import "./common.ts";
 
 export const errorCodes = [
   "bad_request",

@@ -2,6 +2,8 @@
 // next number from one clock, so a device asks for what came after the last
 // number it saw. Wiped rows come as tombstones (deleted: true).
 import { z } from "zod";
+// Sets zod to jitless before this module makes a schema (core-schemas.test.ts).
+import "./common.ts";
 import { LineColor } from "./line-color.ts";
 import { Line } from "./line.ts";
 import { Me } from "./me.ts";

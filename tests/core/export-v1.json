@@ -1,0 +1,113 @@
+{
+  "format": "turfer",
+  "version": 1,
+  "lines": [
+    { "id": "0190c8a0-0000-7000-8000-000000000001", "public_number": "3", "mode": "bus", "color": "#E40521" },
+    { "id": "0190c8a0-0000-7000-8000-000000000002", "public_number": "70a", "mode": "tram", "color": null }
+  ],
+  "stops": [
+    { "id": "0190c8a0-0000-7000-8000-000000000011", "name": "Teststad Station", "municipality": null },
+    { "id": "0190c8a0-0000-7000-8000-000000000012", "name": "Teststad Markt", "municipality": null },
+    { "id": "0190c8a0-0000-7000-8000-000000000013", "name": "Kerk", "municipality": "Voorbeeldgem" }
+  ],
+  "routes": [
+    {
+      "id": "0190c8a0-0000-7000-8000-000000000021",
+      "line_id": "0190c8a0-0000-7000-8000-000000000001",
+      "stop_ids": ["0190c8a0-0000-7000-8000-000000000011", "0190c8a0-0000-7000-8000-000000000012", "0190c8a0-0000-7000-8000-000000000013"]
+    }
+  ],
+  "segments": [
+    { "stop_a_id": "0190c8a0-0000-7000-8000-000000000011", "stop_b_id": "0190c8a0-0000-7000-8000-000000000012", "distance_m": 1200, "duration_s": 180 },
+    { "stop_a_id": "0190c8a0-0000-7000-8000-000000000012", "stop_b_id": "0190c8a0-0000-7000-8000-000000000013", "distance_m": null, "duration_s": 240 }
+  ],
+  "wallet": [
+    {
+      "id": "0190c8a0-0000-7000-8000-000000000031",
+      "kind": "own",
+      "name": "Testpas",
+      "price_cents": 3100,
+      "first_day": "2026-12-01",
+      "last_day": "2026-12-31",
+      "minimum_rides": 10
+    }
+  ],
+  "rides": [
+    {
+      "id": "0190c8a0-0000-7000-8000-000000000041",
+      "service_date": "2026-11-30",
+      "line_id": "0190c8a0-0000-7000-8000-000000000001",
+      "route_id": null,
+      "from_stop_id": "0190c8a0-0000-7000-8000-000000000011",
+      "to_stop_id": "0190c8a0-0000-7000-8000-000000000012",
+      "planned_departure": "08:00",
+      "planned_arrival": "08:05",
+      "departure_delay_min": null,
+      "arrival_delay_min": null,
+      "distance_m": 1200,
+      "distance_source": "manual",
+      "detour": false,
+      "vehicle_number": null,
+      "wallet_item_id": null,
+      "note": null,
+      "note_unreadable": false
+    },
+    {
+      "id": "0190c8a0-0000-7000-8000-000000000042",
+      "service_date": "2026-12-02",
+      "line_id": "0190c8a0-0000-7000-8000-000000000001",
+      "route_id": "0190c8a0-0000-7000-8000-000000000021",
+      "from_stop_id": "0190c8a0-0000-7000-8000-000000000011",
+      "to_stop_id": "0190c8a0-0000-7000-8000-000000000013",
+      "planned_departure": "07:42",
+      "planned_arrival": "07:51",
+      "departure_delay_min": 1,
+      "arrival_delay_min": 2,
+      "distance_m": 2100,
+      "distance_source": "manual",
+      "detour": false,
+      "vehicle_number": "4321",
+      "wallet_item_id": "0190c8a0-0000-7000-8000-000000000031",
+      "note": "Vol",
+      "note_unreadable": false
+    },
+    {
+      "id": "0190c8a0-0000-7000-8000-000000000043",
+      "service_date": "2026-12-02",
+      "line_id": "0190c8a0-0000-7000-8000-000000000002",
+      "route_id": null,
+      "from_stop_id": "0190c8a0-0000-7000-8000-000000000013",
+      "to_stop_id": "0190c8a0-0000-7000-8000-000000000011",
+      "planned_departure": null,
+      "planned_arrival": null,
+      "departure_delay_min": null,
+      "arrival_delay_min": null,
+      "distance_m": null,
+      "distance_source": null,
+      "detour": true,
+      "vehicle_number": null,
+      "wallet_item_id": null,
+      "note": null,
+      "note_unreadable": false
+    },
+    {
+      "id": "0190c8a0-0000-7000-8000-000000000044",
+      "service_date": "2026-12-03",
+      "line_id": "0190c8a0-0000-7000-8000-000000000002",
+      "route_id": null,
+      "from_stop_id": "0190c8a0-0000-7000-8000-000000000012",
+      "to_stop_id": "0190c8a0-0000-7000-8000-000000000011",
+      "planned_departure": "17:05",
+      "planned_arrival": "17:20",
+      "departure_delay_min": 0,
+      "arrival_delay_min": 0,
+      "distance_m": 3400,
+      "distance_source": "manual",
+      "detour": false,
+      "vehicle_number": null,
+      "wallet_item_id": null,
+      "note": null,
+      "note_unreadable": true
+    }
+  ]
+}

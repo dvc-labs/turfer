@@ -17,3 +17,4 @@ export const LineColorWrite = z.object({
   color: HexColor,
   base_version: z.int().min(0),
 });
+export type LineColorWrite = z.infer<typeof LineColorWrite>;

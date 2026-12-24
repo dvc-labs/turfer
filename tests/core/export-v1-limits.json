@@ -1,0 +1,1312 @@
+{
+ "format": "turfer",
+ "version": 1,
+ "lines": [
+  {
+   "id": "0000001a-0001-4001-9007-00009e3779b1",
+   "public_number": "70a bis 1234",
+   "mode": "tram",
+   "color": "#00A6E2"
+  },
+  {
+   "id": "0000001a-0002-4002-900e-00013c6ef362",
+   "public_number": "N",
+   "mode": "bus",
+   "color": null
+  }
+ ],
+ "stops": [
+  {
+   "id": "0000002b-0001-4001-9007-00009e3779b1",
+   "name": "Hâlte 001: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": null
+  },
+  {
+   "id": "0000002b-0002-4002-900e-00013c6ef362",
+   "name": "Hâlte 002: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": "Lëuven-Héverlee (Oost)······································"
+  },
+  {
+   "id": "0000002b-0003-4003-9015-0001daa66d13",
+   "name": "Hâlte 003: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": null
+  },
+  {
+   "id": "0000002b-0004-4004-901c-000278dde6c4",
+   "name": "Hâlte 004: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": "Lëuven-Héverlee (Oost)······································"
+  },
+  {
+   "id": "0000002b-0005-4005-9023-000317156075",
+   "name": "Hâlte 005: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": null
+  },
+  {
+   "id": "0000002b-0006-4006-902a-0003b54cda26",
+   "name": "Hâlte 006: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": "Lëuven-Héverlee (Oost)······································"
+  },
+  {
+   "id": "0000002b-0007-4007-9031-0004538453d7",
+   "name": "Hâlte 007: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": null
+  },
+  {
+   "id": "0000002b-0008-4008-9038-0004f1bbcd88",
+   "name": "Hâlte 008: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": "Lëuven-Héverlee (Oost)······································"
+  },
+  {
+   "id": "0000002b-0009-4009-903f-00058ff34739",
+   "name": "Hâlte 009: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": null
+  },
+  {
+   "id": "0000002b-000a-400a-9046-00062e2ac0ea",
+   "name": "Hâlte 010: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": "Lëuven-Héverlee (Oost)······································"
+  },
+  {
+   "id": "0000002b-000b-400b-904d-0006cc623a9b",
+   "name": "Hâlte 011: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": null
+  },
+  {
+   "id": "0000002b-000c-400c-9054-00076a99b44c",
+   "name": "Hâlte 012: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": "Lëuven-Héverlee (Oost)······································"
+  },
+  {
+   "id": "0000002b-000d-400d-905b-000808d12dfd",
+   "name": "Hâlte 013: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": null
+  },
+  {
+   "id": "0000002b-000e-400e-9062-0008a708a7ae",
+   "name": "Hâlte 014: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": "Lëuven-Héverlee (Oost)······································"
+  },
+  {
+   "id": "0000002b-000f-400f-9069-00094540215f",
+   "name": "Hâlte 015: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": null
+  },
+  {
+   "id": "0000002b-0010-4010-9070-0009e3779b10",
+   "name": "Hâlte 016: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": "Lëuven-Héverlee (Oost)······································"
+  },
+  {
+   "id": "0000002b-0011-4011-9077-000a81af14c1",
+   "name": "Hâlte 017: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": null
+  },
+  {
+   "id": "0000002b-0012-4012-907e-000b1fe68e72",
+   "name": "Hâlte 018: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": "Lëuven-Héverlee (Oost)······································"
+  },
+  {
+   "id": "0000002b-0013-4013-9085-000bbe1e0823",
+   "name": "Hâlte 019: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": null
+  },
+  {
+   "id": "0000002b-0014-4014-908c-000c5c5581d4",
+   "name": "Hâlte 020: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": "Lëuven-Héverlee (Oost)······································"
+  },
+  {
+   "id": "0000002b-0015-4015-9093-000cfa8cfb85",
+   "name": "Hâlte 021: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": null
+  },
+  {
+   "id": "0000002b-0016-4016-909a-000d98c47536",
+   "name": "Hâlte 022: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": "Lëuven-Héverlee (Oost)······································"
+  },
+  {
+   "id": "0000002b-0017-4017-90a1-000e36fbeee7",
+   "name": "Hâlte 023: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": null
+  },
+  {
+   "id": "0000002b-0018-4018-90a8-000ed5336898",
+   "name": "Hâlte 024: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": "Lëuven-Héverlee (Oost)······································"
+  },
+  {
+   "id": "0000002b-0019-4019-90af-000f736ae249",
+   "name": "Hâlte 025: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": null
+  },
+  {
+   "id": "0000002b-001a-401a-90b6-001011a25bfa",
+   "name": "Hâlte 026: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": "Lëuven-Héverlee (Oost)······································"
+  },
+  {
+   "id": "0000002b-001b-401b-90bd-0010afd9d5ab",
+   "name": "Hâlte 027: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": null
+  },
+  {
+   "id": "0000002b-001c-401c-90c4-00114e114f5c",
+   "name": "Hâlte 028: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": "Lëuven-Héverlee (Oost)······································"
+  },
+  {
+   "id": "0000002b-001d-401d-90cb-0011ec48c90d",
+   "name": "Hâlte 029: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": null
+  },
+  {
+   "id": "0000002b-001e-401e-90d2-00128a8042be",
+   "name": "Hâlte 030: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": "Lëuven-Héverlee (Oost)······································"
+  },
+  {
+   "id": "0000002b-001f-401f-90d9-001328b7bc6f",
+   "name": "Hâlte 031: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": null
+  },
+  {
+   "id": "0000002b-0020-4020-90e0-0013c6ef3620",
+   "name": "Hâlte 032: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": "Lëuven-Héverlee (Oost)······································"
+  },
+  {
+   "id": "0000002b-0021-4021-90e7-00146526afd1",
+   "name": "Hâlte 033: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": null
+  },
+  {
+   "id": "0000002b-0022-4022-90ee-0015035e2982",
+   "name": "Hâlte 034: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": "Lëuven-Héverlee (Oost)······································"
+  },
+  {
+   "id": "0000002b-0023-4023-90f5-0015a195a333",
+   "name": "Hâlte 035: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": null
+  },
+  {
+   "id": "0000002b-0024-4024-90fc-00163fcd1ce4",
+   "name": "Hâlte 036: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": "Lëuven-Héverlee (Oost)······································"
+  },
+  {
+   "id": "0000002b-0025-4025-9103-0016de049695",
+   "name": "Hâlte 037: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": null
+  },
+  {
+   "id": "0000002b-0026-4026-910a-00177c3c1046",
+   "name": "Hâlte 038: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": "Lëuven-Héverlee (Oost)······································"
+  },
+  {
+   "id": "0000002b-0027-4027-9111-00181a7389f7",
+   "name": "Hâlte 039: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": null
+  },
+  {
+   "id": "0000002b-0028-4028-9118-0018b8ab03a8",
+   "name": "Hâlte 040: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": "Lëuven-Héverlee (Oost)······································"
+  },
+  {
+   "id": "0000002b-0029-4029-911f-001956e27d59",
+   "name": "Hâlte 041: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": null
+  },
+  {
+   "id": "0000002b-002a-402a-9126-0019f519f70a",
+   "name": "Hâlte 042: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": "Lëuven-Héverlee (Oost)······································"
+  },
+  {
+   "id": "0000002b-002b-402b-912d-001a935170bb",
+   "name": "Hâlte 043: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": null
+  },
+  {
+   "id": "0000002b-002c-402c-9134-001b3188ea6c",
+   "name": "Hâlte 044: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": "Lëuven-Héverlee (Oost)······································"
+  },
+  {
+   "id": "0000002b-002d-402d-913b-001bcfc0641d",
+   "name": "Hâlte 045: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": null
+  },
+  {
+   "id": "0000002b-002e-402e-9142-001c6df7ddce",
+   "name": "Hâlte 046: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": "Lëuven-Héverlee (Oost)······································"
+  },
+  {
+   "id": "0000002b-002f-402f-9149-001d0c2f577f",
+   "name": "Hâlte 047: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": null
+  },
+  {
+   "id": "0000002b-0030-4030-9150-001daa66d130",
+   "name": "Hâlte 048: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": "Lëuven-Héverlee (Oost)······································"
+  },
+  {
+   "id": "0000002b-0031-4031-9157-001e489e4ae1",
+   "name": "Hâlte 049: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": null
+  },
+  {
+   "id": "0000002b-0032-4032-915e-001ee6d5c492",
+   "name": "Hâlte 050: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": "Lëuven-Héverlee (Oost)······································"
+  },
+  {
+   "id": "0000002b-0033-4033-9165-001f850d3e43",
+   "name": "Hâlte 051: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": null
+  },
+  {
+   "id": "0000002b-0034-4034-916c-00202344b7f4",
+   "name": "Hâlte 052: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": "Lëuven-Héverlee (Oost)······································"
+  },
+  {
+   "id": "0000002b-0035-4035-9173-0020c17c31a5",
+   "name": "Hâlte 053: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": null
+  },
+  {
+   "id": "0000002b-0036-4036-917a-00215fb3ab56",
+   "name": "Hâlte 054: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": "Lëuven-Héverlee (Oost)······································"
+  },
+  {
+   "id": "0000002b-0037-4037-9181-0021fdeb2507",
+   "name": "Hâlte 055: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": null
+  },
+  {
+   "id": "0000002b-0038-4038-9188-00229c229eb8",
+   "name": "Hâlte 056: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": "Lëuven-Héverlee (Oost)······································"
+  },
+  {
+   "id": "0000002b-0039-4039-918f-00233a5a1869",
+   "name": "Hâlte 057: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": null
+  },
+  {
+   "id": "0000002b-003a-403a-9196-0023d891921a",
+   "name": "Hâlte 058: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": "Lëuven-Héverlee (Oost)······································"
+  },
+  {
+   "id": "0000002b-003b-403b-919d-002476c90bcb",
+   "name": "Hâlte 059: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": null
+  },
+  {
+   "id": "0000002b-003c-403c-91a4-00251500857c",
+   "name": "Hâlte 060: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": "Lëuven-Héverlee (Oost)······································"
+  },
+  {
+   "id": "0000002b-003d-403d-91ab-0025b337ff2d",
+   "name": "Hâlte 061: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": null
+  },
+  {
+   "id": "0000002b-003e-403e-91b2-0026516f78de",
+   "name": "Hâlte 062: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": "Lëuven-Héverlee (Oost)······································"
+  },
+  {
+   "id": "0000002b-003f-403f-91b9-0026efa6f28f",
+   "name": "Hâlte 063: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": null
+  },
+  {
+   "id": "0000002b-0040-4040-91c0-00278dde6c40",
+   "name": "Hâlte 064: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": "Lëuven-Héverlee (Oost)······································"
+  },
+  {
+   "id": "0000002b-0041-4041-91c7-00282c15e5f1",
+   "name": "Hâlte 065: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": null
+  },
+  {
+   "id": "0000002b-0042-4042-91ce-0028ca4d5fa2",
+   "name": "Hâlte 066: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": "Lëuven-Héverlee (Oost)······································"
+  },
+  {
+   "id": "0000002b-0043-4043-91d5-00296884d953",
+   "name": "Hâlte 067: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": null
+  },
+  {
+   "id": "0000002b-0044-4044-91dc-002a06bc5304",
+   "name": "Hâlte 068: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": "Lëuven-Héverlee (Oost)······································"
+  },
+  {
+   "id": "0000002b-0045-4045-91e3-002aa4f3ccb5",
+   "name": "Hâlte 069: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": null
+  },
+  {
+   "id": "0000002b-0046-4046-91ea-002b432b4666",
+   "name": "Hâlte 070: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": "Lëuven-Héverlee (Oost)······································"
+  },
+  {
+   "id": "0000002b-0047-4047-91f1-002be162c017",
+   "name": "Hâlte 071: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": null
+  },
+  {
+   "id": "0000002b-0048-4048-91f8-002c7f9a39c8",
+   "name": "Hâlte 072: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": "Lëuven-Héverlee (Oost)······································"
+  },
+  {
+   "id": "0000002b-0049-4049-91ff-002d1dd1b379",
+   "name": "Hâlte 073: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": null
+  },
+  {
+   "id": "0000002b-004a-404a-9206-002dbc092d2a",
+   "name": "Hâlte 074: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": "Lëuven-Héverlee (Oost)······································"
+  },
+  {
+   "id": "0000002b-004b-404b-920d-002e5a40a6db",
+   "name": "Hâlte 075: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": null
+  },
+  {
+   "id": "0000002b-004c-404c-9214-002ef878208c",
+   "name": "Hâlte 076: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": "Lëuven-Héverlee (Oost)······································"
+  },
+  {
+   "id": "0000002b-004d-404d-921b-002f96af9a3d",
+   "name": "Hâlte 077: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": null
+  },
+  {
+   "id": "0000002b-004e-404e-9222-003034e713ee",
+   "name": "Hâlte 078: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": "Lëuven-Héverlee (Oost)······································"
+  },
+  {
+   "id": "0000002b-004f-404f-9229-0030d31e8d9f",
+   "name": "Hâlte 079: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": null
+  },
+  {
+   "id": "0000002b-0050-4050-9230-003171560750",
+   "name": "Hâlte 080: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": "Lëuven-Héverlee (Oost)······································"
+  },
+  {
+   "id": "0000002b-0051-4051-9237-00320f8d8101",
+   "name": "Hâlte 081: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": null
+  },
+  {
+   "id": "0000002b-0052-4052-923e-0032adc4fab2",
+   "name": "Hâlte 082: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": "Lëuven-Héverlee (Oost)······································"
+  },
+  {
+   "id": "0000002b-0053-4053-9245-00334bfc7463",
+   "name": "Hâlte 083: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": null
+  },
+  {
+   "id": "0000002b-0054-4054-924c-0033ea33ee14",
+   "name": "Hâlte 084: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": "Lëuven-Héverlee (Oost)······································"
+  },
+  {
+   "id": "0000002b-0055-4055-9253-0034886b67c5",
+   "name": "Hâlte 085: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": null
+  },
+  {
+   "id": "0000002b-0056-4056-925a-003526a2e176",
+   "name": "Hâlte 086: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": "Lëuven-Héverlee (Oost)······································"
+  },
+  {
+   "id": "0000002b-0057-4057-9261-0035c4da5b27",
+   "name": "Hâlte 087: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": null
+  },
+  {
+   "id": "0000002b-0058-4058-9268-00366311d4d8",
+   "name": "Hâlte 088: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": "Lëuven-Héverlee (Oost)······································"
+  },
+  {
+   "id": "0000002b-0059-4059-926f-003701494e89",
+   "name": "Hâlte 089: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": null
+  },
+  {
+   "id": "0000002b-005a-405a-9276-00379f80c83a",
+   "name": "Hâlte 090: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": "Lëuven-Héverlee (Oost)······································"
+  },
+  {
+   "id": "0000002b-005b-405b-927d-00383db841eb",
+   "name": "Hâlte 091: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": null
+  },
+  {
+   "id": "0000002b-005c-405c-9284-0038dbefbb9c",
+   "name": "Hâlte 092: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": "Lëuven-Héverlee (Oost)······································"
+  },
+  {
+   "id": "0000002b-005d-405d-928b-00397a27354d",
+   "name": "Hâlte 093: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": null
+  },
+  {
+   "id": "0000002b-005e-405e-9292-003a185eaefe",
+   "name": "Hâlte 094: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": "Lëuven-Héverlee (Oost)······································"
+  },
+  {
+   "id": "0000002b-005f-405f-9299-003ab69628af",
+   "name": "Hâlte 095: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": null
+  },
+  {
+   "id": "0000002b-0060-4060-92a0-003b54cda260",
+   "name": "Hâlte 096: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": "Lëuven-Héverlee (Oost)······································"
+  },
+  {
+   "id": "0000002b-0061-4061-92a7-003bf3051c11",
+   "name": "Hâlte 097: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": null
+  },
+  {
+   "id": "0000002b-0062-4062-92ae-003c913c95c2",
+   "name": "Hâlte 098: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": "Lëuven-Héverlee (Oost)······································"
+  },
+  {
+   "id": "0000002b-0063-4063-92b5-003d2f740f73",
+   "name": "Hâlte 099: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": null
+  },
+  {
+   "id": "0000002b-0064-4064-92bc-003dcdab8924",
+   "name": "Hâlte 100: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": "Lëuven-Héverlee (Oost)······································"
+  },
+  {
+   "id": "0000002b-0065-4065-92c3-003e6be302d5",
+   "name": "Hâlte 101: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": null
+  },
+  {
+   "id": "0000002b-0066-4066-92ca-003f0a1a7c86",
+   "name": "Hâlte 102: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": "Lëuven-Héverlee (Oost)······································"
+  },
+  {
+   "id": "0000002b-0067-4067-92d1-003fa851f637",
+   "name": "Hâlte 103: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": null
+  },
+  {
+   "id": "0000002b-0068-4068-92d8-004046896fe8",
+   "name": "Hâlte 104: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": "Lëuven-Héverlee (Oost)······································"
+  },
+  {
+   "id": "0000002b-0069-4069-92df-0040e4c0e999",
+   "name": "Hâlte 105: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": null
+  },
+  {
+   "id": "0000002b-006a-406a-92e6-004182f8634a",
+   "name": "Hâlte 106: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": "Lëuven-Héverlee (Oost)······································"
+  },
+  {
+   "id": "0000002b-006b-406b-92ed-0042212fdcfb",
+   "name": "Hâlte 107: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": null
+  },
+  {
+   "id": "0000002b-006c-406c-92f4-0042bf6756ac",
+   "name": "Hâlte 108: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": "Lëuven-Héverlee (Oost)······································"
+  },
+  {
+   "id": "0000002b-006d-406d-92fb-00435d9ed05d",
+   "name": "Hâlte 109: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": null
+  },
+  {
+   "id": "0000002b-006e-406e-9302-0043fbd64a0e",
+   "name": "Hâlte 110: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": "Lëuven-Héverlee (Oost)······································"
+  },
+  {
+   "id": "0000002b-006f-406f-9309-00449a0dc3bf",
+   "name": "Hâlte 111: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": null
+  },
+  {
+   "id": "0000002b-0070-4070-9310-004538453d70",
+   "name": "Hâlte 112: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": "Lëuven-Héverlee (Oost)······································"
+  },
+  {
+   "id": "0000002b-0071-4071-9317-0045d67cb721",
+   "name": "Hâlte 113: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": null
+  },
+  {
+   "id": "0000002b-0072-4072-931e-004674b430d2",
+   "name": "Hâlte 114: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": "Lëuven-Héverlee (Oost)······································"
+  },
+  {
+   "id": "0000002b-0073-4073-9325-004712ebaa83",
+   "name": "Hâlte 115: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": null
+  },
+  {
+   "id": "0000002b-0074-4074-932c-0047b1232434",
+   "name": "Hâlte 116: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": "Lëuven-Héverlee (Oost)······································"
+  },
+  {
+   "id": "0000002b-0075-4075-9333-00484f5a9de5",
+   "name": "Hâlte 117: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": null
+  },
+  {
+   "id": "0000002b-0076-4076-933a-0048ed921796",
+   "name": "Hâlte 118: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": "Lëuven-Héverlee (Oost)······································"
+  },
+  {
+   "id": "0000002b-0077-4077-9341-00498bc99147",
+   "name": "Hâlte 119: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": null
+  },
+  {
+   "id": "0000002b-0078-4078-9348-004a2a010af8",
+   "name": "Hâlte 120: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": "Lëuven-Héverlee (Oost)······································"
+  },
+  {
+   "id": "0000002b-0079-4079-934f-004ac83884a9",
+   "name": "Hâlte 121: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": null
+  },
+  {
+   "id": "0000002b-007a-407a-9356-004b666ffe5a",
+   "name": "Hâlte 122: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": "Lëuven-Héverlee (Oost)······································"
+  },
+  {
+   "id": "0000002b-007b-407b-935d-004c04a7780b",
+   "name": "Hâlte 123: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": null
+  },
+  {
+   "id": "0000002b-007c-407c-9364-004ca2def1bc",
+   "name": "Hâlte 124: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": "Lëuven-Héverlee (Oost)······································"
+  },
+  {
+   "id": "0000002b-007d-407d-936b-004d41166b6d",
+   "name": "Hâlte 125: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": null
+  },
+  {
+   "id": "0000002b-007e-407e-9372-004ddf4de51e",
+   "name": "Hâlte 126: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": "Lëuven-Héverlee (Oost)······································"
+  },
+  {
+   "id": "0000002b-007f-407f-9379-004e7d855ecf",
+   "name": "Hâlte 127: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": null
+  },
+  {
+   "id": "0000002b-0080-4080-9380-004f1bbcd880",
+   "name": "Hâlte 128: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": "Lëuven-Héverlee (Oost)······································"
+  },
+  {
+   "id": "0000002b-0081-4081-9387-004fb9f45231",
+   "name": "Hâlte 129: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": null
+  },
+  {
+   "id": "0000002b-0082-4082-938e-0050582bcbe2",
+   "name": "Hâlte 130: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": "Lëuven-Héverlee (Oost)······································"
+  },
+  {
+   "id": "0000002b-0083-4083-9395-0050f6634593",
+   "name": "Hâlte 131: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": null
+  },
+  {
+   "id": "0000002b-0084-4084-939c-0051949abf44",
+   "name": "Hâlte 132: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": "Lëuven-Héverlee (Oost)······································"
+  },
+  {
+   "id": "0000002b-0085-4085-93a3-005232d238f5",
+   "name": "Hâlte 133: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": null
+  },
+  {
+   "id": "0000002b-0086-4086-93aa-0052d109b2a6",
+   "name": "Hâlte 134: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": "Lëuven-Héverlee (Oost)······································"
+  },
+  {
+   "id": "0000002b-0087-4087-93b1-00536f412c57",
+   "name": "Hâlte 135: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": null
+  },
+  {
+   "id": "0000002b-0088-4088-93b8-00540d78a608",
+   "name": "Hâlte 136: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": "Lëuven-Héverlee (Oost)······································"
+  },
+  {
+   "id": "0000002b-0089-4089-93bf-0054abb01fb9",
+   "name": "Hâlte 137: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": null
+  },
+  {
+   "id": "0000002b-008a-408a-93c6-005549e7996a",
+   "name": "Hâlte 138: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": "Lëuven-Héverlee (Oost)······································"
+  },
+  {
+   "id": "0000002b-008b-408b-93cd-0055e81f131b",
+   "name": "Hâlte 139: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": null
+  },
+  {
+   "id": "0000002b-008c-408c-93d4-005686568ccc",
+   "name": "Hâlte 140: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": "Lëuven-Héverlee (Oost)······································"
+  },
+  {
+   "id": "0000002b-008d-408d-93db-0057248e067d",
+   "name": "Hâlte 141: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": null
+  },
+  {
+   "id": "0000002b-008e-408e-93e2-0057c2c5802e",
+   "name": "Hâlte 142: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": "Lëuven-Héverlee (Oost)······································"
+  },
+  {
+   "id": "0000002b-008f-408f-93e9-005860fcf9df",
+   "name": "Hâlte 143: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": null
+  },
+  {
+   "id": "0000002b-0090-4090-93f0-0058ff347390",
+   "name": "Hâlte 144: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": "Lëuven-Héverlee (Oost)······································"
+  },
+  {
+   "id": "0000002b-0091-4091-93f7-00599d6bed41",
+   "name": "Hâlte 145: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": null
+  },
+  {
+   "id": "0000002b-0092-4092-93fe-005a3ba366f2",
+   "name": "Hâlte 146: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": "Lëuven-Héverlee (Oost)······································"
+  },
+  {
+   "id": "0000002b-0093-4093-9405-005ad9dae0a3",
+   "name": "Hâlte 147: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": null
+  },
+  {
+   "id": "0000002b-0094-4094-940c-005b78125a54",
+   "name": "Hâlte 148: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": "Lëuven-Héverlee (Oost)······································"
+  },
+  {
+   "id": "0000002b-0095-4095-9413-005c1649d405",
+   "name": "Hâlte 149: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": null
+  },
+  {
+   "id": "0000002b-0096-4096-941a-005cb4814db6",
+   "name": "Hâlte 150: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": "Lëuven-Héverlee (Oost)······································"
+  },
+  {
+   "id": "0000002b-0097-4097-9421-005d52b8c767",
+   "name": "Hâlte 151: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": null
+  },
+  {
+   "id": "0000002b-0098-4098-9428-005df0f04118",
+   "name": "Hâlte 152: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": "Lëuven-Héverlee (Oost)······································"
+  },
+  {
+   "id": "0000002b-0099-4099-942f-005e8f27bac9",
+   "name": "Hâlte 153: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": null
+  },
+  {
+   "id": "0000002b-009a-409a-9436-005f2d5f347a",
+   "name": "Hâlte 154: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": "Lëuven-Héverlee (Oost)······································"
+  },
+  {
+   "id": "0000002b-009b-409b-943d-005fcb96ae2b",
+   "name": "Hâlte 155: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": null
+  },
+  {
+   "id": "0000002b-009c-409c-9444-006069ce27dc",
+   "name": "Hâlte 156: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": "Lëuven-Héverlee (Oost)······································"
+  },
+  {
+   "id": "0000002b-009d-409d-944b-00610805a18d",
+   "name": "Hâlte 157: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": null
+  },
+  {
+   "id": "0000002b-009e-409e-9452-0061a63d1b3e",
+   "name": "Hâlte 158: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": "Lëuven-Héverlee (Oost)······································"
+  },
+  {
+   "id": "0000002b-009f-409f-9459-0062447494ef",
+   "name": "Hâlte 159: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": null
+  },
+  {
+   "id": "0000002b-00a0-40a0-9460-0062e2ac0ea0",
+   "name": "Hâlte 160: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": "Lëuven-Héverlee (Oost)······································"
+  },
+  {
+   "id": "0000002b-00a1-40a1-9467-006380e38851",
+   "name": "Hâlte 161: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": null
+  },
+  {
+   "id": "0000002b-00a2-40a2-946e-00641f1b0202",
+   "name": "Hâlte 162: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": "Lëuven-Héverlee (Oost)······································"
+  },
+  {
+   "id": "0000002b-00a3-40a3-9475-0064bd527bb3",
+   "name": "Hâlte 163: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": null
+  },
+  {
+   "id": "0000002b-00a4-40a4-947c-00655b89f564",
+   "name": "Hâlte 164: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": "Lëuven-Héverlee (Oost)······································"
+  },
+  {
+   "id": "0000002b-00a5-40a5-9483-0065f9c16f15",
+   "name": "Hâlte 165: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": null
+  },
+  {
+   "id": "0000002b-00a6-40a6-948a-006697f8e8c6",
+   "name": "Hâlte 166: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": "Lëuven-Héverlee (Oost)······································"
+  },
+  {
+   "id": "0000002b-00a7-40a7-9491-006736306277",
+   "name": "Hâlte 167: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": null
+  },
+  {
+   "id": "0000002b-00a8-40a8-9498-0067d467dc28",
+   "name": "Hâlte 168: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": "Lëuven-Héverlee (Oost)······································"
+  },
+  {
+   "id": "0000002b-00a9-40a9-949f-0068729f55d9",
+   "name": "Hâlte 169: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": null
+  },
+  {
+   "id": "0000002b-00aa-40aa-94a6-006910d6cf8a",
+   "name": "Hâlte 170: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": "Lëuven-Héverlee (Oost)······································"
+  },
+  {
+   "id": "0000002b-00ab-40ab-94ad-0069af0e493b",
+   "name": "Hâlte 171: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": null
+  },
+  {
+   "id": "0000002b-00ac-40ac-94b4-006a4d45c2ec",
+   "name": "Hâlte 172: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": "Lëuven-Héverlee (Oost)······································"
+  },
+  {
+   "id": "0000002b-00ad-40ad-94bb-006aeb7d3c9d",
+   "name": "Hâlte 173: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": null
+  },
+  {
+   "id": "0000002b-00ae-40ae-94c2-006b89b4b64e",
+   "name": "Hâlte 174: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": "Lëuven-Héverlee (Oost)······································"
+  },
+  {
+   "id": "0000002b-00af-40af-94c9-006c27ec2fff",
+   "name": "Hâlte 175: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": null
+  },
+  {
+   "id": "0000002b-00b0-40b0-94d0-006cc623a9b0",
+   "name": "Hâlte 176: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": "Lëuven-Héverlee (Oost)······································"
+  },
+  {
+   "id": "0000002b-00b1-40b1-94d7-006d645b2361",
+   "name": "Hâlte 177: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": null
+  },
+  {
+   "id": "0000002b-00b2-40b2-94de-006e02929d12",
+   "name": "Hâlte 178: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": "Lëuven-Héverlee (Oost)······································"
+  },
+  {
+   "id": "0000002b-00b3-40b3-94e5-006ea0ca16c3",
+   "name": "Hâlte 179: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": null
+  },
+  {
+   "id": "0000002b-00b4-40b4-94ec-006f3f019074",
+   "name": "Hâlte 180: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": "Lëuven-Héverlee (Oost)······································"
+  },
+  {
+   "id": "0000002b-00b5-40b5-94f3-006fdd390a25",
+   "name": "Hâlte 181: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": null
+  },
+  {
+   "id": "0000002b-00b6-40b6-94fa-00707b7083d6",
+   "name": "Hâlte 182: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": "Lëuven-Héverlee (Oost)······································"
+  },
+  {
+   "id": "0000002b-00b7-40b7-9501-007119a7fd87",
+   "name": "Hâlte 183: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": null
+  },
+  {
+   "id": "0000002b-00b8-40b8-9508-0071b7df7738",
+   "name": "Hâlte 184: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": "Lëuven-Héverlee (Oost)······································"
+  },
+  {
+   "id": "0000002b-00b9-40b9-950f-00725616f0e9",
+   "name": "Hâlte 185: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": null
+  },
+  {
+   "id": "0000002b-00ba-40ba-9516-0072f44e6a9a",
+   "name": "Hâlte 186: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": "Lëuven-Héverlee (Oost)······································"
+  },
+  {
+   "id": "0000002b-00bb-40bb-951d-00739285e44b",
+   "name": "Hâlte 187: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": null
+  },
+  {
+   "id": "0000002b-00bc-40bc-9524-007430bd5dfc",
+   "name": "Hâlte 188: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": "Lëuven-Héverlee (Oost)······································"
+  },
+  {
+   "id": "0000002b-00bd-40bd-952b-0074cef4d7ad",
+   "name": "Hâlte 189: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": null
+  },
+  {
+   "id": "0000002b-00be-40be-9532-00756d2c515e",
+   "name": "Hâlte 190: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": "Lëuven-Héverlee (Oost)······································"
+  },
+  {
+   "id": "0000002b-00bf-40bf-9539-00760b63cb0f",
+   "name": "Hâlte 191: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": null
+  },
+  {
+   "id": "0000002b-00c0-40c0-9540-0076a99b44c0",
+   "name": "Hâlte 192: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": "Lëuven-Héverlee (Oost)······································"
+  },
+  {
+   "id": "0000002b-00c1-40c1-9547-007747d2be71",
+   "name": "Hâlte 193: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": null
+  },
+  {
+   "id": "0000002b-00c2-40c2-954e-0077e60a3822",
+   "name": "Hâlte 194: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": "Lëuven-Héverlee (Oost)······································"
+  },
+  {
+   "id": "0000002b-00c3-40c3-9555-00788441b1d3",
+   "name": "Hâlte 195: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": null
+  },
+  {
+   "id": "0000002b-00c4-40c4-955c-007922792b84",
+   "name": "Hâlte 196: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": "Lëuven-Héverlee (Oost)······································"
+  },
+  {
+   "id": "0000002b-00c5-40c5-9563-0079c0b0a535",
+   "name": "Hâlte 197: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": null
+  },
+  {
+   "id": "0000002b-00c6-40c6-956a-007a5ee81ee6",
+   "name": "Hâlte 198: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": "Lëuven-Héverlee (Oost)······································"
+  },
+  {
+   "id": "0000002b-00c7-40c7-9571-007afd1f9897",
+   "name": "Hâlte 199: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": null
+  },
+  {
+   "id": "0000002b-00c8-40c8-9578-007b9b571248",
+   "name": "Hâlte 200: Sint-Jan-Baptist & Ste-Marie, perron \"B\"·········",
+   "municipality": "Lëuven-Héverlee (Oost)······································"
+  }
+ ],
+ "routes": [
+  {
+   "id": "0000003c-0001-4001-9007-00009e3779b1",
+   "line_id": "0000001a-0001-4001-9007-00009e3779b1",
+   "stop_ids": [
+    "0000002b-0001-4001-9007-00009e3779b1",
+    "0000002b-0002-4002-900e-00013c6ef362",
+    "0000002b-0003-4003-9015-0001daa66d13",
+    "0000002b-0004-4004-901c-000278dde6c4",
+    "0000002b-0005-4005-9023-000317156075",
+    "0000002b-0006-4006-902a-0003b54cda26",
+    "0000002b-0007-4007-9031-0004538453d7",
+    "0000002b-0008-4008-9038-0004f1bbcd88",
+    "0000002b-0009-4009-903f-00058ff34739",
+    "0000002b-000a-400a-9046-00062e2ac0ea",
+    "0000002b-000b-400b-904d-0006cc623a9b",
+    "0000002b-000c-400c-9054-00076a99b44c",
+    "0000002b-000d-400d-905b-000808d12dfd",
+    "0000002b-000e-400e-9062-0008a708a7ae",
+    "0000002b-000f-400f-9069-00094540215f",
+    "0000002b-0010-4010-9070-0009e3779b10",
+    "0000002b-0011-4011-9077-000a81af14c1",
+    "0000002b-0012-4012-907e-000b1fe68e72",
+    "0000002b-0013-4013-9085-000bbe1e0823",
+    "0000002b-0014-4014-908c-000c5c5581d4",
+    "0000002b-0015-4015-9093-000cfa8cfb85",
+    "0000002b-0016-4016-909a-000d98c47536",
+    "0000002b-0017-4017-90a1-000e36fbeee7",
+    "0000002b-0018-4018-90a8-000ed5336898",
+    "0000002b-0019-4019-90af-000f736ae249",
+    "0000002b-001a-401a-90b6-001011a25bfa",
+    "0000002b-001b-401b-90bd-0010afd9d5ab",
+    "0000002b-001c-401c-90c4-00114e114f5c",
+    "0000002b-001d-401d-90cb-0011ec48c90d",
+    "0000002b-001e-401e-90d2-00128a8042be",
+    "0000002b-001f-401f-90d9-001328b7bc6f",
+    "0000002b-0020-4020-90e0-0013c6ef3620",
+    "0000002b-0021-4021-90e7-00146526afd1",
+    "0000002b-0022-4022-90ee-0015035e2982",
+    "0000002b-0023-4023-90f5-0015a195a333",
+    "0000002b-0024-4024-90fc-00163fcd1ce4",
+    "0000002b-0025-4025-9103-0016de049695",
+    "0000002b-0026-4026-910a-00177c3c1046",
+    "0000002b-0027-4027-9111-00181a7389f7",
+    "0000002b-0028-4028-9118-0018b8ab03a8",
+    "0000002b-0029-4029-911f-001956e27d59",
+    "0000002b-002a-402a-9126-0019f519f70a",
+    "0000002b-002b-402b-912d-001a935170bb",
+    "0000002b-002c-402c-9134-001b3188ea6c",
+    "0000002b-002d-402d-913b-001bcfc0641d",
+    "0000002b-002e-402e-9142-001c6df7ddce",
+    "0000002b-002f-402f-9149-001d0c2f577f",
+    "0000002b-0030-4030-9150-001daa66d130",
+    "0000002b-0031-4031-9157-001e489e4ae1",
+    "0000002b-0032-4032-915e-001ee6d5c492",
+    "0000002b-0033-4033-9165-001f850d3e43",
+    "0000002b-0034-4034-916c-00202344b7f4",
+    "0000002b-0035-4035-9173-0020c17c31a5",
+    "0000002b-0036-4036-917a-00215fb3ab56",
+    "0000002b-0037-4037-9181-0021fdeb2507",
+    "0000002b-0038-4038-9188-00229c229eb8",
+    "0000002b-0039-4039-918f-00233a5a1869",
+    "0000002b-003a-403a-9196-0023d891921a",
+    "0000002b-003b-403b-919d-002476c90bcb",
+    "0000002b-003c-403c-91a4-00251500857c",
+    "0000002b-003d-403d-91ab-0025b337ff2d",
+    "0000002b-003e-403e-91b2-0026516f78de",
+    "0000002b-003f-403f-91b9-0026efa6f28f",
+    "0000002b-0040-4040-91c0-00278dde6c40",
+    "0000002b-0041-4041-91c7-00282c15e5f1",
+    "0000002b-0042-4042-91ce-0028ca4d5fa2",
+    "0000002b-0043-4043-91d5-00296884d953",
+    "0000002b-0044-4044-91dc-002a06bc5304",
+    "0000002b-0045-4045-91e3-002aa4f3ccb5",
+    "0000002b-0046-4046-91ea-002b432b4666",
+    "0000002b-0047-4047-91f1-002be162c017",
+    "0000002b-0048-4048-91f8-002c7f9a39c8",
+    "0000002b-0049-4049-91ff-002d1dd1b379",
+    "0000002b-004a-404a-9206-002dbc092d2a",
+    "0000002b-004b-404b-920d-002e5a40a6db",
+    "0000002b-004c-404c-9214-002ef878208c",
+    "0000002b-004d-404d-921b-002f96af9a3d",
+    "0000002b-004e-404e-9222-003034e713ee",
+    "0000002b-004f-404f-9229-0030d31e8d9f",
+    "0000002b-0050-4050-9230-003171560750",
+    "0000002b-0051-4051-9237-00320f8d8101",
+    "0000002b-0052-4052-923e-0032adc4fab2",
+    "0000002b-0053-4053-9245-00334bfc7463",
+    "0000002b-0054-4054-924c-0033ea33ee14",
+    "0000002b-0055-4055-9253-0034886b67c5",
+    "0000002b-0056-4056-925a-003526a2e176",
+    "0000002b-0057-4057-9261-0035c4da5b27",
+    "0000002b-0058-4058-9268-00366311d4d8",
+    "0000002b-0059-4059-926f-003701494e89",
+    "0000002b-005a-405a-9276-00379f80c83a",
+    "0000002b-005b-405b-927d-00383db841eb",
+    "0000002b-005c-405c-9284-0038dbefbb9c",
+    "0000002b-005d-405d-928b-00397a27354d",
+    "0000002b-005e-405e-9292-003a185eaefe",
+    "0000002b-005f-405f-9299-003ab69628af",
+    "0000002b-0060-4060-92a0-003b54cda260",
+    "0000002b-0061-4061-92a7-003bf3051c11",
+    "0000002b-0062-4062-92ae-003c913c95c2",
+    "0000002b-0063-4063-92b5-003d2f740f73",
+    "0000002b-0064-4064-92bc-003dcdab8924",
+    "0000002b-0065-4065-92c3-003e6be302d5",
+    "0000002b-0066-4066-92ca-003f0a1a7c86",
+    "0000002b-0067-4067-92d1-003fa851f637",
+    "0000002b-0068-4068-92d8-004046896fe8",
+    "0000002b-0069-4069-92df-0040e4c0e999",
+    "0000002b-006a-406a-92e6-004182f8634a",
+    "0000002b-006b-406b-92ed-0042212fdcfb",
+    "0000002b-006c-406c-92f4-0042bf6756ac",
+    "0000002b-006d-406d-92fb-00435d9ed05d",
+    "0000002b-006e-406e-9302-0043fbd64a0e",
+    "0000002b-006f-406f-9309-00449a0dc3bf",
+    "0000002b-0070-4070-9310-004538453d70",
+    "0000002b-0071-4071-9317-0045d67cb721",
+    "0000002b-0072-4072-931e-004674b430d2",
+    "0000002b-0073-4073-9325-004712ebaa83",
+    "0000002b-0074-4074-932c-0047b1232434",
+    "0000002b-0075-4075-9333-00484f5a9de5",
+    "0000002b-0076-4076-933a-0048ed921796",
+    "0000002b-0077-4077-9341-00498bc99147",
+    "0000002b-0078-4078-9348-004a2a010af8",
+    "0000002b-0079-4079-934f-004ac83884a9",
+    "0000002b-007a-407a-9356-004b666ffe5a",
+    "0000002b-007b-407b-935d-004c04a7780b",
+    "0000002b-007c-407c-9364-004ca2def1bc",
+    "0000002b-007d-407d-936b-004d41166b6d",
+    "0000002b-007e-407e-9372-004ddf4de51e",
+    "0000002b-007f-407f-9379-004e7d855ecf",
+    "0000002b-0080-4080-9380-004f1bbcd880",
+    "0000002b-0081-4081-9387-004fb9f45231",
+    "0000002b-0082-4082-938e-0050582bcbe2",
+    "0000002b-0083-4083-9395-0050f6634593",
+    "0000002b-0084-4084-939c-0051949abf44",
+    "0000002b-0085-4085-93a3-005232d238f5",
+    "0000002b-0086-4086-93aa-0052d109b2a6",
+    "0000002b-0087-4087-93b1-00536f412c57",
+    "0000002b-0088-4088-93b8-00540d78a608",
+    "0000002b-0089-4089-93bf-0054abb01fb9",
+    "0000002b-008a-408a-93c6-005549e7996a",
+    "0000002b-008b-408b-93cd-0055e81f131b",
+    "0000002b-008c-408c-93d4-005686568ccc",
+    "0000002b-008d-408d-93db-0057248e067d",
+    "0000002b-008e-408e-93e2-0057c2c5802e",
+    "0000002b-008f-408f-93e9-005860fcf9df",
+    "0000002b-0090-4090-93f0-0058ff347390",
+    "0000002b-0091-4091-93f7-00599d6bed41",
+    "0000002b-0092-4092-93fe-005a3ba366f2",
+    "0000002b-0093-4093-9405-005ad9dae0a3",
+    "0000002b-0094-4094-940c-005b78125a54",
+    "0000002b-0095-4095-9413-005c1649d405",
+    "0000002b-0096-4096-941a-005cb4814db6",
+    "0000002b-0097-4097-9421-005d52b8c767",
+    "0000002b-0098-4098-9428-005df0f04118",
+    "0000002b-0099-4099-942f-005e8f27bac9",
+    "0000002b-009a-409a-9436-005f2d5f347a",
+    "0000002b-009b-409b-943d-005fcb96ae2b",
+    "0000002b-009c-409c-9444-006069ce27dc",
+    "0000002b-009d-409d-944b-00610805a18d",
+    "0000002b-009e-409e-9452-0061a63d1b3e",
+    "0000002b-009f-409f-9459-0062447494ef",
+    "0000002b-00a0-40a0-9460-0062e2ac0ea0",
+    "0000002b-00a1-40a1-9467-006380e38851",
+    "0000002b-00a2-40a2-946e-00641f1b0202",
+    "0000002b-00a3-40a3-9475-0064bd527bb3",
+    "0000002b-00a4-40a4-947c-00655b89f564",
+    "0000002b-00a5-40a5-9483-0065f9c16f15",
+    "0000002b-00a6-40a6-948a-006697f8e8c6",
+    "0000002b-00a7-40a7-9491-006736306277",
+    "0000002b-00a8-40a8-9498-0067d467dc28",
+    "0000002b-00a9-40a9-949f-0068729f55d9",
+    "0000002b-00aa-40aa-94a6-006910d6cf8a",
+    "0000002b-00ab-40ab-94ad-0069af0e493b",
+    "0000002b-00ac-40ac-94b4-006a4d45c2ec",
+    "0000002b-00ad-40ad-94bb-006aeb7d3c9d",
+    "0000002b-00ae-40ae-94c2-006b89b4b64e",
+    "0000002b-00af-40af-94c9-006c27ec2fff",
+    "0000002b-00b0-40b0-94d0-006cc623a9b0",
+    "0000002b-00b1-40b1-94d7-006d645b2361",
+    "0000002b-00b2-40b2-94de-006e02929d12",
+    "0000002b-00b3-40b3-94e5-006ea0ca16c3",
+    "0000002b-00b4-40b4-94ec-006f3f019074",
+    "0000002b-00b5-40b5-94f3-006fdd390a25",
+    "0000002b-00b6-40b6-94fa-00707b7083d6",
+    "0000002b-00b7-40b7-9501-007119a7fd87",
+    "0000002b-00b8-40b8-9508-0071b7df7738",
+    "0000002b-00b9-40b9-950f-00725616f0e9",
+    "0000002b-00ba-40ba-9516-0072f44e6a9a",
+    "0000002b-00bb-40bb-951d-00739285e44b",
+    "0000002b-00bc-40bc-9524-007430bd5dfc",
+    "0000002b-00bd-40bd-952b-0074cef4d7ad",
+    "0000002b-00be-40be-9532-00756d2c515e",
+    "0000002b-00bf-40bf-9539-00760b63cb0f",
+    "0000002b-00c0-40c0-9540-0076a99b44c0",
+    "0000002b-00c1-40c1-9547-007747d2be71",
+    "0000002b-00c2-40c2-954e-0077e60a3822",
+    "0000002b-00c3-40c3-9555-00788441b1d3",
+    "0000002b-00c4-40c4-955c-007922792b84",
+    "0000002b-00c5-40c5-9563-0079c0b0a535",
+    "0000002b-00c6-40c6-956a-007a5ee81ee6",
+    "0000002b-00c7-40c7-9571-007afd1f9897",
+    "0000002b-00c8-40c8-9578-007b9b571248"
+   ]
+  }
+ ],
+ "segments": [
+  {
+   "stop_a_id": "0000002b-0001-4001-9007-00009e3779b1",
+   "stop_b_id": "0000002b-0002-4002-900e-00013c6ef362",
+   "distance_m": null,
+   "duration_s": 0
+  },
+  {
+   "stop_a_id": "0000002b-0002-4002-900e-00013c6ef362",
+   "stop_b_id": "0000002b-0003-4003-9015-0001daa66d13",
+   "distance_m": 200000,
+   "duration_s": 14400
+  }
+ ],
+ "wallet": [
+  {
+   "id": "0000004d-0001-4001-9007-00009e3779b1",
+   "kind": "own",
+   "name": "Pàs voor één dag – “alles inbegrepen”·······················",
+   "price_cents": 1000000,
+   "first_day": "2026-12-24",
+   "last_day": "2026-12-24",
+   "minimum_rides": 40
+  }
+ ],
+ "rides": [
+  {
+   "id": "0000005e-0001-4001-9007-00009e3779b1",
+   "service_date": "2026-12-24",
+   "line_id": "0000001a-0001-4001-9007-00009e3779b1",
+   "route_id": "0000003c-0001-4001-9007-00009e3779b1",
+   "from_stop_id": "0000002b-0001-4001-9007-00009e3779b1",
+   "to_stop_id": "0000002b-00c8-40c8-9578-007b9b571248",
+   "planned_departure": "23:59",
+   "planned_arrival": "00:00",
+   "departure_delay_min": -1440,
+   "arrival_delay_min": 1440,
+   "distance_m": 1000000,
+   "distance_source": "catalogue",
+   "detour": true,
+   "vehicle_number": "Tram-7012 · rijtuig·",
+   "wallet_item_id": "0000004d-0001-4001-9007-00009e3779b1",
+   "note": "Ça roule, één keer ‘s nachts!·",
+   "note_unreadable": false
+  },
+  {
+   "id": "0000005e-0002-4002-900e-00013c6ef362",
+   "service_date": "2026-12-24",
+   "line_id": "0000001a-0002-4002-900e-00013c6ef362",
+   "route_id": null,
+   "from_stop_id": "0000002b-0003-4003-9015-0001daa66d13",
+   "to_stop_id": "0000002b-0002-4002-900e-00013c6ef362",
+   "planned_departure": "00:00",
+   "planned_arrival": null,
+   "departure_delay_min": 0,
+   "arrival_delay_min": null,
+   "distance_m": 1,
+   "distance_source": "manual",
+   "detour": false,
+   "vehicle_number": "1",
+   "wallet_item_id": null,
+   "note": "x",
+   "note_unreadable": false
+  },
+  {
+   "id": "0000005e-0003-4003-9015-0001daa66d13",
+   "service_date": "2027-02-28",
+   "line_id": "0000001a-0002-4002-900e-00013c6ef362",
+   "route_id": null,
+   "from_stop_id": "0000002b-00c8-40c8-9578-007b9b571248",
+   "to_stop_id": "0000002b-0001-4001-9007-00009e3779b1",
+   "planned_departure": null,
+   "planned_arrival": null,
+   "departure_delay_min": null,
+   "arrival_delay_min": null,
+   "distance_m": null,
+   "distance_source": null,
+   "detour": true,
+   "vehicle_number": null,
+   "wallet_item_id": null,
+   "note": null,
+   "note_unreadable": true
+  }
+ ]
+}

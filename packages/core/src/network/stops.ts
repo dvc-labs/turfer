@@ -17,7 +17,13 @@ export interface StopName {
   municipality: string | null;
 }
 
+// The name and the municipality as one key: two stops with the same key are
+// one stop. A key holds no line break, so the two parts never run together.
+export function stopKey(stop: StopName): string {
+  return `${nameKey(stop.name)}\n${nameKey(stop.municipality ?? "")}`;
+}
+
 // Two municipalities may each have a stop called Markt.
 export function sameStop(a: StopName, b: StopName): boolean {
-  return nameKey(a.name) === nameKey(b.name) && nameKey(a.municipality ?? "") === nameKey(b.municipality ?? "");
+  return stopKey(a) === stopKey(b);
 }

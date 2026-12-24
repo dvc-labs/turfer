@@ -21,7 +21,7 @@ import {
   type StopWrite,
   Tariffs,
   type WalletItem,
-  stopPair,
+  pairKey,
 } from "@turfer/core";
 
 // A code of the API, or "unreachable" when no answer came at all. An answer
@@ -119,8 +119,8 @@ export function createClient(fetch: typeof window.fetch): Client {
     return row;
   };
   const live = <R extends Versioned>(rows: Map<string, R>) => [...rows.values()].filter((row) => !row.deleted);
-  // A segment is kept by its pair of stops, in the one order of stopPair.
-  const pairKey = (stopId: string, otherStopId: string) => stopPair(stopId, otherStopId).join(" ");
+  // A segment is kept by its pair of stops, in the one order of stopPair
+  // (pairKey).
 
   async function call<T>(method: string, address: string, schema: { parse: (value: unknown) => T }, body?: unknown): Promise<T> {
     let response: Response;

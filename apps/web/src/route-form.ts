@@ -22,6 +22,7 @@ import {
   type Segment,
   type Stop,
   Uuid,
+  lineKey,
   linePalette,
   modes,
   nameKey,
@@ -112,7 +113,6 @@ function draw(app: App, still: Still, editing: { route: Route; line: Line } | un
   const listLabels = { toggle: t("list.show") };
 
   // The line, as the field names it: a bus and a tram may carry one number.
-  const lineKey = (number: string) => number.trim().toLowerCase();
   const linesNumbered = (number: string) => book().lines.filter((line) => lineKey(line.public_number) === lineKey(number));
   let mode: Mode = "bus";
   type ModeNeed = "new" | "both" | null;

@@ -61,3 +61,24 @@ export const RideWrite = Ride.omit({ id: true, version: true, deleted: true, dis
   })
   .refine((ride) => ride.from_stop_id !== ride.to_stop_id, { path: ["to_stop_id"] });
 export type RideWrite = z.infer<typeof RideWrite>;
+
+// What a device writes of a ride: a write that holds the same as the ride
+// changes nothing.
+export const rideWriteFields = [
+  "service_date",
+  "line_id",
+  "route_id",
+  "from_stop_id",
+  "to_stop_id",
+  "planned_departure",
+  "planned_arrival",
+  "departure_delay_min",
+  "arrival_delay_min",
+  "distance_m",
+  "detour",
+  "vehicle_number",
+  "wallet_item_id",
+  "note",
+] as const satisfies readonly (keyof RideWrite & keyof Ride)[];
+
+export const sameRide = (ride: Ride, write: RideWrite): boolean => rideWriteFields.every((field) => ride[field] === write[field]);
