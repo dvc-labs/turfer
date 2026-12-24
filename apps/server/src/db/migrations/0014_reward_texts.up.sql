@@ -17,9 +17,18 @@ create domain app.translated as jsonb check (
 
 -- A reward gets its name and explanation from here, not from the translation
 -- files as 0006 planned: the admin adds rewards without code (step 6.10).
-alter table app.reward add column name app.translated not null;
+-- A reward that is already there keeps its id and rule; it gets its code as
+-- its Dutch name and an order after the start content, before the columns
+-- become required.
+alter table app.reward add column name app.translated;
 alter table app.reward add column explanation app.translated;
-alter table app.reward add column sort_order smallint not null;
+alter table app.reward add column sort_order smallint;
+update app.reward set name = jsonb_build_object('nl', code),
+  sort_order = 100 + numbered.n
+  from (select id, row_number() over (order by created_at, code) as n from app.reward) as numbered
+  where numbered.id = app.reward.id;
+alter table app.reward alter column name set not null;
+alter table app.reward alter column sort_order set not null;
 -- The condition is one rule type with its parameters (RewardRule in
 -- packages/core). The database keeps at least that it names a type.
 alter table app.reward add constraint reward_rule_has_type
@@ -28,7 +37,8 @@ alter table app.reward add constraint reward_rule_has_type
 -- none and books nothing. Never a number made up here.
 alter table app.reward alter column turfs drop not null;
 
--- The eleven rewards of the artefact, as start content.
+-- The eleven rewards of the artefact, as start content. A reward that is
+-- already there under the same code stays as it is.
 insert into app.reward (code, name, rule, sort_order) values
   ('first_stop', '{"nl": "Eerste halte"}', '{"type": "ride_count", "rides": 1}', 1),
   ('five_rides', '{"nl": "Vijf ritten"}', '{"type": "ride_count", "rides": 5}', 2),
@@ -40,4 +50,5 @@ insert into app.reward (code, name, rule, sort_order) values
   ('double_day', '{"nl": "Dubbele dag"}', '{"type": "rides_one_day", "rides": 2}', 8),
   ('weekend_ride', '{"nl": "Weekendrit"}', '{"type": "weekend_ride"}', 9),
   ('long_ride', '{"nl": "Rit van 30 min"}', '{"type": "ride_minutes", "minutes": 30}', 10),
-  ('transfer', '{"nl": "Overstapper"}', '{"type": "transfer", "within_minutes": 60}', 11);
+  ('transfer', '{"nl": "Overstapper"}', '{"type": "transfer", "within_minutes": 60}', 11)
+  on conflict (code) do nothing;
