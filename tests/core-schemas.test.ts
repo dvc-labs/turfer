@@ -24,6 +24,7 @@ import {
   Uuid,
   WalletItemWrite,
 } from "@turfer/core";
+import { readdirSync, readFileSync } from "node:fs";
 import { z } from "zod";
 import { routes } from "../apps/server/src/api/openapi.ts";
 
@@ -185,6 +186,24 @@ describe("zod", () => {
   // Security Policy forbids; Firefox reports every attempt as an error.
   it("never builds code at runtime", () => {
     expect(z.config().jitless).toBe(true);
+  });
+
+  // zod decides when a schema is made whether it may build code for it. A
+  // module that makes a schema before common.ts has set jitless gets a
+  // schema that tries new Function anyway: Firefox then reported it on every
+  // page (the export format of step 3.8 was made first in the bundle). So
+  // every module that makes a schema imports common.ts itself: a module's
+  // imports run before its own code, whatever order the bundle has.
+  it("is set to jitless before any module of packages/core makes a schema", () => {
+    const root = new URL("../packages/core/src/", import.meta.url);
+    const files = readdirSync(root, { recursive: true, encoding: "utf8" }).filter((file) => file.endsWith(".ts"));
+    const late = files.filter((file) => {
+      const source = readFileSync(new URL(file, root), "utf8");
+      if (!/from "zod"/.test(source) || file.endsWith("common.ts")) return false;
+      const imports = [...source.matchAll(/^import (?:[^;]*? from )?"([^"]+)";/gm)].map((match) => match[1] ?? "");
+      return !imports.some((path) => path.endsWith("/common.ts"));
+    });
+    expect(late).toEqual([]);
   });
 });
 

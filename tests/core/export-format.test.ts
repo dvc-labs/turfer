@@ -134,7 +134,6 @@ describe("a damaged file", () => {
       ["a NUL in the name of a stop", (file) => (file.stops[0]!["name"] = "Teststad\u0000Station")],
       ["a NUL in a municipality", (file) => (file.stops[2]!["municipality"] = "Voorbeeld\u0000gem")],
       ["a NUL in a vehicle number", (file) => (file.rides[1]!["vehicle_number"] = "43\u000021")],
-      ["a NUL in a note", (file) => (file.rides[1]!["note"] = "V\u0000l")],
       ["a NUL in the name of a pass", (file) => (file.wallet[0]!["name"] = "Test\u0000pas")],
       ["a pass that ends before it starts", (file) => (file.wallet[0]!["last_day"] = "2026-11-30")],
     ];
@@ -185,6 +184,13 @@ describe("a damaged file", () => {
     expect(readExport(file).ok).toBe(true);
   });
 
+  it("keeps a note with a NUL in it: the server stores a note sealed, so an account can have one", () => {
+    const file = copy();
+    file.rides[1]!["note"] = "V\u0000l";
+
+    expect(readExport(file).ok).toBe(true);
+  });
+
   it("keeps what an account does hold: one departure on two days, one name in two municipalities", () => {
     const file = copy();
     file.rides[3]!["planned_departure"] = "07:42";
@@ -201,6 +207,24 @@ describe("a damaged file", () => {
 
     expect(readExport(empty)).toEqual({ ok: false, reason: "damaged" });
     expect(parseExport(JSON.stringify(empty))).toEqual({ ok: false, reason: "damaged" });
+  });
+
+  it("is refused at its first broken row: the rest is never looked at", () => {
+    // Listing every broken field of 100,000 rows filled the memory of the
+    // server (review of pull request 2).
+    let read = 0;
+    const rows = new Proxy(
+      Array.from({ length: 100_000 }, () => ({})),
+      {
+        get(target, key, receiver) {
+          if (typeof key === "string" && /^\d+$/.test(key)) read++;
+          return Reflect.get(target, key, receiver) as unknown;
+        },
+      },
+    );
+
+    expect(readExport({ ...copy(), rides: rows })).toEqual({ ok: false, reason: "damaged" });
+    expect(read).toBeLessThan(10);
   });
 
   it("is refused whole, never thrown, whatever goes wrong while it is read", () => {

@@ -281,24 +281,14 @@ export function planImport({
   const rideWrites: ImportPlan["rides"] = [];
   const conflicts: ImportConflict[] = [];
 
-  for (const ride of [...file.rides].sort(rideOrder)) {
-    if (ride.service_date < firstRideDay) {
-      rideCounts.before_first_day++;
-      continue;
-    }
-    if (ride.service_date > rules.today) {
-      rideCounts.in_future++;
-      continue;
-    }
-    if (ridesById.has(ride.id)) {
-      rideCounts.present++;
-      continue;
-    }
+  // What a ride of the file becomes in the account: the write, and how to
+  // tell whether a ride of the account is the same ride. Null when its line
+  // or a stop is unclear.
+  type FileRide = ExportFile["rides"][number];
+  const prepared = new Map<string, ReturnType<typeof prepare>>();
+  function prepare(ride: FileRide) {
     const [lineId, fromId, toId] = [idOf(at(lines, ride.line_id)), idOf(at(stops, ride.from_stop_id)), idOf(at(stops, ride.to_stop_id))];
-    if (lineId === null || fromId === null || toId === null) {
-      rideCounts.unclear++;
-      continue;
-    }
+    if (lineId === null || fromId === null || toId === null) return null;
     // A route that is new to a ride must be of the ride's line and have both
     // its stops (requireOnRoute on the server): a ride rode between two stops
     // of its route. The account may have moved a route to another line.
@@ -330,15 +320,60 @@ export function planImport({
     const same = (mine: Ride) =>
       sameRide(mine, { ...write, route_id: mine.route_id }) &&
       (fileRoute === null || fileRoute === (mine.route_id === null ? "" : (routeMarks.get(mine.route_id) ?? mine.route_id)));
-    const written = (id: string, baseVersion: number) => {
-      rideWrites.push({ id, write: { ...write, base_version: baseVersion } });
-      if (ride.route_id !== null && !onRoute) withoutRoute++;
-      if (ride.wallet_item_id !== null && productId === null) withoutProduct++;
-    };
+    return { write, onRoute, productId, same, routeSaysNothing: fileRoute === null };
+  }
+  const preparedOf = (ride: FileRide) => {
+    if (!prepared.has(ride.id)) prepared.set(ride.id, prepare(ride));
+    return prepared.get(ride.id)!;
+  };
+  const written = (ride: FileRide, ready: NonNullable<ReturnType<typeof prepare>>, id: string, baseVersion: number) => {
+    rideWrites.push({ id, write: { ...ready.write, base_version: baseVersion } });
+    if (ride.route_id !== null && !ready.onRoute) withoutRoute++;
+    if (ride.wallet_item_id !== null && ready.productId === null) withoutProduct++;
+  };
+  const counted = (ride: FileRide) => ride.service_date >= firstRideDay && ride.service_date <= rules.today && !ridesById.has(ride.id);
+
+  // Rides without a departure are found as the very same ride, once for each
+  // ride of the account: first those whose route says what it is, then those
+  // whose route says nothing. Otherwise a ride whose route says nothing could
+  // take the account's ride that another ride of the file is exactly.
+  const sorted = [...file.rides].sort(rideOrder);
+  const foundAsSame = new Set<string>();
+  for (const vague of [false, true]) {
+    for (const ride of sorted) {
+      if (ride.planned_departure !== null || !counted(ride)) continue;
+      const ready = preparedOf(ride);
+      if (!ready || ready.routeSaysNothing !== vague) continue;
+      const sameDay = withoutDeparture.get(ride.service_date) ?? [];
+      const found = sameDay.findIndex(ready.same);
+      if (found < 0) continue;
+      sameDay.splice(found, 1);
+      foundAsSame.add(ride.id);
+    }
+  }
+
+  for (const ride of sorted) {
+    if (ride.service_date < firstRideDay) {
+      rideCounts.before_first_day++;
+      continue;
+    }
+    if (ride.service_date > rules.today) {
+      rideCounts.in_future++;
+      continue;
+    }
+    if (ridesById.has(ride.id) || foundAsSame.has(ride.id)) {
+      rideCounts.present++;
+      continue;
+    }
+    const ready = preparedOf(ride);
+    if (!ready) {
+      rideCounts.unclear++;
+      continue;
+    }
 
     if (ride.planned_departure !== null) {
       const mine = departures.get(`${ride.service_date} ${ride.planned_departure}`);
-      if (mine && same(mine)) {
+      if (mine && ready.same(mine)) {
         rideCounts.present++;
         continue;
       }
@@ -352,18 +387,8 @@ export function planImport({
         } else {
           chosen.add(mine.id);
           rideCounts.replaced++;
-          written(mine.id, mine.version);
+          written(ride, ready, mine.id, mine.version);
         }
-        continue;
-      }
-    } else {
-      // Without a departure, only the very same ride is present, once for
-      // each ride of the account.
-      const sameDay = withoutDeparture.get(ride.service_date) ?? [];
-      const found = sameDay.findIndex(same);
-      if (found >= 0) {
-        sameDay.splice(found, 1);
-        rideCounts.present++;
         continue;
       }
     }
@@ -375,7 +400,7 @@ export function planImport({
     }
     perDay.set(ride.service_date, onDay + 1);
     rideCounts.added++;
-    written(newId(), 0);
+    written(ride, ready, newId(), 0);
   }
   // A choice for a ride that is no longer at such a departure, or no longer
   // there at all: the account changed since the preview.
@@ -389,7 +414,9 @@ export function planImport({
     [accountRoutes.length + routeWrites.length, rules.own_routes, "route_limit_reached"],
     [live(account.segments).length + segmentWrites.length, rules.own_segments, "segment_limit_reached"],
   ];
-  const broken = limits.find(([after, limit]) => after > limit);
+  // Only a kind the import adds to, as enterOwn on the server: an account
+  // over a limit that the admin lowered still takes rides on what it has.
+  const broken = limits.find(([after, limit], at) => after > limit && [lineWrites, stopWrites, routeWrites, segmentWrites][at]!.length > 0);
   if (broken) return { ok: false, code: broken[2] };
 
   return {

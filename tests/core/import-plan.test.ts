@@ -5,7 +5,23 @@
 // server writes the plan in one transaction (step 3.8, pull request 2).
 // Invented data only.
 import { describe, expect, it } from "vitest";
-import { type AccountRows, type ExportFile, type ImportChoice, type ImportRules, type Ride, exportOf, planImport } from "@turfer/core";
+import { readFileSync } from "node:fs";
+import {
+  type AccountRows,
+  type ExportFile,
+  type ImportChoice,
+  type ImportRules,
+  LineColorWrite,
+  LineWrite,
+  type Ride,
+  RideWrite,
+  RouteWrite,
+  SegmentWrite,
+  StopWrite,
+  exportOf,
+  planImport,
+  readExport,
+} from "@turfer/core";
 import {
   accountId,
   applied,
@@ -441,6 +457,28 @@ describe("a ride at a departure that the account has already", () => {
 });
 
 describe("a ride without a departure", () => {
+  it("is matched to the very same ride first, before a ride whose route did not land takes any", () => {
+    // Two rides of the file, the same but for their route: the first one's
+    // route lacks the ride's last stop, so it says nothing; the second has
+    // route R. The account has both rides, the one on R first.
+    const file = frozenFile();
+    file.routes.push({ id: fileId(22), line_id: fileId(1), stop_ids: [fileId(11), fileId(12)] });
+    const base = { ...file.rides[1]!, planned_departure: null, planned_arrival: null, wallet_item_id: null, note: null };
+    file.rides = [
+      { ...base, id: fileId(600), route_id: fileId(22) },
+      { ...base, id: fileId(601), route_id: fileId(21) },
+    ];
+    const once = applied(emptyAccount(), planned({ ...file, rides: [] }, emptyAccount()));
+    const routeR = once.routes.find((route) => route.stop_ids.length === 3)!;
+    const [line, station, , church] = [once.lines[0]!, once.stops[0]!, once.stops[1]!, once.stops[2]!];
+    const mine = { line_id: line.id, from_stop_id: station.id, to_stop_id: church.id, planned_departure: null, planned_arrival: null, vehicle_number: "4321", departure_delay_min: 1, arrival_delay_min: 2 };
+    const account = { ...once, rides: [rideRow(1, { ...mine, route_id: routeR.id }), rideRow(2, { ...mine, route_id: null })] };
+    const result = planned(file, account);
+
+    expect(result.counts.rides).toMatchObject({ added: 0, present: 2 });
+    expect(result.rides).toEqual([]);
+  });
+
   it("is present only when the account has the very same ride, once for each", () => {
     const file = withRides([{ planned_departure: null }, { planned_departure: null }, { planned_departure: null, note: "Anders" }]);
     const once = applied(emptyAccount(), planned({ ...file, rides: [file.rides[0]!] }, emptyAccount()));
@@ -478,6 +516,23 @@ describe("the rules for rides", () => {
   });
 });
 
+describe("every write of a plan", () => {
+  it("is a body the route of its kind takes, also for a file with every value at its limit", () => {
+    const limits = readExport(JSON.parse(readFileSync(new URL("./export-v1-limits.json", import.meta.url), "utf8")));
+    if (!limits.ok) throw new Error("the file with every value at its limit is not read");
+    const result = planned(limits.file, emptyAccount(), { rules: { today: "2027-03-01", stops_per_route: 200, own_stops: 300 } });
+
+    expect(writesOf(result)).toBeGreaterThan(200);
+    for (const { write } of result.lines) expect(LineWrite.safeParse(write).success).toBe(true);
+    for (const { write } of result.stops) expect(StopWrite.safeParse(write).success).toBe(true);
+    for (const { write } of result.line_colors) expect(LineColorWrite.safeParse(write).success).toBe(true);
+    for (const { write } of result.routes) expect(RouteWrite.safeParse(write).success).toBe(true);
+    for (const { write } of result.segments) expect(SegmentWrite.safeParse(write).success).toBe(true);
+    for (const { write } of result.rides) expect(RideWrite.safeParse(write).success, JSON.stringify(write)).toBe(true);
+    expect(result.rides).toHaveLength(3);
+  });
+});
+
 describe("the route of a ride", () => {
   it("is left out when the account has the route, by its id, on another line now", () => {
     const account: AccountRows = {
@@ -501,6 +556,13 @@ describe("the limits of the account", () => {
     expect(plan(frozenFile(), emptyAccount(), { rules: { own_routes: 0 } })).toEqual({ ok: false, code: "route_limit_reached" });
     expect(plan(frozenFile(), emptyAccount(), { rules: { own_segments: 1 } })).toEqual({ ok: false, code: "segment_limit_reached" });
     expect(plan(frozenFile(), emptyAccount(), { rules: { stops_per_route: 2 } })).toEqual({ ok: false, code: "route_too_long" });
+  });
+
+  it("refuse only a kind the import adds to: an account over a limit still takes rides on what it has", () => {
+    const once = applied(emptyAccount(), planned({ ...frozenFile(), rides: [] }, emptyAccount()));
+    const result = plan(frozenFile(), once, { rules: { own_lines: 0, own_stops: 0, own_routes: 0, own_segments: 0 } });
+
+    expect(result.ok && result.plan.counts.rides.added).toBe(3);
   });
 
   it("count the lines and stops the account has, also those the file does not name", () => {

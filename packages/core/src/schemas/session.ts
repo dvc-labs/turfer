@@ -1,6 +1,8 @@
 // Whether this browser is signed in. It says nothing about any account, so
 // the web app can ask before it knows who is there.
 import { z } from "zod";
+// Sets zod to jitless before this module makes a schema (core-schemas.test.ts).
+import "./common.ts";
 
 export const SessionState = z.strictObject({
   signed_in: z.boolean(),

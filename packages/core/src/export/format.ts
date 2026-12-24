@@ -9,6 +9,8 @@
 // The ids in a file only tie its rows together: a ride points at a line of
 // the same file. An import gives every new row an id of its own.
 import { z } from "zod";
+// Sets zod to jitless before this module makes a schema (core-schemas.test.ts).
+import "../schemas/common.ts";
 import { pairKey } from "../network/segments.ts";
 
 export const exportFormat = "turfer";
@@ -121,7 +123,9 @@ const ExportRideV1 = z
     detour: z.boolean(),
     vehicle_number: textV1(20).nullable(),
     wallet_item_id: IdV1.nullable(),
-    note: textV1(30).nullable(),
+    // A note is stored sealed, so Postgres never sees a NUL in it: an
+    // account can hold one, and its export must read again.
+    note: z.string().min(1).max(30).nullable(),
     note_unreadable: z.boolean(),
   })
   .refine((ride) => ride.from_stop_id !== ride.to_stop_id);
@@ -184,15 +188,39 @@ export type ExportSegment = ExportFile["segments"][number];
 export type ExportWalletItem = ExportFile["wallet"][number];
 export type ExportRide = ExportFile["rides"][number];
 
+const rowsV1 = {
+  lines: ExportLineV1,
+  stops: ExportStopV1,
+  routes: ExportRouteV1,
+  segments: ExportSegmentV1,
+  wallet: ExportWalletItemV1,
+  rides: ExportRideV1,
+} as const;
+
+// A file of version 1, row by row, and done at the first row that breaks a
+// rule. zod lists every broken field of every row: for 100,000 broken rows
+// that filled the memory of the server (review of pull request 2).
+function readV1(value: Record<string, unknown>): ExportFile | null {
+  const rows: Record<string, unknown[]> = {};
+  for (const [kind, schema] of Object.entries(rowsV1)) {
+    const given = value[kind];
+    if (!Array.isArray(given) || given.length > most) return null;
+    const read: unknown[] = [];
+    for (let at = 0; at < given.length; at++) {
+      const row = schema.safeParse(given[at]);
+      if (!row.success) return null;
+      read.push(row.data);
+    }
+    rows[kind] = read;
+  }
+  const file = { format: exportFormat, version: 1, ...rows } as ExportFile;
+  return holdsTogether(file) ? file : null;
+}
+
 // Each version that this Turfer reads, as a file of the version it writes now.
-// A version 2 adds `2: (value) => ExportV2.safeParse(value)` and turns this
-// one into a parse of version 1 followed by its upgrade to version 2.
-const readers: Record<number, (value: unknown) => ExportFile | null> = {
-  1: (value) => {
-    const parsed = ExportV1.safeParse(value);
-    return parsed.success ? parsed.data : null;
-  },
-};
+// A version 2 adds `2: readV2` and turns this one into readV1 followed by its
+// upgrade to version 2.
+const readers: Record<number, (value: Record<string, unknown>) => ExportFile | null> = { 1: readV1 };
 
 // The schema of the version this Turfer writes, for the answer of the API.
 export const ExportFile = ExportV1;
