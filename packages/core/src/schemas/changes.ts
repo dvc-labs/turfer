@@ -9,6 +9,7 @@ import { Ride } from "./ride.ts";
 import { Route } from "./route.ts";
 import { Segment } from "./segment.ts";
 import { Stop } from "./stop.ts";
+import { ProfileAgeGroup } from "./tariff.ts";
 import { WalletItem } from "./wallet.ts";
 
 export const Changes = z.object({
@@ -23,5 +24,8 @@ export const Changes = z.object({
   stops: z.array(Stop),
   routes: z.array(Route),
   segments: z.array(Segment),
+  // The age groups the Turfer chose, each from a day on: the tariff of a
+  // ride follows the group of its day.
+  age_groups: z.array(ProfileAgeGroup),
 });
 export type Changes = z.infer<typeof Changes>;

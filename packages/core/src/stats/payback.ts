@@ -16,6 +16,15 @@ export interface PassTerms {
   single_cents: number;
   // The goal the Turfer set.
   minimum_rides: number;
+  // The prices on the day of a ride. Each ride then counts at the tariff of
+  // its own day, and ride_card_cents and single_cents are the prices for the
+  // rides still to come. Without it, every ride counts at those.
+  priceOn?: (day: string) => DayPrices;
+}
+
+export interface DayPrices {
+  ride_card_cents: number;
+  single_cents: number;
 }
 
 export type PaybackStage =
@@ -65,33 +74,59 @@ export function inPass(terms: PassTerms, day: string): boolean {
   return day >= terms.first_day && day <= terms.last_day;
 }
 
-// The first count of rides worth strictly more than the price, in whole
-// numbers: at exactly the price the pass has not paid for itself yet. A
-// tariff may be zero cents, such as free travel for small children: a pass
-// never beats a free ticket.
-const firstAbove = (priceTimesRides: number, perRides: number) =>
-  perRides > 0 ? Math.floor(priceTimesRides / perRides) + 1 : null;
+// The prices of each ride, in the order the rides were taken.
+const pricesOf = (terms: PassTerms, days: readonly string[]): DayPrices[] =>
+  days.map((day) => terms.priceOn?.(day) ?? { ride_card_cents: terms.ride_card_cents, single_cents: terms.single_cents });
 
-function goals(terms: PassTerms) {
-  const breakEven = firstAbove(terms.price_cents * terms.ride_card_rides, terms.ride_card_cents);
-  const breakEvenSingle = firstAbove(terms.price_cents, terms.single_cents);
+const sum = (values: readonly number[]) => values.reduce((total, value) => total + value, 0);
+
+// The first count of rides worth strictly more than the target, in whole
+// numbers: at exactly the price the pass has not paid for itself yet. The
+// rides taken count at the price of their day, the rides still to come at
+// the next price. A tariff may be zero cents, such as free travel for small
+// children: a pass never beats a free ticket.
+function firstAbove(target: number, values: readonly number[], next: number): number | null {
+  let total = 0;
+  for (const [at, value] of values.entries()) {
+    total += value;
+    if (total > target) return at + 1;
+  }
+  return next > 0 ? values.length + Math.floor((target - total) / next) + 1 : null;
+}
+
+// days: those of the rides on the pass, in order. With one price for every
+// day, they change nothing.
+function goals(terms: PassTerms, days: readonly string[]) {
+  const prices = pricesOf(terms, days);
+  const cards = prices.map((price) => price.ride_card_cents);
+  const singles = prices.map((price) => price.single_cents);
+  // Compared in cents of the whole card, so nothing is a fraction.
+  const breakEven = firstAbove(terms.price_cents * terms.ride_card_rides, cards, terms.ride_card_cents);
+  const breakEvenSingle = firstAbove(terms.price_cents, singles, terms.single_cents);
+  // What the first rides are worth at the ride card: those taken at their
+  // own price, the rest at the next.
+  const wholeCards = (rides: number) => sum(cards.slice(0, rides)) + Math.max(0, rides - cards.length) * terms.ride_card_cents;
   return {
     breakEven,
     breakEvenSingle,
     singleShown: breakEvenSingle !== null && (breakEven === null || breakEvenSingle < breakEven),
     minimum: terms.minimum_rides,
     unit: terms.ride_card_cents / terms.ride_card_rides,
+    wholeCards,
+    cardValue: (rides: number) => wholeCards(rides) / terms.ride_card_rides,
+    singleValue: (rides: number) => sum(singles.slice(0, rides)) + Math.max(0, rides - singles.length) * terms.single_cents,
   };
 }
 
 // Money first: a goal the pass reached shows, also when the minimum lies
 // further, so the title never contradicts the cheer at that ride. The
 // artefact asked for the minimum first; Turfer differs on purpose.
-function stageAt(terms: PassTerms, rides: number): PaybackStage {
-  const { breakEven, breakEvenSingle, singleShown, minimum, unit } = goals(terms);
+function stageAt(terms: PassTerms, days: readonly string[]): PaybackStage {
+  const { breakEven, breakEvenSingle, singleShown, minimum, cardValue } = goals(terms, days);
+  const rides = days.length;
   if (rides === 0) return { kind: "start" };
   if (breakEven !== null && rides > breakEven) {
-    return { kind: "bonus", bonusRides: rides - breakEven, profitCents: rides * unit - terms.price_cents };
+    return { kind: "bonus", bonusRides: rides - breakEven, profitCents: cardValue(rides) - terms.price_cents };
   }
   if (rides === breakEven) return { kind: "paid_back" };
   const ridesToBreakEven = breakEven === null ? null : breakEven - rides;
@@ -122,9 +157,13 @@ function periodOn(terms: PassTerms, today: string, ridesToBreakEven: number | nu
 }
 
 export function payback(terms: PassTerms, rides: readonly Pick<Ride, "service_date">[], today: string): Payback {
-  const count = rides.filter((ride) => inPass(terms, ride.service_date)).length;
-  const { breakEven, breakEvenSingle, singleShown, minimum, unit } = goals(terms);
-  const valueCents = (count * terms.ride_card_cents) / terms.ride_card_rides;
+  const days = rides
+    .map((ride) => ride.service_date)
+    .filter((day) => inPass(terms, day))
+    .sort();
+  const count = days.length;
+  const { breakEven, breakEvenSingle, singleShown, minimum, unit, wholeCards, cardValue, singleValue } = goals(terms, days);
+  const valueCents = cardValue(count);
   return {
     rides: count,
     minimum,
@@ -132,20 +171,20 @@ export function payback(terms: PassTerms, rides: readonly Pick<Ride, "service_da
     breakEvenSingle,
     singleShown,
     routeStops: Math.min(40, Math.max(5, Math.ceil(Math.max(minimum, breakEven ?? 0) / 5) * 5)),
-    stage: stageAt(terms, count),
+    stage: stageAt(terms, days),
     priceCents: terms.price_cents,
     rideCardUnitCents: unit,
     valueCents,
-    singleValueCents: count * terms.single_cents,
+    singleValueCents: singleValue(count),
     shareOfPrice: terms.price_cents > 0 ? valueCents / terms.price_cents : null,
     costPerRideCents: count > 0 ? terms.price_cents / count : null,
-    // In whole numbers: price / rides < card / card rides.
-    beatsRideCard: count > 0 && terms.price_cents * terms.ride_card_rides < terms.ride_card_cents * count,
+    // In whole numbers: the price, against the rides at the card's price.
+    beatsRideCard: count > 0 && terms.price_cents * terms.ride_card_rides < wholeCards(count),
     atBreakEven:
       breakEven === null
         ? null
         : {
-            valueCents: (breakEven * terms.ride_card_cents) / terms.ride_card_rides,
+            valueCents: cardValue(breakEven),
             costPerRideCents: terms.price_cents / breakEven,
           },
     period: periodOn(terms, today, breakEven === null ? null : breakEven - count),
@@ -153,9 +192,16 @@ export function payback(terms: PassTerms, rides: readonly Pick<Ride, "service_da
 }
 
 // The goal a new ride passes, for a moment of cheer: break-even first, then
-// the minimum, then single tickets when they are a goal of their own.
-export function paybackMilestone(terms: PassTerms, before: number, after: number): PaybackMilestone | null {
-  const { breakEven, breakEvenSingle, singleShown, minimum } = goals(terms);
+// the minimum, then single tickets when they are a goal of their own. days:
+// those of the rides on the pass after the new one, in order, when prices
+// change during the pass.
+export function paybackMilestone(
+  terms: PassTerms,
+  before: number,
+  after: number,
+  days: readonly string[] = [],
+): PaybackMilestone | null {
+  const { breakEven, breakEvenSingle, singleShown, minimum } = goals(terms, days);
   const passes = (goal: number | null) => goal !== null && before < goal && after >= goal;
   if (passes(breakEven)) return "paid_back";
   if (passes(minimum)) return "minimum";

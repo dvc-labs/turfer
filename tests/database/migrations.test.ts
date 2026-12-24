@@ -110,4 +110,61 @@ describe("migrations", () => {
     }
     await migrateUp(env.db("turfer_migrate"));
   });
+
+  // A reward made under 0006 has no name and no order. 0014 gives it its
+  // code as its Dutch name and an order after the start content, keeps its
+  // id and rule, and adds the start rewards beside it; one with the code of
+  // a start reward keeps its own rule.
+  it("give a reward that was there before 0014 a name and an order", async () => {
+    const names = Object.keys(await sqlFileProvider.getMigrations()).sort();
+    const fresh = await freshDatabase();
+    try {
+      for (let i = names.indexOf("0014_reward_texts"); i < names.length; i++) await migrateDownOne(fresh.db("turfer_migrate"));
+      const before = await fresh.owner.query<{ id: string }>(
+        `insert into app.reward (code, turfs, rule) values ('night_owl', 5, '{"type": "ride_count", "rides": 3}'),
+          ('transfer', 2, '{"type": "transfer", "within_minutes": 30}'), ('untyped', 1, '{}'), ('text_rule', 1, '"weekend"') returning id`,
+      );
+      // One of them was earned: it must keep its id, so the earning stays.
+      const profile = await fresh.createProfile();
+      await fresh.owner.query("insert into app.reward_earned (profile_id, reward_id) values ($1, $2)", [profile, before.rows[2]?.id]);
+      await migrateUp(fresh.db("turfer_migrate"));
+      const { rows } = await fresh.owner.query<{ id: string; code: string; name: unknown; sort_order: number; rule: unknown }>(
+        "select id, code, name, sort_order, rule from app.reward order by sort_order, code",
+      );
+
+      expect(names).toContain("0014_reward_texts");
+      expect(rows).toHaveLength(14);
+      const owl = rows.find((row) => row.code === "night_owl");
+      expect(owl).toMatchObject({ id: before.rows[0]?.id, name: { nl: "night_owl" }, rule: { type: "ride_count", rides: 3 } });
+      expect(owl?.sort_order).toBeGreaterThan(11);
+      expect(rows.find((row) => row.code === "transfer")).toMatchObject({ id: before.rows[1]?.id, rule: { type: "transfer", within_minutes: 30 } });
+      // A rule that names no type cannot be read by Turfer: the reward is
+      // switched off, with its old rule kept inside, and stays earned.
+      const switchedOff = await fresh.owner.query<{ code: string; active: boolean; rule: unknown }>(
+        "select code, active, rule from app.reward where code in ('untyped', 'text_rule') order by code",
+      );
+      expect(switchedOff.rows).toEqual([
+        { code: "text_rule", active: false, rule: { type: "unknown", was: "weekend", was_active: true } },
+        { code: "untyped", active: false, rule: { type: "unknown", was: {}, was_active: true } },
+      ]);
+      expect((await fresh.owner.query("select 1 from app.reward_earned where reward_id = $1", [before.rows[2]?.id])).rowCount).toBe(1);
+
+      // Back down: the start rewards go, also one whose name the admin
+      // changed, and every reward that was there before comes back as it
+      // was, with its id, rule and Turfs.
+      await fresh.owner.query(`update app.reward set name = '{"nl": "Eerste rit"}' where code = 'first_stop'`);
+      await migrateDownOne(fresh.db("turfer_migrate"));
+      const back = await fresh.owner.query<{ id: string; code: string; turfs: number; rule: unknown; active: boolean }>(
+        "select id, code, turfs, rule, active from app.reward order by code",
+      );
+      expect(back.rows).toEqual([
+        { id: before.rows[0]?.id, code: "night_owl", turfs: 5, rule: { type: "ride_count", rides: 3 }, active: true },
+        { id: before.rows[3]?.id, code: "text_rule", turfs: 1, rule: "weekend", active: true },
+        { id: before.rows[1]?.id, code: "transfer", turfs: 2, rule: { type: "transfer", within_minutes: 30 }, active: true },
+        { id: before.rows[2]?.id, code: "untyped", turfs: 1, rule: {}, active: true },
+      ]);
+    } finally {
+      await fresh.drop();
+    }
+  });
 });

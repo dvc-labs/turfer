@@ -2,7 +2,7 @@
 // device saw last, wiped rows as tombstones. Each write of a profile takes
 // the next number from its one clock, in the order of the commits, so a
 // device that asks for everything above its number misses nothing.
-import type { Line, LineColor, Route, Segment, Stop, WalletItem } from "@turfer/core";
+import type { Line, LineColor, ProfileAgeGroup, Route, Segment, Stop, WalletItem } from "@turfer/core";
 import type { FastifyBaseLogger } from "fastify";
 import { sql } from "kysely";
 import { type AnyApp, addRoute } from "../http/routes.ts";
@@ -40,6 +40,11 @@ export function addChangesRoutes<L extends FastifyBaseLogger>(app: AnyApp<L>, ap
       const stops = await sql<Stop>`select ${stopColumns} from app.stop where ${own} order by version`.execute(trx);
       const routes = await sql<Route>`select ${routeColumns} from app.route where ${own} order by version`.execute(trx);
       const segments = await sql<Segment>`select ${segmentColumns} from app.segment where ${own} order by version`.execute(trx);
+      // Row security keeps these to the profile's own.
+      const ageGroups = await sql<ProfileAgeGroup>`select c.id, g.code as age_group_code, c.valid_from, c.version,
+          c.deleted_at is not null as deleted
+        from app.profile_age_group c join app.age_group g on g.id = c.age_group_id
+        where c.version > ${query.since} and c.version <= ${cursor} order by c.version`.execute(trx);
 
       return {
         cursor,
@@ -51,6 +56,7 @@ export function addChangesRoutes<L extends FastifyBaseLogger>(app: AnyApp<L>, ap
         stops: stops.rows,
         routes: routes.rows,
         segments: segments.rows,
+        age_groups: ageGroups.rows,
       };
     }),
   );

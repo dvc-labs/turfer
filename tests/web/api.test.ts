@@ -56,6 +56,42 @@ describe("the client of the API", () => {
     expect(client.ride(ride.id)?.version).toBe(tombstone.version);
   });
 
+  // The tariff of a ride follows the age group of its day, so the client
+  // keeps every group the Turfer chose, and forgets one that was wiped.
+  it("keeps the age groups of the account, and forgets one that was wiped", async () => {
+    const group = { id: playedId(60), age_group_code: "youth", valid_from: "2026-12-01", version: 60, deleted: false };
+    const { api, client } = start({ ageGroups: [group] });
+
+    expect((await client.load()).ageGroups).toEqual([group]);
+    api.state.ageGroups = [{ ...group, deleted: true, version: 903 }];
+    expect((await client.load()).ageGroups).toEqual([]);
+  });
+
+  // Rewards and tariffs change with a step of the admin, not with what the
+  // Turfer does: read once, and again only after a read that failed.
+  it("reads the rewards and the tariffs once, and tries again after a failure", async () => {
+    const tariffs = { age_groups: [], products: [{ code: "single", kind: "single" as const, rides: null, period_months: null }], tariffs: [] };
+    const reward = { id: playedId(70), code: "first_stop", name: { nl: "Eerste halte" }, explanation: null, rule: { type: "ride_count" as const, rides: 1 }, sort_order: 1 };
+    const { api, client } = start({ rewards: [reward], tariffs });
+    api.hooks.before = (request) => (request.url === "/v1/tariffs" ? "offline" : undefined);
+
+    expect(await codeOf(client.shared())).toBe("unreachable");
+    delete api.hooks.before;
+    const shared = await client.shared();
+    await client.shared();
+
+    expect(shared).toEqual({ rewards: [reward], tariffs });
+    expect(asked(api).filter((call) => call === "GET /v1/tariffs")).toHaveLength(2);
+    expect(asked(api).filter((call) => call === "GET /v1/rewards")).toHaveLength(2);
+  });
+
+  it("refuses shared data that does not fit its schema", async () => {
+    const { api, client } = start();
+    api.hooks.before = (request) => (request.url === "/v1/rewards" ? { status: 200, body: [{ code: "first_stop" }] } : undefined);
+
+    expect(await codeOf(client.shared())).toBe("internal_error");
+  });
+
   // An answer that was slow must not put an older row over a newer one.
   it("never puts an older version of a row over a newer one", async () => {
     const { api, client } = start();
@@ -66,7 +102,7 @@ describe("the client of the API", () => {
     // The list of changes as it was before the wipe arrives late.
     api.hooks.before = (request) =>
       request.url.startsWith("/v1/changes")
-        ? { status: 200, body: { cursor: 102, me: null, rides: [ride], line_colors: [], wallet: [], lines: [], stops: [], routes: [], segments: [] } }
+        ? { status: 200, body: { cursor: 102, me: null, rides: [ride], line_colors: [], wallet: [], lines: [], stops: [], routes: [], segments: [], age_groups: [] } }
         : undefined;
 
     await client.load();
@@ -84,7 +120,7 @@ describe("the client of the API", () => {
     await client.load();
     api.hooks.before = (request) =>
       request.url.startsWith("/v1/changes")
-        ? { status: 200, body: { cursor: 102, me: null, rides: [], line_colors: [], wallet: [], lines: [], stops: [], routes: [], segments: [] } }
+        ? { status: 200, body: { cursor: 102, me: null, rides: [], line_colors: [], wallet: [], lines: [], stops: [], routes: [], segments: [], age_groups: [] } }
         : undefined;
     await client.load();
     delete api.hooks.before;
