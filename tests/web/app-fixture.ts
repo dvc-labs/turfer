@@ -14,7 +14,7 @@ export * from "./invented.ts";
 
 // An app as main.ts makes it, around the played API. Where a screen goes
 // next is kept, not followed.
-export function appAround(api: PlayedApi, { search = "", now = "08:15" }: { search?: string; now?: string } = {}) {
+export function appAround(api: PlayedApi, { search = "", now = "08:15", day = today }: { search?: string; now?: string; day?: string } = {}) {
   const fetch = playedFetch(api);
   const went: string[] = [];
   let ids = 0;
@@ -25,7 +25,7 @@ export function appAround(api: PlayedApi, { search = "", now = "08:15" }: { sear
     client: createClient(fetch),
     go: (address) => void went.push(address),
     search: () => search,
-    today: () => today,
+    today: () => day,
     now: () => now,
     newId: () => playedId(900 + ++ids),
   };

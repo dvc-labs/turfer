@@ -103,11 +103,21 @@
   /* How long a wait lasts before the page shows that it waits. */
   --wait: 0.3s;
 
+  /* The bus on the line of the payback screen, as large as in the artefact. */
+  --bus-width: 44px;
+  --bus-height: 26px;
+
+  /* Confetti: how long a piece falls, and how far apart they start. */
+  --confetti-fall: 2s;
+  --confetti-spread: 0.4s;
+
   /* The ring of a wait. */
   --spinner: 2rem;
   --spinner-line: 4px;
 
-  /* What lies on top of what. */
+  /* What lies on top of what. Raised: a stop of the line over the line
+     that joins it to the next. */
+  --layer-raised: 1;
   --layer-popup: 20;
   --layer-toast: 30;
 

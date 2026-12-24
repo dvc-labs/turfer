@@ -58,7 +58,7 @@ test("says plainly that another Google account may not get in", async ({ page })
 });
 
 // What the account holds, as GET /v1/changes gives it: nothing yet.
-const nothingYet = { cursor: 0, me: null, rides: [], line_colors: [], wallet: [], lines: [], stops: [], routes: [], segments: [] };
+const nothingYet = { cursor: 0, me: null, rides: [], line_colors: [], wallet: [], lines: [], stops: [], routes: [], segments: [], age_groups: [] };
 
 // A reload while a font is still on its way breaks that download off, and
 // Firefox writes it to the console. A visitor who reloads loses nothing by

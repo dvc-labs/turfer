@@ -30,7 +30,9 @@ export interface TileOptions {
   value: string;
   // What the figure is out of, such as "/ 15".
   of?: string;
-  detail?: string;
+  // A line of detail, or words with a sign between them, such as the two
+  // stops of a ride with the arrow.
+  detail?: string | (Node | string)[];
   tone?: "plain" | "good";
   progress?: ProgressOptions;
 }
@@ -46,7 +48,7 @@ export function tile({ label, value, of, detail, tone = "plain", progress }: Til
       value,
       of ? el("span", { class: "tile__of" }, ` ${of}`) : null,
     ),
-    detail ? el("dd", { class: "tile__detail" }, detail) : null,
+    detail ? el("dd", { class: "tile__detail" }, ...(typeof detail === "string" ? [detail] : detail)) : null,
     progress ? el("dd", { class: "tile__progress" }, progressBar(progress)) : null,
   );
 }

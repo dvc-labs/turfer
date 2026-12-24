@@ -105,6 +105,13 @@ describe("styles of the shared blocks", () => {
     expect(blocks.indexOf(".month-grid__day--chosen {")).toBeGreaterThan(blocks.indexOf(".month-grid__day--marked {"));
   });
 
+  // The line that joins two stops runs under both, never over the number
+  // of the stop before it.
+  it("lay each stop of the line over the line that joins it", () => {
+    expect(rule(blocks, ".route-line__dot")).toMatch(/z-index:\s*var\(--layer-raised\)/);
+    expect(rule(blocks, ".route-line__stop:not(:nth-child(5n + 1))::before")).not.toMatch(/z-index/);
+  });
+
   it("make a button and a field equally tall, and a compact control never too small to tap", () => {
     expect(rule(blocks, ".button")).toMatch(/min-height:\s*var\(--control\)/);
     expect(rule(blocks, ".field input,\n.select__button")).toMatch(/min-height:\s*var\(--control\)/);

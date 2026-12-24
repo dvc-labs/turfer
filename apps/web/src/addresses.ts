@@ -1,0 +1,4 @@
+// The addresses of the screens that the rides link to, apart from the
+// screens themselves, so that the rides can name them without loading them.
+export const statsAddress = "/app/stats";
+export const paybackAddress = "/app/payback";

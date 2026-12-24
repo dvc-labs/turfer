@@ -9,6 +9,7 @@ import {
   dictionaries,
   formatDay,
   formatDistance,
+  formatMoney,
   formatNumber,
   keysOf,
   missingKeys,
@@ -50,6 +51,11 @@ describe("formatting with Intl", () => {
     expect(formatNumber(1234.5, "nl")).toBe("1.234,5");
     expect(formatDistance(12_345, "nl")).toBe("12,3 km");
     expect(formatDistance(800, "nl")).toBe("0,8 km");
+    // Money is kept in whole cents, or a fraction of one per ride, and shown
+    // in euros with two decimals, the sign kept to its figure.
+    expect(formatMoney(2750, "nl")).toBe("€\u00a027,50");
+    expect(formatMoney(237.5, "nl")).toBe("€\u00a02,38");
+    expect(formatMoney(0, "nl")).toBe("€\u00a00,00");
   });
 });
 

@@ -1,0 +1,181 @@
+// @vitest-environment happy-dom
+// The statistics at /app/stats, on the made-up rides of the golden test: the
+// screen shows what the artefact showed for them (tests/core/golden.json),
+// with the rides per line, how often each ran late, the stops visited most
+// and the rewards. The server is the played API; e2e/stats.spec.ts opens the
+// same screen in real browsers.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { showStats } from "../../apps/web/src/stats.ts";
+import golden from "../core/golden.json" with { type: "json" };
+import { appAround, named, still, texts } from "./app-fixture.ts";
+import { goldenAccount, goldenToday } from "./golden-account.ts";
+import { type PlayedOptions, playedApi } from "./played-api.ts";
+
+beforeEach(() => {
+  document.body.replaceChildren();
+  localStorage.clear();
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+async function open(options: Partial<PlayedOptions> = {}, visible = still) {
+  const api = playedApi({ today: goldenToday, ...structuredClone(goldenAccount), ...options });
+  const { app, went } = appAround(api, { day: goldenToday });
+  await showStats(app, visible);
+  return { api, app, went };
+}
+
+const tiles = (): Record<string, string> =>
+  Object.fromEntries(
+    [...document.querySelectorAll(".tile")].map((tile) => [tile.querySelector("dt")?.textContent ?? "", tile.querySelector(".tile__value")?.textContent ?? ""]),
+  );
+
+describe("the statistics", () => {
+  it("show the figures of the artefact for the same rides, in its order", async () => {
+    await open();
+
+    expect(document.title).toBe("Turfer · statistieken");
+    expect(document.querySelector("h1")?.textContent).toBe("Statistieken");
+    expect(tiles()).toEqual(golden.statistics.shown);
+    expect(Object.keys(tiles())).toEqual(Object.keys(golden.statistics.shown));
+  });
+
+  it("name the longest ride by its stops, with the arrow drawn by the sign", async () => {
+    await open();
+    const longest = [...document.querySelectorAll(".tile")].find((tile) => tile.querySelector("dt")?.textContent === "Langste rit");
+
+    expect(longest?.querySelector(".tile__detail")?.textContent).toBe("Haven →naar Molenwijk");
+  });
+
+  it("show the five lines taken most, how often each ran late, and the stops visited most", async () => {
+    await open();
+    const [lines, late] = [...document.querySelectorAll<HTMLElement>(".bars")];
+
+    expect(lines?.getAttribute("aria-label")).toBe("Lijnen");
+    expect([...(lines?.children ?? [])].map((row) => row.textContent)).toEqual(
+      golden.statistics.topLines.map((line) => `${line.name}Lijn ${line.name}${String(line.rides)}×`),
+    );
+    expect(late?.className).toBe("bars bars--late");
+    expect([...(late?.children ?? [])].map((row) => row.querySelector(".bars__count")?.textContent)).toEqual(
+      golden.statistics.punctuality.map((line) => `${String(line.late)} van ${String(line.known)} te laat`),
+    );
+    expect(texts(".list[aria-label='Meest bezochte haltes'] .list-row__title")).toEqual(golden.statistics.topStops.map((stop) => stop.name));
+    expect(texts(".list[aria-label='Meest bezochte haltes'] .list-row__meta")).toEqual(golden.statistics.topStops.map((stop) => `${String(stop.visits)}×`));
+  });
+
+  // 29 rides on the pass, with transfers, weekends and long rides: these
+  // rides earn every reward of the artefact, as the pass of € 27,50 is paid
+  // back at the 12th ride.
+  it("show every reward with its condition, earned or not yet", async () => {
+    await open();
+    const rewards = document.querySelector(".list[aria-label='Beloningen']");
+
+    expect(texts(".card h2").includes("Beloningen")).toBe(true);
+    expect([...(rewards?.querySelectorAll(".badge") ?? [])].map((badge) => badge.textContent)).toEqual([
+      "Eerste halte, behaald",
+      "Vijf ritten, behaald",
+      "Minimumdoel, behaald",
+      "Slimmer dan losse tickets, behaald",
+      "Terugverdiend, behaald",
+      "Bonusrit, behaald",
+      "Twee lijnen, behaald",
+      "Dubbele dag, behaald",
+      "Weekendrit, behaald",
+      "Rit van 30 min, behaald",
+      "Overstapper, behaald",
+    ]);
+    expect([...(rewards?.querySelectorAll(".list-row__meta") ?? [])].map((meta) => meta.textContent)).toEqual([
+      "Je eerste rit",
+      "5 ritten",
+      "Het minimumdoel van een pas",
+      "Een pas goedkoper dan losse tickets, vóór ze zich terugverdient",
+      "Een pas die zich terugverdient",
+      "Een rit voorbij terugverdiend",
+      "2 verschillende lijnen",
+      "2 ritten op één dag",
+      "Een rit op zaterdag of zondag",
+      "Een rit van minstens 30 minuten",
+      "Opnieuw opgestapt binnen 60 minuten",
+    ]);
+    expect(rewards?.closest(".card")?.querySelector(".section-header__count")?.textContent).toBe("11 van 11");
+  });
+
+  it("show a reward in the language of the screen, and Dutch where it has none, with its explanation", async () => {
+    const rewards = structuredClone(goldenAccount.rewards).slice(0, 2);
+    rewards[0] = { ...rewards[0]!, name: { nl: "Eerste halte", fr: "Premier arrêt" }, explanation: { nl: "Welkom bij Turfer.", fr: "Bienvenue." } };
+    await open({ rides: [], rewards });
+    expect(texts(".badge")).toEqual(["Eerste halte, nog niet behaald", "Vijf ritten, nog niet behaald"]);
+    expect(texts(".list-row__meta")[0]).toBe("Je eerste rit · Welkom bij Turfer.");
+
+    // A screen in French: the French name where there is one, else Dutch.
+    document.body.replaceChildren();
+    const api = playedApi({ today: goldenToday, ...structuredClone(goldenAccount), rides: [], rewards });
+    const { app } = appAround(api, { day: goldenToday });
+    await showStats({ ...app, locale: "fr" }, still);
+    expect(texts(".badge")).toEqual(["Premier arrêt, nog niet behaald", "Vijf ritten, nog niet behaald"]);
+    expect(texts(".list-row__meta")[0]).toBe("Je eerste rit · Bienvenue.");
+  });
+
+  // Without prices the milestones that need money are not earned, but the
+  // minimum still counts.
+  it("count the minimum of a pass without prices, and nothing that needs money", async () => {
+    await open({ ageGroups: [] });
+    const earned = texts(".badge--earned");
+
+    expect(earned).toContain("Minimumdoel, behaald");
+    expect(earned).not.toContain("Terugverdiend, behaald");
+  });
+
+  it("say that there are no rides yet, and still show the rewards", async () => {
+    await open({ rides: [] });
+
+    expect(texts(".empty-state h2")).toEqual(["Nog geen ritten"]);
+    expect(document.querySelector(".tile")).toBeNull();
+    expect(texts(".badge--earned")).toEqual([]);
+  });
+});
+
+describe("the statistics, when something is in the way", () => {
+  it("ask to sign in, and show no figure", async () => {
+    await open({ signedIn: false });
+
+    expect(named("Aanmelden met Google")).toBeTruthy();
+    expect(document.querySelector(".tile")).toBeNull();
+  });
+
+  it("show sign-in when the session is gone during the load, never that they cannot load", async () => {
+    const played = playedApi({ today: goldenToday, ...structuredClone(goldenAccount) });
+    played.hooks.before = (request) => (request.url.startsWith("/v1/changes") ? { status: 401, body: { code: "unauthenticated" } } : undefined);
+    await showStats(appAround(played, { day: goldenToday }).app, still);
+
+    expect(named("Aanmelden met Google")).toBeTruthy();
+    expect(document.body.textContent).not.toContain("konden niet geladen worden");
+  });
+
+  it("say that they cannot load when the shared data does not come", async () => {
+    const played = playedApi({ today: goldenToday, ...structuredClone(goldenAccount) });
+    played.hooks.before = (request) => (request.url === "/v1/tariffs" ? "offline" : undefined);
+    await showStats(appAround(played, { day: goldenToday }).app, still);
+
+    expect(document.body.textContent).toContain("Je statistieken konden niet geladen worden.");
+    expect(document.querySelector(".tile")).toBeNull();
+  });
+
+  // An answer that comes after the visitor went on draws nothing.
+  it("draw nothing for someone who went elsewhere while they loaded", async () => {
+    const played = playedApi({ today: goldenToday, ...structuredClone(goldenAccount) });
+    let release: (() => void) | undefined;
+    played.hooks.wait = (request) => (request.url === "/v1/rewards" ? new Promise<void>((resolve) => (release = resolve)) : undefined);
+    let onShow = true;
+    const shown = showStats(appAround(played, { day: goldenToday }).app, () => onShow);
+    await vi.waitFor(() => expect(release).toBeDefined());
+    onShow = false;
+    document.body.replaceChildren();
+    release?.();
+    await shown;
+
+    expect(document.body.textContent).toBe("");
+  });
+});

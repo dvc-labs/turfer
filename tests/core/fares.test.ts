@@ -10,6 +10,7 @@ import {
   type WalletItem,
   ageGroupOn,
   passPricing,
+  passState,
   payback,
   priceOf,
   ridesOfPass,
@@ -164,5 +165,34 @@ describe("the terms of a pass", () => {
 
     expect(ended.terms.single_cents).toBe(350);
     expect(later.terms.single_cents).toBe(350);
+  });
+});
+
+describe("the state of a pass", () => {
+  const adult = [group(1, "adult", "2026-01-01")];
+  const rides = [rideOn("2026-12-10", pass.id, "a"), rideOn("2026-12-11", pass.id, "b"), rideOn("2026-12-11", null, "single")];
+
+  it("is its payback when every day has a price, over the rides logged with it", () => {
+    const state = passState(pass, rides, catalogue, adult, "2026-12-20");
+    if (state.kind !== "priced") throw new Error(state.kind);
+
+    expect(state.rides.map((ride) => ride.id)).toEqual(["a", "b"]);
+    expect(state.payback.rides).toBe(2);
+    // 2750 cents against a ride card of 10 at 2000: the 14th ride.
+    expect(state.payback.breakEven).toBe(14);
+  });
+
+  // Without prices the minimum still counts; nothing that needs money does.
+  it("says what is missing, and still counts its rides against the minimum", () => {
+    const state = passState(pass, rides, catalogue, [], "2026-12-20");
+
+    expect(state).toMatchObject({ kind: "missing", missing: "age_group" });
+    expect(state.progress).toEqual({ rides: 2, minimum: 8, breakEven: null, breakEvenSingle: null, singleShown: false });
+  });
+
+  it("gives the progress that the rewards read, priced or not", () => {
+    const state = passState(pass, rides, catalogue, adult, "2026-12-20");
+
+    expect(state.progress).toMatchObject({ rides: 2, minimum: 8, breakEven: 14, breakEvenSingle: 10, singleShown: true });
   });
 });

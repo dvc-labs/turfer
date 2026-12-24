@@ -141,7 +141,8 @@ function stageAt(terms: PassTerms, days: readonly string[]): PaybackStage {
   };
 }
 
-function periodOn(terms: PassTerms, today: string, ridesToBreakEven: number | null): PassPeriod {
+// Where today stands in the days of a pass; also for a pass without prices.
+export function passPeriod(terms: Pick<PassTerms, "first_day" | "last_day">, today: string, ridesToBreakEven: number | null): PassPeriod {
   const day = Temporal.PlainDate.from(today);
   if (today < terms.first_day) {
     return { state: "upcoming", daysToStart: day.until(Temporal.PlainDate.from(terms.first_day)).days };
@@ -187,7 +188,7 @@ export function payback(terms: PassTerms, rides: readonly Pick<Ride, "service_da
             valueCents: cardValue(breakEven),
             costPerRideCents: terms.price_cents / breakEven,
           },
-    period: periodOn(terms, today, breakEven === null ? null : breakEven - count),
+    period: passPeriod(terms, today, breakEven === null ? null : breakEven - count),
   };
 }
 

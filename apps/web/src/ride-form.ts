@@ -21,9 +21,10 @@ import {
   ruleOf,
   travelMinutes,
 } from "@turfer/core";
-import { type FailureCode, failureOf } from "./api.ts";
+import { type FailureCode, type Shared, failureOf } from "./api.ts";
 import type { App, Still } from "./app.ts";
 import { button, buttonLink, setBusy } from "./components/button.ts";
+import { celebrate } from "./components/confetti.ts";
 import { choiceGroup, setChoice } from "./components/choice-group.ts";
 import { combobox } from "./components/combobox.ts";
 import { dateField } from "./components/date-field.ts";
@@ -39,6 +40,7 @@ import { timeField } from "./components/time-field.ts";
 import { showToast } from "./components/toast.ts";
 import { toggle } from "./components/toggle.ts";
 import { showNotFound } from "./not-found.ts";
+import { cheerText, milestoneOf } from "./payback-text.ts";
 import { clockAfter, explainRule, minutesText, rideRuleOf } from "./ride-text.ts";
 import { ridesAddress } from "./rides.ts";
 
@@ -102,6 +104,14 @@ function draw(app: App, still: Still, heading: string, start: Start): HTMLElemen
   const editing = start.ride;
   const from = start.returnOf;
   const book = () => client.book();
+  // The rewards and tariffs, for the cheer when a ride brings its pass to a
+  // milestone. Read beside the form and never waited for: without them a
+  // kept ride is only kept.
+  let shared: Shared | null = null;
+  client.shared().then(
+    (loaded) => (shared = loaded),
+    () => undefined,
+  );
   const optional = t("rideForm.optional");
   const listLabels = { toggle: t("list.show") };
   const kilometres = new Intl.NumberFormat(locale, { maximumFractionDigits: 3, useGrouping: false });
@@ -598,6 +608,7 @@ function draw(app: App, still: Still, heading: string, start: Start): HTMLElemen
       const asked = { line_id: known.id, from_stop_id: startsAt.id, to_stop_id: endsAt.id };
       const same = editing?.line_id === asked.line_id && editing.from_stop_id === asked.from_stop_id && editing.to_stop_id === asked.to_stop_id;
       rideId ??= app.newId();
+      const before = book();
       await client.putRide(rideId, {
         service_date: day,
         ...asked,
@@ -619,8 +630,10 @@ function draw(app: App, still: Still, heading: string, start: Start): HTMLElemen
       // Someone who left the form meanwhile, by Cancel or Back, is on another
       // screen: the ride is kept, and they stay where they are.
       if (!still()) return;
+      const reached = milestoneOf(shared, at.product, before, book(), today);
       app.go(ridesAddress);
-      showToast({ kind: "success", text: t("rides.saved"), close: t("message.close") });
+      if (reached) celebrate();
+      showToast({ kind: "success", text: reached ? cheerText(t, app.locale, reached) : t("rides.saved"), close: t("message.close") });
     } catch (error) {
       // Everything that was filled in stays, for another try.
       failedBefore = true;

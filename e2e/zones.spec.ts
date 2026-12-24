@@ -4,6 +4,7 @@
 // next to the sample screens of the overview, which fill every zone.
 import type { Page } from "@playwright/test";
 import { expect, test } from "./test.ts";
+import { goldenAccount, goldenToday } from "../tests/web/golden-account.ts";
 import { network, rideOf } from "../tests/web/invented.ts";
 import { galleryUrl } from "./gallery-address.ts";
 import { playApi } from "./played.ts";
@@ -55,6 +56,7 @@ test("keeps the theme, sign out, back, the title and the main action in their pl
     ["sample: not found", `${galleryUrl}?screen=not-found`],
     ["sample: list", `${galleryUrl}?screen=list`],
     ["sample: form", `${galleryUrl}?screen=form`],
+    ["sample: stats", `${galleryUrl}?screen=stats`],
     ["sample: blocks", galleryUrl],
   ] as const) {
     await page.goto(address);
@@ -72,6 +74,16 @@ test("keeps the theme, sign out, back, the title and the main action in their pl
   await page.goto(`/app/rides/edit?id=${rideOf(1).id}`);
   await expect(page.getByRole("button", { name: "Wijziging opslaan" })).toBeVisible();
   screens["ride edit form"] = await measure(page);
+  // The statistics and the payback of a pass (step 3.6), on the made-up
+  // rides of the golden test.
+  await page.unrouteAll();
+  await playApi(page, { ...goldenAccount, today: goldenToday });
+  await page.goto("/app/stats");
+  await expect(page.getByText("Beloningen", { exact: true }).first()).toBeVisible();
+  screens["stats"] = await measure(page);
+  await page.goto("/app/payback");
+  await expect(page.getByText("Dagen te gaan", { exact: true })).toBeVisible();
+  screens["payback"] = await measure(page);
 
   const all = Object.entries(screens);
   const having = (zone: keyof Omit<Measured, "primaryButtons">) =>
@@ -82,18 +94,37 @@ test("keeps the theme, sign out, back, the title and the main action in their pl
   for (const [name, box] of having("theme")) expect(box, name).toEqual(screens["coming soon"]?.theme);
 
   // Sign out: only when signed in, always in the same place of the header.
-  expect(having("signOut").map(([name]) => name)).toEqual(["sample: list", "sample: form", "sample: blocks", "rides", "ride form", "ride edit form"]);
+  expect(having("signOut").map(([name]) => name)).toEqual([
+    "sample: list",
+    "sample: form",
+    "sample: stats",
+    "sample: blocks",
+    "rides",
+    "ride form",
+    "ride edit form",
+    "stats",
+    "payback",
+  ]);
   for (const [name, box] of having("signOut")) expect(box, name).toEqual(screens["rides"]?.signOut);
 
   // Back: always left, directly under the header.
-  expect(having("back").map(([name]) => name)).toEqual(["sample: list", "sample: form", "sample: blocks", "ride form", "ride edit form"]);
+  expect(having("back").map(([name]) => name)).toEqual([
+    "sample: list",
+    "sample: form",
+    "sample: stats",
+    "sample: blocks",
+    "ride form",
+    "ride edit form",
+    "stats",
+    "payback",
+  ]);
   for (const [name, box] of having("back")) expect(box, name).toEqual(screens["sample: list"]?.back);
 
   // The title starts at the same edge on every screen of its kind: a short
   // screen sits in the middle, as wide as a line of text; a screen of the
   // app uses the width of the screen. Under back it has the same height.
   const short = ["coming soon", "sign in", "not found", "sample: short", "sample: not found"];
-  const full = ["sample: list", "sample: form", "sample: blocks", "ride form", "ride edit form"];
+  const full = ["sample: list", "sample: form", "sample: stats", "sample: blocks", "ride form", "ride edit form", "stats", "payback"];
   for (const kind of [short, full]) {
     expect(new Set(kind.map((name) => screens[name]?.title?.x)).size, kind.join()).toBe(1);
   }
