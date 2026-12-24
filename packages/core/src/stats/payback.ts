@@ -193,16 +193,10 @@ export function payback(terms: PassTerms, rides: readonly Pick<Ride, "service_da
 }
 
 // The goal a new ride passes, for a moment of cheer: break-even first, then
-// the minimum, then single tickets when they are a goal of their own. days:
-// those of the rides on the pass after the new one, in order, when prices
-// change during the pass.
-export function paybackMilestone(
-  terms: PassTerms,
-  before: number,
-  after: number,
-  days: readonly string[] = [],
-): PaybackMilestone | null {
-  const { breakEven, breakEvenSingle, singleShown, minimum } = goals(terms, days);
+// the minimum, then single tickets when they are a goal of their own. With
+// one price for every day; with prices per day, see milestoneBetween.
+export function paybackMilestone(terms: PassTerms, before: number, after: number): PaybackMilestone | null {
+  const { breakEven, breakEvenSingle, singleShown, minimum } = goals(terms, []);
   const passes = (goal: number | null) => goal !== null && before < goal && after >= goal;
   if (passes(breakEven)) return "paid_back";
   if (passes(minimum)) return "minimum";

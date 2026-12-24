@@ -2,7 +2,7 @@
 // under it for each stage, and the four tiles. The figures come exactly from
 // packages/core (payback); this only rounds and words them, as the artefact
 // did, with money first (Beslissingen, 2026-12-20).
-import { type Locale, type PassTerms, type Payback, type PaybackMilestone, passState, paybackMilestone } from "@turfer/core";
+import { type Locale, type PassTerms, type Payback, type PaybackMilestone, milestoneBetween, passState } from "@turfer/core";
 import type { Book, Shared } from "./api.ts";
 import { type Translator, formatMoney } from "@turfer/i18n";
 
@@ -113,9 +113,10 @@ export function paybackTiles(t: T, locale: Locale, view: Payback, terms: Pick<Pa
   ];
 }
 
-// The milestone a ride that was just kept brought its pass to, if any: what
-// the pass had before the ride against what it has now, at the prices of the
-// days of its rides. Without prices, or without the shared data, none.
+// The milestone a ride that was just kept brought its pass to, if any: the
+// pass before the ride against the pass now, each weighed on its own at the
+// prices of the days of its rides. Without prices, or without the shared
+// data, none.
 export function milestoneOf(
   shared: Shared | null,
   passId: string | null,
@@ -128,7 +129,7 @@ export function milestoneOf(
   const was = passState(pass, before.rides, shared.tariffs, after.ageGroups, today);
   const is = passState(pass, after.rides, shared.tariffs, after.ageGroups, today);
   if (is.kind !== "priced") return null;
-  const milestone = paybackMilestone(is.terms, was.rides.length, is.rides.length, is.rides.map((ride) => ride.service_date));
+  const milestone = milestoneBetween(was.progress, is.progress);
   return milestone ? { milestone, view: is.payback, terms: is.terms } : null;
 }
 
