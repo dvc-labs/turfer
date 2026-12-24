@@ -15,6 +15,7 @@
 // rows the server gave. All data is made up.
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
+import { stopPair } from "@turfer/core";
 import { routes as serverRoutes } from "../../apps/server/src/api/openapi.ts";
 import { TestClock } from "../../apps/server/src/clock.ts";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -56,6 +57,8 @@ interface Seen {
   (name: string): number;
   // Of the colour of a line, by the name of the line.
   colour: (line: string) => number;
+  // Of the segment between two stops, by their names, in either order.
+  segment: (stop: string, otherStop: string) => number;
   me: () => number;
 }
 
@@ -73,13 +76,15 @@ function seenOf(id: Ids) {
   const versions = new Map<string, number>();
   const seen: Seen = Object.assign((name: string) => versions.get(id(name)) ?? 0, {
     colour: (line: string) => versions.get(`colour ${id(line)}`) ?? 0,
+    segment: (stop: string, otherStop: string) => versions.get(`segment ${stopPair(id(stop), id(otherStop)).join(" ")}`) ?? 0,
     me: () => versions.get("me") ?? 0,
   });
   const note = (body: unknown) => {
-    const row = body as { id?: string; line_id?: string; color?: string; theme?: string; version?: number };
+    const row = body as { id?: string; line_id?: string; color?: string; theme?: string; stop_a_id?: string; stop_b_id?: string; version?: number };
     if (typeof row.version !== "number") return;
     if (row.theme !== undefined) versions.set("me", row.version);
     else if (row.color !== undefined && row.line_id) versions.set(`colour ${row.line_id}`, row.version);
+    else if (row.stop_a_id && row.stop_b_id) versions.set(`segment ${row.stop_a_id} ${row.stop_b_id}`, row.version);
     else if (row.id) versions.set(row.id, row.version);
   };
   return { seen, note };
@@ -268,6 +273,17 @@ function ride(id: Ids, overrides: Record<string, unknown> = {}) {
     ...overrides,
   };
 }
+
+// A route of the line through the stops named, in that order; and what a
+// segment between two stops knows.
+const routeBody = (id: Ids, stops: string[], overrides: Record<string, unknown> = {}) => ({
+  line_id: id("line"),
+  stop_ids: stops.map(id),
+  base_version: 0,
+  ...overrides,
+});
+const segmentUrl = (id: Ids, stop: string, otherStop: string) => `/v1/segments/${id(stop)}/${id(otherStop)}`;
+const segment = (distance_m: number | null, duration_s: number | null, base_version = 0) => ({ distance_m, duration_s, base_version });
 
 describe("the ten differences of review 3.5b", () => {
   compare([
@@ -556,6 +572,222 @@ describe("the writes of the screens", () => {
         put("/v1/rides/not-an-id", ride(id)),
         put(`/v1/rides/${id("ride").toUpperCase()}`, ride(id)),
         { method: "GET", url: "/v1/me?unknown=1" },
+      ],
+    },
+  ]);
+});
+
+// What the route maker of step 3.7 writes: routes and segments, with each
+// rule and each code of the server, and the rule that a ride takes a route
+// only with both its stops on it.
+describe("routes and segments", () => {
+  compare([
+    {
+      name: "a route made, sent again, changed, wiped and brought back",
+      steps: (id, seen) => [
+        ...network(id),
+        put(`/v1/stops/${id("kerk")}`, stop("Teststad Kerk")),
+        put(`/v1/routes/${id("route")}`, routeBody(id, ["brug", "park"])),
+        put(`/v1/routes/${id("route")}`, routeBody(id, ["brug", "park"])),
+        // A stop in between, and then that stop moved up.
+        put(`/v1/routes/${id("route")}`, () => routeBody(id, ["brug", "kerk", "park"], { base_version: seen("route") })),
+        put(`/v1/routes/${id("route")}`, () => routeBody(id, ["kerk", "brug", "park"], { base_version: seen("route") })),
+        // An old version: the same as now is the same answer, another is a conflict.
+        put(`/v1/routes/${id("route")}`, () => routeBody(id, ["kerk", "brug", "park"], { base_version: seen("route") - 1 })),
+        put(`/v1/routes/${id("route")}`, () => routeBody(id, ["brug", "park"], { base_version: seen("route") - 1 })),
+        // The same stops in another order are another route.
+        put(`/v1/routes/${id("route")}`, () => routeBody(id, ["brug", "kerk", "park"], { base_version: seen("route") - 1 })),
+        wipe(`/v1/routes/${id("route")}`, () => seen("route") - 1),
+        wipe(`/v1/routes/${id("route")}`, () => seen("route")),
+        wipe(`/v1/routes/${id("route")}`, () => seen("route")),
+        wipe(`/v1/routes/${id("route")}`, 1),
+        // Undo: a write on the tombstone, on an old version and then on its own.
+        put(`/v1/routes/${id("route")}`, () => routeBody(id, ["kerk", "brug", "park"], { base_version: seen("route") - 1 })),
+        put(`/v1/routes/${id("route")}`, () => routeBody(id, ["kerk", "brug", "park"], { base_version: seen("route") })),
+        put(`/v1/routes/${id("never")}`, routeBody(id, ["brug", "park"], { base_version: 4 })),
+        wipe(`/v1/routes/${id("never")}`, 1),
+      ],
+    },
+    {
+      name: "the rules of a route, in the order of the server",
+      settings: { stops_per_route: 2 },
+      given: (id, seen) => [
+        ...network(id),
+        put(`/v1/stops/${id("kerk")}`, stop("Teststad Kerk")),
+        put(`/v1/lines/${id("wiped-line")}`, line("9")),
+        wipe(`/v1/lines/${id("wiped-line")}`, () => seen("wiped-line")),
+        put(`/v1/stops/${id("wiped-stop")}`, stop("Teststad Markt")),
+        wipe(`/v1/stops/${id("wiped-stop")}`, () => seen("wiped-stop")),
+      ],
+      steps: (id, seen) => [
+        put(`/v1/routes/${id("long")}`, routeBody(id, ["brug", "kerk", "park"])),
+        // The schema comes first: a stop twice before a route that is too long.
+        put(`/v1/routes/${id("twice")}`, routeBody(id, ["brug", "park", "brug"])),
+        put(`/v1/routes/${id("empty")}`, routeBody(id, [])),
+        put(`/v1/routes/${id("gone-line")}`, routeBody(id, ["brug", "park"], { line_id: id("wiped-line") })),
+        put(`/v1/routes/${id("unknown-line")}`, routeBody(id, ["brug", "park"], { line_id: id("nothing") })),
+        put(`/v1/routes/${id("gone-stop")}`, routeBody(id, ["brug", "wiped-stop"])),
+        put(`/v1/routes/${id("unknown-stop")}`, routeBody(id, ["brug", "nothing"])),
+        // Too long is said before a line that is gone.
+        put(`/v1/routes/${id("long-gone")}`, routeBody(id, ["brug", "kerk", "park"], { line_id: id("wiped-line") })),
+        put(`/v1/routes/${id("one")}`, routeBody(id, ["brug"])),
+        // A change is checked as a new route is, but only on the version it saw.
+        put(`/v1/routes/${id("one")}`, () => routeBody(id, ["brug", "kerk", "park"], { base_version: seen("one") })),
+        put(`/v1/routes/${id("one")}`, () => routeBody(id, ["brug", "wiped-stop"], { base_version: seen("one") })),
+        put(`/v1/routes/${id("one")}`, routeBody(id, ["brug", "kerk", "park"], { base_version: 999 })),
+        put(`/v1/routes/${id("never")}`, routeBody(id, ["brug", "kerk", "park"], { base_version: 3 })),
+        put(`/v1/routes/${id("two")}`, routeBody(id, ["park", "kerk"])),
+      ],
+    },
+    {
+      // Nought stops a route is no setting: the default holds.
+      name: "a length of route that breaks its rules gives way to the default",
+      settings: { stops_per_route: 0 },
+      steps: (id) => [
+        ...network(id),
+        put(`/v1/stops/${id("kerk")}`, stop("Teststad Kerk")),
+        put(`/v1/routes/${id("route")}`, routeBody(id, ["brug", "kerk", "park"])),
+      ],
+    },
+    {
+      name: "a route stays on its line once a ride took it, also a ride that was wiped",
+      given: (id, seen) => [
+        ...network(id),
+        put(`/v1/lines/${id("other")}`, line("71")),
+        put(`/v1/routes/${id("route")}`, routeBody(id, ["brug", "park"])),
+        put(`/v1/routes/${id("free")}`, routeBody(id, ["brug", "park"])),
+        put(`/v1/rides/${id("ride")}`, ride(id, { route_id: id("route") })),
+        wipe(`/v1/rides/${id("ride")}`, () => seen("ride")),
+      ],
+      steps: (id, seen) => [
+        put(`/v1/routes/${id("route")}`, () => routeBody(id, ["brug", "park"], { line_id: id("other"), base_version: seen("route") })),
+        // On its own line it may change.
+        put(`/v1/routes/${id("route")}`, () => routeBody(id, ["park", "brug"], { base_version: seen("route") })),
+        put(`/v1/routes/${id("free")}`, () => routeBody(id, ["brug", "park"], { line_id: id("other"), base_version: seen("free") })),
+        // Wiped, it can still not come back on another line.
+        wipe(`/v1/routes/${id("route")}`, () => seen("route")),
+        put(`/v1/routes/${id("route")}`, () => routeBody(id, ["brug", "park"], { line_id: id("other"), base_version: seen("route") })),
+        put(`/v1/routes/${id("route")}`, () => routeBody(id, ["brug", "park"], { base_version: seen("route") })),
+      ],
+    },
+    {
+      name: "the limits on routes and segments of one's own",
+      settings: { own_routes: 1, own_segments: 1 },
+      given: (id) => [...network(id), put(`/v1/stops/${id("kerk")}`, stop("Teststad Kerk"))],
+      steps: (id, seen) => [
+        put(`/v1/routes/${id("first")}`, routeBody(id, ["brug", "park"])),
+        put(`/v1/routes/${id("second")}`, routeBody(id, ["park", "brug"])),
+        // The same write sent again still gets its answer, and a change is no new route.
+        put(`/v1/routes/${id("first")}`, routeBody(id, ["brug", "park"])),
+        put(`/v1/routes/${id("first")}`, () => routeBody(id, ["brug", "kerk", "park"], { base_version: seen("first") })),
+        // A line that does not exist is said before a full account.
+        put(`/v1/routes/${id("gone")}`, routeBody(id, ["brug", "park"], { line_id: id("nothing") })),
+        wipe(`/v1/routes/${id("first")}`, () => seen("first")),
+        put(`/v1/routes/${id("second")}`, routeBody(id, ["park", "brug"])),
+        // A wiped route that comes back needs room too.
+        put(`/v1/routes/${id("first")}`, () => routeBody(id, ["brug", "park"], { base_version: seen("first") })),
+        put(segmentUrl(id, "brug", "park"), segment(600, 120)),
+        put(segmentUrl(id, "park", "kerk"), segment(400, 60)),
+        put(segmentUrl(id, "park", "brug"), segment(600, 120)),
+        put(segmentUrl(id, "brug", "park"), () => segment(650, 120, seen.segment("brug", "park"))),
+        // A stop that does not exist is said before a full account.
+        put(segmentUrl(id, "park", "nothing"), segment(400, 60)),
+        wipe(segmentUrl(id, "brug", "park"), () => seen.segment("brug", "park")),
+        put(segmentUrl(id, "park", "kerk"), segment(400, 60)),
+        put(segmentUrl(id, "brug", "park"), () => segment(600, 120, seen.segment("brug", "park"))),
+      ],
+    },
+    {
+      name: "a segment made, sent again, changed, wiped and brought back",
+      steps: (id, seen) => [
+        ...network(id),
+        put(`/v1/stops/${id("kerk")}`, stop("Teststad Kerk")),
+        // 0 is less than a minute, as a timetable gives it.
+        put(segmentUrl(id, "brug", "park"), segment(600, 0)),
+        // The same pair, named the other way round.
+        put(segmentUrl(id, "park", "brug"), segment(600, 0)),
+        put(segmentUrl(id, "brug", "park"), () => segment(null, 0, seen.segment("brug", "park"))),
+        // An old version: the same as now is the same answer, another is a conflict.
+        put(segmentUrl(id, "park", "brug"), () => segment(null, 0, seen.segment("brug", "park") - 1)),
+        put(segmentUrl(id, "park", "brug"), () => segment(700, 0, seen.segment("brug", "park") - 1)),
+        wipe(segmentUrl(id, "brug", "park"), () => seen.segment("brug", "park") - 1),
+        wipe(segmentUrl(id, "park", "brug"), () => seen.segment("brug", "park")),
+        wipe(segmentUrl(id, "park", "brug"), () => seen.segment("brug", "park")),
+        // The pair keeps its one row: a new write meets the tombstone, and
+        // comes back on its version.
+        put(segmentUrl(id, "brug", "park"), segment(700, 60)),
+        put(segmentUrl(id, "brug", "park"), () => segment(700, 60, seen.segment("brug", "park"))),
+        put(segmentUrl(id, "park", "kerk"), segment(400, 60, 3)),
+        wipe(segmentUrl(id, "park", "kerk"), 1),
+      ],
+    },
+    {
+      name: "the rules of a segment",
+      given: (id, seen) => [
+        ...network(id),
+        put(`/v1/stops/${id("kerk")}`, stop("Teststad Kerk")),
+        put(`/v1/stops/${id("wiped-stop")}`, stop("Teststad Markt")),
+        wipe(`/v1/stops/${id("wiped-stop")}`, () => seen("wiped-stop")),
+      ],
+      steps: (id) => [
+        // A segment that knows nothing is no segment.
+        put(segmentUrl(id, "brug", "park"), segment(null, null)),
+        put(segmentUrl(id, "brug", "park"), segment(0, 60)),
+        put(segmentUrl(id, "brug", "park"), segment(200_001, 60)),
+        put(segmentUrl(id, "brug", "park"), segment(600, 14_401)),
+        put(segmentUrl(id, "brug", "park"), segment(600.5, 60)),
+        put(segmentUrl(id, "brug", "park"), segment(600, -1)),
+        put(segmentUrl(id, "brug", "brug"), segment(600, 60)),
+        put(`/v1/segments/${id("brug")}`, segment(600, 60)),
+        put(`${segmentUrl(id, "brug", "park")}/extra`, segment(600, 60)),
+        put(segmentUrl(id, "brug", "wiped-stop"), segment(600, 60)),
+        put(segmentUrl(id, "nothing", "brug"), segment(600, 60)),
+        // The most a segment may be, and the least.
+        put(segmentUrl(id, "brug", "kerk"), segment(200_000, 14_400)),
+        put(segmentUrl(id, "kerk", "park"), segment(1, null)),
+        wipe(segmentUrl(id, "brug", "nothing"), 1),
+        { method: "DELETE", url: segmentUrl(id, "brug", "kerk") },
+      ],
+    },
+    {
+      name: "a ride takes a route only with both its stops on it, and keeps one it had",
+      settings: { rides_per_day: 2 },
+      given: (id) => [...network(id), put(`/v1/stops/${id("kerk")}`, stop("Teststad Kerk")), put(`/v1/routes/${id("route")}`, routeBody(id, ["brug", "kerk"]))],
+      steps: (id, seen) => [
+        put(`/v1/rides/${id("off")}`, ride(id, { route_id: id("route") })),
+        put(`/v1/rides/${id("on")}`, ride(id, { route_id: id("route"), to_stop_id: id("kerk") })),
+        // The other way along the route.
+        put(`/v1/rides/${id("back")}`, ride(id, { route_id: id("route"), from_stop_id: id("kerk"), to_stop_id: id("brug"), planned_departure: "17:00" })),
+        // On a day that is full, the route is said first.
+        put(`/v1/rides/${id("full-off")}`, ride(id, { route_id: id("route"), planned_departure: "18:00" })),
+        put(`/v1/rides/${id("full-on")}`, ride(id, { route_id: id("route"), to_stop_id: id("kerk"), planned_departure: "18:00" })),
+        // A ride that had the route keeps it, whatever else changes.
+        put(`/v1/rides/${id("on")}`, () => ride(id, { route_id: id("route"), base_version: seen("on") })),
+        // The route loses a stop: the ride that had it keeps it, and no new ride takes it.
+        put(`/v1/routes/${id("route")}`, () => routeBody(id, ["brug", "park"], { base_version: seen("route") })),
+        put(`/v1/rides/${id("back")}`, () =>
+          ride(id, {
+            route_id: id("route"),
+            from_stop_id: id("kerk"),
+            to_stop_id: id("brug"),
+            planned_departure: "17:00",
+            vehicle_number: "4021",
+            base_version: seen("back"),
+          }),
+        ),
+        put(`/v1/rides/${id("new")}`, ride(id, { route_id: id("route"), to_stop_id: id("kerk"), service_date: "2026-12-15" })),
+        put(`/v1/rides/${id("new")}`, ride(id, { route_id: id("route"), service_date: "2026-12-15" })),
+      ],
+    },
+    {
+      name: "routes and segments without a session, with input that is right and with input that is wrong",
+      steps: (id) => [
+        put(`/v1/routes/${id("route")}`, routeBody(id, ["brug", "park"]), { signedOut: true }),
+        put(`/v1/routes/${id("route")}`, routeBody(id, ["brug", "brug"]), { signedOut: true }),
+        wipe(`/v1/routes/${id("route")}`, 1, { signedOut: true }),
+        put(segmentUrl(id, "brug", "park"), segment(600, 60), { signedOut: true }),
+        put(segmentUrl(id, "brug", "park"), segment(null, null), { signedOut: true }),
+        wipe(segmentUrl(id, "brug", "park"), 1, { signedOut: true }),
       ],
     },
   ]);
