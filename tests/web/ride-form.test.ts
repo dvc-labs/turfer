@@ -599,6 +599,23 @@ describe("what the form fills in by itself", () => {
     expect(hints()).toContain("Reistijd: 1 u 15 min.");
   });
 
+  // A ride does not arrive before it leaves. The artefact made such a ride
+  // last until the next day, 23 h 58 min for two minutes; the form gives no
+  // travel time and says to look at the times and the delays. One minute is
+  // the rounding of the delays: the same minute.
+  it("gives no travel time when the delays put the arrival before the departure", async () => {
+    await open();
+    fill();
+    type(fieldOf("Gepland vertrek"), "7:51");
+    type(fieldOf("Vertraging bij vertrek in minuten (optioneel)"), "+2");
+    type(fieldOf("Vertraging bij aankomst in minuten (optioneel)"), "0");
+    expect(hints()).toContain("Met deze vertragingen kom je aan vóór je vertrekt: kijk de uren en de vertragingen na.");
+    expect(hints().join(" ")).not.toContain("Reistijd");
+
+    type(fieldOf("Vertraging bij aankomst in minuten (optioneel)"), "+1");
+    expect(hints()).toContain("Reistijd: 0 min.");
+  });
+
   it("fills in the time of now", async () => {
     await open();
     named("nu", fieldOf("Gepland vertrek").parentElement ?? document).click();

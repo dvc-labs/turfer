@@ -160,6 +160,7 @@
     "detourHint": "Die afstand wordt niet hergebruikt voor andere ritten.",
     "travelTime": "Reistijd: {{time}}.",
     "travelTimeEmpty": "De reistijd rekent zichzelf uit zodra je vertrek en aankomst invult.",
+    "travelTimeBackwards": "Met deze vertragingen kom je aan vóór je vertrekt: kijk de uren en de vertragingen na.",
     "save": "Rit opslaan",
     "saveEdit": "Wijziging opslaan",
     "cancel": "Annuleren",

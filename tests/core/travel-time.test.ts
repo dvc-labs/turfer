@@ -1,9 +1,12 @@
 // The travel time of a ride, from its planned times and its delays, as the
 // clock in Brussels shows them. Every case below is how the artefact counts,
-// except the two nights a year the clocks change: there Turfer counts real
-// minutes.
+// except two. On the two nights a year the clocks change, Turfer counts real
+// minutes. And delays that put the real arrival before the real departure
+// make a ride that cannot be: Turfer gives it no travel time, where the
+// artefact moved the arrival to the next day. One minute before is the
+// rounding of the delays, and counts as the same minute.
 import { describe, expect, it } from "vitest";
-import { mainDelay, travelMinutes } from "@turfer/core";
+import { arrivesBeforeDeparture, mainDelay, travelMinutes } from "@turfer/core";
 
 const ride = (
   departure: string | null,
@@ -54,12 +57,31 @@ describe("travel time", () => {
     expect(travelMinutes(ride("08:00", "09:00", 0, 1440))).toBe(1500);
     expect(travelMinutes(ride("23:50", "00:20", 0, 1440))).toBe(1470);
     expect(travelMinutes(ride("08:00", "09:00", 1440, 1440))).toBe(60);
-    // Never a negative time, however far the delays pull apart.
-    expect(travelMinutes(ride("08:00", "09:00", 1440, -1440))).toBe(60);
   });
 
-  it("takes a real arrival before the real departure as the next day, as the artefact does", () => {
-    expect(travelMinutes(ride("10:00", "10:10", 30, 0))).toBe(1420);
+  // A ride does not arrive before it leaves: such delays contradict the
+  // times, and a travel time of nearly a day would top the statistics.
+  it("gives no travel time when the delays put the arrival before the departure", () => {
+    // Real: 10:02 to 10:00.
+    expect(travelMinutes(ride("10:00", "10:00", 2, 0))).toBeNull();
+    expect(travelMinutes(ride("10:00", "10:00", 0, -2))).toBeNull();
+    expect(travelMinutes(ride("10:00", "10:10", 30, 0))).toBeNull();
+    // Over midnight: real 00:30 to 00:20.
+    expect(travelMinutes(ride("23:50", "00:20", 40, 0))).toBeNull();
+    // Never a negative time, however far the delays pull apart.
+    expect(travelMinutes(ride("08:00", "09:00", 1440, -1440))).toBeNull();
+    // Leaving and arriving in the same real minute is a ride of 0 minutes.
+    expect(travelMinutes(ride("10:00", "10:01", 1, 0))).toBe(0);
+  });
+
+  // Between two stops a ride can take less than a minute, and every delay is
+  // rounded to whole minutes. Left at 23:30 one minute late and arrived at
+  // 23:30 on time can be one ride of 59 seconds: the same minute, not an
+  // arrival before the departure.
+  it("takes an arrival one minute before the departure as the same minute", () => {
+    expect(travelMinutes(ride("23:30", "23:30", 1, 0))).toBe(0);
+    expect(travelMinutes(ride("23:30", "23:30", 0, -1))).toBe(0);
+    expect(travelMinutes(ride("23:29", "23:30", 2, 0))).toBe(0);
   });
 
   it("counts real minutes on the nights the clocks change", () => {
@@ -67,6 +89,14 @@ describe("travel time", () => {
     // from 02:00 to 03:00, and 140 when it goes back from 03:00 to 02:00.
     expect(travelMinutes(ride("01:50", "03:10", null, null, "2027-03-28"))).toBe(20);
     expect(travelMinutes(ride("01:50", "03:10", null, null, "2027-10-31"))).toBe(140);
+  });
+
+  // 02:30 does not exist when the clock jumps from 02:00 to 03:00. Temporal
+  // reads it as 03:30, after an arrival at 03:10: no travel time, and no
+  // word about delays, as there are none.
+  it("gives no travel time from an hour that does not exist", () => {
+    expect(travelMinutes(ride("02:30", "03:10", null, null, "2027-03-28"))).toBeNull();
+    expect(arrivesBeforeDeparture(ride("02:30", "03:10", null, null, "2027-03-28"))).toBe(false);
   });
 
   // A delay is minutes that pass, not minutes on the wall. On the night the
@@ -99,27 +129,52 @@ describe("travel time", () => {
     expect(travelMinutes(ride("01:40", "03:20", 0, -60, night))).toBe(100);
   });
 
-  // 02:10 the second time is earlier on the wall than 02:50 the first time,
-  // yet 20 minutes after it: the arrival stays on the same day.
+  // Which comes first is a matter of the minutes that pass, not of the wall.
   it("orders the real departure and arrival by the minutes that pass, not by the wall", () => {
+    // 02:10 the second time is earlier on the wall than 02:50 the first time,
+    // yet 20 minutes after it: a ride of 20 minutes.
     expect(travelMinutes(ride("02:30", "03:10", 20, -60, "2027-10-31"))).toBe(20);
+    // 30 minutes after 01:50 is 03:20 when the clock jumps to 03:00: after
+    // an arrival at 03:10, though 02:20 on the wall would be before it.
+    expect(travelMinutes(ride("01:50", "03:10", 30, 0, "2027-03-28"))).toBeNull();
   });
 
-  // A delay of a whole day is 1440 minutes that pass, so 25 hours on the wall
-  // when the clocks go forward that night. A real arrival before the real
-  // departure is on the next day on the wall, which that night is 23 hours
-  // later, not 24.
+  // A delay of a whole day is 1440 minutes that pass: 25 hours on the wall
+  // when the clocks go forward that night, and 23 when they go back.
   it("keeps the day a delay adds over the night the clocks change", () => {
     // From 08:00 to 10:00 the next day: 1440 minutes late and 60 on the way.
     expect(travelMinutes(ride("08:00", "09:00", 0, 1440, "2027-03-27"))).toBe(1500);
-    // From 10:30 to 10:10 the next day: 23 hours less 20 minutes.
-    expect(travelMinutes(ride("10:00", "10:10", 30, 0, "2027-03-27"))).toBe(1360);
-    // And 25 hours less 20 minutes when the clocks go back.
-    expect(travelMinutes(ride("10:00", "10:10", 30, 0, "2027-10-30"))).toBe(1480);
+    // From 08:00 to 08:00 the next day: the same 1500 minutes.
+    expect(travelMinutes(ride("08:00", "09:00", 0, 1440, "2027-10-30"))).toBe(1500);
   });
 
   it("reads a time with seconds, as Postgres gives it", () => {
     expect(travelMinutes(ride("07:42:00", "08:05:00"))).toBe(23);
+  });
+});
+
+// The form tells why a ride has no travel time: no times yet, or delays that
+// put the arrival before the departure.
+describe("an arrival before the departure", () => {
+  it("is there when the real arrival falls before the real departure", () => {
+    expect(arrivesBeforeDeparture(ride("10:00", "10:00", 2, 0))).toBe(true);
+    expect(arrivesBeforeDeparture(ride("01:50", "03:10", 30, 0, "2027-03-28"))).toBe(true);
+  });
+
+  it("is not there for a ride that leaves first, or arrives in the same minute", () => {
+    expect(arrivesBeforeDeparture(ride("10:00", "10:10", 3, 5))).toBe(false);
+    expect(arrivesBeforeDeparture(ride("10:00", "10:01", 1, 0))).toBe(false);
+    // One minute before is the rounding of the delays.
+    expect(arrivesBeforeDeparture(ride("23:30", "23:30", 1, 0))).toBe(false);
+    expect(arrivesBeforeDeparture(ride("02:30", "03:10", 20, -60, "2027-10-31"))).toBe(false);
+  });
+
+  // Without both delays the planned times count, and an earlier planned
+  // arrival is after midnight; without both planned times nothing is known.
+  it("is not there without both delays or both planned times", () => {
+    expect(arrivesBeforeDeparture(ride("23:50", "00:20"))).toBe(false);
+    expect(arrivesBeforeDeparture(ride("10:00", "10:00", 1, null))).toBe(false);
+    expect(arrivesBeforeDeparture(ride(null, "10:00", 1, 0))).toBe(false);
   });
 });
 
