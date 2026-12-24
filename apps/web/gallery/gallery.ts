@@ -9,6 +9,7 @@ import { themes } from "@turfer/core";
 import { createTranslator, pickLocale } from "@turfer/i18n";
 import { bars } from "../src/components/bars.ts";
 import { button, buttonLink, buttonRow, setBusy } from "../src/components/button.ts";
+import { fileButton } from "../src/components/file-button.ts";
 import { card } from "../src/components/card.ts";
 import { choiceGroup } from "../src/components/choice-group.ts";
 import { combobox } from "../src/components/combobox.ts";
@@ -262,6 +263,11 @@ function blocks(): Node[] {
       ]),
       button({ label: "Volle breedte", kind: "secondary", wide: true }),
       buttonRow(button({ label: "Annuleren", kind: "secondary" }), button({ label: "Opslaan" })),
+      // A button that picks a file: a real file field under a label.
+      row([
+        fileButton({ label: "Kies een bestand", name: "gallery-file", accept: ".json,application/json", onPick: nothing }),
+        fileButton({ label: "Bestand als hoofdactie", name: "gallery-file-main", kind: "primary", onPick: nothing }),
+      ]),
       // Links that look like a button: they go somewhere, as back does.
       row([
         buttonLink({ label: "Link als knop", href: "/" }),

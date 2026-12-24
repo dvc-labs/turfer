@@ -109,7 +109,8 @@
     },
     "stats": "Statistieken",
     "payback": "Terugverdienen",
-    "routes": "Routes"
+    "routes": "Routes",
+    "export": "Export en import"
   },
   "rideForm": {
     "titleNew": "Turfer · nieuwe rit",
@@ -509,6 +510,125 @@
       "lineLimit": "De route is niet bewaard: je hebt het hoogste aantal eigen lijnen bereikt.",
       "stopLimit": "De route is niet bewaard: je hebt het hoogste aantal eigen haltes bereikt.",
       "signedOut": "De route is niet bewaard: je bent niet meer aangemeld. Meld je opnieuw aan."
+    }
+  },
+  "export": {
+    "title": "Turfer · export en import",
+    "heading": "Export en import",
+    "loading": "Je gegevens laden…",
+    "unreachable": "Je gegevens konden niet geladen worden. Probeer het later opnieuw.",
+    "save": {
+      "title": "Exporteren",
+      "text": "Bewaar je lijnen, haltes, routes, stukjes en ritten in één bestand. Daarmee zet je ze later terug, hier of in een ander account.",
+      "button": "Bestand bewaren",
+      "done": "Je bestand is bewaard.",
+      "failed": "Je bestand is niet gemaakt. Probeer het opnieuw."
+    },
+    "import": {
+      "title": "Importeren",
+      "text": "Kies een bestand dat Turfer bewaarde. Turfer voegt alleen toe wat je nog niet hebt, en toont eerst wat er gebeurt.",
+      "pick": "Kies een bestand",
+      "reading": "Bestand lezen…",
+      "button": "Importeren",
+      "notTurfer": "Dit bestand is geen export van Turfer. Er is niets ingelezen.",
+      "damaged": "Dit bestand is beschadigd. Er is niets ingelezen.",
+      "newer": "Dit bestand komt van een nieuwere versie van Turfer. Er is niets ingelezen.",
+      "changed": "Je account veranderde sinds de voorvertoning. Kijk ze opnieuw na.",
+      "unreachable": "Er is niets ingelezen. Probeer het opnieuw.",
+      "routeTooLong": "Een route in dit bestand heeft meer haltes dan Turfer toelaat. Er is niets ingelezen.",
+      "limit": {
+        "lines": "Dit bestand heeft meer lijnen dan je account mag hebben. Er is niets ingelezen.",
+        "stops": "Dit bestand heeft meer haltes dan je account mag hebben. Er is niets ingelezen.",
+        "routes": "Dit bestand heeft meer routes dan je account mag hebben. Er is niets ingelezen.",
+        "segments": "Dit bestand heeft meer stukjes dan je account mag hebben. Er is niets ingelezen."
+      }
+    },
+    "preview": {
+      "title": "Wat er gebeurt",
+      "nothing": "Alles uit dit bestand heb je al.",
+      "rides": {
+        "added": {
+          "one": "{{count}} rit komt erbij",
+          "other": "{{count}} ritten komen erbij"
+        },
+        "present": {
+          "one": "{{count}} rit heb je al",
+          "other": "{{count}} ritten heb je al"
+        },
+        "conflict": {
+          "one": "{{count}} rit heb je al op hetzelfde vertrekuur, anders: kies welke je houdt",
+          "other": "{{count}} ritten heb je al op hetzelfde vertrekuur, anders: kies welke je houdt"
+        },
+        "beforeFirstDay": {
+          "one": "{{count}} rit van vóór {{day}} valt weg",
+          "other": "{{count}} ritten van vóór {{day}} vallen weg"
+        },
+        "inFuture": {
+          "one": "{{count}} rit later dan vandaag valt weg",
+          "other": "{{count}} ritten later dan vandaag vallen weg"
+        },
+        "dayFull": {
+          "one": "{{count}} rit op een volle dag valt weg",
+          "other": "{{count}} ritten op een volle dag vallen weg"
+        },
+        "unclear": {
+          "one": "{{count}} rit valt weg: haar lijn of halte past bij meer dan één van de jouwe",
+          "other": "{{count}} ritten vallen weg: hun lijn of halte past bij meer dan één van de jouwe"
+        }
+      },
+      "lines": {
+        "one": "{{count}} lijn komt erbij",
+        "other": "{{count}} lijnen komen erbij"
+      },
+      "stops": {
+        "one": "{{count}} halte komt erbij",
+        "other": "{{count}} haltes komen erbij"
+      },
+      "routes": {
+        "one": "{{count}} route komt erbij",
+        "other": "{{count}} routes komen erbij"
+      },
+      "segments": {
+        "one": "{{count}} stukje komt erbij",
+        "other": "{{count}} stukjes komen erbij"
+      },
+      "colours": {
+        "one": "{{count}} lijnkleur komt erbij",
+        "other": "{{count}} lijnkleuren komen erbij"
+      },
+      "unclear": {
+        "one": "{{count}} lijn, halte of route past bij meer dan één van de jouwe en valt weg",
+        "other": "{{count}} lijnen, haltes of routes passen bij meer dan één van de jouwe en vallen weg"
+      },
+      "withoutRoute": {
+        "one": "{{count}} rit komt erbij zonder haar route",
+        "other": "{{count}} ritten komen erbij zonder hun route"
+      },
+      "withoutProduct": {
+        "one": "{{count}} rit komt erbij zonder haar product: de wallet leest Turfer nog niet in",
+        "other": "{{count}} ritten komen erbij zonder hun product: de wallet leest Turfer nog niet in"
+      },
+      "wallet": {
+        "one": "{{count}} product van je wallet leest Turfer nog niet in",
+        "other": "{{count}} producten van je wallet leest Turfer nog niet in"
+      }
+    },
+    "conflict": {
+      "title": "Welke rit wil je behouden?",
+      "when": "Op {{day}} om {{time}}",
+      "mine": "Jouw rit:",
+      "file": "Uit het bestand:",
+      "legend": "Welke rit wil je behouden?",
+      "keepMine": "Jouw rit",
+      "keepFile": "Uit het bestand",
+      "detour": "omleiding",
+      "vehicle": "voertuig {{number}}",
+      "note": "notitie: {{note}}"
+    },
+    "done": {
+      "text": "Ingelezen: {{parts}}.",
+      "added": "{{rides}} erbij",
+      "replaced": "{{rides}} vervangen"
     }
   }
 }

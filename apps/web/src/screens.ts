@@ -3,6 +3,7 @@
 // router with the same screens, around the played API.
 import type { App } from "./app.ts";
 import { type RouterOptions, appBase } from "./components/router.ts";
+import { exportAddress, showExportImport } from "./export-import.ts";
 import { showNotFound } from "./not-found.ts";
 import { paybackAddress, showPayback } from "./payback.ts";
 import { showNewRide, showRideEdit } from "./ride-form.ts";
@@ -25,6 +26,7 @@ export function appScreens(app: App): RouterOptions {
       [routesAddress]: (still) => void showRoutes(app, still),
       [newRouteAddress]: (still) => void showNewRoute(app, still),
       [editRouteAddress]: (still) => void showRouteEdit(app, still),
+      [exportAddress]: (still) => void showExportImport(app, still),
     },
     notFound: () => showNotFound(app.t),
   };

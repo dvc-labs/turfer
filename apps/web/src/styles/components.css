@@ -1106,7 +1106,8 @@
 }
 
 .select__option input:focus-visible + label,
-.choice-group__option input:focus-visible + label {
+.choice-group__option input:focus-visible + label,
+.file-button input:focus-visible + label {
   outline: var(--focus-ring) solid var(--focus);
   outline-offset: var(--focus-gap);
 }

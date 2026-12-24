@@ -75,8 +75,10 @@ export function closeButton({ name, onClick }: { name: string; onClick: () => vo
 // Buttons that belong together. The main action always comes first, on every
 // screen and in every dialog, and there is at most one. A link that looks
 // like a button counts as one.
-export function buttonRow(...buttons: (HTMLButtonElement | HTMLAnchorElement)[]): HTMLElement {
-  const main = buttons.filter((candidate) => candidate.classList.contains("button--primary"));
+// A file button (file-button.ts) stands in a row as a button too.
+export function buttonRow(...buttons: (HTMLButtonElement | HTMLAnchorElement | HTMLSpanElement)[]): HTMLElement {
+  const isMain = (candidate: HTMLElement) => candidate.classList.contains("button--primary") || candidate.querySelector(":scope > .button--primary") !== null;
+  const main = buttons.filter(isMain);
   if (main.length > 1) throw new Error("A row of buttons has one main action");
   return el("div", { class: "button-row" }, ...main, ...buttons.filter((candidate) => !main.includes(candidate)));
 }

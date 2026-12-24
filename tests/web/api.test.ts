@@ -235,6 +235,43 @@ describe("the client of the API", () => {
   });
 });
 
+describe("the export and the import", () => {
+  it("reads the account's file, and checks it with the schema of the format", async () => {
+    const { api, client } = start();
+    const file = await client.exportFile();
+
+    expect(file).toMatchObject({ format: "turfer", version: 1 });
+    expect(file.rides.map((ride) => ride.id)).toEqual([rideOf(1).id]);
+    expect(asked(api)).toEqual(["GET /v1/export"]);
+  });
+
+  it("asks for a preview and sends the import with the choices made, and reads again after it", async () => {
+    const { api, client } = start();
+    await client.load();
+    const file = await client.exportFile();
+    const other = { ...file, rides: file.rides.map((ride) => ({ ...ride, id: playedId(950), note: "Uit het bestand" })) };
+    const told = await client.previewImport(other, []);
+    const choice = told.conflicts.map(({ ride_id, version }) => ({ ride_id, version }));
+    const done = await client.importFile(other, choice);
+
+    expect(told.counts.rides).toMatchObject({ kept: 1 });
+    expect(done.counts.rides).toMatchObject({ replaced: 1 });
+    expect(api.calls.filter((call) => call.method === "POST").map((call) => [call.url, call.body])).toEqual([
+      ["/v1/import/preview", { file: other, keep_file: [] }],
+      ["/v1/import", { file: other, keep_file: choice }],
+    ]);
+    // The import changed the account: the book has it at once.
+    expect(client.book().rides[0]!.note).toBe("Uit het bestand");
+  });
+
+  it("gives the code of a refused import", async () => {
+    const { client } = start();
+
+    expect(await codeOf(client.previewImport({ app: "another-app" }, []))).toBe("import_file_invalid");
+    expect(await codeOf(client.importFile({ format: "turfer", version: 2 }, []))).toBe("import_version_unsupported");
+  });
+});
+
 describe("a refusal of the API", () => {
   const write = { ...rideOf(1), base_version: 0 };
 
