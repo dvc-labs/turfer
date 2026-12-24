@@ -4,10 +4,12 @@
 // it in one transaction. On a real Postgres, with two invented Turfers.
 // All data is made up.
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { type ExportFile, type ImportResult, exportVersion, readExport } from "@turfer/core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { TestClock } from "../../apps/server/src/clock.ts";
 import { type IdorSetup, idorSuite } from "../http/idor.ts";
+import { origin } from "./google.ts";
 import { type Turfer, type Turfers, codeOf, startTurfers } from "./turfers.ts";
 
 let world: Turfers;
@@ -287,11 +289,137 @@ describe("an import", () => {
 
     const result = ok<ImportResult>(await imported(t, big));
     expect(result.counts.rides).toMatchObject({ present: 3, before_first_day: 3000 });
+    expect(ok<ImportResult>(await preview(t, big)).counts.rides).toMatchObject({ before_first_day: 3000 });
 
     const huge = { ...file, rides: [...file.rides, ...Array.from({ length: 6 }, () => old).flat()] };
     expect(JSON.stringify({ file: huge, keep_file: [] }).length).toBeGreaterThan(5 * 1024 * 1024);
     expect(codeOf(await imported(t, huge))).toEqual([413, "payload_too_large"]);
+    expect(codeOf(await preview(t, huge))).toEqual([413, "payload_too_large"]);
     expect(made.rides.morning).toBeTruthy();
+  });
+});
+
+describe("an import, beside the rest of the server", () => {
+  it("keeps one copy when the same file comes twice at once: the second waits for the first", async () => {
+    const a = await world.turfer();
+    const b = await world.turfer();
+    await filled(a);
+    const file = await exported(a);
+    const [first, second] = await Promise.all([imported(b, file), imported(b, file)]);
+    const counts = [ok<ImportResult>(first), ok<ImportResult>(second)].map((result) => result.counts.rides.added).sort();
+
+    expect(counts).toEqual([0, 3]);
+    expect(withoutIds(await exported(b))).toEqual(withoutIds(file));
+  });
+
+  it("reads the rows the account wiped: the export leaves them out, and an import brings a wiped segment and colour back", async () => {
+    const t = await world.turfer();
+    const made = await filled(t);
+    const file = await exported(t);
+    const changes = ok<{ segments: { stop_a_id: string; stop_b_id: string; version: number }[]; line_colors: { version: number }[]; routes: { version: number }[] }>(
+      await t.call("GET", "/v1/changes?since=0"),
+    );
+    const segment = changes.segments[0]!;
+    ok(await t.call("DELETE", `/v1/segments/${segment.stop_a_id}/${segment.stop_b_id}?base_version=${String(segment.version)}`));
+    ok(await t.call("DELETE", `/v1/line-colors/${made.bus!}?base_version=${String(changes.line_colors[0]!.version)}`));
+    ok(await t.call("DELETE", `/v1/routes/${made.route!}?base_version=${String(changes.routes[0]!.version)}`));
+    const wiped = await exported(t);
+
+    expect(wiped.routes).toEqual([]);
+    expect(wiped.segments).toHaveLength(1);
+    expect(wiped.lines.find((line) => line.id === made.bus)!.color).toBeNull();
+    expect(wiped.rides.find((ride) => ride.id === made.rides.morning)!.route_id).toBeNull();
+
+    const back = ok<ImportResult>(await imported(t, file));
+    expect(back.counts).toMatchObject({ line_colors: { added: 1 }, segments: { added: 1, present: 1 }, routes: { added: 1 } });
+    const after = await exported(t);
+    expect(after.segments).toHaveLength(2);
+    expect(after.lines.find((line) => line.id === made.bus)!.color).toBe("#E40521");
+  });
+
+  it("takes an account over a limit the admin lowered: a file of what it has, and a ride, comes in", async () => {
+    const a = await world.turfer();
+    const b = await world.turfer();
+    await filled(a);
+    const file = await exported(a);
+    ok(await imported(b, { ...file, rides: [] }));
+    await world.env.owner.query("insert into app.setting (key, value) values ('own_lines', '0'::jsonb), ('own_stops', '0'::jsonb)");
+    try {
+      expect(ok<ImportResult>(await imported(b, file)).counts.rides).toMatchObject({ added: 3 });
+    } finally {
+      await world.env.owner.query("delete from app.setting where key in ('own_lines', 'own_stops')");
+    }
+  });
+
+  it("brings both files of version 1 in through the real server, the one with every value at its limit too", async () => {
+    const t = await world.turfer();
+    const read = (name: string) => JSON.parse(readFileSync(new URL(`../core/${name}`, import.meta.url), "utf8")) as ExportFile;
+    const ordinary = ok<ImportResult>(await imported(t, read("export-v1.json")));
+    expect(ordinary.counts.rides).toMatchObject({ added: 3, before_first_day: 1 });
+
+    const other = await world.turfer();
+    clock.set("2027-03-01T10:00:00Z");
+    await world.env.owner.query("insert into app.setting (key, value) values ('stops_per_route', '200'::jsonb)");
+    try {
+      const limits = ok<ImportResult>(await imported(other, read("export-v1-limits.json")));
+      expect(limits.counts.rides).toMatchObject({ added: 3 });
+      expect(limits.counts.routes).toMatchObject({ added: 1 });
+      const file = await exported(other);
+      expect(file.routes[0]!.stop_ids).toHaveLength(200);
+      expect(file.rides.map((ride) => ride.note)).toContain(read("export-v1-limits.json").rides[0]!.note);
+    } finally {
+      clock.set("2026-12-20T10:00:00Z");
+      await world.env.owner.query("delete from app.setting where key = 'stops_per_route'");
+    }
+  });
+
+  it("lets the export and the preview wait for an import that is writing, and then see all of it", async () => {
+    const a = await world.turfer();
+    const b = await world.turfer();
+    await filled(a);
+    const file = await exported(a);
+    // Rides enough for the import to take a while.
+    // From 4 December: the file's own rides are on the 2nd and the 3rd.
+    const days = Array.from({ length: 16 }, (_, n) => `2026-12-${String(n + 4).padStart(2, "0")}`);
+    const many = days.flatMap((day) =>
+      Array.from({ length: 9 }, (_, n) => ({ ...file.rides[2]!, id: randomUUID(), service_date: day, planned_departure: `${String(6 + n).padStart(2, "0")}:30`, note: "Lang" })),
+    );
+    const writing = imported(b, { ...file, rides: [...file.rides, ...many] });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    const [seen, told] = await Promise.all([exported(b), preview(b, file)]);
+
+    expect(ok<ImportResult>(await writing).counts.rides.added).toBe(many.length + 3);
+    expect(seen.rides).toHaveLength(many.length + 3);
+    expect(ok<ImportResult>(told).counts.rides).toMatchObject({ added: 0, present: 3 });
+  });
+
+  it("refuses a body that nests deeper than any export, before it is read", async () => {
+    const t = await world.turfer();
+    const deep = `{"file":${"[".repeat(200)}${"]".repeat(200)},"keep_file":[]}`;
+    const answer = await t.app.inject({ method: "POST", url: "/v1/import", headers: { ...t.headers(), "content-type": "application/json" }, payload: deep });
+    const anonymous = await t.app.inject({ method: "POST", url: "/v1/import/preview", headers: { origin, "content-type": "application/json" }, payload: deep });
+
+    expect(codeOf(answer)).toEqual([400, "bad_request"]);
+    expect(codeOf(anonymous)).toEqual([400, "bad_request"]);
+    // Brackets inside a text count for nothing.
+    const quoted = JSON.stringify({ file: { app: "[".repeat(200) }, keep_file: [] });
+    const inText = await t.app.inject({ method: "POST", url: "/v1/import", headers: { ...t.headers(), "content-type": "application/json" }, payload: quoted });
+    expect(codeOf(inText)).toEqual([400, "import_file_invalid"]);
+  });
+
+  it("refuses more choices than any preview lists, and a great many broken ones, never with 500", async () => {
+    const t = await world.turfer();
+    const choice = { ride_id: randomUUID(), version: 1 };
+    const tooMany = { file: {}, keep_file: Array.from({ length: 10_001 }, () => choice) };
+    const broken = { file: {}, keep_file: Array.from({ length: 70_000 }, () => ({})) };
+
+    expect(codeOf(await t.call("POST", "/v1/import/preview", tooMany))).toEqual([400, "validation_failed"]);
+    const anonymous = await t.app.inject({ method: "POST", url: "/v1/import", headers: { origin }, payload: broken });
+    expect(codeOf(anonymous)).toEqual([400, "validation_failed"]);
+    // An answer names at most 100 fields, never one larger than the request.
+    const many = await t.call("POST", "/v1/import", { file: {}, keep_file: Array.from({ length: 10_000 }, () => ({})) });
+    expect(codeOf(many)).toEqual([400, "validation_failed"]);
+    expect(many.json<{ fields: unknown[] }>().fields).toHaveLength(100);
   });
 });
 

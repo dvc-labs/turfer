@@ -4,8 +4,9 @@
 // client must not see cannot slip out. The OpenAPI description is built from
 // the same specs, and the IDOR coverage test reads them.
 import { type FieldIssue, type RuleCode, ruleOf } from "@turfer/core";
-import type { FastifyBaseLogger, FastifyInstance, FastifyReply, FastifyRequest, RawServerDefault } from "fastify";
+import type { FastifyBaseLogger, FastifyInstance, FastifyReply, FastifyRequest, RawServerDefault, RequestPayload } from "fastify";
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { Transform } from "node:stream";
 import { z } from "zod";
 import { ApiError } from "./errors.ts";
 
@@ -125,11 +126,25 @@ interface Issues {
   plain: number;
 }
 
+// An answer names at most this many fields: enough to see what is wrong,
+// and never an answer larger than the request (a list of 10,000 broken
+// choices gave one of some 7 MB).
+const mostFields = 100;
+
 function check(where: FieldIssue["in"], schema: z.ZodType | undefined, value: unknown, issues: Issues) {
   if (!schema) return undefined;
-  const result = schema.safeParse(value ?? {});
+  let result;
+  try {
+    result = schema.safeParse(value ?? {});
+  } catch {
+    // zod lists every broken field; a great many of them made it run out of
+    // stack (review of step 3.8). Wrong input, not a fault of the server.
+    issues.plain++;
+    issues.fields.push({ in: where, path: "", issue: "too_complex" });
+    return undefined;
+  }
   if (result.success) return result.data;
-  for (const issue of result.error.issues) {
+  for (const issue of result.error.issues.slice(0, mostFields)) {
     const broken = ruleOf(issue);
     if (broken) issues.rules.push(broken);
     else issues.plain++;
@@ -167,6 +182,41 @@ export function checkedInput<S extends RouteSpec>(spec: S, raw: RawInput): Pick<
   return { params, query, body } as Pick<RouteInput<S>, "params" | "query" | "body">;
 }
 
+// A large body nests at most this deep. An export of Turfer nests five
+// levels (the body, the file, a list, a row, its stops); JSON.parse of 5 MiB
+// of nested arrays took some 160 MB of memory, and two at once stopped the
+// server (review of step 3.8). So a route that takes a large body counts the
+// brackets as the body comes in, outside texts, and refuses a deeper one
+// before it is parsed: 400 bad_request.
+export const mostBodyDepth = 16;
+
+function refusingDeep(payload: RequestPayload): RequestPayload {
+  let depth = 0;
+  let inText = false;
+  let escaped = false;
+  const counted: RequestPayload = new Transform({
+    transform(chunk: Buffer, _encoding, next) {
+      for (const byte of chunk) {
+        if (inText) {
+          if (escaped) escaped = false;
+          else if (byte === 0x5c) escaped = true;
+          else if (byte === 0x22) inText = false;
+        } else if (byte === 0x22) inText = true;
+        else if (byte === 0x5b || byte === 0x7b) depth++;
+        else if (byte === 0x5d || byte === 0x7d) depth--;
+        if (depth > mostBodyDepth) {
+          next(Object.assign(new Error("The body nests deeper than any request of Turfer"), { statusCode: 400 }));
+          return;
+        }
+      }
+      // Fastify compares what came in with Content-Length.
+      if (payload.receivedEncodedLength !== undefined) counted.receivedEncodedLength = payload.receivedEncodedLength;
+      next(null, chunk);
+    },
+  });
+  return payload.pipe(counted as Transform);
+}
+
 export function addRoute<S extends RouteSpec, L extends FastifyBaseLogger>(app: AnyApp<L>, spec: S, handler: Handler<S>): void {
   if (!/^\/v1\/[\w{}/-]+$/.test(spec.path)) {
     throw new Error(`Every route lives under /v1: ${spec.path}`);
@@ -179,7 +229,7 @@ export function addRoute<S extends RouteSpec, L extends FastifyBaseLogger>(app: 
     method: spec.method.toUpperCase(),
     url: fastifyUrl(spec.path),
     config: { [viaAddRoute]: true },
-    ...(spec.bodyLimit === undefined ? {} : { bodyLimit: spec.bodyLimit }),
+    ...(spec.bodyLimit === undefined ? {} : { bodyLimit: spec.bodyLimit, preParsing: (_request, _reply, payload, done) => done(null, refusingDeep(payload)) }),
     handler: async (request, reply) => {
       const input = checkedInput(spec, { params: request.params, query: request.query, body: request.body });
       const answer = await handler({ ...input, request, reply });

@@ -90,7 +90,9 @@ export type ImportCounts = z.infer<typeof ImportCounts>;
 // replace with the file's ride at their departure.
 export const ImportRequest = z.object({
   file: z.unknown(),
-  keep_file: z.array(ImportChoice).max(100_000),
+  // More than a preview could list: a ride of the account at each departure
+  // of a few years.
+  keep_file: z.array(ImportChoice).max(10_000),
 });
 export type ImportRequest = z.infer<typeof ImportRequest>;
 

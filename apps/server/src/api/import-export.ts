@@ -9,6 +9,7 @@
 import { randomUUID } from "node:crypto";
 import { type AccountRows, type ImportPlan, type ImportRequest, type ImportResult, type ImportRules, exportOf, planImport, readExport } from "@turfer/core";
 import type { FastifyBaseLogger } from "fastify";
+import { sql } from "kysely";
 import { brusselsDay } from "../clock.ts";
 import { ApiError } from "../http/errors.ts";
 import { type AnyApp, addRoute } from "../http/routes.ts";
@@ -23,8 +24,14 @@ import { writeRide } from "./rides.ts";
 import { writeSegment } from "./segments.ts";
 import { writeStop } from "./stops.ts";
 
-// Everything the account has of its own, wiped rows too.
+// Everything the account has of its own, wiped rows too, as one whole. The
+// export and the preview take the profile row to share: a write of the
+// account (forWrite takes it for update) then cannot commit halfway through
+// the reading, and an import that is writing is waited for. /v1/changes
+// reads without: a row it misses comes the next time, but a backup would
+// lack it for good.
 async function accountOf(api: Api, trx: Trx, turfer: Turfer): Promise<AccountRows> {
+  await sql`select 1 from app.profile where id = ${turfer.profileId} for share`.execute(trx);
   const { lines, stops, routes, segments, line_colors, wallet, rides } = await changesOf(api, trx, turfer, 0);
   return { lines, stops, routes, segments, line_colors, wallet, rides };
 }
