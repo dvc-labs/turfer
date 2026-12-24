@@ -92,6 +92,20 @@ describe("statistics", () => {
     expect(stats.farthest).toEqual({ rideId: rides[0]?.id, meters: 11_900 });
   });
 
+  // Delays that put the arrival before the departure give a ride no travel
+  // time. The artefact made it last until the next day, and then it was the
+  // longest ride by far.
+  it("leave a ride that arrives before it leaves out of the time and the longest ride", () => {
+    const rides = [
+      ride({ planned_departure: "07:00", planned_arrival: "07:48" }),
+      ride({ planned_departure: "10:00", planned_arrival: "10:00", departure_delay_min: 2, arrival_delay_min: 0 }),
+    ];
+    const stats = rideStatistics(rides);
+
+    expect(stats.time).toEqual({ rides: 1, minutes: 48, averageMinutes: 48 });
+    expect(stats.longest).toEqual({ rideId: rides[0]?.id, minutes: 48 });
+  });
+
   // Early and zero count as on time. Only delays above zero add up.
   it("count delays: late is above zero, empty is unknown", () => {
     const rides = [

@@ -31,7 +31,8 @@ export interface LineCount {
 
 export interface RideStatistics {
   rides: number;
-  // Over the rides with both planned times.
+  // Over the rides with a travel time: both planned times, and no delays
+  // that put the arrival before the departure (travelMinutes).
   time: { rides: number; minutes: number; averageMinutes: number | null };
   // Over the rides with a distance.
   distance: { rides: number; meters: number; averageMeters: number | null };
