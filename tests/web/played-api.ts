@@ -12,12 +12,15 @@ import {
   LineWrite,
   type Me,
   MeWrite,
+  type ProfileAgeGroup,
+  type Reward,
   type Ride,
   RideWrite,
   type Route,
   type Segment,
   type Stop,
   StopWrite,
+  type Tariffs,
   Uuid,
   type WalletItem,
   returnAddress,
@@ -52,6 +55,10 @@ export interface PlayedState {
   segments: Segment[];
   lineColors: LineColor[];
   wallet: WalletItem[];
+  ageGroups: ProfileAgeGroup[];
+  // Shared data, the same for every Turfer, as the admin wrote it.
+  rewards: Reward[];
+  tariffs: Tariffs;
 }
 
 export interface PlayedOptions extends Partial<PlayedState> {
@@ -90,11 +97,14 @@ export function playedApi({ today, ridesPerDay = 10, ...seed }: PlayedOptions) {
     segments: [],
     lineColors: [],
     wallet: [],
+    ageGroups: [],
+    rewards: [],
+    tariffs: { age_groups: [], products: [], tariffs: [] },
     // A copy: what one test writes must not be there for the next.
     ...structuredClone(seed),
   };
   // One clock for every write of the account, above every version handed in.
-  const versions = [state.rides, state.lines, state.stops, state.routes, state.segments, state.lineColors, state.wallet].flatMap((rows) =>
+  const versions = [state.rides, state.lines, state.stops, state.routes, state.segments, state.lineColors, state.wallet, state.ageGroups].flatMap((rows) =>
     rows.map((row) => row.version),
   );
   let clock = Math.max(state.me.version, ...versions);
@@ -227,6 +237,10 @@ export function playedApi({ today, ridesPerDay = 10, ...seed }: PlayedOptions) {
     if (version !== "v1") throw new Refusal(refuse(404, "not_found"));
     const route = `${method} /v1/${resource ?? ""}${key === undefined ? "" : "/:id"}`;
     if (route === "GET /v1/session") return { signed_in: state.signedIn };
+    // Shared data needs no session, as on the server. The state holds the
+    // active rewards only; the server leaves the others out.
+    if (route === "GET /v1/rewards") return [...state.rewards].sort((a, b) => a.sort_order - b.sort_order);
+    if (route === "GET /v1/tariffs") return state.tariffs;
     if (pathname === "/v1/auth/sign-out" && method === "POST") {
       state.signedIn = false;
       return { success: true };
@@ -262,6 +276,7 @@ export function playedApi({ today, ridesPerDay = 10, ...seed }: PlayedOptions) {
           stops: after(state.stops),
           routes: after(state.routes),
           segments: after(state.segments),
+          age_groups: after(state.ageGroups),
         };
       }
       case "PUT /v1/rides/:id":

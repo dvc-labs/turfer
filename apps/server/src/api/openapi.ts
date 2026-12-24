@@ -24,6 +24,8 @@ import {
   Uuid,
   WalletItem,
   WalletItemWrite,
+  Reward,
+  Tariffs,
 } from "@turfer/core";
 import { z } from "zod";
 import { sessionCookie } from "../auth/auth.ts";
@@ -270,6 +272,24 @@ export const deleteSegmentRoute = {
   response: Segment,
 } as const satisfies RouteSpec;
 
+// Shared data, the same for everyone and written only by the admin: it
+// reaches no profile's data, so it needs no session.
+export const listRewardsRoute = {
+  method: "get",
+  path: "/v1/rewards",
+  operationId: "listRewards",
+  access: "public",
+  response: z.array(Reward),
+} as const satisfies RouteSpec;
+
+export const getTariffsRoute = {
+  method: "get",
+  path: "/v1/tariffs",
+  operationId: "getTariffs",
+  access: "public",
+  response: Tariffs,
+} as const satisfies RouteSpec;
+
 export const routes: RouteSpec[] = [
   sessionRoute,
   getMeRoute,
@@ -296,6 +316,8 @@ export const routes: RouteSpec[] = [
   listSegmentsRoute,
   putSegmentRoute,
   deleteSegmentRoute,
+  listRewardsRoute,
+  getTariffsRoute,
 ];
 
 // The routes of the app that this description lacks, or knows under another

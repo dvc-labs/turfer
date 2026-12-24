@@ -719,7 +719,18 @@ describe("changes since a cursor", () => {
     expect(changes.cursor).toBeGreaterThan(start.cursor);
 
     const none = (await t.call("GET", `/v1/changes?since=${String(changes.cursor)}`)).json<unknown>();
-    expect(none).toEqual({ cursor: changes.cursor, me: null, rides: [], line_colors: [], wallet: [], lines: [], stops: [], routes: [], segments: [] });
+    expect(none).toEqual({
+      cursor: changes.cursor,
+      me: null,
+      rides: [],
+      line_colors: [],
+      wallet: [],
+      lines: [],
+      stops: [],
+      routes: [],
+      segments: [],
+      age_groups: [],
+    });
   });
 
   it("brings a changed theme to the other devices", async () => {

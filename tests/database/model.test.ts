@@ -451,7 +451,7 @@ describe("Turfs", () => {
   it("a reward counts once", async () => {
     const p = await env.createProfile();
     const reward = await env.owner.query<{ id: string }>(
-      `insert into app.reward (code, turfs, rule) values ($1, 5, '{}') returning id`,
+      `insert into app.reward (code, turfs, rule, name, sort_order) values ($1, 5, '{"type": "weekend_ride"}', '{"nl": "Proef"}', 99) returning id`,
       [`r_${randomUUID().slice(0, 8)}`],
     );
     const earn = () =>

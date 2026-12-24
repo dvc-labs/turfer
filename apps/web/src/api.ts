@@ -9,12 +9,15 @@ import {
   Line,
   LineColor,
   type LineWrite,
+  type ProfileAgeGroup,
+  Reward,
   Ride,
   type RideWrite,
   type Route,
   type Segment,
   Stop,
   type StopWrite,
+  Tariffs,
   type WalletItem,
   stopPair,
 } from "@turfer/core";
@@ -47,12 +50,23 @@ export interface Book {
   wallet: WalletItem[];
   // The colour of each line that has one, by the id of the line.
   colours: Map<string, string>;
+  // The age groups the Turfer chose, each from a day on.
+  ageGroups: ProfileAgeGroup[];
+}
+
+// Shared data, the same for every Turfer and written only by the admin.
+export interface Shared {
+  rewards: Reward[];
+  tariffs: Tariffs;
 }
 
 export interface Client {
   // Asks for what changed since the last time, and gives the book.
   load: () => Promise<Book>;
   book: () => Book;
+  // The rewards and the tariffs, read once: they change with a step of the
+  // admin, not with what the Turfer does. A read that failed is tried again.
+  shared: () => Promise<Shared>;
   // A ride or a product by its id, also one that was wiped: a ride keeps the
   // product it was logged with.
   ride: (id: string) => Ride | undefined;
@@ -79,6 +93,8 @@ export function createClient(fetch: typeof window.fetch): Client {
   const segments = new Map<string, Segment>();
   const wallet = new Map<string, WalletItem>();
   const colours = new Map<string, LineColor>();
+  const ageGroups = new Map<string, ProfileAgeGroup>();
+  let shared: Promise<Shared> | null = null;
 
   // The newest version of a row wins, whichever answer brought it.
   const keep = <R extends Versioned>(rows: Map<string, R>, key: string, row: R): R => {
@@ -121,6 +137,7 @@ export function createClient(fetch: typeof window.fetch): Client {
     segments: live(segments),
     wallet: live(wallet),
     colours: new Map(live(colours).map((row) => [row.line_id, row.color])),
+    ageGroups: live(ageGroups),
   });
 
   return {
@@ -133,12 +150,23 @@ export function createClient(fetch: typeof window.fetch): Client {
       for (const segment of changes.segments) keep(segments, stopPair(segment.stop_a_id, segment.stop_b_id).join(" "), segment);
       for (const item of changes.wallet) keep(wallet, item.id, item);
       for (const colour of changes.line_colors) keep(colours, colour.line_id, colour);
+      for (const group of changes.age_groups) keep(ageGroups, group.id, group);
       // An answer that was asked before another may come after it: the
       // cursor never goes back.
       cursor = Math.max(cursor, changes.cursor);
       return book();
     },
     book,
+    shared() {
+      shared ??= Promise.all([call("GET", "/v1/rewards", Reward.array()), call("GET", "/v1/tariffs", Tariffs)]).then(
+        ([rewards, tariffs]) => ({ rewards, tariffs }),
+        (error: unknown) => {
+          shared = null;
+          throw error;
+        },
+      );
+      return shared;
+    },
     ride: (id) => rides.get(id),
     product: (id) => wallet.get(id),
     putRide: async (id, write) => keep(rides, id, await call("PUT", `/v1/rides/${id}`, Ride, write)),
