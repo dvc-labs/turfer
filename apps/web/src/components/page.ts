@@ -67,6 +67,9 @@ export function renderPage(t: T, { title, content = [], back, mainAction, signOu
   // A message on show stays, after the page as before: a screen that is
   // drawn again, such as a list once it has loaded, does not take it away.
   const message = document.querySelector(".toast");
+  // As does confetti that is still falling, for the milestone of a ride
+  // that was kept on the way to this screen.
+  const confetti = document.querySelector(".confetti");
   // So does the keyboard on the content, where the router put it on the way
   // to this screen: a screen that loads is drawn again once it has its data.
   const onContent = document.activeElement?.id === "main";
@@ -94,6 +97,7 @@ export function renderPage(t: T, { title, content = [], back, mainAction, signOu
     ),
     el("footer", { class: "page-footer" }, el("p", {}, t("footer.copyright"))),
     ...(message ? [message] : []),
+    ...(confetti ? [confetti] : []),
   );
   if (onContent) document.getElementById("main")?.focus();
 }

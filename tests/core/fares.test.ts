@@ -10,6 +10,8 @@ import {
   type WalletItem,
   ageGroupOn,
   passPricing,
+  milestoneBetween,
+  passState,
   payback,
   priceOf,
   ridesOfPass,
@@ -164,5 +166,76 @@ describe("the terms of a pass", () => {
 
     expect(ended.terms.single_cents).toBe(350);
     expect(later.terms.single_cents).toBe(350);
+  });
+});
+
+describe("the state of a pass", () => {
+  const adult = [group(1, "adult", "2026-01-01")];
+  const rides = [rideOn("2026-12-10", pass.id, "a"), rideOn("2026-12-11", pass.id, "b"), rideOn("2026-12-11", null, "single")];
+
+  it("is its payback when every day has a price, over the rides logged with it", () => {
+    const state = passState(pass, rides, catalogue, adult, "2026-12-20");
+    if (state.kind !== "priced") throw new Error(state.kind);
+
+    expect(state.rides.map((ride) => ride.id)).toEqual(["a", "b"]);
+    expect(state.payback.rides).toBe(2);
+    // 2750 cents against a ride card of 10 at 2000: the 14th ride.
+    expect(state.payback.breakEven).toBe(14);
+  });
+
+  // Without prices the minimum still counts; nothing that needs money does.
+  it("says what is missing, and still counts its rides against the minimum", () => {
+    const state = passState(pass, rides, catalogue, [], "2026-12-20");
+
+    expect(state).toMatchObject({ kind: "missing", missing: "age_group" });
+    expect(state.progress).toEqual({ rides: 2, minimum: 8, breakEven: null, breakEvenSingle: null, singleShown: false });
+  });
+
+  it("gives the progress that the rewards read, priced or not", () => {
+    const state = passState(pass, rides, catalogue, adult, "2026-12-20");
+
+    expect(state.progress).toMatchObject({ rides: 2, minimum: 8, breakEven: 14, breakEvenSingle: 10, singleShown: true });
+  });
+});
+
+// The milestone a new ride brings: each state weighed on its own, as a ride
+// logged for an earlier day can make the rides before it worth more.
+describe("the milestone between two states of a pass", () => {
+  const cheap: Tariffs = {
+    ...catalogue,
+    tariffs: [
+      { product_code: "single", age_group_code: "adult", price_cents: 300, valid_from: "2026-01-01", valid_until: null },
+      // The ride card costs 2000 on 10 December only, 1000 after.
+      { product_code: "card_10", age_group_code: "adult", price_cents: 2000, valid_from: "2026-12-10", valid_until: "2026-12-11" },
+      { product_code: "card_10", age_group_code: "adult", price_cents: 1000, valid_from: "2026-12-11", valid_until: null },
+    ],
+  };
+  const tenner = { ...pass, price_cents: 1000, minimum_rides: 30 };
+  const adult = [group(1, "adult", "2026-01-01")];
+  const later = Array.from({ length: 10 }, (_, n) => rideOn("2026-12-12", pass.id, `later${String(n)}`));
+
+  // Ten rides at 1 euro make exactly the 10 euros: not yet paid back. One
+  // ride logged for the 10th, at 2 euros, makes them worth 12.
+  it("finds paid back after a ride on an earlier day at a higher price", () => {
+    const before = passState(tenner, later, cheap, adult, "2026-12-20");
+    const after = passState(tenner, [...later, rideOn("2026-12-10", pass.id, "earlier")], cheap, adult, "2026-12-20");
+
+    expect(before.progress).toMatchObject({ rides: 10, breakEven: 11 });
+    expect(after.progress).toMatchObject({ rides: 11, breakEven: 10 });
+    expect(milestoneBetween(before.progress, after.progress)).toBe("paid_back");
+  });
+
+  it("names the first goal reached in the order of the cheer, and none for a goal reached before", () => {
+    const progress = (rides: number) => ({ rides, minimum: 8, breakEven: 12, breakEvenSingle: 10, singleShown: true });
+
+    expect(milestoneBetween(progress(7), progress(8))).toBe("minimum");
+    expect(milestoneBetween(progress(9), progress(10))).toBe("cheaper_than_single");
+    expect(milestoneBetween(progress(11), progress(12))).toBe("paid_back");
+    expect(milestoneBetween(progress(12), progress(13))).toBeNull();
+    expect(milestoneBetween(progress(4), progress(5))).toBeNull();
+    // Several at once: break-even first, as the artefact cheered.
+    expect(milestoneBetween(progress(7), progress(12))).toBe("paid_back");
+    // Single tickets are a goal only when they come before the ride card.
+    expect(milestoneBetween({ ...progress(9), singleShown: false }, { ...progress(10), singleShown: false })).toBeNull();
   });
 });

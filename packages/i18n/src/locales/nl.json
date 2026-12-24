@@ -106,7 +106,9 @@
         "title": "Deze dag is vol",
         "text": "Op deze dag staat al het hoogste aantal ritten. Er kan geen rit meer bij."
       }
-    }
+    },
+    "stats": "Statistieken",
+    "payback": "Terugverdienen"
   },
   "rideForm": {
     "titleNew": "Turfer · nieuwe rit",
@@ -222,5 +224,166 @@
   },
   "footer": {
     "copyright": "© 2026 Turfer"
+  },
+  "stats": {
+    "title": "Turfer · statistieken",
+    "heading": "Statistieken",
+    "loading": "Statistieken laden…",
+    "unreachable": "Je statistieken konden niet geladen worden. Probeer het later opnieuw.",
+    "empty": {
+      "title": "Nog geen ritten",
+      "text": "Turf een rit, en hier verschijnen je cijfers."
+    },
+    "tile": {
+      "totalTime": "Totale reistijd",
+      "totalDistance": "Totale afstand",
+      "averageRide": "Gemiddelde rit",
+      "longestRide": "Langste rit",
+      "farthestRide": "Langste afstand",
+      "speed": "Gemiddelde snelheid",
+      "onTime": "Op tijd",
+      "averageDelay": "Gemiddelde vertraging",
+      "totalDelay": "Totale vertraging",
+      "topLine": "Meest genomen lijn"
+    },
+    "value": {
+      "none": "–",
+      "speed": "{{speed}} km/u",
+      "percent": "{{percent}}%",
+      "delay": "+{{minutes}} min",
+      "noDelay": "0 min"
+    },
+    "detail": {
+      "timed": "{{count}} van {{total}} keer opgestapt met tijden",
+      "noTimes": "vul vertrek en aankomst in",
+      "measured": "{{count}} van {{total}} keer opgestapt met km",
+      "noDistance": "vul de afstand in",
+      "averageDistance": "{{distance}} gemiddeld",
+      "speed": "op ritten met tijd en afstand",
+      "onTime": "{{count}} van {{total}} keer opgestapt met ingevulde vertraging",
+      "noDelays": "vul vertragingen in",
+      "late": {
+        "one": "bij {{count}} vertraagde rit, max +{{max}} min",
+        "other": "bij {{count}} vertraagde ritten, max +{{max}} min"
+      },
+      "perRide": "gemiddeld +{{minutes}} min per rit",
+      "noneLate": "geen enkele vertraagde rit",
+      "times": "{{count}}×"
+    },
+    "lines": "Lijnen",
+    "noLines": "Nog geen lijnen ingevuld.",
+    "punctuality": "Stiptheid per lijn",
+    "noPunctuality": "Nog geen vertragingen ingevuld.",
+    "lateOf": "{{late}} van {{known}} te laat",
+    "stops": "Meest bezochte haltes",
+    "noStops": "Nog geen haltes ingevuld.",
+    "rewards": "Beloningen",
+    "rewardsCount": "{{earned}} van {{total}}"
+  },
+  "reward": {
+    "earned": "behaald",
+    "notEarned": "nog niet behaald",
+    "rule": {
+      "ride_count": {
+        "one": "Je eerste rit",
+        "other": "{{count}} ritten"
+      },
+      "distinct_lines": {
+        "one": "Een lijn",
+        "other": "{{count}} verschillende lijnen"
+      },
+      "rides_one_day": {
+        "one": "Een rit op een dag",
+        "other": "{{count}} ritten op één dag"
+      },
+      "weekend_ride": "Een rit op zaterdag of zondag",
+      "ride_minutes": "Een rit van minstens {{minutes}} minuten",
+      "transfer": "Opnieuw opgestapt binnen {{minutes}} minuten",
+      "pass_milestone": {
+        "minimum": "Het minimumdoel van een pas",
+        "cheaper_than_single": "Een pas goedkoper dan losse tickets, vóór ze zich terugverdient",
+        "paid_back": "Een pas die zich terugverdient",
+        "bonus": "Een rit voorbij terugverdiend"
+      }
+    }
+  },
+  "payback": {
+    "title": "Turfer · terugverdienen",
+    "heading": "Terugverdienen",
+    "loading": "Je pas laden…",
+    "unreachable": "Je pas kon niet geladen worden. Probeer het later opnieuw.",
+    "none": {
+      "title": "Nog geen pas",
+      "text": "Een rit op een pas uit je wallet telt hier mee."
+    },
+    "pass": "Pas",
+    "period": "{{from}} tot {{to}} · {{price}}",
+    "missing": {
+      "age_group": "Turfer kent je leeftijdsgroep nog niet, en dus je tarief niet. Zonder tarief toont Turfer geen bedrag.",
+      "tariff": "Turfer kent nog geen tarief voor elke dag van deze pas. Zonder tarief toont Turfer geen bedrag."
+    },
+    "stage": {
+      "start": "Klaar om te vertrekken",
+      "to_minimum": "{{rides}} van de {{minimum}} ritten",
+      "minimum_reached": "Minimumdoel gehaald",
+      "cheaper_than_single": "Goedkoper dan losse tickets",
+      "paid_back": "Terugverdiend",
+      "bonus": "Terugverdiend, met bonus",
+      "noAmount": "Nog geen bedrag"
+    },
+    "sub": {
+      "start": "Log je eerste rit op deze pas en de bus rijdt naar de eerste halte.",
+      "toMinimum": {
+        "one": "Nog {{count}} rit tot je minimumdoel.",
+        "other": "Nog {{count}} ritten tot je minimumdoel."
+      },
+      "singleAndCard": "Nog {{single}} tot je pas goedkoper is dan losse tickets, en {{card}} tot de rittenkaart.",
+      "toCard": "Nog {{rides}} tot je pas zich terugverdient.",
+      "cheaper": "Nog {{rides}} tot je pas ook de rittenkaart verslaat.",
+      "neverCard": "Tegen een gratis rittenkaart verdient een pas zich nooit terug.",
+      "paidBack": "Vanaf nu is elke extra rit winst, zelfs tegenover de rittenkaart.",
+      "bonus": "{{rides}}: je zit {{money}} boven break-even.",
+      "bonusRides": {
+        "one": "{{count}} bonusrit",
+        "other": "{{count}} bonusritten"
+      }
+    },
+    "legend": "Elke halte is een rit. Halte {{minimum}} is je minimum, halte {{breakEven}} is waar je pas zich terugverdient.",
+    "legendMinimum": "Elke halte is een rit. Halte {{minimum}} is je minimum.",
+    "mark": {
+      "minimum": "Minimum",
+      "paidBack": "Terugverdiend"
+    },
+    "route": "De bus staat bij halte {{rides}} van {{stops}}.",
+    "tile": {
+      "rides": "Ritten",
+      "ridesDetail": "minimum {{minimum}} · break-even {{breakEven}}",
+      "ridesMinimum": "minimum {{minimum}}",
+      "paidBack": "Terugverdiend",
+      "paidBackDetail": "van {{price}}",
+      "paidBackSingle": "van {{price}} · los: {{single}}",
+      "perRide": "Prijs per rit",
+      "perRideDetail": "rittenkaart {{card}}",
+      "perRideSingle": "rittenkaart {{card}} · los {{single}}",
+      "days": "Dagen te gaan",
+      "start": "Start",
+      "startIn": {
+        "one": "over {{count}} dag",
+        "other": "over {{count}} dagen"
+      },
+      "ended": "periode voorbij",
+      "perWeek": "voor {{breakEven}} ritten: ≈ {{perWeek}} per week",
+      "reached": "break-even gehaald"
+    },
+    "rides": {
+      "one": "{{count}} rit",
+      "other": "{{count}} ritten"
+    },
+    "cheer": {
+      "paid_back": "Terugverdiend! Vanaf nu is elke rit winst.",
+      "minimum": "Minimumdoel gehaald: {{minimum}} ritten!",
+      "cheaper_than_single": "Goedkoper dan losse tickets van {{single}}. Nog {{rides}} tot de rittenkaart.",
+      "cheaper_than_single_only": "Goedkoper dan losse tickets van {{single}}."
+    }
   }
 }

@@ -8,13 +8,12 @@ import type { Page } from "@playwright/test";
 import { today } from "../tests/web/invented.ts";
 import { type PlayedApi, type PlayedOptions, playedApi } from "../tests/web/played-api.ts";
 
-// The time every test of the rides runs at, in Brussels.
-const now = new Date(`${today}T08:15:00+01:00`);
-
+// The time every test runs at, in Brussels: 08:15 on the day of the played
+// API, the day of the tests of the rides unless a test names another.
 export async function playApi(page: Page, options: Partial<PlayedOptions> = {}): Promise<PlayedApi> {
   const api = playedApi({ today, ...options });
   // The page reads the day from Date.now(); timers run on as they do.
-  await page.clock.setFixedTime(now);
+  await page.clock.setFixedTime(new Date(`${options.today ?? today}T08:15:00+01:00`));
   await page.route("**/v1/**", async (route) => {
     const request = route.request();
     const { pathname, search } = new URL(request.url());

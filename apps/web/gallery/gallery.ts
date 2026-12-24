@@ -7,12 +7,14 @@
 import "../src/components/styles.ts";
 import { themes } from "@turfer/core";
 import { createTranslator, pickLocale } from "@turfer/i18n";
+import { bars } from "../src/components/bars.ts";
 import { button, buttonLink, buttonRow, setBusy } from "../src/components/button.ts";
 import { card } from "../src/components/card.ts";
 import { choiceGroup } from "../src/components/choice-group.ts";
 import { combobox } from "../src/components/combobox.ts";
 import { dateField } from "../src/components/date-field.ts";
 import { delayField } from "../src/components/delay-field.ts";
+import { celebrate } from "../src/components/confetti.ts";
 import { confirmDialog, messageDialog } from "../src/components/dialog.ts";
 import { disclosure } from "../src/components/disclosure.ts";
 import { emptyState } from "../src/components/empty-state.ts";
@@ -23,6 +25,7 @@ import { list, listRow, pager } from "../src/components/list.ts";
 import { loadingState } from "../src/components/loading-state.ts";
 import { monthGrid } from "../src/components/month-grid.ts";
 import { renderPage } from "../src/components/page.ts";
+import { routeLine } from "../src/components/route-line.ts";
 import { palette } from "../src/components/palette.ts";
 import { badge, pill } from "../src/components/pill.ts";
 import { subheading } from "../src/components/section.ts";
@@ -137,6 +140,39 @@ function rideForm() {
   return ride.root;
 }
 
+// The line of the payback screen, with the bus at the ninth stop of fifteen.
+const payback = () =>
+  routeLine({
+    stops: 15,
+    reached: 9,
+    marks: [
+      { at: 8, label: "Minimum" },
+      { at: 12, label: "Terugverdiend" },
+    ],
+    summary: "De bus staat bij halte 9 van 15.",
+  });
+
+// Bars per line, and how often a line ran late.
+const lineBars = () =>
+  bars({
+    label: "Lijnen",
+    rows: lines.slice(0, 3).map((line, at) => ({
+      lead: lineBadge({ line: line.value, name: line.label, colour: line.colour }),
+      value: 9 - at * 3,
+      max: 9,
+      text: `${String(9 - at * 3)}×`,
+    })),
+  });
+const lateBars = () =>
+  bars({
+    label: "Stiptheid per lijn",
+    tone: "late",
+    rows: [
+      { lead: lineBadge({ line: "3", name: "Lijn 3", colour: "#0056A4" }), value: 3, max: 5, text: "3 van 5 te laat" },
+      { lead: lineBadge({ line: "34", name: "Lijn 34" }), value: 0, max: 2, text: "0 van 2 te laat" },
+    ],
+  });
+
 function blocks(): Node[] {
   const busy = button({ label: "Bezig met opslaan" });
   setBusy(busy, true);
@@ -154,6 +190,17 @@ function blocks(): Node[] {
       subheading("Een tussenkop"),
       row([pill("12 dagen"), badge({ label: "Vroege vogel", earned: true, status: "behaald" }), badge({ label: "Nachtbraker", earned: false, status: "nog niet behaald" })]),
       row(lines.map((line) => lineBadge({ line: line.value, name: line.label, colour: line.colour }))),
+    ],
+  });
+  const progress = card({
+    title: "Terugverdienen",
+    children: [
+      payback(),
+      routeLine({ stops: 5, reached: 0, marks: [{ at: 5, label: "Minimum" }], summary: "De bus wacht bij de eerste halte." }),
+      lineBars(),
+      lateBars(),
+      // Confetti falls only for who does not mind motion.
+      button({ label: "Confetti", kind: "secondary", onClick: () => celebrate() }),
     ],
   });
   const buttons = card({
@@ -328,7 +375,7 @@ function blocks(): Node[] {
   });
 
   // Two columns on a wide screen, one under the other on a phone.
-  return [columns([stack([words, buttons, tiles, rides, folded, colours]), stack([fields, month, messages])])];
+  return [columns([stack([words, buttons, tiles, rides, folded, colours]), stack([fields, month, messages, progress])])];
 }
 
 const screen = new URLSearchParams(window.location.search).get("screen");
@@ -355,6 +402,19 @@ if (screen === "short") {
     ],
     back: overview,
     mainAction: { label: "Nieuwe rit", onClick: nothing },
+    signOut: nothing,
+  });
+} else if (screen === "stats") {
+  // As the statistics and the payback screen: the stage of a pass with its
+  // line, tiles, and bars in cards side by side.
+  renderPage(t, {
+    title: { text: "Terugverdienen", label: "Ritten", subtitle: "Winterpas · 5 december 2026 tot 3 januari 2027 · € 27,50" },
+    content: [
+      card({ title: "Minimumdoel gehaald", count: "9", children: [text("Nog 1 rit tot je pas goedkoper is dan losse tickets."), payback(), hint("Elke halte is een rit.")] }),
+      rideTiles(),
+      columns([card({ title: "Lijnen", children: [lineBars()] }), card({ title: "Stiptheid per lijn", children: [lateBars()] })]),
+    ],
+    back: overview,
     signOut: nothing,
   });
 } else if (screen === "waiting") {

@@ -5,7 +5,7 @@
 import type { Ride } from "../schemas/ride.ts";
 import type { ProfileAgeGroup, Tariffs } from "../schemas/tariff.ts";
 import type { WalletItem } from "../schemas/wallet.ts";
-import type { DayPrices, PassTerms } from "./payback.ts";
+import { type DayPrices, type PassTerms, type Payback, type PaybackMilestone, payback } from "./payback.ts";
 
 // The group a Turfer chose last, on or before the day. A change applies from
 // then on; older rides keep the group of their day.
@@ -86,4 +86,50 @@ export function passPricing(
       priceOn: (day) => prices.get(day) ?? next,
     },
   };
+}
+
+// How far a pass is, as the payback screen and the rewards read it.
+// progress is what the rewards need; without prices it still holds the
+// rides against the minimum, and nothing that needs money.
+export type PassProgress = Pick<Payback, "rides" | "minimum" | "breakEven" | "breakEvenSingle" | "singleShown">;
+
+export type PassState<R> =
+  | { kind: "priced"; rides: R[]; terms: PassTerms; payback: Payback; progress: PassProgress }
+  | { kind: "missing"; rides: R[]; missing: "age_group" | "tariff"; progress: PassProgress };
+
+export function passState<R extends PassRide>(
+  pass: Pick<WalletItem, "id" | "first_day" | "last_day" | "price_cents" | "minimum_rides">,
+  rides: readonly R[],
+  catalogue: Tariffs,
+  groups: readonly ProfileAgeGroup[],
+  today: string,
+): PassState<R> {
+  const onPass = ridesOfPass(pass, rides);
+  const pricing = passPricing(pass, onPass, catalogue, groups, today);
+  if ("missing" in pricing) {
+    return {
+      kind: "missing",
+      rides: onPass,
+      missing: pricing.missing,
+      progress: { rides: onPass.length, minimum: pass.minimum_rides, breakEven: null, breakEvenSingle: null, singleShown: false },
+    };
+  }
+  const view = payback(pricing.terms, onPass, today);
+  const { rides: count, minimum, breakEven, breakEvenSingle, singleShown } = view;
+  return { kind: "priced", rides: onPass, terms: pricing.terms, payback: view, progress: { rides: count, minimum, breakEven, breakEvenSingle, singleShown } };
+}
+
+// The goal a new ride brought a pass to, for a moment of cheer: break-even
+// first, then the minimum, then single tickets when they are a goal of their
+// own, as the artefact cheered. Each state is weighed on its own: a ride
+// logged for an earlier day, at another tariff, can make the rides before it
+// worth more, so the rides before are no part of the rides after.
+export function milestoneBetween(before: PassProgress, after: PassProgress): PaybackMilestone | null {
+  const reached = (progress: PassProgress): Record<PaybackMilestone, boolean> => ({
+    paid_back: progress.breakEven !== null && progress.rides >= progress.breakEven,
+    minimum: progress.rides >= progress.minimum,
+    cheaper_than_single: progress.singleShown && progress.breakEvenSingle !== null && progress.rides >= progress.breakEvenSingle,
+  });
+  const [was, is] = [reached(before), reached(after)];
+  return (["paid_back", "minimum", "cheaper_than_single"] as const).find((goal) => is[goal] && !was[goal]) ?? null;
 }

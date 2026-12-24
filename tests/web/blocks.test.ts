@@ -78,6 +78,15 @@ describe("tile", () => {
     expect([...grid.querySelectorAll("dd")].map((dd) => dd.textContent)).toEqual(["12 / 15", "minimum 10"]);
   });
 
+  // The detail of a tile can name a ride by its stops, with the arrow
+  // drawn by the sign block.
+  it("takes a detail with a sign between its words", () => {
+    const shown = tile({ label: "Langste rit", value: "1 u 15 min", detail: ["Haven ", sign("→", "naar"), " Molenwijk"] });
+
+    expect(shown.querySelector(".tile__detail")?.textContent).toBe("Haven →naar Molenwijk");
+    expect(shown.querySelector(".tile__detail .sign__shown")?.textContent).toBe("→");
+  });
+
   it("can show how far along something is, as a bar with a name and a value", () => {
     const bar = progressBar({ value: 0.42, label: "Terugverdiend" });
 

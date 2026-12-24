@@ -1,0 +1,164 @@
+// @vitest-environment happy-dom
+// The payback screen at /app/payback, on the made-up rides of the golden
+// test: the stage of the pass, the line with the bus, and the tiles, with the
+// figures the artefact showed. Without an age group or a tariff, no amount.
+// The server is the played API; e2e/stats.spec.ts opens it in real browsers.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { showPayback } from "../../apps/web/src/payback.ts";
+import { appAround, named, still, texts } from "./app-fixture.ts";
+import { goldenAccount, goldenPass, goldenRides, goldenToday } from "./golden-account.ts";
+import { type PlayedOptions, playedApi, playedId } from "./played-api.ts";
+
+beforeEach(() => {
+  document.body.replaceChildren();
+  localStorage.clear();
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+async function open(options: Partial<PlayedOptions> = {}, { search = "", day = goldenToday } = {}) {
+  const api = playedApi({ today: day, ...structuredClone(goldenAccount), ...options });
+  const { app, went } = appAround(api, { day, search });
+  await showPayback(app, still);
+  return { api, app, went };
+}
+
+const tiles = () =>
+  [...document.querySelectorAll(".tile")].map((tile) => [tile.querySelector("dt")?.textContent, tile.querySelector(".tile__value")?.textContent, tile.querySelector(".tile__detail")?.textContent]);
+const stops = () => [...document.querySelectorAll<HTMLElement>(".route-line__stop")];
+
+describe("the payback of a pass", () => {
+  // The first twelve rides: the pass of € 27,50 is paid back exactly.
+  it("shows the stage, the line with the bus at the last ride, and the tiles, as the artefact", async () => {
+    await open({ rides: structuredClone(goldenRides.slice(0, 12)) });
+
+    expect(document.title).toBe("Turfer · terugverdienen");
+    expect(document.querySelector("h1")?.textContent).toBe("Terugverdienen");
+    expect(document.body.textContent).toContain("Winterpas · 5 december 2026 tot 3 januari 2027 · €\u00a027,50");
+    expect(texts(".card .section-header h2")).toEqual(["Terugverdiend"]);
+    expect(document.querySelector(".section-header__count")?.textContent).toBe("12");
+    expect(stops()).toHaveLength(15);
+    expect(stops().filter((stop) => stop.classList.contains("route-line__stop--done"))).toHaveLength(12);
+    expect(document.querySelector(".route-line__bus")?.closest(".route-line__stop")).toBe(stops()[11]);
+    expect(texts(".route-line__mark")).toEqual(["Minimum", "Terugverdiend"]);
+    expect(document.querySelector(".route-line .visually-hidden")?.textContent).toBe("De bus staat bij halte 12 van 15.");
+    expect(tiles()).toEqual([
+      ["Ritten", "12 / 12", "minimum 8 · break-even 12"],
+      ["Terugverdiend", "€\u00a028,50", "van €\u00a027,50 · los: €\u00a034,80"],
+      ["Prijs per rit", "€\u00a02,29", "rittenkaart €\u00a02,38 · los €\u00a02,90"],
+      ["Dagen te gaan", "1", "break-even gehaald"],
+    ]);
+  });
+
+  it("counts every ride logged with the pass, a bonus past break-even", async () => {
+    await open();
+
+    expect(texts(".card .section-header h2")).toEqual(["Terugverdiend, met bonus"]);
+    expect(document.body.textContent).toContain("17 bonusritten: je zit €\u00a041,38 boven break-even.");
+    // The line ends at the last stop it has; the bus stays there.
+    expect(document.querySelector(".route-line__bus")?.closest(".route-line__stop")).toBe(stops().at(-1));
+  });
+
+  it("leaves out a ride on a single ticket or on another pass", async () => {
+    const rides = structuredClone(goldenRides.slice(0, 3));
+    rides[1]!.wallet_item_id = null;
+    rides[2]!.wallet_item_id = playedId(501);
+    await open({ rides });
+
+    expect(document.querySelector(".section-header__count")?.textContent).toBe("1");
+    expect(texts(".card .section-header h2")).toEqual(["1 van de 8 ritten"]);
+  });
+});
+
+describe("a pass without an amount", () => {
+  it("says that the age group is unknown, and shows no amount", async () => {
+    await open({ ageGroups: [] });
+
+    expect(texts(".card .section-header h2")).toEqual(["Nog geen bedrag"]);
+    expect(document.body.textContent).toContain("Turfer kent je leeftijdsgroep nog niet");
+    expect(document.body.textContent).not.toContain("€\u00a028");
+    expect(tiles()).toEqual([
+      ["Ritten", "29", "minimum 8"],
+      ["Dagen te gaan", "1", undefined],
+    ]);
+    expect(document.querySelector(".route-line")).toBeNull();
+  });
+
+  it("says that a tariff is missing", async () => {
+    await open({ tariffs: { ...goldenAccount.tariffs, tariffs: [] } });
+
+    expect(document.body.textContent).toContain("Turfer kent nog geen tarief voor elke dag van deze pas.");
+  });
+});
+
+describe("the choice of a pass", () => {
+  const later = { ...goldenPass, id: playedId(501), name: "Lentepas", first_day: "2027-03-01", last_day: "2027-03-31", version: 501 };
+
+  it("takes the pass that runs today, and offers the others", async () => {
+    const { went } = await open({ wallet: [later, goldenPass] });
+
+    expect(document.body.textContent).toContain("Winterpas · ");
+    expect(document.querySelector<HTMLButtonElement>(".select__button")?.textContent).toContain("Winterpas");
+    document.querySelector<HTMLButtonElement>(".select__button")?.click();
+    [...document.querySelectorAll<HTMLElement>(".select__option label")].find((option) => option.textContent === "Lentepas")?.click();
+
+    expect(went).toEqual([`/app/payback?id=${later.id}`]);
+  });
+
+  it("shows the pass the address names", async () => {
+    await open({ wallet: [goldenPass, later] }, { search: `?id=${later.id}` });
+
+    expect(document.body.textContent).toContain("Lentepas · ");
+    expect(tiles().at(-1)).toEqual(["Dagen te gaan", "Start", "over 57 dagen"]);
+  });
+
+  it("says that there is no pass yet", async () => {
+    await open({ wallet: [] });
+
+    expect(texts(".empty-state h2")).toEqual(["Nog geen pas"]);
+    expect(document.querySelector(".tile")).toBeNull();
+  });
+});
+
+describe("the payback, when something is in the way", () => {
+  it("asks to sign in, and shows no amount", async () => {
+    await open({ signedIn: false });
+
+    expect(named("Aanmelden met Google")).toBeTruthy();
+    expect(document.querySelector(".tile")).toBeNull();
+  });
+
+  it("shows sign-in when the session is gone during the load", async () => {
+    const played = playedApi({ today: goldenToday, ...structuredClone(goldenAccount) });
+    played.hooks.before = (request) => (request.url.startsWith("/v1/changes") ? { status: 401, body: { code: "unauthenticated" } } : undefined);
+    await showPayback(appAround(played, { day: goldenToday }).app, still);
+
+    expect(named("Aanmelden met Google")).toBeTruthy();
+    expect(document.body.textContent).not.toContain("kon niet geladen worden");
+  });
+
+  it("says that it cannot load when the rewards and tariffs do not come", async () => {
+    const played = playedApi({ today: goldenToday, ...structuredClone(goldenAccount) });
+    played.hooks.before = (request) => (request.url === "/v1/tariffs" ? { status: 500, body: { code: "internal_error" } } : undefined);
+    await showPayback(appAround(played, { day: goldenToday }).app, still);
+
+    expect(document.body.textContent).toContain("Je pas kon niet geladen worden.");
+  });
+
+  it("draws nothing for someone who went elsewhere while it loaded", async () => {
+    const played = playedApi({ today: goldenToday, ...structuredClone(goldenAccount) });
+    let release: (() => void) | undefined;
+    played.hooks.wait = (request) => (request.url.startsWith("/v1/changes") ? new Promise<void>((resolve) => (release = resolve)) : undefined);
+    let onShow = true;
+    const shown = showPayback(appAround(played, { day: goldenToday }).app, () => onShow);
+    await vi.waitFor(() => expect(release).toBeDefined());
+    onShow = false;
+    document.body.replaceChildren();
+    release?.();
+    await shown;
+
+    expect(document.body.textContent).toBe("");
+  });
+});

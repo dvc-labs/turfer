@@ -4,8 +4,10 @@
 import type { App } from "./app.ts";
 import { type RouterOptions, appBase } from "./components/router.ts";
 import { showNotFound } from "./not-found.ts";
+import { paybackAddress, showPayback } from "./payback.ts";
 import { showNewRide, showRideEdit } from "./ride-form.ts";
 import { editRideAddress, newRideAddress, ridesAddress, showRides } from "./rides.ts";
+import { showStats, statsAddress } from "./stats.ts";
 
 export function appScreens(app: App): RouterOptions {
   return {
@@ -16,6 +18,8 @@ export function appScreens(app: App): RouterOptions {
       [ridesAddress]: (still) => void showRides(app, still),
       [newRideAddress]: (still) => void showNewRide(app, still),
       [editRideAddress]: (still) => void showRideEdit(app, still),
+      [statsAddress]: (still) => void showStats(app, still),
+      [paybackAddress]: (still) => void showPayback(app, still),
     },
     notFound: () => showNotFound(app.t),
   };

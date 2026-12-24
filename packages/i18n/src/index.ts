@@ -67,6 +67,12 @@ export function formatDistance(metres: number, locale: Locale): string {
   );
 }
 
+// Money is kept in cents, a cost per ride sometimes as a fraction of one,
+// and shown in euros: € 27,50.
+export function formatMoney(cents: number, locale: Locale): string {
+  return new Intl.NumberFormat(locale, { style: "currency", currency: "EUR" }).format(cents / 100);
+}
+
 // Every key of a dictionary, sorted.
 export function keysOf(dictionary: Dictionary, prefix = ""): string[] {
   return Object.entries(dictionary)

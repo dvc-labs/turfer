@@ -179,6 +179,92 @@ describe("the form for a new ride", () => {
   });
 });
 
+// As in the artefact: a ride that brings its pass to a milestone is cheered,
+// with confetti and words of its own, after the ride is kept. Every price is
+// made up.
+describe("a ride that brings its pass to a milestone", () => {
+  const pass = { id: playedId(41), kind: "own" as const, name: "Winterpas", price_cents: 2750, first_day: "2026-12-01", last_day: "2027-01-31", minimum_rides: 8, version: 31, deleted: false };
+  const priced = {
+    ageGroups: [{ id: playedId(42), age_group_code: "invented", valid_from: "2026-12-01", version: 32, deleted: false }],
+    tariffs: {
+      age_groups: [{ code: "invented", min_age: null, max_age: null, sort_order: 1 }],
+      products: [
+        { code: "single", kind: "single" as const, rides: null, period_months: null },
+        { code: "card", kind: "ride_card" as const, rides: 8, period_months: null },
+      ],
+      tariffs: [
+        { product_code: "single", age_group_code: "invented", price_cents: 290, valid_from: "2026-01-01", valid_until: null },
+        { product_code: "card", age_group_code: "invented", price_cents: 1900, valid_from: "2026-01-01", valid_until: null },
+      ],
+    },
+  };
+  // Rides on the pass already, each at its own hour of an earlier day.
+  const onPass = (count: number) =>
+    Array.from({ length: count }, (_, at) =>
+      rideOf(10 + at, { service_date: "2026-12-10", planned_departure: `${String(6 + at).padStart(2, "0")}:00`, planned_arrival: null, wallet_item_id: pass.id }),
+    );
+  const motion = () => vi.stubGlobal("matchMedia", (query: string) => ({ matches: !query.includes("reduce"), media: query }));
+
+  async function logOnPass(rides: number, options: Partial<PlayedOptions> = priced) {
+    motion();
+    const opened = await open({ wallet: [pass], rides: onPass(rides), ...options });
+    // The shared data is read beside the form, never waited for.
+    await vi.waitFor(() => expect(opened.api.calls.some((call) => call.url === "/v1/tariffs")).toBe(true));
+    fill();
+    choose("Winterpas");
+    submit();
+    await vi.waitFor(() => expect(opened.went).toEqual(["/app/rides"]));
+    return opened;
+  }
+
+  it("cheers when the ride pays the pass back", async () => {
+    await logOnPass(11);
+
+    expect(toast()?.querySelector(".toast__text")?.textContent).toBe("Terugverdiend! Vanaf nu is elke rit winst.");
+    expect(document.querySelector(".confetti")).not.toBeNull();
+    vi.unstubAllGlobals();
+  });
+
+  it("cheers at the minimum, and when the pass beats single tickets first", async () => {
+    await logOnPass(7);
+    expect(toast()?.querySelector(".toast__text")?.textContent).toBe("Minimumdoel gehaald: 8 ritten!");
+
+    document.body.replaceChildren();
+    await logOnPass(9);
+    expect(toast()?.querySelector(".toast__text")?.textContent).toBe("Goedkoper dan losse tickets van €\u00a02,90. Nog 2 ritten tot de rittenkaart.");
+    vi.unstubAllGlobals();
+  });
+
+  // The tariffs are read beside the form: a ride is never held back by them.
+  // Tariffs that do not fit their schema fail the read, as no answer does.
+  it("keeps the ride and says only that, when the tariffs do not come", async () => {
+    motion();
+    const unreadable = { age_groups: "none", products: [], tariffs: [] } as unknown as typeof priced.tariffs;
+    const opened = await open({ wallet: [pass], rides: onPass(11), ...priced, tariffs: unreadable });
+    await vi.waitFor(() => expect(opened.api.calls.some((call) => call.url === "/v1/tariffs")).toBe(true));
+    fill();
+    choose("Winterpas");
+    submit();
+    await vi.waitFor(() => expect(opened.went).toEqual(["/app/rides"]));
+
+    expect(toast()?.querySelector(".toast__text")?.textContent).toBe("Rit bewaard");
+    expect(document.querySelector(".confetti")).toBeNull();
+    vi.unstubAllGlobals();
+  });
+
+  it("says only that the ride is kept when it reaches no milestone, or when there are no prices", async () => {
+    await logOnPass(4);
+    expect(toast()?.querySelector(".toast__text")?.textContent).toBe("Rit bewaard");
+    expect(document.querySelector(".confetti")).toBeNull();
+
+    document.body.replaceChildren();
+    await logOnPass(11, { ...priced, ageGroups: [] });
+    expect(toast()?.querySelector(".toast__text")?.textContent).toBe("Rit bewaard");
+    expect(document.querySelector(".confetti")).toBeNull();
+    vi.unstubAllGlobals();
+  });
+});
+
 describe("the line of a ride", () => {
   it("is picked quickly from the lines of the account, and follows what is typed", async () => {
     await open();

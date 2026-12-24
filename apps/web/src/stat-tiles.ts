@@ -1,0 +1,141 @@
+// The tiles of the statistics screen, each a module in one list: an id, a
+// label as a key of the translations, and what it shows, worked out from the
+// statistics of packages/core. The screen draws the list in this order, the
+// order of the artefact. A tile more or less is one module and one test,
+// without opening the screen. Arranging and hiding them per Turfer is step
+// 6.3b; the ids are what it will keep.
+import type { Locale, RideStatistics } from "@turfer/core";
+import { type Key, type Translator, formatDistance } from "@turfer/i18n";
+import { minutesText } from "./ride-text.ts";
+
+export interface TileFacts {
+  t: Translator["t"];
+  locale: Locale;
+  stats: RideStatistics;
+  // The public number of a line, by its id.
+  lineName: (lineId: string) => string;
+  // The stops of a ride, by its id: the tile names the ride with them.
+  rideStops: (rideId: string) => { from: string; to: string } | null;
+}
+
+export interface Shown {
+  value: string;
+  // A line of detail, or the two stops of a ride, with the arrow between.
+  detail?: string | { from: string; to: string };
+}
+
+export interface StatTile {
+  id: string;
+  label: Key;
+  show: (facts: TileFacts) => Shown;
+}
+
+const oneDecimal = (value: number, locale: Locale) => new Intl.NumberFormat(locale, { maximumFractionDigits: 1 }).format(value);
+// Kilometres with one decimal: 18 450 m is 18,5 km, as in the artefact.
+const distance = (metres: number, locale: Locale) => formatDistance(metres, locale);
+
+export const statTiles: readonly StatTile[] = [
+  {
+    id: "total-time",
+    label: "stats.tile.totalTime",
+    show: ({ t, stats }) =>
+      stats.time.rides > 0
+        ? { value: minutesText(t, stats.time.minutes), detail: t("stats.detail.timed", { count: stats.time.rides, total: stats.rides }) }
+        : { value: t("stats.value.none"), detail: t("stats.detail.noTimes") },
+  },
+  {
+    id: "total-distance",
+    label: "stats.tile.totalDistance",
+    show: ({ t, locale, stats }) =>
+      stats.distance.rides > 0
+        ? { value: distance(stats.distance.meters, locale), detail: t("stats.detail.measured", { count: stats.distance.rides, total: stats.rides }) }
+        : { value: t("stats.value.none"), detail: t("stats.detail.noDistance") },
+  },
+  {
+    id: "average-ride",
+    label: "stats.tile.averageRide",
+    show: ({ t, locale, stats }) => ({
+      value: stats.time.averageMinutes === null ? t("stats.value.none") : minutesText(t, stats.time.averageMinutes),
+      ...(stats.distance.averageMeters === null
+        ? {}
+        : { detail: t("stats.detail.averageDistance", { distance: distance(stats.distance.averageMeters, locale) }) }),
+    }),
+  },
+  {
+    id: "longest-ride",
+    label: "stats.tile.longestRide",
+    show: ({ t, stats, rideStops }) => {
+      const stops = stats.longest && rideStops(stats.longest.rideId);
+      return stats.longest
+        ? { value: minutesText(t, stats.longest.minutes), ...(stops ? { detail: stops } : {}) }
+        : { value: t("stats.value.none") };
+    },
+  },
+  {
+    id: "farthest-ride",
+    label: "stats.tile.farthestRide",
+    show: ({ t, locale, stats, rideStops }) => {
+      const stops = stats.farthest && rideStops(stats.farthest.rideId);
+      return stats.farthest
+        ? { value: distance(stats.farthest.meters, locale), ...(stops ? { detail: stops } : {}) }
+        : { value: t("stats.value.none") };
+    },
+  },
+  {
+    id: "speed",
+    label: "stats.tile.speed",
+    show: ({ t, stats }) => ({
+      value: stats.speed.kmPerHour === null ? t("stats.value.none") : t("stats.value.speed", { speed: Math.round(stats.speed.kmPerHour) }),
+      detail: t("stats.detail.speed"),
+    }),
+  },
+  {
+    id: "on-time",
+    label: "stats.tile.onTime",
+    show: ({ t, stats: { delay } }) =>
+      delay.onTimeShare === null
+        ? { value: t("stats.value.none"), detail: t("stats.detail.noDelays") }
+        : {
+            value: t("stats.value.percent", { percent: Math.round(delay.onTimeShare * 100) }),
+            detail: t("stats.detail.onTime", { count: delay.onTime, total: delay.known }),
+          },
+  },
+  {
+    id: "average-delay",
+    label: "stats.tile.averageDelay",
+    show: ({ t, locale, stats: { delay } }) => {
+      if (delay.averageLateMinutes === null || delay.worst === null) {
+        return { value: delay.known > 0 ? t("stats.value.noDelay") : t("stats.value.none") };
+      }
+      const late = { count: delay.late, max: delay.worst.minutes };
+      return {
+        value: t("stats.value.delay", { minutes: oneDecimal(delay.averageLateMinutes, locale) }),
+        detail: delay.late === 1 ? t("stats.detail.late.one", late) : t("stats.detail.late.other", late),
+      };
+    },
+  },
+  {
+    id: "total-delay",
+    label: "stats.tile.totalDelay",
+    show: ({ t, locale, stats: { delay } }) =>
+      delay.known === 0
+        ? { value: t("stats.value.none"), detail: t("stats.detail.noDelays") }
+        : {
+            value: minutesText(t, delay.lateMinutes),
+            detail:
+              delay.late > 0 && delay.averageDelayMinutes !== null
+                ? t("stats.detail.perRide", { minutes: oneDecimal(delay.averageDelayMinutes, locale) })
+                : t("stats.detail.noneLate"),
+          },
+  },
+  {
+    id: "top-line",
+    label: "stats.tile.topLine",
+    show: ({ t, stats, lineName }) => {
+      const top = stats.lines[0];
+      return top
+        ? { value: t("rides.line", { line: lineName(top.lineId) }), detail: t("stats.detail.times", { count: top.rides }) }
+        : { value: t("stats.value.none") };
+    },
+  },
+];

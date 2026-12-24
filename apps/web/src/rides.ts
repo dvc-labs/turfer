@@ -3,6 +3,7 @@
 // for a few seconds to bring it back: the same ride, not a new one.
 import { type Ride, firstRideDay, travelMinutes } from "@turfer/core";
 import { formatDay, formatDistance } from "@turfer/i18n";
+import { paybackAddress, statsAddress } from "./addresses.ts";
 import { failureOf } from "./api.ts";
 import type { App, Still } from "./app.ts";
 import { button, buttonLink, setBusy } from "./components/button.ts";
@@ -13,7 +14,7 @@ import { type Pager, list, listRow, pager } from "./components/list.ts";
 import { loadingState } from "./components/loading-state.ts";
 import { monthGrid } from "./components/month-grid.ts";
 import { renderPage } from "./components/page.ts";
-import { columns, region, row, sign, text } from "./components/text.ts";
+import { columns, link, region, row, sign, text } from "./components/text.ts";
 import { showToast } from "./components/toast.ts";
 import { clockAfter, explainRule, minutesText, rideRuleOf, rideValues, ridesText } from "./ride-text.ts";
 import type { Frame } from "./sign-in.ts";
@@ -276,6 +277,8 @@ function draw(app: App, frame: Frame, still: Still): void {
   renderPage(t, {
     title: { text: t("rides.heading") },
     content: [
+      // The other screens about the rides: real links, each at its address.
+      row([link({ label: t("rides.stats"), href: statsAddress }), link({ label: t("rides.payback"), href: paybackAddress })]),
       columns([rides.root, card({ title: t("rides.calendar"), children: [grid.root] })], {
         // Side by side there is room: eight rides at a time, and the month
         // before in the calendar. On a phone neither, to keep the page short.

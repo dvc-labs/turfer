@@ -238,6 +238,188 @@
   background: var(--late);
 }
 
+/* Bars: the rides per line, or how often a line ran late. The count stands
+   in words beside the bar. */
+
+.bars {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.bars__row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.bars__bar {
+  display: block;
+  height: var(--bar);
+  overflow: hidden;
+  border-radius: var(--radius-round);
+  background: var(--line);
+}
+
+.bars__fill {
+  display: block;
+  width: var(--progress);
+  height: var(--full);
+  border-radius: inherit;
+  background: var(--accent);
+}
+
+.bars--late .bars__fill {
+  background: var(--late);
+}
+
+.bars__count {
+  color: var(--text-soft);
+  font-size: var(--text-s);
+  font-variant-numeric: tabular-nums;
+}
+
+/* The line of the payback screen: a stop per ride in rows of five, joined by
+   a line that turns to the accent where the bus has been. Room above each
+   row for the bus. */
+
+.route-line__stops {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  row-gap: var(--space-7);
+  margin: 0;
+  padding: var(--space-6) 0 0;
+  list-style: none;
+}
+
+.route-line__stop {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+/* From the stop before to this one; a row begins without. */
+.route-line__stop:not(:nth-child(5n + 1))::before {
+  position: absolute;
+  inset-block-start: calc((var(--space-6) - var(--bar)) / 2);
+  inset-inline-end: var(--half);
+  width: var(--full);
+  height: var(--bar);
+  background: var(--line);
+  content: "";
+}
+
+.route-line__stop--done:not(:nth-child(5n + 1))::before {
+  background: var(--accent);
+}
+
+.route-line__dot {
+  position: relative;
+  z-index: var(--layer-raised);
+  display: grid;
+  place-items: center;
+  width: var(--space-6);
+  height: var(--space-6);
+  border: var(--border-strong) solid var(--line);
+  border-radius: var(--radius-round);
+  background: var(--surface);
+  color: var(--text-soft);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-title);
+  font-variant-numeric: tabular-nums;
+}
+
+.route-line__stop--done .route-line__dot {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+/* A milestone: a ring in the colour of the text, in every theme. */
+.route-line__stop--milestone .route-line__dot {
+  border-color: var(--text);
+}
+
+.route-line__mark {
+  color: var(--text-soft);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-title);
+  line-height: var(--leading-tight);
+  text-align: center;
+}
+
+/* The bus: a block of Turfer's yellow with three windows, standing over
+   the stop it reached. Before the first ride it waits, faded. */
+.route-line__bus {
+  position: absolute;
+  z-index: var(--layer-raised);
+  inset-block-end: var(--full);
+  inset-inline-start: var(--half);
+  display: flex;
+  gap: var(--space-1);
+  width: var(--bus-width);
+  height: var(--bus-height);
+  padding: var(--space-1);
+  border-radius: var(--radius-small);
+  background: var(--accent);
+  transform: translateX(calc(-1 * var(--half)));
+}
+
+.route-line__bus--waiting {
+  opacity: var(--faded);
+}
+
+.route-line__window {
+  flex: 1;
+  height: var(--half);
+  border-radius: var(--radius-small);
+  background: var(--on-accent);
+}
+
+/* Confetti: pieces in Turfer's colours over the page, only for who does not
+   mind motion. Shares from code give each its place, delay and drift. */
+
+.confetti {
+  position: fixed;
+  inset: 0;
+  z-index: var(--layer-toast);
+  display: none;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.confetti__piece {
+  position: absolute;
+  inset-block-start: calc(-1 * var(--space-4));
+  inset-inline-start: calc(var(--confetti-x) * var(--full));
+  width: var(--space-2);
+  height: var(--space-4);
+  background: var(--accent);
+}
+
+.confetti__piece--1 {
+  background: var(--good);
+}
+
+.confetti__piece--2 {
+  background: var(--focus);
+}
+
+.confetti__piece--3 {
+  background: var(--text);
+}
+
+@keyframes confetti-fall {
+  to {
+    transform: translate(calc(var(--confetti-drift) * var(--space-8)), calc(var(--screen) + var(--space-6))) rotate(var(--full-turn));
+  }
+}
+
 /* List and its rows */
 
 .list {
@@ -1279,6 +1461,14 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
+  .confetti {
+    display: block;
+  }
+
+  .confetti__piece {
+    animation: confetti-fall var(--confetti-fall) ease-in calc(var(--confetti-delay) * var(--confetti-spread)) both;
+  }
+
   .loading-state__spinner {
     animation: loading-turn var(--spin) linear infinite;
   }

@@ -7,6 +7,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { button, closeButton } from "../../apps/web/src/components/button.ts";
 import { choiceGroup } from "../../apps/web/src/components/choice-group.ts";
+import { celebrate } from "../../apps/web/src/components/confetti.ts";
 import { confirmDialog } from "../../apps/web/src/components/dialog.ts";
 import { emptyState } from "../../apps/web/src/components/empty-state.ts";
 import { loadingState } from "../../apps/web/src/components/loading-state.ts";
@@ -391,6 +392,21 @@ describe("the page", () => {
     expect(message.isConnected).toBe(true);
     expect(document.body.lastElementChild).toBe(message);
     expect(document.querySelectorAll(".toast")).toHaveLength(1);
+  });
+
+  // Confetti for a milestone falls while the next screen loads and draws
+  // itself: drawing a screen does not take it away.
+  it("keeps confetti that falls when a screen is drawn again", () => {
+    vi.stubGlobal("matchMedia", (query: string) => ({ matches: !query.includes("reduce"), media: query }));
+    renderPage(t, { title: { text: "Ritten" } });
+    celebrate();
+    const shower = document.querySelector(".confetti");
+
+    renderPage(t, { title: { text: "Ritten" }, content: [text("12 ritten")] });
+
+    expect(shower?.isConnected).toBe(true);
+    expect(document.querySelectorAll(".confetti")).toHaveLength(1);
+    vi.unstubAllGlobals();
   });
 
   // The router puts the keyboard on the content of a new screen. A screen

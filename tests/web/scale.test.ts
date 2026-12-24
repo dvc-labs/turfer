@@ -116,7 +116,7 @@ describe("stylesheets", () => {
   it("use only variables that exist", () => {
     const defined = new Set(files.flatMap((file) => [...read(file).matchAll(/(--[\w-]+)\s*:/g)].map(([, name = ""]) => name)));
     // Set from code, on the element itself: the colour of a line.
-    const fromCode = ["--line-colour", "--on-line-colour", "--progress"];
+    const fromCode = ["--line-colour", "--on-line-colour", "--progress", "--confetti-x", "--confetti-delay", "--confetti-drift"];
     for (const file of files) {
       for (const [, name = ""] of read(file).matchAll(/var\(\s*(--[\w-]+)/g)) {
         expect([...defined, ...fromCode], `${file}: ${name}`).toContain(name);
