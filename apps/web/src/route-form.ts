@@ -176,8 +176,11 @@ function draw(app: App, still: Still, editing: { route: Route; line: Line } | un
   };
 
   // The colour of the line: one that is picked holds for every ride of it.
+  // Only a colour the visitor picked is written: one the screen showed, as
+  // the line had it, may have changed on another device since.
   const colourOf = (line: Line | null | undefined) => (line ? (book().colours.get(line.id) ?? null) : null);
   let colour: string | null = colourOf(editing?.line);
+  let colourPicked = false;
   const colours = choiceGroup<string>({
     legend: t("routeForm.colour"),
     name: "line_colour",
@@ -185,6 +188,7 @@ function draw(app: App, still: Still, editing: { route: Route; line: Line } | un
     value: colour,
     onChange: (value) => {
       colour = value;
+      colourPicked = true;
     },
     look: "swatches",
     legendShown: true,
@@ -194,6 +198,7 @@ function draw(app: App, still: Still, editing: { route: Route; line: Line } | un
     if (!lineField) return;
     askMode(modeNeed(lineField.input.value));
     colour = colourOf(lineNamed(lineField.input.value));
+    colourPicked = false;
     setChoice(colours, colour);
     lineField.setError(null);
   }
@@ -419,7 +424,10 @@ function draw(app: App, still: Still, editing: { route: Route; line: Line } | un
     onSubmit: added,
   });
 
-  // Keeping it all.
+  // Keeping it all. A try that fails half way wrote some rows: the next one
+  // builds on what the server answered, so the version of the route and the
+  // segment of each pair follow every write that came through.
+  let routeVersion = editing?.route.version ?? 0;
   const idOf = new Map<string, string>();
   const idFor = (what: string) => idOf.get(what) ?? idOf.set(what, app.newId()).get(what) ?? "";
   let failedBefore = false;
@@ -457,7 +465,7 @@ function draw(app: App, still: Still, editing: { route: Route; line: Line } | un
       number: lineField?.input.value.trim() ?? "",
       mode,
       modeAsked: modeAsked !== null,
-      colour,
+      colour: colourPicked ? colour : null,
       entries: [...entries],
       pairs: entries.slice(1).map((to, index) => {
         const from = entries[index]!;
@@ -508,7 +516,7 @@ function draw(app: App, still: Still, editing: { route: Route; line: Line } | un
       }
       if (at.colour !== null && at.colour !== book().colours.get(line.id)) await client.paintLine(line.id, at.colour);
       const stopIds = at.entries.map((entry) => ids.get(entry.key)!);
-      await client.putRoute(editing?.route.id ?? idFor("route"), { line_id: line.id, stop_ids: stopIds, base_version: editing?.route.version ?? 0 });
+      routeVersion = (await client.putRoute(editing?.route.id ?? idFor("route"), { line_id: line.id, stop_ids: stopIds, base_version: routeVersion })).version;
       // Only what the visitor changed, on the version this screen saw.
       for (const { from, to, typed, seen } of at.pairs) {
         if (typed.distance_m === seen.distance_m && typed.duration_s === seen.duration_s) continue;
@@ -519,11 +527,13 @@ function draw(app: App, still: Still, editing: { route: Route; line: Line } | un
           // A segment that knows nothing is no segment.
           if (seen.live) {
             const [stop_a_id, stop_b_id] = stopPair(a, b);
-            await client.wipeSegment({ stop_a_id, stop_b_id, distance_m: seen.distance_m, duration_s: seen.duration_s, version: seen.version, deleted: false } satisfies Segment);
+            const gone = await client.wipeSegment({ stop_a_id, stop_b_id, distance_m: seen.distance_m, duration_s: seen.duration_s, version: seen.version, deleted: false } satisfies Segment);
+            seenOfPair.set(pairKey(from, to), { version: gone.version, live: false, distance_m: null, duration_s: null });
           }
           continue;
         }
-        await client.putSegment(a, b, { distance_m, duration_s, base_version: seen.version });
+        const kept = await client.putSegment(a, b, { distance_m, duration_s, base_version: seen.version });
+        seenOfPair.set(pairKey(from, to), { version: kept.version, live: true, distance_m: kept.distance_m, duration_s: kept.duration_s });
       }
       // Someone who left the screen meanwhile stays where they are.
       if (!still()) return;

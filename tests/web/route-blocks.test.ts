@@ -108,6 +108,20 @@ describe("segment fields", () => {
     expect(fields.values()).toEqual({ distance_m: 1500, duration_s: undefined });
   });
 
+  // A segment from elsewhere may last 90 seconds: shown as 2 minutes, it
+  // stays 90 seconds until someone changes the field (review of Codex on
+  // turfer#58).
+  it("keeps the seconds of a duration that is no whole minute while its field is not changed", () => {
+    const fields = segmentFields({ name: "segment", labels, units, distance: 1234, duration: 90, locale: "nl" });
+
+    expect(fields.duration.value).toBe("2");
+    expect(fields.values()).toEqual({ distance_m: 1234, duration_s: 90 });
+    fields.duration.value = "3";
+    expect(fields.values()).toEqual({ distance_m: 1234, duration_s: 180 });
+    fields.duration.value = "2";
+    expect(fields.values().duration_s).toBe(90);
+  });
+
   it("marks a field that is still empty, as long as it is", () => {
     const fields = segmentFields({ name: "segment", labels, units, distance: null, duration: 120, locale: "nl" });
 

@@ -4,7 +4,9 @@
 // prototype. 0 minutes is a real value: less than a minute, as a timetable
 // gives it. An empty field is a value nobody typed yet, and is marked until
 // it is filled. The label of each field says it all for a screen reader:
-// "Afstand van Gent Zuid naar Gent Korenmarkt, in km".
+// "Afstand van Gent Zuid naar Gent Korenmarkt, in km". A value the fields
+// start with stays as it was until its field changes: 90 seconds show as 2
+// minutes, and are still 90 seconds when nobody touched them.
 import type { Locale } from "@turfer/core";
 import { el, uniqueId } from "../dom.ts";
 
@@ -96,14 +98,21 @@ export function segmentFields({ name, labels, units, distance, duration, locale,
       ),
     };
   };
-  const kilometres = part("distance", distance === null ? "" : showKilometres(distance, locale), "decimal");
-  const minutes = part("duration", duration === null ? "" : showMinutes(duration), "numeric");
+  const [shownDistance, shownDuration] = [distance === null ? "" : showKilometres(distance, locale), duration === null ? "" : showMinutes(duration)];
+  const kilometres = part("distance", shownDistance, "decimal");
+  const minutes = part("duration", shownDuration, "numeric");
+  // What a field holds: what it started with while it shows that still.
+  const read = <V>(input: HTMLInputElement, shown: string, start: V | null, parse: (typed: string) => V | null | undefined) =>
+    start !== null && input.value.trim() === shown ? start : parse(input.value);
 
   return {
     root: el("div", { class: "segment-fields" }, el("div", { class: "segment-fields__row" }, kilometres.root, minutes.root), noteLine, error),
     distance: kilometres.input,
     duration: minutes.input,
-    values: () => ({ distance_m: parseKilometres(kilometres.input.value), duration_s: parseMinutes(minutes.input.value) }),
+    values: () => ({
+      distance_m: read(kilometres.input, shownDistance, distance, parseKilometres),
+      duration_s: read(minutes.input, shownDuration, duration, parseMinutes),
+    }),
     setNote(text) {
       noteLine.textContent = text;
     },

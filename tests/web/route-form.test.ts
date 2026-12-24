@@ -363,6 +363,79 @@ describe("keeping a route", () => {
     expect(new Set(routeWrites).size).toBe(1);
   });
 
+  it("writes nothing for a segment of seconds that are no whole minute, while it is not changed", async () => {
+    const { api, went } = await openEdit({ segments: [segmentOf(stops.station.id, stops.market.id, 800, 90), segments[1]!] });
+
+    expect(durationOf("Teststad Station", "Teststad Markt").value).toBe("2");
+    save();
+
+    await vi.waitFor(() => expect(went).toEqual(["/app/routes"]));
+    expect(api.writes()).toEqual([`PUT /v1/routes/${route.id}`]);
+    expect(api.state.segments[0]?.duration_s).toBe(90);
+  });
+
+  // A try that failed half way wrote some rows: the next one builds on what
+  // the server answered, not on what the screen opened with (review of
+  // Codex on turfer#58).
+  it("builds the next try on what the first one wrote before it failed", async () => {
+    const { api, went } = await openEdit();
+    const marketChurch = `/v1/segments/${stops.market.id}/${stops.church.id}`;
+    api.hooks.before = (request) => (request.url === marketChurch ? { status: 500, body: { code: "internal_error" } } : undefined);
+    type(distanceOf("Teststad Station", "Teststad Markt"), "0,9");
+    type(distanceOf("Teststad Markt", "Voorbeeldgem Kerk"), "1,3");
+    save();
+    await vi.waitFor(() => expect(formError()).toContain("De route is niet bewaard."));
+    expect(api.state.segments[0]?.distance_m).toBe(900);
+    delete api.hooks.before;
+
+    // Back to what it was, and a stop moved: both on the versions the first
+    // try got back.
+    type(distanceOf("Teststad Station", "Teststad Markt"), "0,8");
+    named("Voorbeeldgem Kerk omhoog").click();
+    named("Voorbeeldgem Kerk omlaag").click();
+    save();
+
+    await vi.waitFor(() => expect(went).toEqual(["/app/routes"]));
+    expect(api.state.segments.map((segment) => segment.distance_m)).toEqual([800, 1300]);
+    expect(api.state.routes[0]?.stop_ids).toEqual(route.stop_ids);
+  });
+
+  it("writes the route again on the version its first try got back", async () => {
+    const { api, went } = await openEdit();
+    api.hooks.before = (request) => (request.url.startsWith("/v1/segments") ? { status: 500, body: { code: "internal_error" } } : undefined);
+    named("Voorbeeldgem Kerk omhoog").click();
+    type(distanceOf("Teststad Station", "Voorbeeldgem Kerk"), "2");
+    save();
+    await vi.waitFor(() => expect(formError()).toContain("De route is niet bewaard."));
+    delete api.hooks.before;
+
+    named("Voorbeeldgem Kerk omhoog").click();
+    save();
+
+    await vi.waitFor(() => expect(went).toEqual(["/app/routes"]));
+    expect(api.state.routes[0]?.stop_ids).toEqual([stops.church.id, stops.station.id, stops.market.id]);
+  });
+
+  // What the visitor did not change is not written: also not the colour of
+  // the line, when another device changed it meanwhile (review of Codex on
+  // turfer#58).
+  it("leaves the colour of the line as it is when the visitor did not pick one", async () => {
+    const colour = { line_id: lines.three.id, color: "#0056A4", version: 50, deleted: false };
+    const { api, went } = await openEdit({ lineColors: [colour] });
+    api.hooks.before = (request) => (request.url.startsWith("/v1/routes") ? { status: 500, body: { code: "internal_error" } } : undefined);
+    save();
+    await vi.waitFor(() => expect(formError()).toContain("De route is niet bewaard."));
+    delete api.hooks.before;
+    // Another device paints the line meanwhile.
+    api.state.lineColors[0] = { ...colour, color: "#E40521", version: 990 };
+
+    save();
+
+    await vi.waitFor(() => expect(went).toEqual(["/app/routes"]));
+    expect(api.writes().filter((write) => write.includes("line-colors"))).toEqual([]);
+    expect(api.state.lineColors[0]?.color).toBe("#E40521");
+  });
+
   it("says another device changed the route, and how to go on", async () => {
     const { api } = await openEdit();
     Object.assign(api.state.routes[0]!, { stop_ids: [stops.station.id], version: 800 });
