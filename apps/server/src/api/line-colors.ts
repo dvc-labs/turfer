@@ -3,12 +3,12 @@
 // colour that comes back is written on that row (step 2.5), so two devices
 // can never make two colours for one line.
 import { randomUUID } from "node:crypto";
-import type { LineColor } from "@turfer/core";
+import type { LineColor, LineColorWrite } from "@turfer/core";
 import type { FastifyBaseLogger } from "fastify";
 import { sql } from "kysely";
 import { type AnyApp, addRoute } from "../http/routes.ts";
 import { deleteLineColorRoute, listLineColorsRoute, putLineColorRoute } from "./openapi.ts";
-import { type Api, type Trx, forProfile, forWrite, one, putVersioned, translated, wipeVersioned } from "./profile.ts";
+import { type Api, type Trx, type Turfer, forProfile, forWrite, one, putVersioned, translated, wipeVersioned } from "./profile.ts";
 
 const columns = sql`line_id, color, version, deleted_at is not null as deleted`;
 
@@ -23,6 +23,33 @@ const codes = {
   unique: { line_color_profile_id_line_id_key: [409, "version_conflict"] },
 } as const;
 
+// PUT /v1/line-colors/{line_id}, inside the transaction of forWrite: the
+// route and the import (import-export.ts) write a colour the same way.
+export function writeLineColor(trx: Trx, turfer: Turfer, lineId: string, body: LineColorWrite): Promise<LineColor> {
+  return translated(
+    async () =>
+      putVersioned({
+        current: await find(trx, lineId),
+        baseVersion: body.base_version,
+        same: (color) => color.color === body.color,
+        create: () =>
+          one(
+            sql<LineColor>`insert into app.line_color (id, profile_id, line_id, color)
+              values (${randomUUID()}, ${turfer.profileId}, ${lineId}, ${body.color})
+              returning ${columns}`,
+            trx,
+          ),
+        change: async () =>
+          (await one(
+            sql<LineColor>`update app.line_color set color = ${body.color}, deleted_at = null
+              where line_id = ${lineId} returning ${columns}`,
+            trx,
+          ))!,
+      }),
+    codes,
+  );
+}
+
 export function addLineColorRoutes<L extends FastifyBaseLogger>(app: AnyApp<L>, api: Api): void {
   addRoute(app, listLineColorsRoute, ({ request, reply }) =>
     forProfile(api, request, reply, async (trx) => {
@@ -33,30 +60,7 @@ export function addLineColorRoutes<L extends FastifyBaseLogger>(app: AnyApp<L>, 
   );
 
   addRoute(app, putLineColorRoute, ({ params, body, request, reply }) =>
-    translated(
-      () =>
-        forWrite(api, request, reply, async (trx, turfer) =>
-          putVersioned({
-            current: await find(trx, params.line_id),
-            baseVersion: body.base_version,
-            same: (color) => color.color === body.color,
-            create: () =>
-              one(
-                sql<LineColor>`insert into app.line_color (id, profile_id, line_id, color)
-                  values (${randomUUID()}, ${turfer.profileId}, ${params.line_id}, ${body.color})
-                  returning ${columns}`,
-                trx,
-              ),
-            change: async () =>
-              (await one(
-                sql<LineColor>`update app.line_color set color = ${body.color}, deleted_at = null
-                  where line_id = ${params.line_id} returning ${columns}`,
-                trx,
-              ))!,
-          }),
-        ),
-      codes,
-    ),
+    forWrite(api, request, reply, (trx, turfer) => writeLineColor(trx, turfer, params.line_id, body)),
   );
 
   addRoute(app, deleteLineColorRoute, ({ params, query, request, reply }) =>

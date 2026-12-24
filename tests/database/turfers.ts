@@ -10,7 +10,7 @@ import { testConfig } from "../config-fixture.ts";
 import { type Browser, fakeGoogle, origin, signIn } from "./google.ts";
 import { freshDatabase } from "./harness.ts";
 
-export type Method = "GET" | "PUT" | "DELETE";
+export type Method = "GET" | "POST" | "PUT" | "DELETE";
 
 export interface Turfer {
   app: App;

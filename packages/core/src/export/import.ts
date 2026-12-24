@@ -85,6 +85,20 @@ export const ImportCounts = z.object({
 });
 export type ImportCounts = z.infer<typeof ImportCounts>;
 
+// What a client sends to POST /v1/import/preview and POST /v1/import: the
+// file as it was read, and the rides of the account the Turfer chose to
+// replace with the file's ride at their departure.
+export const ImportRequest = z.object({
+  file: z.unknown(),
+  keep_file: z.array(ImportChoice).max(100_000),
+});
+export type ImportRequest = z.infer<typeof ImportRequest>;
+
+// What both answer: what the import does or did, and each ride at a
+// departure the account has.
+export const ImportResult = z.object({ counts: ImportCounts, conflicts: z.array(ImportConflict) });
+export type ImportResult = z.infer<typeof ImportResult>;
+
 export interface ImportPlan {
   lines: { id: string; write: LineWrite }[];
   stops: { id: string; write: StopWrite }[];

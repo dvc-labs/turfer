@@ -107,6 +107,11 @@ describe("without a session", () => {
         payload: { distance_m: 600, duration_s: 120, base_version: 0 },
       },
       deleteSegment: { url: `/v1/segments/${stops[0]}/${stops[1]}?base_version=1` },
+      // The export and the import, with a file that is no export of Turfer:
+      // the session comes first, before the file is read.
+      getExport: { url: "/v1/export" },
+      previewImport: { url: "/v1/import/preview", payload: { file: { app: "another-app" }, keep_file: [] } },
+      postImport: { url: "/v1/import", payload: { file: { app: "another-app" }, keep_file: [] } },
       // Shared data, the same for everyone, but only for a signed-in Turfer.
       listRewards: { url: "/v1/rewards" },
       getTariffs: { url: "/v1/tariffs" },

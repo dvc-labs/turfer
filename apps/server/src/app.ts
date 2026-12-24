@@ -11,6 +11,7 @@ import { sessionRoute } from "./api/openapi.ts";
 import type { Api } from "./api/profile.ts";
 import { addRideRoutes } from "./api/rides.ts";
 import { addSegmentRoutes } from "./api/segments.ts";
+import { addImportExportRoutes } from "./api/import-export.ts";
 import { addSharedDataRoutes } from "./api/shared-data.ts";
 import { addStopRoutes } from "./api/stops.ts";
 import { addWalletRoutes } from "./api/wallet.ts";
@@ -115,6 +116,7 @@ export function buildApp({ logger, config, clock = systemClock }: { logger: Logg
   addLineRouteRoutes(app, api);
   addSegmentRoutes(app, api);
   addSharedDataRoutes(app, api);
+  addImportExportRoutes(app, api);
 
   return app;
 }

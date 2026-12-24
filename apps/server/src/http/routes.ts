@@ -34,6 +34,9 @@ export interface RouteSpec {
   query?: z.ZodObject;
   body?: z.ZodType;
   response: z.ZodType;
+  // The most bytes a body may have, for a route that takes more than the
+  // server's default of 1 MiB, such as an import.
+  bodyLimit?: number;
 }
 
 type Output<T> = T extends z.ZodType ? z.output<T> : undefined;
@@ -176,6 +179,7 @@ export function addRoute<S extends RouteSpec, L extends FastifyBaseLogger>(app: 
     method: spec.method.toUpperCase(),
     url: fastifyUrl(spec.path),
     config: { [viaAddRoute]: true },
+    ...(spec.bodyLimit === undefined ? {} : { bodyLimit: spec.bodyLimit }),
     handler: async (request, reply) => {
       const input = checkedInput(spec, { params: request.params, query: request.query, body: request.body });
       const answer = await handler({ ...input, request, reply });

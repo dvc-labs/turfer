@@ -26,6 +26,9 @@ import {
   WalletItemWrite,
   Reward,
   Tariffs,
+  ExportFile,
+  ImportRequest,
+  ImportResult,
 } from "@turfer/core";
 import { z } from "zod";
 import { sessionCookie } from "../auth/auth.ts";
@@ -291,6 +294,41 @@ export const getTariffsRoute = {
   response: Tariffs,
 } as const satisfies RouteSpec;
 
+// The export and the import of an account's own data, in the format of
+// packages/core/src/export. The export reads, the preview reads, and the
+// import writes the whole file in one transaction, or nothing.
+export const getExportRoute = {
+  method: "get",
+  path: "/v1/export",
+  operationId: "getExport",
+  access: "profile",
+  response: ExportFile,
+} as const satisfies RouteSpec;
+
+// An export of a few years of rides is larger than the server's default of
+// 1 MiB: about 480 bytes a ride, so 5 MiB holds some 10,000 rides.
+export const importBodyLimit = 5 * 1024 * 1024;
+
+export const previewImportRoute = {
+  method: "post",
+  path: "/v1/import/preview",
+  operationId: "previewImport",
+  access: "profile",
+  body: ImportRequest,
+  response: ImportResult,
+  bodyLimit: importBodyLimit,
+} as const satisfies RouteSpec;
+
+export const postImportRoute = {
+  method: "post",
+  path: "/v1/import",
+  operationId: "postImport",
+  access: "profile",
+  body: ImportRequest,
+  response: ImportResult,
+  bodyLimit: importBodyLimit,
+} as const satisfies RouteSpec;
+
 export const routes: RouteSpec[] = [
   sessionRoute,
   getMeRoute,
@@ -319,6 +357,9 @@ export const routes: RouteSpec[] = [
   deleteSegmentRoute,
   listRewardsRoute,
   getTariffsRoute,
+  getExportRoute,
+  previewImportRoute,
+  postImportRoute,
 ];
 
 // The routes of the app that this description lacks, or knows under another

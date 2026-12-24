@@ -57,6 +57,43 @@ async function requireNoRide(trx: Trx, turfer: Turfer, id: string) {
   if (ride) throw new ApiError(409, "in_use");
 }
 
+// PUT /v1/routes/{id}, inside the transaction of forWrite: the route and the
+// import (import-export.ts) write a route the same way.
+export function writeRoute(api: Api, trx: Trx, turfer: Turfer, id: string, body: RouteWrite): Promise<Route> {
+  return translated(
+    async () =>
+      putVersioned({
+        current: await find(trx, turfer, id),
+        baseVersion: body.base_version,
+        same: (route) => sameRoute(route, body),
+        create: async () => {
+          await check(api, trx, turfer, body);
+          await enterOwn(api, trx, turfer, "own_routes");
+          // An id that is taken, by someone else or the catalogue, meets
+          // that row: nothing is made.
+          const made = await one(
+            sql`insert into app.route (id, profile_id, line_id) values (${id}, ${turfer.profileId}, ${body.line_id})
+              on conflict (id) do nothing returning id`,
+            trx,
+          );
+          if (!made) return undefined;
+          await writeStops(trx, turfer, id, body.stop_ids);
+          return find(trx, turfer, id);
+        },
+        change: async (route) => {
+          await check(api, trx, turfer, body);
+          if (route.line_id !== body.line_id) await requireNoRide(trx, turfer, id);
+          if (route.deleted) await enterOwn(api, trx, turfer, "own_routes");
+          await sql`update app.route set line_id = ${body.line_id}, deleted_at = null
+            where id = ${id} and profile_id = ${turfer.profileId}`.execute(trx);
+          await writeStops(trx, turfer, id, body.stop_ids);
+          return (await find(trx, turfer, id))!;
+        },
+      }),
+    { reference: [400, "reference_not_found"] },
+  );
+}
+
 export function addLineRouteRoutes<L extends FastifyBaseLogger>(app: AnyApp<L>, api: Api): void {
   addRoute(app, listRoutesRoute, ({ request, reply }) =>
     forProfile(api, request, reply, async (trx, turfer) => {
@@ -67,40 +104,7 @@ export function addLineRouteRoutes<L extends FastifyBaseLogger>(app: AnyApp<L>, 
   );
 
   addRoute(app, putRouteRoute, ({ params, body, request, reply }) =>
-    translated(
-      () =>
-        forWrite(api, request, reply, async (trx, turfer) =>
-          putVersioned({
-            current: await find(trx, turfer, params.id),
-            baseVersion: body.base_version,
-            same: (route) => sameRoute(route, body),
-            create: async () => {
-              await check(api, trx, turfer, body);
-              await enterOwn(api, trx, turfer, "own_routes");
-              // An id that is taken, by someone else or the catalogue, meets
-              // that row: nothing is made.
-              const made = await one(
-                sql`insert into app.route (id, profile_id, line_id) values (${params.id}, ${turfer.profileId}, ${body.line_id})
-                  on conflict (id) do nothing returning id`,
-                trx,
-              );
-              if (!made) return undefined;
-              await writeStops(trx, turfer, params.id, body.stop_ids);
-              return find(trx, turfer, params.id);
-            },
-            change: async (route) => {
-              await check(api, trx, turfer, body);
-              if (route.line_id !== body.line_id) await requireNoRide(trx, turfer, params.id);
-              if (route.deleted) await enterOwn(api, trx, turfer, "own_routes");
-              await sql`update app.route set line_id = ${body.line_id}, deleted_at = null
-                where id = ${params.id} and profile_id = ${turfer.profileId}`.execute(trx);
-              await writeStops(trx, turfer, params.id, body.stop_ids);
-              return (await find(trx, turfer, params.id))!;
-            },
-          }),
-        ),
-      { reference: [400, "reference_not_found"] },
-    ),
+    forWrite(api, request, reply, (trx, turfer) => writeRoute(api, trx, turfer, params.id, body)),
   );
 
   // Rides keep the route they took: they point at their own stops as well.
