@@ -1,0 +1,604 @@
+// The played API (tests/web/played-api.ts) stands in for the server in every
+// test of a screen. A green screen test proves only what the played API
+// proves, so it must answer as the server does. Each scenario here is one
+// series of requests, sent to the real server on a real Postgres and to the
+// played API, and every answer is compared: the status and the code of a
+// refusal, the whole body of an answer that is taken, versions included, and
+// at the end everything the account holds (/v1/changes since 0). A rule of
+// /v1 that changes without the played API, or the other way round, fails
+// here.
+//
+// The ten differences that review 3.5b found (2026-12-23) are the first
+// scenarios; the others cover the writes the screens make. A scenario may
+// start with rows the played API does not write itself, such as a route or
+// a wiped line: the server makes them, and the played API starts with the
+// rows the server gave. All data is made up.
+import { randomUUID } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
+import { routes as serverRoutes } from "../../apps/server/src/api/openapi.ts";
+import { TestClock } from "../../apps/server/src/clock.ts";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { type PlayedAnswer, type PlayedSettings, type PlayedState, playedApi, playedOperations } from "../web/played-api.ts";
+import { origin } from "./google.ts";
+import { type Turfer, type Turfers, startTurfers } from "./turfers.ts";
+
+let world: Turfers;
+
+// 11:00 on 20 December 2026 in Brussels, on both.
+const clock = new TestClock("2026-12-20T10:00:00Z");
+const today = "2026-12-20";
+
+beforeAll(async () => {
+  world = await startTurfers(clock);
+});
+
+afterAll(() => world.close());
+
+type Lazy<T> = T | (() => T);
+const now = <T>(value: Lazy<T>): T => (typeof value === "function" ? (value as () => T)() : value);
+
+interface Step {
+  method: "GET" | "PUT" | "DELETE";
+  url: Lazy<string>;
+  body?: Lazy<unknown>;
+  // Sent without the session cookie, as after signing out in another tab.
+  signedOut?: true;
+  // Sent to a server whose note keys cannot open the notes it had before,
+  // as after a key was rotated away, and that seals new notes with its own.
+  otherNoteKeys?: true;
+}
+
+// The ids of a scenario, the same on both sides, and the versions each side
+// saw in its own answers, to write on.
+type Ids = (name: string) => string;
+interface Seen {
+  // The latest version of a row, by the name of its id.
+  (name: string): number;
+  // Of the colour of a line, by the name of the line.
+  colour: (line: string) => number;
+  me: () => number;
+}
+
+interface Scenario {
+  name: string;
+  // Settings in the database, as the admin set them after what was given.
+  settings?: PlayedSettings;
+  // What the account holds before: written on the server, and handed to the
+  // played API as the rows the server gave.
+  given?: (id: Ids, seen: Seen) => Step[];
+  steps: (id: Ids, seen: Seen) => Step[];
+}
+
+function seenOf(id: Ids) {
+  const versions = new Map<string, number>();
+  const seen: Seen = Object.assign((name: string) => versions.get(id(name)) ?? 0, {
+    colour: (line: string) => versions.get(`colour ${id(line)}`) ?? 0,
+    me: () => versions.get("me") ?? 0,
+  });
+  const note = (body: unknown) => {
+    const row = body as { id?: string; line_id?: string; color?: string; theme?: string; version?: number };
+    if (typeof row.version !== "number") return;
+    if (row.theme !== undefined) versions.set("me", row.version);
+    else if (row.color !== undefined && row.line_id) versions.set(`colour ${row.line_id}`, row.version);
+    else if (row.id) versions.set(row.id, row.version);
+  };
+  return { seen, note };
+}
+
+interface Outcome {
+  step: string;
+  status: number;
+  code?: string | undefined;
+  body?: unknown;
+}
+
+interface Difference {
+  step: string;
+  server: string;
+  played?: string;
+  fields?: Record<string, { server: unknown; played: unknown }>;
+}
+
+const json = (value: unknown): unknown => (value === undefined ? undefined : JSON.parse(JSON.stringify(value)));
+
+const outcomeOf = (step: string, status: number, body: unknown): Outcome =>
+  status >= 400 ? { step, status, code: (body as { code?: string }).code } : { step, status, body };
+
+const everything: Step = { method: "GET", url: "/v1/changes?since=0" };
+
+const otherNoteKey = "invented-other-note-key-0123456789abcdefghijk";
+
+// The rows the server gave for what was given, in the shape of the played
+// state, by the address that wrote them.
+function given(rows: { url: string; body: unknown }[]): Partial<PlayedState> {
+  const state = { lines: [], stops: [], routes: [], segments: [], lineColors: [], rides: [] } as unknown as Record<string, { [key: string]: unknown }[]>;
+  const into: Record<string, [string, (row: Record<string, unknown>) => string]> = {
+    lines: ["lines", (row) => String(row["id"])],
+    stops: ["stops", (row) => String(row["id"])],
+    routes: ["routes", (row) => String(row["id"])],
+    segments: ["segments", (row) => `${String(row["stop_a_id"])} ${String(row["stop_b_id"])}`],
+    "line-colors": ["lineColors", (row) => String(row["line_id"])],
+    rides: ["rides", (row) => String(row["id"])],
+  };
+  let me: unknown;
+  for (const { url, body } of rows) {
+    const resource = new URL(url, "http://turfer.invalid").pathname.split("/")[2] ?? "";
+    if (resource === "me") {
+      me = body;
+      continue;
+    }
+    const [key, keyOf] = into[resource] ?? [];
+    if (!key || !keyOf) throw new Error(`No played rows for ${url}`);
+    const row = body as Record<string, unknown>;
+    const list = state[key]!;
+    const at = list.findIndex((known) => keyOf(known) === keyOf(row));
+    if (at < 0) list.push(row);
+    else list[at] = row;
+  }
+  return { ...(state as unknown as Partial<PlayedState>), ...(me ? { me: me as PlayedState["me"] } : {}) };
+}
+
+async function onServer(scenario: Scenario, id: Ids) {
+  const t: Turfer = await world.turfer();
+  const otherKeys = world.appWith({ GOOGLE_ALLOWED_SUB: "200000000000000000000", NOTE_KEYS: `2:${otherNoteKey}` });
+  const settings = Object.entries(scenario.settings ?? {});
+  const { seen, note } = seenOf(id);
+  const send = async (step: Step) => {
+    const app = step.otherNoteKeys ? otherKeys : t.app;
+    const body = now(step.body);
+    const response = await app.inject({
+      method: step.method,
+      url: now(step.url),
+      headers: step.signedOut ? { origin } : t.headers(),
+      ...(body === undefined ? {} : { payload: body as object }),
+    });
+    const answer: unknown = response.body === "" ? {} : response.json();
+    if (response.statusCode < 400) note(answer);
+    return { status: response.statusCode, body: answer };
+  };
+  try {
+    const givenRows: { url: string; body: unknown }[] = [];
+    for (const step of scenario.given?.(id, seen) ?? []) {
+      const url = now(step.url);
+      const { status, body } = await send({ ...step, url });
+      expect(status, `given: ${step.method} ${url}`).toBe(200);
+      givenRows.push({ url, body });
+    }
+    // The settings hold from here: what was given was there before the
+    // admin set them, as rides on a day before its limit was lowered.
+    for (const [key, value] of settings) {
+      await world.env.owner.query("insert into app.setting (key, value) values ($1, $2::jsonb)", [key, JSON.stringify(value)]);
+    }
+    const outcomes: Outcome[] = [];
+    for (const step of [...scenario.steps(id, seen), everything]) {
+      const url = now(step.url);
+      const { status, body } = await send({ ...step, url });
+      outcomes.push(outcomeOf(`${step.method} ${url}`, status, body));
+    }
+    return { outcomes, givenRows };
+  } finally {
+    for (const [key] of settings) await world.env.owner.query("delete from app.setting where key = $1", [key]);
+  }
+}
+
+function onPlayed(scenario: Scenario, id: Ids, givenRows: { url: string; body: unknown }[]): Outcome[] {
+  const api = playedApi({ today, ...given(givenRows), ...(scenario.settings ? { settings: scenario.settings } : {}) });
+  const { seen, note } = seenOf(id);
+  for (const row of givenRows) note(row.body);
+  return [...scenario.steps(id, seen), everything].map((step) => {
+    const url = now(step.url);
+    const body = json(now(step.body));
+    api.state.signedIn = !step.signedOut;
+    api.state.noteKey = step.otherNoteKeys ? "other" : "own";
+    const answer = api.handle({ method: step.method, url, ...(body === undefined ? {} : { body }) }) as PlayedAnswer;
+    const answered = json(answer.body);
+    if (answer.status < 400) note(answered);
+    return outcomeOf(`${step.method} ${url}`, answer.status, answered);
+  });
+}
+
+// Where the two differ, step by step: the answers as status and code, and of
+// two bodies only the fields that differ, so that a failure reads at once.
+function differences(server: Outcome[], played: Outcome[]): Difference[] {
+  const short = (outcome: Outcome | undefined) => (outcome ? `${String(outcome.status)} ${outcome.code ?? ""}`.trim() : "nothing");
+  const fields = (a: unknown, b: unknown) => {
+    const left = (a ?? {}) as Record<string, unknown>;
+    const right = (b ?? {}) as Record<string, unknown>;
+    const keys = [...new Set([...Object.keys(left), ...Object.keys(right)])];
+    return Object.fromEntries(
+      keys.filter((key) => !isDeepStrictEqual(left[key], right[key])).map((key) => [key, { server: left[key], played: right[key] }]),
+    );
+  };
+  return server.flatMap((answer, i): Difference[] => {
+    const other = played[i];
+    if (isDeepStrictEqual(answer, other)) return [];
+    const step = `${String(i + 1)}. ${answer.step}`;
+    if (answer.status !== other?.status || answer.code !== other.code) return [{ step, server: short(answer), played: short(other) }];
+    return [{ step, server: short(answer), fields: fields(answer.body, other.body) }];
+  });
+}
+
+function compare(scenarios: Scenario[]) {
+  for (const scenario of scenarios) {
+    it(scenario.name, async () => {
+      const ids = new Map<string, string>();
+      const id: Ids = (name) => ids.get(name) ?? ids.set(name, randomUUID()).get(name) ?? "";
+      const { outcomes: server, givenRows } = await onServer(scenario, id);
+      const played = onPlayed(scenario, id, givenRows);
+      expect(differences(server, played), "where the played API answers otherwise than the server").toEqual([]);
+      expect(played).toEqual(server);
+    });
+  }
+}
+
+// What a screen writes, with made-up values.
+const line = (number = "70a", mode = "bus", base_version = 0) => ({ public_number: number, mode, base_version });
+const stop = (name: string, municipality: string | null = null, base_version = 0) => ({ name, municipality, base_version });
+const put = (url: Lazy<string>, body: Lazy<unknown>, extra: Partial<Step> = {}): Step => ({ method: "PUT", url, body, ...extra });
+const wipe = (url: string, version: Lazy<number | string>, extra: Partial<Step> = {}): Step => ({
+  method: "DELETE",
+  url: () => `${url}?base_version=${String(now(version))}`,
+  ...extra,
+});
+
+// A line and two stops, made the way the ride form makes them.
+const network = (id: Ids, l = "line"): Step[] => [
+  put(`/v1/lines/${id(l)}`, line()),
+  put(`/v1/stops/${id("brug")}`, stop("Teststad Brug")),
+  put(`/v1/stops/${id("park")}`, stop("Teststad Park")),
+];
+
+function ride(id: Ids, overrides: Record<string, unknown> = {}) {
+  return {
+    service_date: "2026-12-14",
+    line_id: id("line"),
+    route_id: null,
+    from_stop_id: id("brug"),
+    to_stop_id: id("park"),
+    planned_departure: null,
+    planned_arrival: null,
+    departure_delay_min: null,
+    arrival_delay_min: null,
+    distance_m: null,
+    detour: false,
+    vehicle_number: null,
+    wallet_item_id: null,
+    note: null,
+    base_version: 0,
+    ...overrides,
+  };
+}
+
+describe("the ten differences of review 3.5b", () => {
+  compare([
+    {
+      name: "a wipe without base_version, or with one that is no version",
+      steps: (id, seen) => [
+        ...network(id),
+        put(`/v1/rides/${id("ride")}`, ride(id)),
+        { method: "DELETE", url: `/v1/rides/${id("ride")}` },
+        { method: "DELETE", url: `/v1/rides/${id("unknown")}` },
+        { method: "DELETE", url: `/v1/rides/${id("ride")}?base_version=0` },
+        { method: "DELETE", url: `/v1/rides/${id("ride")}?base_version=abc` },
+        { method: "DELETE", url: `/v1/rides/${id("ride")}?base_version=1.5` },
+        { method: "DELETE", url: () => `/v1/rides/${id("ride")}?base_version=${String(seen("ride"))}&base_version=${String(seen("ride"))}` },
+        wipe(`/v1/rides/${id("ride")}`, () => seen("ride")),
+        { method: "DELETE", url: `/v1/rides/${id("ride")}` },
+        wipe(`/v1/rides/${id("ride")}`, 1),
+      ],
+    },
+    {
+      name: "the changes without since, or with a since that is no number",
+      steps: (id) => [
+        ...network(id),
+        { method: "GET", url: "/v1/changes" },
+        { method: "GET", url: "/v1/changes?since=" },
+        { method: "GET", url: "/v1/changes?since=abc" },
+        { method: "GET", url: "/v1/changes?since=-1" },
+        { method: "GET", url: "/v1/changes?since=1.5" },
+        { method: "GET", url: "/v1/changes?since=2&since=2" },
+        { method: "GET", url: "/v1/changes?since=3" },
+      ],
+    },
+    {
+      name: "a day before the first one with a note that is too long, and each alone",
+      steps: (id) => [
+        ...network(id),
+        put(`/v1/rides/${id("both")}`, ride(id, { service_date: "2026-11-30", note: "Een notitie die echt veel te lang is" })),
+        put(`/v1/rides/${id("early")}`, ride(id, { service_date: "2026-11-30" })),
+        put(`/v1/rides/${id("long")}`, ride(id, { note: "Een notitie die echt veel te lang is" })),
+        put(`/v1/rides/${id("same")}`, ride(id, { to_stop_id: id("brug") })),
+        put(`/v1/rides/${id("same-early")}`, ride(id, { service_date: "2026-11-30", to_stop_id: id("brug") })),
+      ],
+    },
+    {
+      name: "a ride on a route of another line",
+      given: (id) => [
+        ...network(id),
+        put(`/v1/lines/${id("other")}`, line("71")),
+        put(`/v1/routes/${id("route")}`, { line_id: id("other"), stop_ids: [id("brug"), id("park")], base_version: 0 }),
+      ],
+      steps: (id, seen) => [
+        put(`/v1/rides/${id("wrong")}`, ride(id, { route_id: id("route") })),
+        put(`/v1/rides/${id("right")}`, ride(id, { line_id: id("other"), route_id: id("route"), planned_departure: "08:00" })),
+        // Moved to another line, with the route it had.
+        put(`/v1/rides/${id("right")}`, () => ride(id, { route_id: id("route"), planned_departure: "08:00", base_version: seen("right") })),
+        // A departure that is taken, and a route of another line.
+        put(`/v1/rides/${id("both")}`, ride(id, { route_id: id("route"), planned_departure: "08:00" })),
+      ],
+    },
+    {
+      name: "a colour for a line that was wiped",
+      given: (id, seen) => [put(`/v1/lines/${id("line")}`, line()), wipe(`/v1/lines/${id("line")}`, () => seen("line"))],
+      steps: (id) => [
+        put(`/v1/line-colors/${id("line")}`, { color: "#E40521", base_version: 0 }),
+        put(`/v1/line-colors/${id("unknown")}`, { color: "#E40521", base_version: 0 }),
+      ],
+    },
+    {
+      name: "the same theme on an old version",
+      steps: (_id, seen) => [
+        { method: "GET", url: "/v1/me" },
+        put("/v1/me", () => ({ theme: "light", base_version: seen.me() })),
+        put("/v1/me", { theme: "light", base_version: 1 }),
+        put("/v1/me", { theme: "dark", base_version: 1 }),
+        put("/v1/me", () => ({ theme: "dark", base_version: seen.me() })),
+      ],
+    },
+    {
+      name: "no session, with input that is right and with input that is wrong",
+      steps: (id) => [
+        { method: "GET", url: "/v1/session", signedOut: true },
+        { method: "GET", url: "/v1/me", signedOut: true },
+        put(`/v1/rides/${id("ride")}`, ride(id), { signedOut: true }),
+        put(`/v1/rides/${id("ride")}`, { ...ride(id), base_version: "nul" }, { signedOut: true }),
+        put(`/v1/rides/${id("ride")}`, ride(id, { service_date: "2026-11-30" }), { signedOut: true }),
+        put("/v1/rides/not-an-id", ride(id), { signedOut: true }),
+        { method: "DELETE", url: `/v1/rides/${id("ride")}`, signedOut: true },
+        { method: "GET", url: "/v1/changes", signedOut: true },
+        { method: "GET", url: "/v1/changes?since=0", signedOut: true },
+        put("/v1/me", { theme: "dark", base_version: 1 }, { signedOut: true }),
+        { method: "GET", url: "/v1/rewards", signedOut: true },
+        { method: "GET", url: "/v1/tariffs", signedOut: true },
+        { method: "GET", url: "/v1/nothing", signedOut: true },
+        { method: "GET", url: "/v1/session" },
+      ],
+    },
+    {
+      name: "the limits on lines and stops of one's own",
+      settings: { own_lines: 2, own_stops: 2 },
+      given: (id, seen) => [
+        put(`/v1/lines/${id("first")}`, line("1")),
+        put(`/v1/lines/${id("wiped")}`, line("2")),
+        wipe(`/v1/lines/${id("wiped")}`, () => seen("wiped")),
+      ],
+      steps: (id, seen) => [
+        put(`/v1/lines/${id("second")}`, line("3")),
+        put(`/v1/lines/${id("third")}`, line("4")),
+        // The same write sent again still gets its answer, and a change is no new line.
+        put(`/v1/lines/${id("first")}`, line("1")),
+        put(`/v1/lines/${id("first")}`, () => line("1a", "bus", seen("first"))),
+        // A wiped line that comes back needs room too.
+        put(`/v1/lines/${id("wiped")}`, () => line("2", "bus", seen("wiped"))),
+        put(`/v1/stops/${id("a")}`, stop("Teststad Brug")),
+        put(`/v1/stops/${id("b")}`, stop("Teststad Park")),
+        put(`/v1/stops/${id("c")}`, stop("Teststad Kerk")),
+        // A taken name is said before a full account.
+        put(`/v1/stops/${id("d")}`, stop("teststad brug")),
+      ],
+    },
+    {
+      name: "a note the server cannot open, kept when a write leaves it out",
+      steps: (id, seen) => [
+        ...network(id),
+        put(`/v1/rides/${id("ride")}`, ride(id, { note: "Ruit stond open in tram" })),
+        put(`/v1/rides/${id("plain")}`, ride(id, { planned_departure: "08:15" })),
+        { ...everything, otherNoteKeys: true },
+        put(`/v1/rides/${id("ride")}`, () => ride(id, { vehicle_number: "4021", base_version: seen("ride") }), { otherNoteKeys: true }),
+        // The same write again, on the version it built on.
+        put(`/v1/rides/${id("ride")}`, () => ride(id, { vehicle_number: "4021", base_version: seen("ride") - 1 }), { otherNoteKeys: true }),
+        everything,
+        wipe(`/v1/rides/${id("ride")}`, () => seen("ride"), { otherNoteKeys: true }),
+        put(`/v1/rides/${id("ride")}`, () => ride(id, { vehicle_number: "4021", base_version: seen("ride") }), { otherNoteKeys: true }),
+        // A new note replaces it, sealed with the key that writes.
+        put(`/v1/rides/${id("ride")}`, () => ride(id, { note: "Nieuwe notitie", base_version: seen("ride") }), { otherNoteKeys: true }),
+        { ...everything, otherNoteKeys: true },
+      ],
+    },
+    {
+      name: "a product that does not exist on a day that is full",
+      settings: { rides_per_day: 1 },
+      steps: (id) => [
+        ...network(id),
+        put(`/v1/rides/${id("first")}`, ride(id)),
+        put(`/v1/rides/${id("full")}`, ride(id, { wallet_item_id: id("product") })),
+        put(`/v1/rides/${id("other-day")}`, ride(id, { service_date: "2026-12-15", wallet_item_id: id("product") })),
+        put(`/v1/rides/${id("unknown-line")}`, ride(id, { service_date: "2026-12-16", line_id: id("nothing") })),
+        put(`/v1/rides/${id("unknown-line-full")}`, ride(id, { line_id: id("nothing") })),
+      ],
+    },
+  ]);
+});
+
+describe("the writes of the screens", () => {
+  compare([
+    {
+      name: "a ride made, sent again, changed, wiped and brought back",
+      steps: (id, seen) => [
+        ...network(id),
+        put(`/v1/rides/${id("ride")}`, ride(id, { planned_departure: "07:42", distance_m: 4200, note: "Ruit stond open" })),
+        put(`/v1/rides/${id("ride")}`, ride(id, { planned_departure: "07:42", distance_m: 4200, note: "Ruit stond open" })),
+        put(`/v1/rides/${id("ride")}`, () => ride(id, { planned_departure: "07:42", vehicle_number: "4021", base_version: seen("ride") })),
+        // An old version: the same as now is the same answer, another is a conflict.
+        put(`/v1/rides/${id("ride")}`, () => ride(id, { planned_departure: "07:42", vehicle_number: "4021", base_version: seen("ride") - 1 })),
+        put(`/v1/rides/${id("ride")}`, () => ride(id, { planned_departure: "07:43", base_version: seen("ride") - 1 })),
+        wipe(`/v1/rides/${id("ride")}`, () => seen("ride") - 1),
+        wipe(`/v1/rides/${id("ride")}`, () => seen("ride")),
+        wipe(`/v1/rides/${id("ride")}`, () => seen("ride")),
+        // A write on the tombstone with an old version, and then with its own.
+        put(`/v1/rides/${id("ride")}`, () => ride(id, { planned_departure: "07:42", vehicle_number: "4021", base_version: seen("ride") - 1 })),
+        put(`/v1/rides/${id("ride")}`, () => ride(id, { planned_departure: "07:42", base_version: seen("ride") })),
+        put(`/v1/rides/${id("never")}`, ride(id, { base_version: 4 })),
+        wipe(`/v1/rides/${id("never")}`, 1),
+      ],
+    },
+    {
+      name: "the rules of a ride",
+      settings: { rides_per_day: 2 },
+      given: (id, seen) => [
+        ...network(id),
+        put(`/v1/lines/${id("wiped-line")}`, line("9")),
+        wipe(`/v1/lines/${id("wiped-line")}`, () => seen("wiped-line")),
+        put(`/v1/stops/${id("wiped-stop")}`, stop("Teststad Kerk")),
+        wipe(`/v1/stops/${id("wiped-stop")}`, () => seen("wiped-stop")),
+        put(`/v1/routes/${id("route")}`, { line_id: id("line"), stop_ids: [id("brug"), id("park")], base_version: 0 }),
+      ],
+      steps: (id, seen) => [
+        put(`/v1/rides/${id("tomorrow")}`, ride(id, { service_date: "2026-12-21" })),
+        put(`/v1/rides/${id("today")}`, ride(id, { service_date: today, planned_departure: "08:00", route_id: id("route") })),
+        put(`/v1/rides/${id("taken")}`, ride(id, { service_date: today, planned_departure: "08:00" })),
+        put(`/v1/rides/${id("second")}`, ride(id, { service_date: today, planned_departure: "09:00" })),
+        put(`/v1/rides/${id("third")}`, ride(id, { service_date: today, planned_departure: "10:00" })),
+        // A ride that stays on its day, changed, needs no room.
+        put(`/v1/rides/${id("second")}`, () => ride(id, { service_date: today, planned_departure: "09:05", base_version: seen("second") })),
+        // A wiped ride frees its place and its time.
+        wipe(`/v1/rides/${id("today")}`, () => seen("today")),
+        put(`/v1/rides/${id("taken")}`, ride(id, { service_date: today, planned_departure: "08:00" })),
+        // Back from a wipe, it needs both again.
+        put(`/v1/rides/${id("today")}`, () => ride(id, { service_date: today, planned_departure: "08:00", base_version: seen("today") })),
+        // Moved to a day that is full.
+        put(`/v1/rides/${id("moved")}`, ride(id, { service_date: "2026-12-19" })),
+        put(`/v1/rides/${id("moved")}`, () => ride(id, { service_date: today, base_version: seen("moved") })),
+        put(`/v1/rides/${id("gone-line")}`, ride(id, { service_date: "2026-12-18", line_id: id("wiped-line") })),
+        put(`/v1/rides/${id("gone-stop")}`, ride(id, { service_date: "2026-12-18", to_stop_id: id("wiped-stop") })),
+        put(`/v1/rides/${id("no-route")}`, ride(id, { service_date: "2026-12-18", route_id: id("nothing") })),
+        // A product that does not exist, and a departure that is taken.
+        put(`/v1/rides/${id("early")}`, ride(id, { service_date: "2026-12-17", planned_departure: "06:00" })),
+        put(`/v1/rides/${id("early-too")}`, ride(id, { service_date: "2026-12-17", planned_departure: "06:00", wallet_item_id: id("product") })),
+      ],
+    },
+    {
+      name: "a ride that stays on its day needs no room there, also when the limit came down since",
+      given: (id) => [
+        ...network(id),
+        put(`/v1/rides/${id("first")}`, ride(id, { planned_departure: "07:00" })),
+        put(`/v1/rides/${id("second")}`, ride(id, { planned_departure: "08:00" })),
+      ],
+      settings: { rides_per_day: 1 },
+      steps: (id, seen) => [
+        put(`/v1/rides/${id("second")}`, () => ride(id, { planned_departure: "08:05", base_version: seen("second") })),
+        put(`/v1/rides/${id("third")}`, ride(id, { service_date: "2026-12-15" })),
+        put(`/v1/rides/${id("third")}`, () => ride(id, { base_version: seen("third") })),
+      ],
+    },
+    {
+      // Nought rides a day is no setting: the default holds.
+      name: "a setting that breaks its rules gives way to the default",
+      settings: { rides_per_day: 0 },
+      steps: (id) => [...network(id), put(`/v1/rides/${id("first")}`, ride(id)), put(`/v1/rides/${id("second")}`, ride(id, { planned_departure: "09:00" }))],
+    },
+    {
+      name: "a ride keeps a route that was wiped, and no new ride takes it",
+      given: (id, seen) => [
+        ...network(id),
+        put(`/v1/routes/${id("route")}`, { line_id: id("line"), stop_ids: [id("brug"), id("park")], base_version: 0 }),
+        put(`/v1/rides/${id("ride")}`, ride(id, { route_id: id("route") })),
+        wipe(`/v1/routes/${id("route")}`, () => seen("route")),
+      ],
+      steps: (id, seen) => [
+        put(`/v1/rides/${id("ride")}`, () => ride(id, { route_id: id("route"), vehicle_number: "4021", base_version: seen("ride") })),
+        put(`/v1/rides/${id("new")}`, ride(id, { route_id: id("route"), service_date: "2026-12-15" })),
+      ],
+    },
+    {
+      name: "lines and stops, made, sent again and changed",
+      steps: (id, seen) => [
+        put(`/v1/lines/${id("bus")}`, line("70a")),
+        put(`/v1/lines/${id("bus")}`, line("70a")),
+        put(`/v1/lines/${id("tram")}`, line("70a", "tram")),
+        put(`/v1/lines/${id("bus")}`, () => line("70b", "bus", seen("bus"))),
+        put(`/v1/lines/${id("bus")}`, () => line("70b", "bus", seen("bus") - 1)),
+        put(`/v1/lines/${id("bus")}`, () => line("70c", "bus", seen("bus") - 1)),
+        put(`/v1/lines/${id("bus")}`, line("70a", "bus", 0)),
+        put(`/v1/lines/${id("never")}`, line("1", "bus", 3)),
+        put(`/v1/lines/${id("blank")}`, line("  ")),
+        put(`/v1/stops/${id("markt")}`, stop("Markt", "Teststad")),
+        put(`/v1/stops/${id("markt")}`, stop("Markt", "Teststad")),
+        put(`/v1/stops/${id("markt-elders")}`, stop("Markt", "Voorbeeldgem")),
+        put(`/v1/stops/${id("markt-again")}`, stop("MARKT", "teststad")),
+        put(`/v1/stops/${id("markt-plain")}`, stop("Markt")),
+        put(`/v1/stops/${id("markt-elders")}`, () => stop("markt", "Teststad", seen("markt-elders"))),
+        put(`/v1/stops/${id("markt-elders")}`, () => stop("Markt (Voorbeeldgem)", null, seen("markt-elders"))),
+        put(`/v1/stops/${id("dots")}`, stop("...")),
+        put(`/v1/stops/${id("never")}`, stop("Teststad Kerk", null, 2)),
+      ],
+    },
+    {
+      name: "the colour of a line, made, sent again and changed",
+      steps: (id, seen) => [
+        put(`/v1/lines/${id("line")}`, line()),
+        put(`/v1/line-colors/${id("line")}`, { color: "#E40521", base_version: 0 }),
+        put(`/v1/line-colors/${id("line")}`, { color: "#E40521", base_version: 0 }),
+        put(`/v1/line-colors/${id("line")}`, () => ({ color: "#0056A4", base_version: seen.colour("line") })),
+        put(`/v1/line-colors/${id("line")}`, () => ({ color: "#0056A4", base_version: seen.colour("line") - 1 })),
+        put(`/v1/line-colors/${id("line")}`, () => ({ color: "#15882E", base_version: seen.colour("line") - 1 })),
+        put(`/v1/line-colors/${id("line")}`, () => ({ color: "red", base_version: seen.colour("line") })),
+        put(`/v1/line-colors/${id("line")}`, { color: "#15882E", base_version: 5 }),
+      ],
+    },
+    {
+      name: "addresses that are not routes, or not quite",
+      steps: (id) => [
+        ...network(id),
+        { method: "GET", url: "/v1/nothing" },
+        put(`/v1/rides/${id("ride")}/extra`, ride(id)),
+        put("/v1/rides/", ride(id)),
+        put("/v1/rides/not-an-id", ride(id)),
+        put(`/v1/rides/${id("ride").toUpperCase()}`, ride(id)),
+        { method: "GET", url: "/v1/me?unknown=1" },
+      ],
+    },
+  ]);
+});
+
+// The rewards and the tariffs are the same for everyone, and only the admin
+// writes them: the played API starts with the rows the server has, in
+// another order, and must give them as the server does.
+describe("the shared data", () => {
+  it("gives the rewards and the tariffs in the order of the server, to a signed-in Turfer only", async () => {
+    // Two rewards in one place: the code decides.
+    await world.env.owner.query(`insert into app.reward (code, rule, name, sort_order) values
+      ('probe_b', '{"type":"weekend_ride"}', '{"nl":"Proef B"}', 50), ('probe_a', '{"type":"weekend_ride"}', '{"nl":"Proef A"}', 50)`);
+    try {
+      const t = await world.turfer();
+      const ask = async (url: string, signedOut = false) => {
+        const response = await t.app.inject({ method: "GET", url, headers: signedOut ? { origin } : t.headers() });
+        return { status: response.statusCode, body: response.json<unknown>() };
+      };
+      const server = [await ask("/v1/rewards"), await ask("/v1/tariffs"), await ask("/v1/rewards", true), await ask("/v1/tariffs", true)];
+      const rewards = server[0]!.body as PlayedState["rewards"];
+      expect(rewards.length).toBeGreaterThan(2);
+      // As rows of the database, with what the answer leaves out.
+      const stored = rewards.map((reward) => ({ ...reward, turfs: null, active: true }));
+      const api = playedApi({ today, rewards: stored.reverse(), tariffs: server[1]!.body as PlayedState["tariffs"] });
+      const played = ["/v1/rewards", "/v1/tariffs"].map((url) => api.handle({ method: "GET", url }) as PlayedAnswer);
+      api.state.signedIn = false;
+      played.push(...["/v1/rewards", "/v1/tariffs"].map((url) => api.handle({ method: "GET", url }) as PlayedAnswer));
+      expect(played.map((answer) => ({ status: answer.status, body: json(answer.body) }))).toEqual(server);
+    } finally {
+      await world.env.owner.query("delete from app.reward where code like 'probe_%'");
+    }
+  });
+});
+
+describe("what the played API plays", () => {
+  it("plays only routes the server has, and refuses loudly one it does not play", () => {
+    const known = new Set(serverRoutes.map((route) => route.operationId));
+    expect([...playedOperations].filter((operation) => !known.has(operation))).toEqual([]);
+    const api = playedApi({ today });
+    for (const route of serverRoutes.filter((r) => !playedOperations.has(r.operationId))) {
+      const url = route.path.replace(/\{\w+\}/g, randomUUID());
+      expect(() => api.handle({ method: route.method.toUpperCase(), url }), route.operationId).toThrow(/does not play/);
+    }
+  });
+});

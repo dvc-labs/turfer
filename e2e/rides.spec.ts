@@ -385,7 +385,7 @@ test("explains a day before 1 December 2026 in a window, and sends no ride", asy
 const refusals: [string, Partial<PlayedOptions>, string, string][] = [
   ["a day after today", {}, "Nog niet gereden", "22/12/2026"],
   ["a departure time that another ride of the day has", { rides: [rideOf(1)] }, "Dit vertrekuur heb je al", "21/12/2026"],
-  ["a day that is full", { rides: [rideOf(1, { planned_departure: "06:00" })], ridesPerDay: 1 }, "Deze dag is vol", "21/12/2026"],
+  ["a day that is full", { rides: [rideOf(1, { planned_departure: "06:00" })], settings: { rides_per_day: 1 } }, "Deze dag is vol", "21/12/2026"],
 ];
 for (const [name, seed, title, day] of refusals) {
   test(`explains ${name} in a window, and keeps the form as it is`, async ({ page }) => {

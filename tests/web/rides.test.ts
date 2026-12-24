@@ -457,7 +457,7 @@ describe("wiping a ride", () => {
   });
 
   it("explains in a window when a ride cannot come back because its day is full", async () => {
-    const { api } = await open({ ridesPerDay: 2 });
+    const { api } = await open({ settings: { rides_per_day: 2 } });
     named("Wis", rows()[1]).click();
     await vi.waitFor(() => expect(rows()).toHaveLength(2));
     // Another device logs a ride on that day in the meantime.
