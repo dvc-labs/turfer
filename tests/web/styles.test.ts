@@ -135,6 +135,28 @@ describe("styles of the shared blocks", () => {
     );
   });
 
+  // One space between blocks: between tiles, between cards side by side and
+  // between the blocks of a page. With two spaces the edges of four tiles
+  // missed those of the two cards under them by 2 pixels in the middle. A
+  // phone on its side has less room: --flow is 8 pixels there, for all.
+  it("keep one space between blocks, so that every edge lines up", () => {
+    const layout = read("layout.css");
+
+    expect(rule(layout, ".page-content")).toMatch(/gap:\s*var\(--flow\);/);
+    for (const selector of [".tile-grid", ".columns", ".stack"]) {
+      expect(rule(blocks, selector), selector).toMatch(/gap:\s*var\(--flow\);/);
+    }
+  });
+
+  // Every block on a screen has the same rounding: a tile has the corner of
+  // a card and a dialog, also on a card.
+  it("give a tile the corner of a card", () => {
+    for (const selector of [".tile", ".card"]) {
+      expect(rule(blocks, selector), selector).toMatch(/border-radius:\s*var\(--radius-large\);/);
+    }
+    expect(blocks).not.toMatch(/\.card \.tile\s*\{[^}]*border-radius/);
+  });
+
   // A message that stays takes room at the end of the page and sticks to
   // the bottom of the screen: it covers nothing, as the one that goes away
   // by itself does for a few seconds.

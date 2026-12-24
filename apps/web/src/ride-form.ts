@@ -6,11 +6,13 @@
 // earlier ride between the same stops.
 import {
   type Line,
+  type Mode,
   type Ride,
   RideWrite,
   type Stop,
   type Trip,
   Uuid,
+  arrivesBeforeDeparture,
   earlierDistance,
   firstRideDay,
   linePalette,
@@ -43,8 +45,6 @@ import { showNotFound } from "./not-found.ts";
 import { cheerText, milestoneOf } from "./payback-text.ts";
 import { clockAfter, explainRule, minutesText, rideRuleOf } from "./ride-text.ts";
 import { ridesAddress } from "./rides.ts";
-
-type Mode = (typeof modes)[number];
 
 // What the form starts from: a ride to change, or a ride to go back from.
 interface Start {
@@ -436,19 +436,25 @@ function draw(app: App, still: Still, heading: string, start: Start): HTMLElemen
     showTravelTime();
   }
 
+  // The travel time, or why there is none: no times yet, or delays that put
+  // the arrival before the departure.
   function showTravelTime() {
-    const [leaves, arrives] = [parseClockTime(departure.input.value), parseClockTime(arrival.input.value)];
-    const minutes =
-      leaves === null || arrives === null
-        ? null
-        : travelMinutes({
-            service_date: date.value() ?? today,
-            planned_departure: leaves,
-            planned_arrival: arrives,
-            departure_delay_min: parseDelay(departureDelay.input.value) ?? null,
-            arrival_delay_min: parseDelay(arrivalDelay.input.value) ?? null,
-          });
-    setHint(travelTime, minutes === null ? t("rideForm.travelTimeEmpty") : t("rideForm.travelTime", { time: minutesText(t, minutes) }));
+    const timed = {
+      service_date: date.value() ?? today,
+      planned_departure: parseClockTime(departure.input.value),
+      planned_arrival: parseClockTime(arrival.input.value),
+      departure_delay_min: parseDelay(departureDelay.input.value) ?? null,
+      arrival_delay_min: parseDelay(arrivalDelay.input.value) ?? null,
+    };
+    const minutes = travelMinutes(timed);
+    setHint(
+      travelTime,
+      minutes !== null
+        ? t("rideForm.travelTime", { time: minutesText(t, minutes) })
+        : arrivesBeforeDeparture(timed)
+          ? t("rideForm.travelTimeBackwards")
+          : t("rideForm.travelTimeEmpty"),
+    );
   }
 
   function tripChanged() {

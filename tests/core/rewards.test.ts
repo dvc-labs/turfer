@@ -63,6 +63,9 @@ describe("the rule types", () => {
     expect(earned(long, [ride({ planned_departure: "23:50", planned_arrival: "00:20" })])).toBe(true);
     expect(earned(long, [ride({ planned_departure: "07:42", planned_arrival: "08:02", departure_delay_min: 0, arrival_delay_min: 10 })])).toBe(true);
     expect(earned(long, [ride({ planned_departure: null, planned_arrival: null })])).toBe(false);
+    // Arrived before it left: no travel time, where the artefact counted
+    // nearly a day and gave the reward.
+    expect(earned(long, [ride({ planned_departure: "10:00", planned_arrival: "10:00", departure_delay_min: 2, arrival_delay_min: 0 })])).toBe(false);
   });
 
   // Boarding again within the hour of the boarding before: both rides count.

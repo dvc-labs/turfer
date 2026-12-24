@@ -2,7 +2,7 @@
 // the artefact counts them. Every boarding is a ride: Turfer never merges
 // two boardings, not even a transfer within the hour.
 import { describe, expect, it } from "vitest";
-import { punctuality, rideStatistics, type StatRide } from "@turfer/core";
+import { punctuality, rideStatistics, ridesByMode, type StatRide } from "@turfer/core";
 
 let next = 0;
 const ride = (over: Partial<StatRide> = {}): StatRide => ({
@@ -92,6 +92,20 @@ describe("statistics", () => {
     expect(stats.farthest).toEqual({ rideId: rides[0]?.id, meters: 11_900 });
   });
 
+  // Delays that put the arrival before the departure give a ride no travel
+  // time. The artefact made it last until the next day, and then it was the
+  // longest ride by far.
+  it("leave a ride that arrives before it leaves out of the time and the longest ride", () => {
+    const rides = [
+      ride({ planned_departure: "07:00", planned_arrival: "07:48" }),
+      ride({ planned_departure: "10:00", planned_arrival: "10:00", departure_delay_min: 2, arrival_delay_min: 0 }),
+    ];
+    const stats = rideStatistics(rides);
+
+    expect(stats.time).toEqual({ rides: 1, minutes: 48, averageMinutes: 48 });
+    expect(stats.longest).toEqual({ rideId: rides[0]?.id, minutes: 48 });
+  });
+
   // Early and zero count as on time. Only delays above zero add up.
   it("count delays: late is above zero, empty is unknown", () => {
     const rides = [
@@ -176,6 +190,35 @@ describe("statistics", () => {
       { day: "2026-12-14", rides: 1 },
       { day: "2026-12-20", rides: 2 },
     ]);
+  });
+});
+
+// Every line is a bus or a tram from the moment it is made, so every ride
+// knows which by its line.
+describe("rides per mode", () => {
+  const modes: Record<string, "bus" | "tram"> = { "line-3": "bus", "line-19": "bus", "line-t2": "tram" };
+  const known = (lineId: string) => modes[lineId];
+
+  it("counts the rides by the mode of their line", () => {
+    const stats = rideStatistics([
+      ride({ line_id: "line-3" }),
+      ride({ line_id: "line-19" }),
+      ride({ line_id: "line-3" }),
+      ride({ line_id: "line-t2" }),
+    ]);
+
+    expect(ridesByMode(stats, known)).toEqual({ bus: 3, tram: 1 });
+  });
+
+  // A line the account no longer has says nothing about bus or tram.
+  it("leaves out a ride whose line it does not know", () => {
+    const stats = rideStatistics([ride({ line_id: "line-t2" }), ride({ line_id: "line-gone" })]);
+
+    expect(ridesByMode(stats, known)).toEqual({ bus: 0, tram: 1 });
+  });
+
+  it("is zero for both without rides", () => {
+    expect(ridesByMode(rideStatistics([]), known)).toEqual({ bus: 0, tram: 0 });
   });
 });
 

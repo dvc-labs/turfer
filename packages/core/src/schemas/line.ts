@@ -4,6 +4,7 @@ import { z } from "zod";
 import { Uuid } from "./common.ts";
 
 export const modes = ["bus", "tram"] as const;
+export type Mode = (typeof modes)[number];
 
 export const Line = z.object({
   id: Uuid,

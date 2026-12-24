@@ -35,11 +35,34 @@ const tiles = (): Record<string, string> =>
 describe("the statistics", () => {
   it("show the figures of the artefact for the same rides, in its order", async () => {
     await open();
+    const shown = Object.entries(tiles());
+    const ofArtefact = Object.keys(golden.statistics.shown).length;
 
     expect(document.title).toBe("Turfer · statistieken");
     expect(document.querySelector("h1")?.textContent).toBe("Statistieken");
-    expect(tiles()).toEqual(golden.statistics.shown);
-    expect(Object.keys(tiles())).toEqual(Object.keys(golden.statistics.shown));
+    expect(Object.fromEntries(shown.slice(0, ofArtefact))).toEqual(golden.statistics.shown);
+    expect(shown.slice(0, ofArtefact).map(([label]) => label)).toEqual(Object.keys(golden.statistics.shown));
+  });
+
+  // After the ten of the artefact: the rides by bus and by tram, by the mode
+  // of their line. In the golden account T2 is a tram, the others a bus.
+  it("then show the rides by bus and by tram", async () => {
+    await open();
+    const shown = Object.entries(tiles());
+
+    expect(shown.slice(Object.keys(golden.statistics.shown).length)).toEqual([
+      ["Met de bus", "27"],
+      ["Met de tram", "2"],
+    ]);
+  });
+
+  // A ride whose line the account no longer has counts for neither.
+  it("leave out a ride whose line is gone from bus and tram", async () => {
+    const [tram] = goldenAccount.lines.filter((line) => line.mode === "tram");
+    await open({ lines: goldenAccount.lines.filter((line) => line !== tram) });
+
+    expect(tiles()["Met de tram"]).toBe("0");
+    expect(tiles()["Met de bus"]).toBe("27");
   });
 
   it("name the longest ride by its stops, with the arrow drawn by the sign", async () => {

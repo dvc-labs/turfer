@@ -160,6 +160,7 @@
     "detourHint": "Die afstand wordt niet hergebruikt voor andere ritten.",
     "travelTime": "Reistijd: {{time}}.",
     "travelTimeEmpty": "De reistijd rekent zichzelf uit zodra je vertrek en aankomst invult.",
+    "travelTimeBackwards": "Met deze vertragingen kom je aan vóór je vertrekt: kijk de uren en de vertragingen na.",
     "save": "Rit opslaan",
     "saveEdit": "Wijziging opslaan",
     "cancel": "Annuleren",
@@ -244,7 +245,9 @@
       "onTime": "Op tijd",
       "averageDelay": "Gemiddelde vertraging",
       "totalDelay": "Totale vertraging",
-      "topLine": "Meest genomen lijn"
+      "topLine": "Meest genomen lijn",
+      "byBus": "Met de bus",
+      "byTram": "Met de tram"
     },
     "value": {
       "none": "–",
@@ -268,7 +271,8 @@
       },
       "perRide": "gemiddeld +{{minutes}} min per rit",
       "noneLate": "geen enkele vertraagde rit",
-      "times": "{{count}}×"
+      "times": "{{count}}×",
+      "share": "{{percent}}% van je ritten"
     },
     "lines": "Lijnen",
     "noLines": "Nog geen lijnen ingevuld.",

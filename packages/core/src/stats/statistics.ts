@@ -3,6 +3,7 @@
 // merges two boardings, not even a transfer within the hour. The caller
 // chooses the rides, such as those of one pass, and leaves out deleted ones.
 // Figures come back exact; the screen rounds them.
+import type { Mode } from "../schemas/line.ts";
 import type { Ride } from "../schemas/ride.ts";
 import { mainDelay, travelMinutes } from "./travel-time.ts";
 
@@ -30,7 +31,8 @@ export interface LineCount {
 
 export interface RideStatistics {
   rides: number;
-  // Over the rides with both planned times.
+  // Over the rides with a travel time: both planned times, and no delays
+  // that put the arrival before the departure (travelMinutes).
   time: { rides: number; minutes: number; averageMinutes: number | null };
   // Over the rides with a distance.
   distance: { rides: number; meters: number; averageMeters: number | null };
@@ -155,6 +157,18 @@ export function rideStatistics(rides: readonly StatRide[]): RideStatistics {
     // The rides came in order of the days.
     days: [...days].map(([day, count]) => ({ day, rides: count })),
   };
+}
+
+// The rides by bus and by tram, by the mode of their line: every line is one
+// of the two from the moment it is made. A ride whose line the caller no
+// longer knows counts for neither.
+export function ridesByMode(stats: RideStatistics, modeOf: (lineId: string) => Mode | undefined): Record<Mode, number> {
+  const counts: Record<Mode, number> = { bus: 0, tram: 0 };
+  for (const line of stats.lines) {
+    const mode = modeOf(line.lineId);
+    if (mode !== undefined) counts[mode] += line.rides;
+  }
+  return counts;
 }
 
 // The lines with a known delay, the one late most often first. On a tie the
