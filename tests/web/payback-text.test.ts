@@ -5,7 +5,7 @@
 import { type PassTerms, payback } from "@turfer/core";
 import { createTranslator } from "@turfer/i18n";
 import { describe, expect, it } from "vitest";
-import { daysTile, paybackTiles, stageText } from "../../apps/web/src/payback-text.ts";
+import { cheerText, daysTile, paybackTiles, stageText } from "../../apps/web/src/payback-text.ts";
 import golden from "../core/golden.json" with { type: "json" };
 import { passes } from "../core/fixture.ts";
 import { recordedFigures } from "../core/recorded.ts";
@@ -79,5 +79,21 @@ describe("the title of a pass", () => {
 
   it("says that a pass never beats a free ride card", () => {
     expect(title({ ...passes.basic, ride_card_cents: 0 }, 8).sub).toBe("Tegen een gratis rittenkaart verdient een pas zich nooit terug.");
+  });
+});
+
+describe("the cheer at a milestone", () => {
+  const cheer = (terms: PassTerms, rides: number, milestone: "paid_back" | "minimum" | "cheaper_than_single") =>
+    cheerText(t, "nl", { milestone, view: viewOf(terms, rides), terms });
+
+  it("says which goal the ride reached, as the artefact did", () => {
+    expect(cheer(passes.basic, 12, "paid_back")).toBe("Terugverdiend! Vanaf nu is elke rit winst.");
+    expect(cheer(passes.basic, 8, "minimum")).toBe("Minimumdoel gehaald: 8 ritten!");
+    expect(cheer(passes.basic, 10, "cheaper_than_single")).toBe("Goedkoper dan losse tickets van €\u00a02,90. Nog 2 ritten tot de rittenkaart.");
+  });
+
+  // A free ride card can never be beaten: no rides to go are named.
+  it("names no rides to go against a free ride card", () => {
+    expect(cheer({ ...passes.basic, ride_card_cents: 0 }, 10, "cheaper_than_single")).toBe("Goedkoper dan losse tickets van €\u00a02,90.");
   });
 });

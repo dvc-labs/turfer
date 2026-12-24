@@ -382,7 +382,8 @@
     "cheer": {
       "paid_back": "Terugverdiend! Vanaf nu is elke rit winst.",
       "minimum": "Minimumdoel gehaald: {{minimum}} ritten!",
-      "cheaper_than_single": "Goedkoper dan losse tickets van {{single}}. Nog {{rides}} tot de rittenkaart."
+      "cheaper_than_single": "Goedkoper dan losse tickets van {{single}}. Nog {{rides}} tot de rittenkaart.",
+      "cheaper_than_single_only": "Goedkoper dan losse tickets van {{single}}."
     }
   }
 }

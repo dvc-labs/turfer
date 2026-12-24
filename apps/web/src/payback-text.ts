@@ -140,10 +140,13 @@ export function cheerText(t: T, locale: Locale, { milestone, view, terms }: NonN
       return t("payback.cheer.paid_back");
     case "minimum":
       return t("payback.cheer.minimum", { minimum: view.minimum });
+    // Against a free ride card the pass never wins: no rides to go.
     case "cheaper_than_single":
-      return t("payback.cheer.cheaper_than_single", {
-        single: formatMoney(terms.single_cents, locale),
-        rides: ridesText(t, view.breakEven === null ? 0 : view.breakEven - view.rides),
-      });
+      return view.breakEven === null
+        ? t("payback.cheer.cheaper_than_single_only", { single: formatMoney(terms.single_cents, locale) })
+        : t("payback.cheer.cheaper_than_single", {
+            single: formatMoney(terms.single_cents, locale),
+            rides: ridesText(t, view.breakEven - view.rides),
+          });
   }
 }
