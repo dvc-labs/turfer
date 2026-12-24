@@ -1,32 +1,39 @@
 // The API of Turfer, played for the tests of the web app: the answers of /v1
-// for one invented Turfer, kept in memory. It checks what the page sends with
-// the same schemas as the server, and follows the same rules: a version per
-// row, tombstones, and the four rules for rides with their own codes. The
-// real server has its own tests (tests/database/rides-api.test.ts); this only
-// stands in for it where a browser has no session.
+// for one invented Turfer, kept in memory. It finds the route in the same
+// list as the server (openapi.ts) and checks the input with the same function
+// (checkedInput), in the same order: the address, then the input, then the
+// session. Each route it plays follows the server's rules in the server's
+// order: a version per row, tombstones, the rules for rides, the limits from
+// the settings, and the notes the server cannot open. A route of the server
+// that it does not play is refused loudly, never answered with a guess.
+// tests/database/played-api-parity.test.ts sends the same requests to both
+// and compares every answer; a rule that changes on one side fails there.
 import {
   type ErrorCode,
   type Line,
   type LineColor,
   LineColorWrite,
-  LineWrite,
+  type LineWrite,
   type Me,
   MeWrite,
   type ProfileAgeGroup,
   Reward,
   type Ride,
-  RideWrite,
+  type RideWrite,
   type Route,
   type Segment,
   type Stop,
-  StopWrite,
+  type StopWrite,
   type Tariffs,
-  Uuid,
   type WalletItem,
   returnAddress,
-  ruleOf,
   sameStop,
 } from "@turfer/core";
+import type { z } from "zod";
+import { routes as serverRoutes } from "../../apps/server/src/api/openapi.ts";
+import { ApiError } from "../../apps/server/src/http/errors.ts";
+import { type RouteSpec, checkedInput } from "../../apps/server/src/http/routes.ts";
+import { type SettingKey, type SettingValue, settingDefinitions } from "../../apps/server/src/settings.ts";
 
 export interface PlayedRequest {
   method: string;
@@ -47,6 +54,9 @@ export interface PlayedState {
   signedIn: boolean;
   // Where the browser comes back after the sign-in it started, if it did.
   returnTo: string | null;
+  // Which note keys the server has now: a note sealed with another key is
+  // one it cannot open, as after a key was rotated away.
+  noteKey: string;
   me: Me;
   rides: Ride[];
   lines: Line[];
@@ -61,10 +71,14 @@ export interface PlayedState {
   tariffs: Tariffs;
 }
 
+export type PlayedSettings = Partial<{ [K in SettingKey]: SettingValue<K> }>;
+
 export interface PlayedOptions extends Partial<PlayedState> {
   // Today in Brussels, as the server's clock has it.
   today: string;
-  ridesPerDay?: number;
+  // Settings in the database, as the admin set them; the server's default
+  // for every other one, and for one that breaks its rules.
+  settings?: PlayedSettings;
 }
 
 const refuse = (status: number, code: ErrorCode): PlayedAnswer => ({ status, body: { code } });
@@ -78,6 +92,8 @@ class Refusal extends Error {
   }
 }
 
+const refusal = (status: number, code: ErrorCode) => new Refusal(refuse(status, code));
+
 interface Versioned {
   version: number;
   deleted: boolean;
@@ -85,10 +101,61 @@ interface Versioned {
 
 export const playedId = (n: number) => `0190c8a0-0000-7000-8000-${String(n).padStart(12, "0")}`;
 
-export function playedApi({ today, ridesPerDay = 10, ...seed }: PlayedOptions) {
+// The routes of the server that the played API plays, by their operationId:
+// what the web app reads and writes. Another route of the server is refused
+// loudly; add it here, with its rules, once a screen needs it.
+export const playedOperations: ReadonlySet<string> = new Set([
+  "getSession",
+  "getMe",
+  "putMe",
+  "listChanges",
+  "putRide",
+  "deleteRide",
+  "putLine",
+  "putStop",
+  "putLineColor",
+  "listRewards",
+  "getTariffs",
+]);
+
+// The route of an address, as Fastify finds it: the whole path, each part of
+// the address one part of the path, the parts in the path decoded. A part
+// may be empty, as in /v1/rides/: the schema of the route refuses it.
+function routeOf(method: string, pathname: string): { spec: RouteSpec; params: Record<string, string> } | undefined {
+  for (const spec of serverRoutes) {
+    if (spec.method.toUpperCase() !== method) continue;
+    const names: string[] = [];
+    const pattern = spec.path.replace(/\{(\w+)\}/g, (_, name: string) => {
+      names.push(name);
+      return "([^/]*)";
+    });
+    const match = new RegExp(`^${pattern}$`).exec(pathname);
+    if (!match) continue;
+    try {
+      return { spec, params: Object.fromEntries(names.map((name, i) => [name, decodeURIComponent(match[i + 1] ?? "")])) };
+    } catch {
+      return undefined;
+    }
+  }
+  return undefined;
+}
+
+// The query as Fastify gives it: one value per key, and a list for a key
+// that comes more than once.
+function queryOf(search: URLSearchParams): Record<string, string | string[]> {
+  const query: Record<string, string | string[]> = {};
+  for (const key of new Set(search.keys())) {
+    const values = search.getAll(key);
+    query[key] = values.length === 1 ? (values[0] ?? "") : values;
+  }
+  return query;
+}
+
+export function playedApi({ today, settings = {}, ...seed }: PlayedOptions) {
   const state: PlayedState = {
     signedIn: true,
     returnTo: null,
+    noteKey: "own",
     me: { locale: "nl", theme: "system", share_dashboard: false, version: 1 },
     rides: [],
     lines: [],
@@ -121,24 +188,45 @@ export function playedApi({ today, ridesPerDay = 10, ...seed }: PlayedOptions) {
     wait?: (request: PlayedRequest) => Promise<void> | undefined;
   } = {};
 
-  const parsed = <T>(schema: { safeParse: (value: unknown) => { success: true; data: T } | { success: false; error: { issues: unknown[] } } }, value: unknown): T => {
-    const result = schema.safeParse(value);
-    if (result.success) return result.data;
-    const rule = (result.error.issues as Parameters<typeof ruleOf>[0][]).map(ruleOf).find(Boolean);
-    throw new Refusal(refuse(400, rule ?? "validation_failed"));
+  // As createSettings on the server: a setting that breaks its rules gives
+  // the default.
+  const setting = <K extends SettingKey>(key: K): SettingValue<K> => {
+    const definition = settingDefinitions[key];
+    const parsed = definition.schema.safeParse(settings[key]);
+    return settings[key] !== undefined && parsed.success ? parsed.data : definition.default;
+  };
+
+  // The key that sealed each note, by the id of its ride: the key the server
+  // had when the note was written. A ride handed in with a note the server
+  // cannot open has lost its key for good.
+  const seals = new Map<string, string>();
+  for (const ride of state.rides) if (ride.note_unreadable) seals.set(ride.id, "lost");
+
+  // A ride as the server answers it: without a note it cannot open.
+  const shown = (ride: Ride): Ride => {
+    if (ride.note_unreadable || ride.note === null) return ride;
+    return (seals.get(ride.id) ?? "own") === state.noteKey ? ride : { ...ride, note: null, note_unreadable: true };
   };
 
   // As putVersioned on the server.
   function put<R extends Versioned>(current: R | undefined, baseVersion: number, same: (row: R) => boolean, create: () => R, change: (row: R) => R): R {
     if (!current) {
-      if (baseVersion !== 0) throw new Refusal(refuse(404, "not_found"));
+      if (baseVersion !== 0) throw refusal(404, "not_found");
       return create();
     }
     if (current.version !== baseVersion) {
       if (!current.deleted && same(current)) return current;
-      throw new Refusal(refuse(409, "version_conflict"));
+      throw refusal(409, "version_conflict");
     }
     return change(current);
+  }
+
+  // As wipeVersioned on the server.
+  function wipe<R extends Versioned>(current: R | undefined, baseVersion: number, wiped: (row: R) => R): R {
+    if (!current) throw refusal(404, "not_found");
+    if (current.deleted) return current;
+    if (current.version !== baseVersion) throw refusal(409, "version_conflict");
+    return wiped(current);
   }
 
   const live = <R extends { id: string; deleted: boolean }>(rows: R[], id: string) => rows.some((row) => row.id === id && !row.deleted);
@@ -149,94 +237,187 @@ export function playedApi({ today, ridesPerDay = 10, ...seed }: PlayedOptions) {
     return next;
   };
 
-  function putRide(id: string, raw: unknown): Ride {
-    const body = parsed(RideWrite, raw);
-    if (body.service_date > today) throw new Refusal(refuse(400, "ride_in_future"));
-    const current = state.rides.find((ride) => ride.id === id);
+  // As enterOwn on the server: a row that joins the account's own, new or
+  // back from a wipe, must leave room.
+  const enterOwn = (rows: Versioned[], key: "own_lines" | "own_stops", code: ErrorCode) => {
+    if (rows.filter((row) => !row.deleted).length >= setting(key)) throw refusal(409, code);
+  };
+
+  function putRide(id: string, body: RideWrite): Ride {
+    if (body.service_date > today) throw refusal(400, "ride_in_future");
+    const stored = state.rides.find((ride) => ride.id === id);
+    const current = stored && shown(stored);
     const { base_version, ...values } = body;
     const fields = Object.keys(values) as (keyof typeof values)[];
-    const check = (onto: Ride | undefined) => {
-      const references = live(state.lines, body.line_id) && live(state.stops, body.from_stop_id) && live(state.stops, body.to_stop_id);
-      // A product that was wiped is still a row: the server takes it.
-      const product = body.wallet_item_id === null || state.wallet.some((item) => item.id === body.wallet_item_id);
-      const route = body.route_id === null || body.route_id === onto?.route_id || live(state.routes, body.route_id);
-      if (!references || !product || !route) throw new Refusal(refuse(400, "reference_not_found"));
-      const others = state.rides.filter((ride) => ride.id !== id && !ride.deleted && ride.service_date === body.service_date);
-      if ((!onto || onto.deleted || onto.service_date !== body.service_date) && others.length >= ridesPerDay) {
-        throw new Refusal(refuse(409, "ride_day_full"));
-      }
-      if (body.planned_departure !== null && others.some((ride) => ride.planned_departure === body.planned_departure)) {
-        throw new Refusal(refuse(409, "ride_departure_taken"));
-      }
+    // As checkPlaces: a line and stops that still exist, and a route that
+    // still exists unless the ride had it already.
+    const checkPlaces = () => {
+      const places = live(state.lines, body.line_id) && live(state.stops, body.from_stop_id) && live(state.stops, body.to_stop_id);
+      const route = body.route_id === null || body.route_id === current?.route_id || live(state.routes, body.route_id);
+      if (!places || !route) throw refusal(400, "reference_not_found");
     };
-    const write = (onto: Ride | undefined): Ride => {
-      check(onto);
-      return replace(state.rides, (ride) => ride.id === id, {
+    // As enterDay: a ride that comes onto a day must leave room on it.
+    const enterDay = () => {
+      const others = state.rides.filter((ride) => ride.id !== id && !ride.deleted && ride.service_date === body.service_date);
+      if (others.length >= setting("rides_per_day")) throw refusal(409, "ride_day_full");
+    };
+    // What the database refuses when the row is written, in its order: the
+    // product (a trigger before the row), the departure (a unique index),
+    // then the route on the ride's line (a foreign key, after the row).
+    const write = (): Ride => {
+      const product = body.wallet_item_id === null || state.wallet.some((item) => item.id === body.wallet_item_id);
+      if (!product) throw refusal(400, "reference_not_found");
+      const taken = state.rides.some(
+        (ride) => ride.id !== id && !ride.deleted && ride.service_date === body.service_date && ride.planned_departure !== null && ride.planned_departure === body.planned_departure,
+      );
+      if (taken) throw refusal(409, "ride_departure_taken");
+      if (body.route_id !== null && !state.routes.some((route) => route.id === body.route_id && route.line_id === body.line_id)) {
+        throw refusal(400, "reference_not_found");
+      }
+      // A write without a note keeps a note the server cannot open, so that
+      // the right key still finds it; a new note replaces it.
+      const kept = body.note === null && current?.note_unreadable === true;
+      const note = kept ? stored!.note : values.note;
+      if (!kept) seals.set(id, state.noteKey);
+      const ride = replace(state.rides, (row) => row.id === id, {
         ...values,
         id,
-        distance_source: body.distance_m === null ? null : "manual",
-        note_unreadable: false,
+        note,
+        distance_source: body.distance_m === null ? null : ("manual" as const),
+        note_unreadable: kept && stored!.note_unreadable,
         version: ++clock,
         deleted: false,
       });
+      return shown(ride);
     };
-    return put(current, base_version, (ride) => fields.every((field) => ride[field] === values[field]), () => write(undefined), write);
+    return put(
+      current,
+      base_version,
+      (ride) => fields.every((field) => ride[field] === values[field]),
+      () => {
+        checkPlaces();
+        enterDay();
+        return write();
+      },
+      (ride) => {
+        checkPlaces();
+        if (ride.deleted || ride.service_date !== body.service_date) enterDay();
+        return write();
+      },
+    );
   }
 
   function wipeRide(id: string, baseVersion: number): Ride {
-    const current = state.rides.find((ride) => ride.id === id);
-    if (!current) throw new Refusal(refuse(404, "not_found"));
-    if (current.deleted) return current;
-    if (current.version !== baseVersion) throw new Refusal(refuse(409, "version_conflict"));
-    return replace(state.rides, (ride) => ride.id === id, { ...current, version: ++clock, deleted: true });
+    const stored = state.rides.find((ride) => ride.id === id);
+    return wipe(stored && shown(stored), baseVersion, () => shown(replace(state.rides, (ride) => ride.id === id, { ...stored!, version: ++clock, deleted: true })));
   }
 
-  function putLine(id: string, raw: unknown): Line {
-    const { base_version, ...values } = parsed(LineWrite, raw);
+  function putLine(id: string, { base_version, ...values }: LineWrite): Line {
     const write = (): Line => replace(state.lines, (line) => line.id === id, { ...values, id, version: ++clock, deleted: false });
     return put(
       state.lines.find((line) => line.id === id),
       base_version,
       (line) => line.public_number === values.public_number && line.mode === values.mode,
-      write,
-      write,
+      () => {
+        enterOwn(state.lines, "own_lines", "line_limit_reached");
+        return write();
+      },
+      (line) => {
+        if (line.deleted) enterOwn(state.lines, "own_lines", "line_limit_reached");
+        return write();
+      },
     );
   }
 
-  function putStop(id: string, raw: unknown): Stop {
-    const { base_version, ...values } = parsed(StopWrite, raw);
-    const write = (): Stop => {
-      if (state.stops.some((stop) => stop.id !== id && !stop.deleted && sameStop(stop, values))) throw new Refusal(refuse(409, "stop_name_taken"));
-      return replace(state.stops, (stop) => stop.id === id, { ...values, id, version: ++clock, deleted: false });
+  function putStop(id: string, { base_version, ...values }: StopWrite): Stop {
+    // As requireFreeName: no other stop of the account is the same stop.
+    const freeName = () => {
+      if (state.stops.some((stop) => stop.id !== id && !stop.deleted && sameStop(stop, values))) throw refusal(409, "stop_name_taken");
     };
+    const write = (): Stop => replace(state.stops, (stop) => stop.id === id, { ...values, id, version: ++clock, deleted: false });
     return put(
       state.stops.find((stop) => stop.id === id),
       base_version,
       (stop) => stop.name === values.name && stop.municipality === values.municipality,
-      write,
-      write,
+      () => {
+        freeName();
+        enterOwn(state.stops, "own_stops", "stop_limit_reached");
+        return write();
+      },
+      (stop) => {
+        freeName();
+        if (stop.deleted) enterOwn(state.stops, "own_stops", "stop_limit_reached");
+        return write();
+      },
     );
   }
 
-  function putLineColor(lineId: string, raw: unknown): LineColor {
-    const { base_version, color } = parsed(LineColorWrite, raw);
-    if (!live(state.lines, lineId)) throw new Refusal(refuse(404, "not_found"));
+  // A colour is written on the one row of its line, also after a wipe. The
+  // database asks only that the line exists, also when it was wiped.
+  function putLineColor(lineId: string, { base_version, color }: z.output<typeof LineColorWrite>): LineColor {
     const write = (): LineColor => replace(state.lineColors, (row) => row.line_id === lineId, { line_id: lineId, color, version: ++clock, deleted: false });
     return put(
       state.lineColors.find((row) => row.line_id === lineId),
       base_version,
       (row) => row.color === color,
-      write,
+      () => {
+        if (!state.lines.some((line) => line.id === lineId)) throw refusal(404, "not_found");
+        return write();
+      },
       write,
     );
   }
 
+  // As putVersioned on the profile, which always exists: the same theme on
+  // an old version is the same answer, and a write on the version it saw
+  // takes a new one, also with the theme it had.
+  function putMe({ theme, base_version }: z.output<typeof MeWrite>): Me {
+    if (base_version !== state.me.version) {
+      if (state.me.theme === theme) return state.me;
+      throw refusal(409, "version_conflict");
+    }
+    state.me = { ...state.me, theme, version: ++clock };
+    return state.me;
+  }
+
+  function changes(since: number) {
+    const after = <R extends { version: number }>(rows: R[]) => rows.filter((row) => row.version > since).sort((a, b) => a.version - b.version);
+    return {
+      cursor: clock,
+      me: state.me.version > since ? state.me : null,
+      rides: after(state.rides).map(shown),
+      line_colors: after(state.lineColors),
+      wallet: after(state.wallet),
+      lines: after(state.lines),
+      stops: after(state.stops),
+      routes: after(state.routes),
+      segments: after(state.segments),
+      age_groups: after(state.ageGroups),
+    };
+  }
+
+  type Input = { params: Record<string, string>; query: Record<string, unknown>; body: unknown };
+  const plays: Record<string, (input: Input) => unknown> = {
+    getSession: () => ({ signed_in: state.signedIn }),
+    getMe: () => state.me,
+    putMe: ({ body }) => putMe(body as z.output<typeof MeWrite>),
+    listChanges: ({ query }) => changes(query["since"] as number),
+    putRide: ({ params, body }) => putRide(params["id"]!, body as RideWrite),
+    deleteRide: ({ params, query }) => wipeRide(params["id"]!, query["base_version"] as number),
+    putLine: ({ params, body }) => putLine(params["id"]!, body as LineWrite),
+    putStop: ({ params, body }) => putStop(params["id"]!, body as StopWrite),
+    putLineColor: ({ params, body }) => putLineColor(params["line_id"]!, body as z.output<typeof LineColorWrite>),
+    // The active rewards whose rule this version can read, in the order of
+    // the server.
+    listRewards: () =>
+      state.rewards
+        .filter((reward) => Reward.safeParse(reward).success)
+        .sort((a, b) => a.sort_order - b.sort_order || a.code.localeCompare(b.code)),
+    getTariffs: () => state.tariffs,
+  };
+
   function answer({ method, url, body }: PlayedRequest): unknown {
     const { pathname, searchParams } = new URL(url, "http://turfer.invalid");
-    const [, version, resource, key] = pathname.split("/");
-    if (version !== "v1") throw new Refusal(refuse(404, "not_found"));
-    const route = `${method} /v1/${resource ?? ""}${key === undefined ? "" : "/:id"}`;
-    if (route === "GET /v1/session") return { signed_in: state.signedIn };
     if (pathname === "/v1/auth/sign-out" && method === "POST") {
       state.signedIn = false;
       return { success: true };
@@ -247,53 +428,21 @@ export function playedApi({ today, ridesPerDay = 10, ...seed }: PlayedOptions) {
       state.returnTo = returnAddress(body);
       return { url: "https://provider.example/authorize?client_id=invented", redirect: true };
     }
-    if (!state.signedIn) throw new Refusal(refuse(401, "unauthenticated"));
-    // Shared data is the same for everyone, but only for a signed-in Turfer,
-    // as on the server. The state holds the active rewards only; the server
-    // leaves the others out, and also one whose rule this version cannot
-    // read.
-    if (route === "GET /v1/rewards") return state.rewards.filter((reward) => Reward.safeParse(reward).success).sort((a, b) => a.sort_order - b.sort_order);
-    if (route === "GET /v1/tariffs") return state.tariffs;
-    const id = key === undefined ? "" : parsed(Uuid, key);
-    switch (route) {
-      case "GET /v1/me":
-        return state.me;
-      case "PUT /v1/me": {
-        const { theme, base_version } = parsed(MeWrite, body);
-        if (base_version !== state.me.version) throw new Refusal(refuse(409, "version_conflict"));
-        state.me = { ...state.me, theme, version: ++clock };
-        return state.me;
-      }
-      case "GET /v1/changes": {
-        const since = Number(searchParams.get("since"));
-        if (!Number.isInteger(since) || since < 0) throw new Refusal(refuse(400, "validation_failed"));
-        const after = <R extends { version: number }>(rows: R[]) => rows.filter((row) => row.version > since).sort((a, b) => a.version - b.version);
-        return {
-          cursor: clock,
-          me: state.me.version > since ? state.me : null,
-          rides: after(state.rides),
-          line_colors: after(state.lineColors),
-          wallet: after(state.wallet),
-          lines: after(state.lines),
-          stops: after(state.stops),
-          routes: after(state.routes),
-          segments: after(state.segments),
-          age_groups: after(state.ageGroups),
-        };
-      }
-      case "PUT /v1/rides/:id":
-        return putRide(id, body);
-      case "DELETE /v1/rides/:id":
-        return wipeRide(id, Number(searchParams.get("base_version")));
-      case "PUT /v1/lines/:id":
-        return putLine(id, body);
-      case "PUT /v1/stops/:id":
-        return putStop(id, body);
-      case "PUT /v1/line-colors/:id":
-        return putLineColor(id, body);
-      default:
-        throw new Refusal(refuse(404, "not_found"));
+    const found = routeOf(method, pathname);
+    if (!found) throw refusal(404, "not_found");
+    const { spec, params } = found;
+    const play = plays[spec.operationId];
+    if (!play) throw new Error(`The played API does not play ${spec.operationId} (${method} ${spec.path}): add it with the rules of the server`);
+    let input: Input;
+    try {
+      input = checkedInput(spec, { params, query: queryOf(searchParams), body }) as Input;
+    } catch (error) {
+      if (error instanceof ApiError) throw refusal(error.status, error.code);
+      throw error;
     }
+    if (spec.access !== "public" && !state.signedIn) throw refusal(401, "unauthenticated");
+    // Only the fields of the route's answer, as addRoute gives them.
+    return spec.response.parse(play(input));
   }
 
   return {

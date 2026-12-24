@@ -143,6 +143,27 @@ function refusal(issues: Issues) {
   return new ApiError(400, code, issues.fields);
 }
 
+export interface RawInput {
+  params: unknown;
+  query: unknown;
+  body: unknown;
+}
+
+// The input of a request, checked against its route: the path, the query
+// and the body together, before anything else, also before the session. The
+// played API of the web tests checks with this same function, so that it
+// refuses exactly what the server refuses.
+export function checkedInput<S extends RouteSpec>(spec: S, raw: RawInput): Pick<RouteInput<S>, "params" | "query" | "body"> {
+  const issues: Issues = { fields: [], rules: [], plain: 0 };
+  const params = check("params", spec.params, raw.params, issues);
+  const query = check("query", spec.query, raw.query, issues);
+  const body = check("body", spec.body, raw.body, issues);
+  if (issues.fields.length > 0) {
+    throw refusal(issues);
+  }
+  return { params, query, body } as Pick<RouteInput<S>, "params" | "query" | "body">;
+}
+
 export function addRoute<S extends RouteSpec, L extends FastifyBaseLogger>(app: AnyApp<L>, spec: S, handler: Handler<S>): void {
   if (!/^\/v1\/[\w{}/-]+$/.test(spec.path)) {
     throw new Error(`Every route lives under /v1: ${spec.path}`);
@@ -156,14 +177,8 @@ export function addRoute<S extends RouteSpec, L extends FastifyBaseLogger>(app: 
     url: fastifyUrl(spec.path),
     config: { [viaAddRoute]: true },
     handler: async (request, reply) => {
-      const issues: Issues = { fields: [], rules: [], plain: 0 };
-      const params = check("params", spec.params, request.params, issues);
-      const query = check("query", spec.query, request.query, issues);
-      const body = check("body", spec.body, request.body, issues);
-      if (issues.fields.length > 0) {
-        throw refusal(issues);
-      }
-      const answer = await handler({ params, query, body, request, reply } as RouteInput<S>);
+      const input = checkedInput(spec, { params: request.params, query: request.query, body: request.body });
+      const answer = await handler({ ...input, request, reply });
       return spec.response.parse(answer);
     },
   });

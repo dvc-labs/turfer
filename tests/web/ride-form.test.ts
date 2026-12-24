@@ -837,11 +837,11 @@ describe("a ride that cannot be kept", () => {
 
   it.each([
     ["a departure time that another ride of the day has", {}, "Dit vertrekuur heb je al"],
-    ["a day that is full", { ridesPerDay: 1 }, "Deze dag is vol"],
+    ["a day that is full", { settings: { rides_per_day: 1 } }, "Deze dag is vol"],
   ])("explains %s in a window, and keeps the form as it is", async (_name, options, title) => {
     const { api, went } = await open({ rides: [rideOf(1, { distance_m: null })], ...options });
     fill();
-    if ("ridesPerDay" in options) type(fieldOf("Gepland vertrek"), "7:43");
+    if ("settings" in options) type(fieldOf("Gepland vertrek"), "7:43");
     submit();
 
     await vi.waitFor(() => expect(dialog()?.open).toBe(true));
