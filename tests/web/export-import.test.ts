@@ -140,6 +140,15 @@ describe("an import", () => {
     expect(texts("legend")).toContain("Welke rit behoud je op 21 december 2026 om 07:42?");
   });
 
+  it("shows every value that can make two rides differ: also the distance and the product", async () => {
+    const pass = { id: playedId(70), kind: "own" as const, name: "Testpas", price_cents: 3100, first_day: "2026-12-01", last_day: "2026-12-31", minimum_rides: 10, version: 70, deleted: false };
+    await open({ wallet: [pass], rides: [rideOf(1, { wallet_item_id: pass.id, distance_m: 2300 })] });
+    await pick(JSON.stringify(theirFile()));
+
+    expect(document.body.textContent).toContain("07:42 tot 07:51 · 9 min · 2,3 km · Testpas");
+    expect(document.body.textContent).toContain("07:42 tot 07:51 · 9 min · 2,1 km · Uit het bestand");
+  });
+
   it("keeps the account's ride unless the Turfer keeps the file's, and goes back to the rides", async () => {
     const { api, went } = await open();
     await pick(JSON.stringify(theirFile()));

@@ -160,7 +160,7 @@ function importCard(app: App, still: Still, show: Show): HTMLElement {
           mine
             ? stack([
                 text([t("export.conflict.mine"), " ", ...rideTitle(t, { line: lineOfBook(mine.line_id), colour: book.colours.get(mine.line_id), from: stopOfBook(mine.from_stop_id), to: stopOfBook(mine.to_stop_id) })]),
-                text(rideFacts(app, mine).join(" · "), { soft: true }),
+                text(rideFacts(app, mine, mine.wallet_item_id === null ? undefined : client.product(mine.wallet_item_id)?.name).join(" · "), { soft: true }),
               ])
             : null,
           theirs
@@ -170,7 +170,7 @@ function importCard(app: App, still: Still, show: Show): HTMLElement {
                   " ",
                   ...rideTitle(t, { line: lineOfFile(theirs.line_id)?.public_number ?? t("rides.unknown"), colour: lineOfFile(theirs.line_id)?.color ?? undefined, from: stopOfFile(theirs.from_stop_id), to: stopOfFile(theirs.to_stop_id) }),
                 ]),
-                text(rideFacts(app, theirs).join(" · "), { soft: true }),
+                text(rideFacts(app, theirs, read.wallet.find((item) => item.id === theirs.wallet_item_id)?.name).join(" · "), { soft: true }),
               ])
             : null,
           choiceGroup({
