@@ -66,6 +66,13 @@ export function setBusy(target: HTMLButtonElement, busy: boolean): void {
   else target.removeAttribute("aria-busy");
 }
 
+// Turns the main action red while what it does cannot be undone, and back:
+// the import while it replaces a ride of one's own. Its words stay the same.
+export function setKind(target: HTMLButtonElement, kind: "primary" | "danger"): void {
+  target.classList.remove("button--primary", "button--danger");
+  target.classList.add(`button--${kind}`);
+}
+
 // The cross that closes something, such as a message: drawn by Turfer, the
 // same in every theme, with a name for a screen reader.
 export function closeButton({ name, onClick }: { name: string; onClick: () => void }): HTMLButtonElement {
@@ -75,10 +82,9 @@ export function closeButton({ name, onClick }: { name: string; onClick: () => vo
 // Buttons that belong together. The main action always comes first, on every
 // screen and in every dialog, and there is at most one. A link that looks
 // like a button counts as one.
-// A file button (file-button.ts) stands in a row as a button too.
+// A file button (file-button.ts) stands in a row as a secondary button.
 export function buttonRow(...buttons: (HTMLButtonElement | HTMLAnchorElement | HTMLSpanElement)[]): HTMLElement {
-  const isMain = (candidate: HTMLElement) => candidate.classList.contains("button--primary") || candidate.querySelector(":scope > .button--primary") !== null;
-  const main = buttons.filter(isMain);
+  const main = buttons.filter((candidate) => candidate.classList.contains("button--primary"));
   if (main.length > 1) throw new Error("A row of buttons has one main action");
   return el("div", { class: "button-row" }, ...main, ...buttons.filter((candidate) => !main.includes(candidate)));
 }

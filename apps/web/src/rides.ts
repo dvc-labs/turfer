@@ -1,22 +1,21 @@
 // The rides at /app/rides: the list, the latest first, and the calendar with
 // how many rides each day has. A ride is wiped at once, and a message offers
 // for a few seconds to bring it back: the same ride, not a new one.
-import { type Ride, firstRideDay, travelMinutes } from "@turfer/core";
-import { formatDay, formatDistance } from "@turfer/i18n";
+import { type Ride, firstRideDay } from "@turfer/core";
+import { formatDay } from "@turfer/i18n";
 import { exportAddress, paybackAddress, routesAddress, statsAddress } from "./addresses.ts";
 import { failureOf } from "./api.ts";
 import type { App, Still } from "./app.ts";
 import { button, buttonLink, setBusy } from "./components/button.ts";
 import { card } from "./components/card.ts";
 import { emptyState } from "./components/empty-state.ts";
-import { lineBadge } from "./components/line-badge.ts";
 import { type Pager, list, listRow, pager } from "./components/list.ts";
 import { loadingState } from "./components/loading-state.ts";
 import { monthGrid } from "./components/month-grid.ts";
 import { renderPage } from "./components/page.ts";
-import { columns, link, region, row, sign, text } from "./components/text.ts";
+import { columns, link, region, row, text } from "./components/text.ts";
 import { showToast } from "./components/toast.ts";
-import { clockAfter, explainRule, minutesText, rideRuleOf, rideValues, ridesText } from "./ride-text.ts";
+import { explainRule, rideFacts, rideRuleOf, rideTitle, rideValues, ridesText } from "./ride-text.ts";
 import type { Frame } from "./sign-in.ts";
 
 export const ridesAddress = "/app/rides";
@@ -157,33 +156,14 @@ function draw(app: App, frame: Frame, still: Still): void {
     const line = book.lines.find((candidate) => candidate.id === ride.line_id);
     const stop = (id: string) => book.stops.find((candidate) => candidate.id === id)?.name ?? t("rides.unknown");
     const number = line?.public_number ?? t("rides.unknown");
-    const { planned_departure: departure, planned_arrival: arrival, departure_delay_min: late, arrival_delay_min: lateIn } = ride;
-    const minutes = travelMinutes(ride);
-    const delayed = (late ?? 0) !== 0 || (lateIn ?? 0) !== 0;
-    const real = (time: string | null, delay: number | null) => (time === null ? t("rides.unknown") : clockAfter(time, delay ?? 0));
-    const distance = ride.distance_m === null ? null : formatDistance(ride.distance_m, locale);
     // A ride keeps the product it was logged with, also once that is wiped.
     const product = ride.wallet_item_id === null ? undefined : client.product(ride.wallet_item_id)?.name;
-    const meta = [
-      departure !== null || arrival !== null ? t("rides.times", { from: departure ?? t("rides.unknown"), to: arrival ?? t("rides.unknown") }) : null,
-      delayed ? t("rides.real", { from: real(departure, late), to: real(arrival, lateIn) }) : null,
-      minutes === null ? null : minutesText(t, minutes),
-      distance !== null && ride.detour ? t("rides.detourDistance", { distance }) : distance,
-      distance === null && ride.detour ? t("rides.detour") : null,
-      product ?? null,
-      ride.vehicle_number === null ? null : t("rides.vehicle", { number: ride.vehicle_number }),
-      ride.note,
-    ].filter((part): part is string => part !== null);
+    const meta = rideFacts(app, ride, product);
     const wipeButton = button({ label: t("rides.wipe"), kind: "text", size: "compact", onClick: () => void wipe(ride, wipeButton) });
     return listRow({
       lead: lead(ride.service_date),
-      title: [
-        lineBadge({ line: number, name: t("rides.line", { line: number }), colour: book.colours.get(ride.line_id) }),
-        // An arrow between the stops, as in the prototype, said as a word.
-        ` ${stop(ride.from_stop_id)} `,
-        sign("→", t("rides.to")),
-        ` ${stop(ride.to_stop_id)}`,
-      ],
+      // An arrow between the stops, as in the prototype, said as a word.
+      title: rideTitle(t, { line: number, colour: book.colours.get(ride.line_id), from: stop(ride.from_stop_id), to: stop(ride.to_stop_id) }),
       meta: meta.join(" · "),
       actions: [
         buttonLink({ label: t("rides.return"), href: `${newRideAddress}?return=${ride.id}`, kind: "text", size: "compact" }),

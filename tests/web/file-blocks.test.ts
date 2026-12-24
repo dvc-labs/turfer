@@ -4,8 +4,10 @@
 // the style of a button, so the keyboard and a screen reader work as for
 // any file field, and no browser draws its own control.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { button, buttonRow } from "../../apps/web/src/components/button.ts";
-import { fileButton } from "../../apps/web/src/components/file-button.ts";
+import { button, buttonRow, setKind } from "../../apps/web/src/components/button.ts";
+import { choiceGroup } from "../../apps/web/src/components/choice-group.ts";
+import { renderPage } from "../../apps/web/src/components/page.ts";
+import { fileButton, setFileBusy } from "../../apps/web/src/components/file-button.ts";
 import { saveFile } from "../../apps/web/src/components/save-file.ts";
 
 beforeEach(() => document.body.replaceChildren());
@@ -55,13 +57,26 @@ describe("file button", () => {
     expect(picked).toEqual([file, file]);
   });
 
-  it("can be the main action of a screen, first in its row of buttons", () => {
-    const block = fileButton({ label: "Kies een bestand", name: "import", kind: "primary", onPick: () => undefined });
-    const other = button({ label: "Annuleren", kind: "secondary" });
+  it("stands in a row of buttons, after the main action", () => {
+    const block = fileButton({ label: "Kies een bestand", name: "import", onPick: () => undefined });
+    const main = button({ label: "Importeren" });
 
-    expect(block.querySelector("label")!.className).toBe("button button--primary");
-    expect([...buttonRow(other, block).children]).toEqual([block, other]);
-    expect(() => buttonRow(block, button({ label: "Bewaren" }))).toThrow("one main action");
+    expect([...buttonRow(block, main).children]).toEqual([main, block]);
+  });
+
+  it("can be off while the screen works, and takes no file then", () => {
+    const picked: File[] = [];
+    const block = fileButton({ label: "Kies een bestand", name: "import", onPick: (file) => picked.push(file) });
+    const input = block.querySelector("input")!;
+
+    setFileBusy(block, true);
+    expect(input.disabled).toBe(true);
+    expect(block.getAttribute("aria-busy")).toBe("true");
+    setFileBusy(block, false);
+    expect(input.disabled).toBe(false);
+    expect(block.hasAttribute("aria-busy")).toBe(false);
+    pick(input, new File(["{}"], "export.json"));
+    expect(picked).toHaveLength(1);
   });
 });
 
@@ -89,5 +104,49 @@ describe("saving a file", () => {
     vi.runAllTimers();
     expect(gone).toHaveBeenCalledWith("blob:invented");
     vi.useRealTimers();
+  });
+});
+
+// A choice that cannot be undone, such as a ride of a file that takes the
+// place of one's own: red once chosen, and the main action red with it.
+describe("a choice with consequences", () => {
+  it("shows an option in red when it is chosen, and the others as ever", () => {
+    const group = choiceGroup({
+      legend: "Welke rit wil je behouden?",
+      name: "keep",
+      options: [
+        { value: "mine", label: "Jouw rit" },
+        { value: "file", label: "Uit het bestand", tone: "danger" },
+      ],
+      value: "mine",
+      onChange: () => undefined,
+    });
+    const options = [...group.querySelectorAll(".choice-group__option")];
+
+    expect(options.map((option) => option.className)).toEqual(["choice-group__option", "choice-group__option choice-group__option--danger"]);
+  });
+
+  it("turns a button red and back, and the main action of a page with it", () => {
+    const save = button({ label: "Importeren" });
+
+    setKind(save, "danger");
+    expect(save.className).toBe("button button--danger");
+    setKind(save, "primary");
+    expect(save.className).toBe("button button--primary");
+
+    const t = ((key: string) => key) as never;
+    const main = renderPage(t, { title: { text: "Export en import" }, mainAction: { label: "Importeren", onClick: () => undefined } });
+    expect(main?.textContent).toBe("Importeren");
+    expect(document.querySelector(".page-action .button")).toBe(main);
+  });
+
+  it("keeps the keyboard where it was when a page is drawn again around the same content", () => {
+    const t = ((key: string) => key) as never;
+    const field = fileButton({ label: "Kies een bestand", name: "import", onPick: () => undefined });
+    renderPage(t, { title: { text: "Export en import" }, content: [field] });
+    field.querySelector("input")!.focus();
+
+    renderPage(t, { title: { text: "Export en import" }, content: [field], mainAction: { label: "Importeren", onClick: () => undefined } });
+    expect(document.activeElement).toBe(field.querySelector("input"));
   });
 });

@@ -110,7 +110,7 @@ describe("the export", () => {
     const file = JSON.parse(await blob.text()) as { rides: { note: string | null }[] };
     expect(file.rides.map((ride) => ride.note)).toEqual(["Mijn rit"]);
     expect(api.writes()).toEqual([]);
-    expect(message()).toBe("Je bestand is bewaard.");
+    expect(message()).toBe("Je bestand is gemaakt: je browser bewaart het bij je downloads.");
   });
 
   it("says plainly that the file was not made when the server cannot give it", async () => {
@@ -128,10 +128,16 @@ describe("an import", () => {
     const { api } = await open();
     await pick(JSON.stringify(theirFile()));
 
-    expect(told()).toEqual(["1 rit komt erbij", "1 rit heb je al op hetzelfde vertrekuur, anders: kies welke je houdt"]);
+    expect(told()).toEqual(["1 rit komt erbij", "1 rit valt op een vertrekuur waar je al een andere rit hebt: kies welke je behoudt"]);
     expect(api.writes()).toEqual(["POST /v1/import/preview"]);
-    expect(document.body.textContent).toContain("Uit het bestand: Lijn 3 · Teststad Station →naar Teststad Markt · 07:42 – 07:51 · notitie: Uit het bestand");
-    expect(document.body.textContent).toContain("Jouw rit: Lijn 3 · Teststad Station →naar Teststad Markt · 07:42 – 07:51 · notitie: Mijn rit");
+    // Both rides in the words of the list of rides, under their day and time.
+    expect(texts(".subheading")).toContain("21 december 2026 om 07:42");
+    expect(document.body.textContent).toContain("Jouw rit: 3Lijn 3 Teststad Station →naar Teststad Markt");
+    expect(document.body.textContent).toContain("07:42 tot 07:51 · 9 min · 2,1 km · Mijn rit");
+    expect(document.body.textContent).toContain("Uit het bestand: 3Lijn 3 Teststad Station →naar Teststad Markt");
+    expect(document.body.textContent).toContain("07:42 tot 07:51 · 9 min · 2,1 km · Uit het bestand");
+    // A screen reader hears which ride each choice is for.
+    expect(texts("legend")).toContain("Welke rit behoud je op 21 december 2026 om 07:42?");
   });
 
   it("keeps the account's ride unless the Turfer keeps the file's, and goes back to the rides", async () => {
@@ -147,6 +153,19 @@ describe("an import", () => {
     expect(api.state.rides.find((ride) => ride.id === rideOf(1).id)?.note).toBe("Uit het bestand");
     expect(went).toEqual(["/app/rides"]);
     expect(message()).toBe("Ingelezen: 1 rit erbij, 1 rit vervangen.");
+  });
+
+  it("shows in red that a ride of the file takes the place of the Turfer's own", async () => {
+    await open();
+    await pick(JSON.stringify(theirFile()));
+    const main = () => named("Importeren");
+
+    expect(keepFile().closest(".choice-group__option")?.classList.contains("choice-group__option--danger")).toBe(true);
+    expect(main().className).toBe("button button--primary");
+    keepFile().click();
+    expect(main().className).toBe("button button--danger");
+    document.querySelector<HTMLInputElement>("input[name^='keep-'][value='mine']")!.click();
+    expect(main().className).toBe("button button--primary");
   });
 
   it("sends no choice when the Turfer keeps their own ride", async () => {
@@ -167,6 +186,15 @@ describe("an import", () => {
 
     expect(told()).toEqual(["1 rit heb je al"]);
     expect(document.body.textContent).toContain("Alles uit dit bestand heb je al.");
+  });
+
+  it("says that a file adds nothing when all of it falls away, never that the account has it", async () => {
+    await open();
+    await pick(JSON.stringify({ ...theirFile(), rides: theirFile().rides.map((ride) => ({ ...ride, service_date: "2026-11-30" })) }));
+
+    expect(told()).toEqual(["2 ritten van vóór 1 december 2026 vallen weg"]);
+    expect(document.body.textContent).toContain("Dit bestand voegt niets toe.");
+    expect(document.body.textContent).not.toContain("Alles uit dit bestand heb je al.");
     expect(() => named("Importeren")).toThrow();
   });
 
@@ -176,7 +204,7 @@ describe("an import", () => {
 
     expect(told()).toEqual([
       "1 rit komt erbij",
-      "1 rit heb je al op hetzelfde vertrekuur, anders: kies welke je houdt",
+      "1 rit valt op een vertrekuur waar je al een andere rit hebt: kies welke je behoudt",
       "1 rit van vóór 1 december 2026 valt weg",
       "1 rit later dan vandaag valt weg",
     ]);
@@ -202,7 +230,7 @@ describe("an import", () => {
     const { api } = await open({ settings: { own_lines: 2 } });
     await pick(JSON.stringify({ ...theirFile(), lines: [{ id: playedId(601), public_number: "9", mode: "tram", color: null }] }));
 
-    expect(message()).toBe("Dit bestand heeft meer lijnen dan je account mag hebben. Er is niets ingelezen.");
+    expect(message()).toBe("Er is niets ingelezen: met dit bestand kom je boven het hoogste aantal eigen lijnen.");
     expect(api.writes()).toEqual(["POST /v1/import/preview"]);
   });
 
@@ -215,21 +243,99 @@ describe("an import", () => {
     named("Importeren").click();
     for (let n = 0; n < 8; n++) await settle();
 
-    expect(message()).toBe("Je account veranderde sinds de voorvertoning. Kijk ze opnieuw na.");
+    expect(message()).toBe("Je account is intussen veranderd. Kijk opnieuw na wat er gebeurt en kies opnieuw welke rit je behoudt.");
     expect(api.writes()).toEqual(["POST /v1/import/preview", "POST /v1/import", "POST /v1/import/preview"]);
     expect(api.state.rides[0]!.note).toBe("Elders gewijzigd");
-    expect(told()).toContain("1 rit heb je al op hetzelfde vertrekuur, anders: kies welke je houdt");
+    expect(told()).toContain("1 rit valt op een vertrekuur waar je al een andere rit hebt: kies welke je behoudt");
+    // The ride as it is now, and every choice back on the Turfer's own.
+    expect(document.body.textContent).toContain("Elders gewijzigd");
+    expect(keepFile().checked).toBe(false);
   });
 
-  it("keeps the preview, and says so, when the import gets no answer", async () => {
+  it("never says nothing came in when the answer of the import got lost, and shows what the account has now", async () => {
+    const { api } = await open();
+    await pick(JSON.stringify(theirFile()));
+    // The server writes, and the answer never comes back.
+    api.hooks.after = (request) => (request.url === "/v1/import" ? "offline" : undefined);
+    named("Importeren").click();
+    for (let n = 0; n < 8; n++) await settle();
+
+    expect(message()).toBe("Turfer weet niet of het bestand is ingelezen. Kijk opnieuw na wat er gebeurt.");
+    // The ride that came in is there now; the Turfer's own ride stayed, so
+    // its choice is asked again.
+    expect(told()).toEqual(["1 rit heb je al", "1 rit valt op een vertrekuur waar je al een andere rit hebt: kies welke je behoudt"]);
+  });
+
+  it("asks again when the import was never sent: nothing was written", async () => {
     const { api } = await open();
     await pick(JSON.stringify(theirFile()));
     api.hooks.before = (request) => (request.url === "/v1/import" ? "offline" : undefined);
     named("Importeren").click();
+    for (let n = 0; n < 8; n++) await settle();
+
+    expect(message()).toBe("Turfer weet niet of het bestand is ingelezen. Kijk opnieuw na wat er gebeurt.");
+    expect(told()).toContain("1 rit komt erbij");
+    expect(named("Importeren")).toBeTruthy();
+  });
+
+  it("shows the ride of the account as it is when the preview comes, also after a change on another device", async () => {
+    const { api } = await open();
+    // Another device changes the ride after the screen read it.
+    Object.assign(api.state.rides[0]!, { note: "Op de telefoon", version: 555 });
+    await pick(JSON.stringify(theirFile()));
+
+    expect(document.body.textContent).toContain("Op de telefoon");
+    expect(document.body.textContent).not.toContain("Mijn rit");
+    keepFile().click();
+    named("Importeren").click();
     for (let n = 0; n < 5; n++) await settle();
 
-    expect(message()).toBe("Er is niets ingelezen. Probeer het opnieuw.");
-    expect(named("Importeren")).toBeTruthy();
+    const sent = api.calls.find((call) => call.url === "/v1/import")?.body as { keep_file: unknown[] };
+    expect(sent.keep_file).toEqual([{ ride_id: rideOf(1).id, version: 555 }]);
+  });
+
+  it("keeps the preview of the file picked last, also when an earlier one answers later", async () => {
+    const { api } = await open();
+    let release = () => undefined as void;
+    let first = true;
+    api.hooks.wait = (request) => {
+      if (request.url !== "/v1/import/preview" || !first) return undefined;
+      first = false;
+      return new Promise<void>((resolve) => (release = resolve));
+    };
+    const slow = pick(JSON.stringify(theirFile()));
+    await settle();
+    const own = api.handle({ method: "GET", url: "/v1/export" }) as { body: unknown };
+    await pick(JSON.stringify(own.body));
+    release();
+    await slow;
+    for (let n = 0; n < 5; n++) await settle();
+
+    expect(told()).toEqual(["1 rit heb je al"]);
+    expect(() => named("Importeren")).toThrow();
+  });
+
+  it("takes no other file while an import is on its way", async () => {
+    const { api } = await open();
+    await pick(JSON.stringify(theirFile()));
+    let release = () => undefined as void;
+    api.hooks.wait = (request) => (request.url === "/v1/import" ? new Promise<void>((resolve) => (release = resolve)) : undefined);
+    named("Importeren").click();
+    await settle();
+
+    expect(document.querySelector<HTMLInputElement>(".file-button input")!.disabled).toBe(true);
+    release();
+  });
+
+  it("says what came in, also when it was no ride", async () => {
+    const { went } = await open();
+    const file = theirFile();
+    await pick(JSON.stringify({ ...file, lines: [...file.lines, { id: playedId(609), public_number: "9", mode: "tram", color: null }], rides: [] }));
+    named("Importeren").click();
+    for (let n = 0; n < 5; n++) await settle();
+
+    expect(went).toEqual(["/app/rides"]);
+    expect(message()).toBe("Ingelezen: 1 lijn erbij.");
   });
 
   it("shows the sign-in screen when the session is gone", async () => {

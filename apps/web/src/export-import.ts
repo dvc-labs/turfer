@@ -4,27 +4,31 @@
 // the account has at that departure which of the two to keep, and writes
 // only then, in one transaction on the server. What a client must do is in
 // api/client.md, part 10, in turfer-ops.
-import { type ExportFile, type ImportCounts, type ImportResult, type Ride, firstRideDay, parseExport } from "@turfer/core";
+import { type ExportFile, type ImportCounts, type ImportResult, firstRideDay, parseExport } from "@turfer/core";
 import { type Key, formatDay } from "@turfer/i18n";
 import { type FailureCode, failureOf } from "./api.ts";
 import type { App, Still } from "./app.ts";
-import { button, buttonRow, setBusy } from "./components/button.ts";
+import { button, buttonRow, setBusy, setKind } from "./components/button.ts";
 import { card } from "./components/card.ts";
 import { choiceGroup } from "./components/choice-group.ts";
-import { fileButton } from "./components/file-button.ts";
+import { fileButton, setFileBusy } from "./components/file-button.ts";
 import { list, listRow } from "./components/list.ts";
 import { loadingState } from "./components/loading-state.ts";
 import { renderPage } from "./components/page.ts";
 import { saveFile } from "./components/save-file.ts";
 import { subheading } from "./components/section.ts";
-import { columns, region, sign, stack, text } from "./components/text.ts";
+import { columns, region, stack, text } from "./components/text.ts";
 import { showToast } from "./components/toast.ts";
+import { rideFacts, rideTitle, ridesText } from "./ride-text.ts";
 import { ridesAddress } from "./rides.ts";
-import { ridesText } from "./ride-text.ts";
 
 export { exportAddress } from "./addresses.ts";
 
 type T = App["t"];
+type MainAction = { label: string; onClick: (button: HTMLButtonElement) => void };
+// Draws the page again around the same cards, with a main action or none,
+// and gives the main action it drew.
+type Show = (mainAction?: MainAction) => HTMLButtonElement | null;
 
 export async function showExportImport(app: App, still: Still): Promise<void> {
   const { t, client } = app;
@@ -34,7 +38,6 @@ export async function showExportImport(app: App, still: Still): Promise<void> {
       renderPage(t, { title: { text: t("export.heading"), label: t("rides.heading") }, back: ridesAddress, content, ...(mainAction ? { mainAction } : {}), ...frame });
     page([loadingState(t("export.loading"))]);
     try {
-      // The rides of the account, to show beside a ride of the file.
       await client.load();
     } catch (error) {
       if (!still()) return;
@@ -46,13 +49,11 @@ export async function showExportImport(app: App, still: Still): Promise<void> {
     // Both cards stay; the import is the main action of the screen, in its
     // place after the content, once a preview says it writes something.
     const both: Node[] = [];
-    const show = (mainAction?: MainAction) => page(both, mainAction);
+    const show: Show = (mainAction) => page(both, mainAction) as HTMLButtonElement | null;
     both.push(columns([exportCard(app, still), importCard(app, still, show)]));
     show();
   });
 }
-
-type MainAction = { label: string; onClick: (button: HTMLButtonElement) => void };
 
 function exportCard(app: App, still: Still): HTMLElement {
   const { t, client } = app;
@@ -82,7 +83,8 @@ function exportCard(app: App, still: Still): HTMLElement {
   return card({ title: t("export.save.title"), children: [text(t("export.save.text")), buttonRow(save)] });
 }
 
-// The words for a refusal of an import, by its code.
+// The words for a refusal of an import, by its code. Each says that nothing
+// was read in: the server refused the whole import.
 const refusals: Partial<Record<FailureCode, Key>> = {
   import_file_invalid: "export.import.damaged",
   import_version_unsupported: "export.import.newer",
@@ -93,18 +95,26 @@ const refusals: Partial<Record<FailureCode, Key>> = {
   route_too_long: "export.import.routeTooLong",
 };
 
-function importCard(app: App, still: Still, show: (mainAction?: MainAction) => void): HTMLElement {
+function importCard(app: App, still: Still, show: Show): HTMLElement {
   const { t, client } = app;
   const preview = region([]);
   const fail = (key: Key) => showToast({ kind: "error", text: t(key), close: t("message.close") });
+  // Each file picked gets the next number. What comes back for an earlier
+  // one, later than a newer pick, changes nothing on the screen.
+  let picks = 0;
+  const current = (pick: number) => still() && pick === picks;
 
-  // A file that was read, and what the server says an import of it does.
-  async function previewOf(file: unknown) {
+  // What the server says an import of the file does, with the account read
+  // again after it: the rides shown are at least as new as the versions the
+  // preview names, so a choice never replaces a ride the Turfer did not see.
+  async function previewOf(file: unknown, pick: number, said?: Key) {
     let result: ImportResult;
     try {
       result = await client.previewImport(file, []);
+      if (!current(pick)) return;
+      await client.load();
     } catch (error) {
-      if (!still()) return;
+      if (!current(pick)) return;
       const code = failureOf(error);
       if (code === "unauthenticated") {
         app.session.expired();
@@ -115,72 +125,110 @@ function importCard(app: App, still: Still, show: (mainAction?: MainAction) => v
       fail(refusals[code] ?? "export.import.unreachable");
       return;
     }
-    if (!still()) return;
-    const { content, mainAction } = drawPreview(file, result);
-    preview.show(content);
-    show(mainAction);
+    if (!current(pick)) return;
+    const drawn = drawPreview(file, pick, result);
+    preview.show(drawn.content);
+    drawn.shown(show(drawn.mainAction));
+    if (said) fail(said);
   }
 
-  function drawPreview(file: unknown, result: ImportResult): { content: Node[]; mainAction?: MainAction } {
+  function drawPreview(file: unknown, pick: number, result: ImportResult) {
     const read = file as ExportFile;
     const fileRides = new Map(read.rides.map((ride) => [ride.id, ride]));
-    // At each ride of the account the file has another ride for: keep mine,
-    // unless the Turfer chooses the file's.
+    const book = client.book();
+    const lineOfBook = (id: string) => book.lines.find((line) => line.id === id)?.public_number ?? t("rides.unknown");
+    const stopOfBook = (id: string) => book.stops.find((stop) => stop.id === id)?.name ?? t("rides.unknown");
+    const lineOfFile = (id: string) => read.lines.find((line) => line.id === id);
+    const stopOfFile = (id: string) => read.stops.find((stop) => stop.id === id)?.name ?? t("rides.unknown");
+
+    // At each ride of the account the file has another ride for: keep the
+    // account's, unless the Turfer chooses the file's. The main action is red
+    // while a ride of the file replaces one of the account's.
     const keep = new Map<string, number>();
+    let main: HTMLButtonElement | null = null;
+    const paint = () => {
+      if (main) setKind(main, keep.size > 0 ? "danger" : "primary");
+    };
     const conflicts = result.conflicts.map((conflict) => {
       const mine = client.ride(conflict.ride_id);
       const theirs = fileRides.get(conflict.file_ride_id);
       const when = theirs ?? mine;
-      return stack([
-        text(when ? t("export.conflict.when", { day: formatDay(when.service_date, app.locale), time: when.planned_departure ?? "" }) : "", { soft: true }),
-        text([t("export.conflict.mine"), " ", ...(mine ? rideLine(t, mine, bookNames(app)) : [])]),
-        text([t("export.conflict.file"), " ", ...(theirs ? rideLine(t, theirs, fileNames(read)) : [])]),
-        choiceGroup({
-          legend: t("export.conflict.legend"),
-          name: `keep-${conflict.ride_id}`,
-          options: [
-            { value: "mine", label: t("export.conflict.keepMine") },
-            { value: "file", label: t("export.conflict.keepFile") },
-          ],
-          value: "mine",
-          onChange: (value) => {
-            if (value === "file") keep.set(conflict.ride_id, conflict.version);
-            else keep.delete(conflict.ride_id);
-          },
-        }),
-      ]);
+      const at = when ? { day: formatDay(when.service_date, app.locale), time: when.planned_departure ?? "" } : { day: "", time: "" };
+      return card({
+        children: [
+          subheading(t("export.conflict.when", at)),
+          mine
+            ? stack([
+                text([t("export.conflict.mine"), " ", ...rideTitle(t, { line: lineOfBook(mine.line_id), colour: book.colours.get(mine.line_id), from: stopOfBook(mine.from_stop_id), to: stopOfBook(mine.to_stop_id) })]),
+                text(rideFacts(app, mine).join(" · "), { soft: true }),
+              ])
+            : null,
+          theirs
+            ? stack([
+                text([
+                  t("export.conflict.file"),
+                  " ",
+                  ...rideTitle(t, { line: lineOfFile(theirs.line_id)?.public_number ?? t("rides.unknown"), colour: lineOfFile(theirs.line_id)?.color ?? undefined, from: stopOfFile(theirs.from_stop_id), to: stopOfFile(theirs.to_stop_id) }),
+                ]),
+                text(rideFacts(app, theirs).join(" · "), { soft: true }),
+              ])
+            : null,
+          choiceGroup({
+            legend: t("export.conflict.legend", at),
+            name: `keep-${conflict.ride_id}`,
+            options: [
+              { value: "mine", label: t("export.conflict.keepMine") },
+              { value: "file", label: t("export.conflict.keepFile"), tone: "danger" },
+            ],
+            value: "mine",
+            onChange: (value) => {
+              if (value === "file") keep.set(conflict.ride_id, conflict.version);
+              else keep.delete(conflict.ride_id);
+              paint();
+            },
+          }),
+        ],
+      });
     });
 
-    const items = countLines(t, app.locale, result.counts);
-    const writes = result.counts.rides.added + result.conflicts.length + networkAdded(result.counts) > 0;
+    const { counts } = result;
+    const writes = counts.rides.added + result.conflicts.length + networkAdded(counts) > 0;
+    const fallsAway = counts.rides.before_first_day + counts.rides.in_future + counts.rides.day_full + counts.rides.unclear + networkUnclear(counts) > 0;
     const go: MainAction = {
       label: t("export.import.button"),
-      onClick: (button) => {
+      onClick: (action) => {
         void (async () => {
-          setBusy(button, true);
+          setBusy(action, true);
+          // No other file comes in while this one is written.
+          setFileBusy(picker, true);
           const choices = [...keep].map(([ride_id, version]) => ({ ride_id, version }));
           let done: ImportResult;
           try {
             done = await client.importFile(file, choices);
           } catch (error) {
             if (!still()) return;
-            setBusy(button, false);
+            setFileBusy(picker, false);
             const code = failureOf(error);
             if (code === "unauthenticated") {
               app.session.expired();
-            } else if (code === "version_conflict") {
-              // The account changed after the preview: read it again, and show
-              // what the import does now.
-              await client.load().catch(() => undefined);
-              if (!still()) return;
-              fail("export.import.changed");
-              await previewOf(file);
-            } else {
-              fail(refusals[code] ?? "export.import.unreachable");
+              return;
             }
+            const refused = code === "version_conflict" ? undefined : refusals[code];
+            if (refused) {
+              setBusy(action, false);
+              fail(refused);
+              return;
+            }
+            // The account changed since the preview, or no answer came: the
+            // import may have been written. Read again and show what the
+            // import does now, with every choice back on the account's ride.
+            preview.show([loadingState(t("export.import.reading"))]);
+            show();
+            await previewOf(file, pick, code === "version_conflict" ? "export.import.changed" : "export.import.unknown");
             return;
           }
           if (!still()) return;
+          setFileBusy(picker, false);
           app.go(ridesAddress);
           showToast({ kind: "success", text: doneText(t, done.counts), close: t("message.close") });
         })();
@@ -188,12 +236,16 @@ function importCard(app: App, still: Still, show: (mainAction?: MainAction) => v
     };
     const content = [
       subheading(t("export.preview.title")),
-      list({ items: items.map((item) => listRow({ title: item })), label: t("export.preview.title") }),
-      writes ? null : text(t("export.preview.nothing")),
+      list({ items: countLines(t, app.locale, counts).map((line) => listRow({ title: line })), label: t("export.preview.title") }),
+      writes ? null : text(t(fallsAway ? "export.preview.nothingAdded" : "export.preview.nothing")),
       conflicts.length > 0 ? subheading(t("export.conflict.title")) : null,
       ...conflicts,
     ].filter((node): node is HTMLElement => node !== null);
-    return writes ? { content, mainAction: go } : { content };
+    const shown = (drawn: HTMLButtonElement | null) => {
+      main = drawn;
+      paint();
+    };
+    return writes ? { content, mainAction: go, shown } : { content, shown };
   }
 
   const picker = fileButton({
@@ -201,19 +253,22 @@ function importCard(app: App, still: Still, show: (mainAction?: MainAction) => v
     name: "import",
     accept: ".json,application/json",
     onPick: (picked) => {
+      const pick = ++picks;
       void (async () => {
-        preview.show([loadingState(t("export.import.reading"))]);
+        // The main action of an earlier file goes first, then the wait: a
+        // page drawn again while it waits would come in anew.
         show();
+        preview.show([loadingState(t("export.import.reading"))]);
         let content: string;
         try {
           content = await picked.text();
         } catch {
-          if (!still()) return;
+          if (!current(pick)) return;
           preview.show([]);
           fail("export.import.damaged");
           return;
         }
-        if (!still()) return;
+        if (!current(pick)) return;
         // Read here first: what is wrong with a file is said before anything
         // is sent.
         const reading = parseExport(content);
@@ -222,56 +277,12 @@ function importCard(app: App, still: Still, show: (mainAction?: MainAction) => v
           fail(reading.reason === "newer" ? "export.import.newer" : reading.reason === "damaged" ? "export.import.damaged" : "export.import.notTurfer");
           return;
         }
-        await previewOf(reading.file);
+        await previewOf(reading.file, pick);
       })();
     },
   });
 
   return card({ title: t("export.import.title"), children: [text(t("export.import.text")), buttonRow(picker), preview.root] });
-}
-
-// The names a ride points at: in the account, or in the file.
-interface Names {
-  line: (id: string) => string;
-  stop: (id: string) => string;
-}
-
-function bookNames({ t, client }: App): Names {
-  const book = client.book();
-  return {
-    line: (id) => book.lines.find((line) => line.id === id)?.public_number ?? t("rides.unknown"),
-    stop: (id) => book.stops.find((stop) => stop.id === id)?.name ?? t("rides.unknown"),
-  };
-}
-
-function fileNames(file: ExportFile): Names {
-  return {
-    line: (id) => file.lines.find((line) => line.id === id)?.public_number ?? "",
-    stop: (id) => file.stops.find((stop) => stop.id === id)?.name ?? "",
-  };
-}
-
-type RideShown = Pick<Ride, "line_id" | "from_stop_id" | "to_stop_id" | "planned_departure" | "planned_arrival" | "departure_delay_min" | "arrival_delay_min" | "detour" | "vehicle_number" | "note">;
-
-const delayed = (time: string | null, delay: number | null) => (time === null ? "" : delay ? `${time} (${delay > 0 ? "+" : ""}${String(delay)})` : time);
-
-// A ride as one line: its line, its stops, its times, and what else it
-// holds, so that two rides at one departure show how they differ.
-function rideLine(t: T, ride: RideShown, names: Names): (Node | string)[] {
-  const times = [delayed(ride.planned_departure, ride.departure_delay_min), delayed(ride.planned_arrival, ride.arrival_delay_min)].filter(Boolean).join(" – ");
-  const extras = [
-    times,
-    ride.detour ? t("export.conflict.detour") : "",
-    ride.vehicle_number ? t("export.conflict.vehicle", { number: ride.vehicle_number }) : "",
-    ride.note ? t("export.conflict.note", { note: ride.note }) : "",
-  ].filter(Boolean);
-  return [
-    t("rides.line", { line: names.line(ride.line_id) }),
-    ` · ${names.stop(ride.from_stop_id)} `,
-    sign("→", t("rides.to")),
-    ` ${names.stop(ride.to_stop_id)}`,
-    ...extras.map((extra) => ` · ${extra}`),
-  ];
 }
 
 // A key with a form for one and a form for more.
@@ -280,10 +291,11 @@ const counted = (t: T, key: string, count: number, values: Record<string, string
 const networkAdded = ({ lines, stops, routes, segments, line_colors }: ImportCounts) =>
   lines.added + stops.added + routes.added + segments.added + line_colors.added;
 
+const networkUnclear = ({ lines, stops, routes, segments }: ImportCounts) => lines.unclear + stops.unclear + routes.unclear + segments.unclear;
+
 // What the preview says, one line each, only what is more than none.
 function countLines(t: T, locale: App["locale"], counts: ImportCounts): string[] {
   const { rides } = counts;
-  const unclear = counts.lines.unclear + counts.stops.unclear + counts.routes.unclear + counts.segments.unclear;
   const lines: [number, string, Record<string, string>?][] = [
     [rides.added, "export.preview.rides.added"],
     [rides.present, "export.preview.rides.present"],
@@ -297,7 +309,7 @@ function countLines(t: T, locale: App["locale"], counts: ImportCounts): string[]
     [counts.routes.added, "export.preview.routes"],
     [counts.segments.added, "export.preview.segments"],
     [counts.line_colors.added, "export.preview.colours"],
-    [unclear, "export.preview.unclear"],
+    [networkUnclear(counts), "export.preview.unclear"],
     [counts.rides_without_route, "export.preview.withoutRoute"],
     [counts.rides_without_product, "export.preview.withoutProduct"],
     [counts.wallet_not_read, "export.preview.wallet"],
@@ -305,9 +317,19 @@ function countLines(t: T, locale: App["locale"], counts: ImportCounts): string[]
   return lines.filter(([count]) => count > 0).map(([count, key, values]) => counted(t, key, count, values));
 }
 
-// What the import did, said once it is done.
-function doneText(t: T, { rides }: ImportCounts): string {
-  const parts = [t("export.done.added", { rides: ridesText(t, rides.added) })];
-  if (rides.replaced > 0) parts.push(t("export.done.replaced", { rides: ridesText(t, rides.replaced) }));
-  return t("export.done.text", { parts: parts.join(", ") });
+// What the import did, said once it is done: what came in, rides first.
+function doneText(t: T, counts: ImportCounts): string {
+  const parts = [
+    counts.rides.added > 0 ? t("export.done.added", { what: ridesText(t, counts.rides.added) }) : null,
+    counts.rides.replaced > 0 ? t("export.done.replaced", { rides: ridesText(t, counts.rides.replaced) }) : null,
+    ...(
+      [
+        [counts.lines.added, "export.done.lines"],
+        [counts.stops.added, "export.done.stops"],
+        [counts.routes.added, "export.done.routes"],
+        [counts.segments.added, "export.done.segments"],
+      ] as const
+    ).map(([count, key]) => (count > 0 ? t("export.done.added", { what: counted(t, key, count) }) : null)),
+  ].filter((part): part is string => part !== null);
+  return parts.length > 0 ? t("export.done.text", { parts: parts.join(", ") }) : t("export.done.nothing");
 }

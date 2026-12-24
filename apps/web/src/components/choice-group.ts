@@ -12,7 +12,9 @@ export interface ChoiceGroupOptions<V extends string> {
   // For lines the value is what the badge shows; the colour is the line's.
   // A long label can show a short form: the whole label is still what a
   // screen reader says.
-  options: readonly { value: V; label: string; colour?: string | undefined; short?: string | undefined }[];
+  // A choice that cannot be undone, such as a ride of a file that takes the
+  // place of one's own, is red once chosen (tone "danger").
+  options: readonly { value: V; label: string; colour?: string | undefined; short?: string | undefined; tone?: "danger" | undefined }[];
   value: V | null;
   onChange: (value: V) => void;
   look?: "segments" | "lines" | "swatches";
@@ -55,7 +57,8 @@ export function choiceGroup<V extends string>({
           attrs: { type: "radio", id, name, value: option.value, ...(option.value === value ? { checked: "" } : {}) },
           on: { change: () => onChange(option.value) },
         });
-        return el("span", { class: "choice-group__option" }, radio, el("label", { attrs: { for: id } }, ...face(option)));
+        const classes = option.tone === "danger" ? "choice-group__option choice-group__option--danger" : "choice-group__option";
+        return el("span", { class: classes }, radio, el("label", { attrs: { for: id } }, ...face(option)));
       }),
     ),
   );

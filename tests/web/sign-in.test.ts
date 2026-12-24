@@ -48,7 +48,9 @@ const googleUrl = "https://provider.example/authorize?client_id=invented";
 // A screen of the app, as the rides are: it fills the page with what the
 // session hands it.
 const show = (session: Session, still: () => boolean = () => true) =>
-  session.open(still, (frame) => renderPage(t, { title: { text: "Een scherm" }, content: [text("Het scherm van wie aangemeld is.")], ...frame }));
+  session.open(still, (frame) => {
+    renderPage(t, { title: { text: "Een scherm" }, content: [text("Het scherm van wie aangemeld is.")], ...frame });
+  });
 
 // The address on show, and what the tab remembers. A browser may refuse its
 // storage, as some do for a site in a frame or with strict settings.

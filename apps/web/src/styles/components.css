@@ -882,6 +882,11 @@
   cursor: progress;
 }
 
+.file-button input:disabled + .button {
+  opacity: var(--faded);
+  cursor: default;
+}
+
 /* The main action first. On a phone it takes the room that is left; on a
    wider screen it is as wide as its words. */
 .button-row {
@@ -1147,6 +1152,12 @@
 .choice-group__option input:checked + label {
   background: var(--accent);
   color: var(--on-accent);
+}
+
+/* A choice that cannot be undone is red once chosen, as a danger button. */
+.choice-group__option--danger input:checked + label {
+  background: var(--error);
+  color: var(--background);
 }
 
 /* Lines and colours: loose blocks, the chosen one with a ring around it. */

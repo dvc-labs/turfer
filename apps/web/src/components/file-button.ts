@@ -1,7 +1,7 @@
 // A button that picks a file, such as an export to import. A real input of
-// type file, hidden to the eye, under a label in the style of a button: the
-// keyboard and a screen reader work as for any file field, and no browser
-// draws its own control on the screen.
+// type file, hidden to the eye, under a label in the style of a secondary
+// button: the keyboard and a screen reader work as for any file field, and
+// no browser draws its own control on the screen.
 import { el, uniqueId } from "../dom.ts";
 
 export interface FileButtonOptions {
@@ -9,11 +9,10 @@ export interface FileButtonOptions {
   name: string;
   // Which files the browser offers first, such as ".json,application/json".
   accept?: string;
-  kind?: "primary" | "secondary";
   onPick: (file: File) => void;
 }
 
-export function fileButton({ label, name, accept, kind = "secondary", onPick }: FileButtonOptions): HTMLSpanElement {
+export function fileButton({ label, name, accept, onPick }: FileButtonOptions): HTMLSpanElement {
   const id = uniqueId(name);
   const input = el("input", {
     class: "visually-hidden",
@@ -27,5 +26,14 @@ export function fileButton({ label, name, accept, kind = "secondary", onPick }: 
       },
     },
   });
-  return el("span", { class: "file-button" }, input, el("label", { class: `button button--${kind}`, attrs: { for: id } }, label));
+  return el("span", { class: "file-button" }, input, el("label", { class: "button button--secondary", attrs: { for: id } }, label));
+}
+
+// Off while the screen works with a file, such as during an import: no other
+// file can come in between. As setBusy does for a button.
+export function setFileBusy(block: HTMLSpanElement, busy: boolean): void {
+  const input = block.querySelector("input");
+  if (input) input.disabled = busy;
+  if (busy) block.setAttribute("aria-busy", "true");
+  else block.removeAttribute("aria-busy");
 }

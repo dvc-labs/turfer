@@ -8,8 +8,8 @@ import "../src/components/styles.ts";
 import { themes } from "@turfer/core";
 import { createTranslator, pickLocale } from "@turfer/i18n";
 import { bars } from "../src/components/bars.ts";
-import { button, buttonLink, buttonRow, setBusy } from "../src/components/button.ts";
-import { fileButton } from "../src/components/file-button.ts";
+import { button, buttonLink, buttonRow, setBusy, setKind } from "../src/components/button.ts";
+import { fileButton, setFileBusy } from "../src/components/file-button.ts";
 import { card } from "../src/components/card.ts";
 import { choiceGroup } from "../src/components/choice-group.ts";
 import { combobox } from "../src/components/combobox.ts";
@@ -246,6 +246,10 @@ function blocks(): Node[] {
       button({ label: "Confetti", kind: "secondary", onClick: () => celebrate() }),
     ],
   });
+  const pickingOff = fileButton({ label: "Kies een bestand", name: "gallery-file-busy", onPick: nothing });
+  setFileBusy(pickingOff, true);
+  const replaces = button({ label: "Importeren" });
+  setKind(replaces, "danger");
   const buttons = card({
     title: "Knoppen",
     children: [
@@ -263,11 +267,24 @@ function blocks(): Node[] {
       ]),
       button({ label: "Volle breedte", kind: "secondary", wide: true }),
       buttonRow(button({ label: "Annuleren", kind: "secondary" }), button({ label: "Opslaan" })),
+      // A choice that cannot be undone, red once chosen, and the main action
+      // that turns red with it (setKind), as on the import.
+      choiceGroup({
+        legend: "Welke rit wil je behouden?",
+        name: "gallery-keep",
+        legendShown: true,
+        options: [
+          { value: "mine", label: "Jouw rit" },
+          { value: "file", label: "Uit het bestand", tone: "danger" },
+        ],
+        value: "file",
+        onChange: nothing,
+      }),
+      replaces,
       // A button that picks a file: a real file field under a label.
-      row([
-        fileButton({ label: "Kies een bestand", name: "gallery-file", accept: ".json,application/json", onPick: nothing }),
-        fileButton({ label: "Bestand als hoofdactie", name: "gallery-file-main", kind: "primary", onPick: nothing }),
-      ]),
+      buttonRow(button({ label: "Importeren" }), fileButton({ label: "Kies een bestand", name: "gallery-file", accept: ".json,application/json", onPick: nothing })),
+      // Off while an import runs.
+      pickingOff,
       // Links that look like a button: they go somewhere, as back does.
       row([
         buttonLink({ label: "Link als knop", href: "/" }),

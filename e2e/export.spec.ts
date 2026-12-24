@@ -69,14 +69,37 @@ test("saves the account's file, and imports another after its preview, keeping t
   const saved = JSON.parse(await readFile(await download.path(), "utf8")) as { format: string; rides: { note: string | null }[] };
   expect(saved.format).toBe("turfer");
   expect(saved.rides.map((ride) => ride.note)).toEqual(["Mijn rit"]);
-  await expect(page.getByRole("status").filter({ hasText: "Je bestand is bewaard." })).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "Je bestand is gemaakt" })).toBeVisible();
+  // On a small phone held sideways the message lies over the next button.
+  await page.getByRole("button", { name: "Sluiten" }).click();
 
-  await pick(page, theirFile());
-  await expect(preview(page)).toHaveText(["1 rit komt erbij", "1 rit heb je al op hetzelfde vertrekuur, anders: kies welke je houdt"]);
-  await expect(page.getByText("Uit het bestand: Lijn 3 · Teststad Station →naar Teststad Markt · 07:42 – 07:51 · notitie: Uit het bestand")).toBeVisible();
+  // Through the button the visitor sees: the browser opens its own window to
+  // pick a file.
+  const choosing = page.waitForEvent("filechooser");
+  await page.getByText("Kies een bestand", { exact: true }).click();
+  const chooser = await choosing;
+  await chooser.setFiles({ name: "turfer-export.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(theirFile())) });
+  await expect(preview(page)).toHaveText(["1 rit komt erbij", "1 rit valt op een vertrekuur waar je al een andere rit hebt: kies welke je behoudt"]);
+  await expect(page.getByRole("heading", { name: "21 december 2026 om 07:42" })).toBeVisible();
+  await expect(page.getByText("07:42 tot 07:51 · 9 min · 2,1 km · Uit het bestand")).toBeVisible();
   expect(api.writes()).toEqual(["POST /v1/import/preview"]);
+  // A ride of the file that replaces one's own: the choice and the main
+  // action turn red, in the colour of danger.
+  const main = page.getByRole("button", { name: "Importeren" });
+  await expect(main).toHaveClass(/button--primary/);
   await page.getByText("Uit het bestand", { exact: true }).click();
-  await page.getByRole("button", { name: "Importeren" }).click();
+  await expect(main).toHaveClass(/button--danger/);
+  const red = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--error").trim());
+  const chosen = page.locator(".choice-group__option--danger label");
+  expect(await chosen.evaluate((label) => getComputedStyle(label).backgroundColor)).toBe(await page.evaluate((colour) => {
+    const probe = document.createElement("span");
+    probe.style.color = colour;
+    document.body.append(probe);
+    const value = getComputedStyle(probe).color;
+    probe.remove();
+    return value;
+  }, red));
+  await main.click();
 
   await expect(page).toHaveURL(/\/app\/rides$/);
   await expect(page.getByRole("status").filter({ hasText: "Ingelezen: 1 rit erbij, 1 rit vervangen." })).toBeVisible();
@@ -148,6 +171,7 @@ for (const theme of ["light", "dark", "oled"] as const) {
     await page.goto("/app/export");
     await pick(page, theirFile());
     await expect(page.getByRole("button", { name: "Importeren" })).toBeVisible();
+    await page.getByText("Uit het bestand", { exact: true }).click();
     await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
     await page.evaluate(() => document.fonts.ready);
     expect(errors).toEqual([]);
