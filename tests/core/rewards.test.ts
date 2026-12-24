@@ -77,6 +77,14 @@ describe("the rule types", () => {
     // The real boarding: the planned departure with its delay, when known.
     expect(earned(transfer, [ride({ planned_departure: "07:00", departure_delay_min: 0 }), ride({ planned_departure: "07:50", departure_delay_min: 30 })])).toBe(false);
     expect(earned(transfer, [ride({ planned_departure: "07:00", departure_delay_min: 30 }), ride({ planned_departure: "08:10", departure_delay_min: 0 })])).toBe(true);
+    // A delay over the night the clocks go forward counts real minutes: on
+    // 28 March 2027, 01:50 with 90 minutes late boards at 04:20 summer time.
+    expect(
+      earned(transfer, [
+        ride({ service_date: "2027-03-28", planned_departure: "01:50", departure_delay_min: 90 }),
+        ride({ service_date: "2027-03-28", planned_departure: "04:30", departure_delay_min: 0 }),
+      ]),
+    ).toBe(true);
     // A ride without a departure is no boarding to measure from.
     expect(earned(transfer, [ride({ planned_departure: null }), ride({ planned_departure: "07:50" })])).toBe(false);
     expect(earned(transfer, [ride()])).toBe(false);

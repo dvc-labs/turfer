@@ -30,14 +30,15 @@ export interface RewardFacts {
 
 // The moment of a boarding, in real minutes: the planned departure with its
 // delay when that is known, since a transfer is about when someone boarded.
-// The nights the clocks change count as they last.
+// The delay is added after the time zone, so a delay over the night the
+// clocks change counts the minutes that passed, not those on the wall.
 const boarding = (ride: RewardRide): number | null =>
   ride.planned_departure === null
     ? null
     : Temporal.PlainDate.from(ride.service_date)
         .toPlainDateTime(Temporal.PlainTime.from(ride.planned_departure))
-        .add({ minutes: ride.departure_delay_min ?? 0 })
-        .toZonedDateTime(timeZone).epochMilliseconds / 60_000;
+        .toZonedDateTime(timeZone)
+        .add({ minutes: ride.departure_delay_min ?? 0 }).epochMilliseconds / 60_000;
 
 function transferWithin(rides: readonly RewardRide[], minutes: number): boolean {
   const moments = rides
