@@ -2,7 +2,7 @@
 // ride along a route, as the sum of its segments, and the distance someone
 // typed before on the same pair of stops. Never an estimate. Made-up stops.
 import { describe, expect, it } from "vitest";
-import { earlierDistance, routeFor, routeStretch, stopPair } from "@turfer/core";
+import { earlierDistance, routeFor, routeStretch, stopPair, stretchAlong } from "@turfer/core";
 
 const id = (n: number) => `0190c8a0-0000-7000-8000-${String(n).padStart(12, "0")}`;
 const [station, market, church, bridge, park] = [id(1), id(2), id(3), id(4), id(5)];
@@ -114,6 +114,34 @@ describe("a ride along a route", () => {
     expect(routeFor(two, { line_id: line3, from_stop_id: church, to_stop_id: station })).toBe(two[2]);
     expect(routeFor(two, { line_id: line3, from_stop_id: station, to_stop_id: park })).toBeUndefined();
     expect(routeFor(two, { line_id: line3, from_stop_id: station, to_stop_id: station })).toBeUndefined();
+  });
+});
+
+// The whole route at once, as the route maker and the list of routes show
+// it: never a sum of part of it.
+describe("a route from its first stop to its last", () => {
+  it("is as long as all its segments together, and takes as long", () => {
+    expect(stretchAlong([station, market, church, bridge], segments)).toEqual({ parts: 3, distance_m: 2500, duration_s: 300, withoutDistance: [], withoutDuration: [] });
+  });
+
+  it("has no sum while a segment is missing, and names the pairs that miss one", () => {
+    const known = [segment(station, market, 800, 120), segment(market, church, null, 60)];
+
+    expect(stretchAlong([station, market, church, bridge], known)).toEqual({
+      parts: 3,
+      distance_m: null,
+      duration_s: null,
+      withoutDistance: [
+        [market, church],
+        [church, bridge],
+      ],
+      withoutDuration: [[church, bridge]],
+    });
+  });
+
+  it("has nothing to miss with one stop, and nothing at all with none", () => {
+    expect(stretchAlong([station], segments)).toEqual({ parts: 0, distance_m: 0, duration_s: 0, withoutDistance: [], withoutDuration: [] });
+    expect(stretchAlong([], segments)).toEqual({ parts: 0, distance_m: 0, duration_s: 0, withoutDistance: [], withoutDuration: [] });
   });
 });
 

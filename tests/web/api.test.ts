@@ -165,6 +165,25 @@ describe("the client of the API", () => {
     ]);
   });
 
+  // A screen that showed a colour writes on the version it saw: another
+  // device that changed the colour meanwhile meets a conflict, not an
+  // overwrite (review of Codex on turfer#58).
+  it("writes the colour of a line on the version a screen saw, and keeps a wiped one", async () => {
+    const { api, client } = start();
+    await client.load();
+    const seen = client.colour(lines.three.id)?.version;
+    // Another device paints the line meanwhile.
+    const other = api.handle({ method: "PUT", url: `/v1/line-colors/${lines.three.id}`, body: { color: "#15882E", base_version: 50 } });
+    await client.load();
+
+    expect(await codeOf(client.paintLine(lines.three.id, "#E40521", seen))).toBe("version_conflict");
+    expect(api.state.lineColors[0]?.color).toBe("#15882E");
+    const painted = await client.paintLine(lines.three.id, "#E40521", (other as { body: { version: number } }).body.version);
+    expect(painted).toMatchObject({ line_id: lines.three.id, color: "#E40521" });
+    expect(client.colour(lines.three.id)).toEqual(painted);
+    expect(client.colour(lines.seventy.id)).toBeUndefined();
+  });
+
   it("makes a line and a stop, and has them in the book at once", async () => {
     const { client } = start();
     await client.load();

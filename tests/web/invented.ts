@@ -1,6 +1,6 @@
 // Invented lines, stops and rides for the tests of the screens, in vitest and
 // in the real browsers of Playwright alike. Nothing here is a real ride.
-import type { Line, Ride, Stop } from "@turfer/core";
+import { type Line, type Ride, type Route, type Segment, type Stop, stopPair } from "@turfer/core";
 import { playedId } from "./played-api.ts";
 
 // The day the tests of the rides run on, in Brussels.
@@ -48,3 +48,17 @@ export const rideOf = (n: number, values: Partial<Ride> = {}): Ride => ({
 });
 
 export const network = { lines: Object.values(lines), stops: Object.values(stops) };
+
+// A route of one's own, and the segment between two stops.
+export const routeOf = (n: number, line_id: string, stop_ids: string[], values: Partial<Route> = {}): Route => ({
+  id: playedId(300 + n),
+  line_id,
+  stop_ids,
+  version: 300 + n,
+  deleted: false,
+  ...values,
+});
+export const segmentOf = (a: string, b: string, distance_m: number | null, duration_s: number | null, version = 400): Segment => {
+  const [stop_a_id, stop_b_id] = stopPair(a, b);
+  return { stop_a_id, stop_b_id, distance_m, duration_s, version, deleted: false };
+};

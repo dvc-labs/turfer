@@ -108,7 +108,8 @@
       }
     },
     "stats": "Statistieken",
-    "payback": "Terugverdienen"
+    "payback": "Terugverdienen",
+    "routes": "Routes"
   },
   "rideForm": {
     "titleNew": "Turfer · nieuwe rit",
@@ -183,7 +184,11 @@
       "lineLimit": "De rit is niet bewaard: je hebt het hoogste aantal eigen lijnen bereikt.",
       "stopLimit": "De rit is niet bewaard: je hebt het hoogste aantal eigen haltes bereikt.",
       "signedOut": "De rit is niet bewaard: je bent niet meer aangemeld. Meld je opnieuw aan."
-    }
+    },
+    "overview": "Route van lijn {{line}}",
+    "overviewHeading": "Route",
+    "overviewPick": "Kies een lijn met een route, en haar haltes staan hier.",
+    "overviewNone": "Lijn {{line}} heeft nog geen route."
   },
   "duration": {
     "minutes": "{{minutes}} min",
@@ -388,6 +393,122 @@
       "minimum": "Minimumdoel gehaald: {{minimum}} ritten!",
       "cheaper_than_single": "Goedkoper dan losse tickets van {{single}}. Nog {{rides}} tot de rittenkaart.",
       "cheaper_than_single_only": "Goedkoper dan losse tickets van {{single}}."
+    }
+  },
+  "routes": {
+    "title": "Turfer · routes",
+    "heading": "Routes",
+    "label": "Ritten",
+    "loading": "Routes laden…",
+    "unreachable": "Je routes konden niet geladen worden. Probeer het later opnieuw.",
+    "new": "Nieuwe route",
+    "all": "Je routes",
+    "count": {
+      "one": "{{count}} route",
+      "other": "{{count}} routes"
+    },
+    "empty": {
+      "title": "Nog geen routes",
+      "text": "Een route zet de haltes van een lijn in volgorde, met de afstand en de rittijd tussen elke twee haltes. Het ritformulier vult daarmee de afstand en de aankomst in."
+    },
+    "line": "Lijn {{line}}",
+    "to": "naar",
+    "stops": {
+      "one": "{{count}} halte",
+      "other": "{{count}} haltes"
+    },
+    "withoutDistance": {
+      "one": "nog 1 stukje zonder afstand",
+      "other": "nog {{count}} stukjes zonder afstand"
+    },
+    "withoutDuration": {
+      "one": "nog 1 stukje zonder rittijd",
+      "other": "nog {{count}} stukjes zonder rittijd"
+    },
+    "underAMinute": "minder dan een minuut",
+    "edit": "Bewerk",
+    "wipe": "Wis",
+    "wiped": "Route gewist",
+    "undo": "Ongedaan maken",
+    "restored": "Route teruggezet",
+    "saved": "Route bewaard",
+    "wipeFailed": "De route is niet gewist. Probeer het opnieuw.",
+    "wipeConflict": "De route is niet gewist: ze is intussen op een ander toestel gewijzigd. Je routes zijn opnieuw geladen.",
+    "wipeConflictNotLoaded": "De route is niet gewist: ze is intussen op een ander toestel gewijzigd. Je routes konden niet opnieuw geladen worden.",
+    "undoFailed": "De route is niet teruggezet. Probeer het opnieuw.",
+    "undoFull": "De route is niet teruggezet: je hebt het hoogste aantal routes bereikt."
+  },
+  "routeForm": {
+    "titleNew": "Turfer · nieuwe route",
+    "titleEdit": "Turfer · route bewerken",
+    "headingNew": "Nieuwe route",
+    "headingEdit": "Route van lijn {{line}}",
+    "label": "Routes",
+    "loading": "Route laden…",
+    "lineAndStops": "Lijn en haltes",
+    "explain": "Vul de haltes in volgorde in, met de afstand en de rittijd uit de dienstregeling tussen elke twee haltes. Duurt een stukje minder dan een minuut, vul dan 0 in. Een stukje geldt voor elke lijn die er langs rijdt: wat je hier invult, staat ook in hun routes.",
+    "line": "Lijn",
+    "linePlaceholder": "bv. 70a",
+    "yourLines": "Je lijnen",
+    "lineKept": "Een route blijft op haar lijn. Voor een andere lijn maak je een nieuwe route.",
+    "modeHint": "Deze lijn is nieuw: kies of het een bus of een tram is.",
+    "modeHintBoth": "Je hebt een bus en een tram met dit nummer: kies voor welke deze route is.",
+    "colour": "Kleur van de lijn",
+    "colourHint": "Een gekozen kleur geldt voor alle ritten van deze lijn.",
+    "stops": "Haltes",
+    "stopsOf": "Haltes van lijn {{line}}",
+    "noStops": "Nog geen haltes. Voeg de eerste halte toe.",
+    "totals": "Totaal {{distance}} · rittijd {{duration}}",
+    "stop": "Halte toevoegen",
+    "stopPlaceholder": "bv. Gent Zuid",
+    "yourStops": "Je haltes",
+    "place": "Op deze plek",
+    "atEnd": "Aan het einde",
+    "atStart": "Vooraan",
+    "after": "Na {{stop}}",
+    "add": "Halte toevoegen",
+    "up": "Omhoog",
+    "down": "Omlaag",
+    "remove": "Wis",
+    "upName": "{{stop}} omhoog",
+    "downName": "{{stop}} omlaag",
+    "removeName": "{{stop}} uit de route wissen",
+    "distance": "Afstand van {{from}} naar {{to}}, in km",
+    "duration": "Rittijd van {{from}} naar {{to}}, in minuten",
+    "km": "km",
+    "min": "min",
+    "toFill": "Nog in te vullen",
+    "distanceToFill": "Afstand nog in te vullen",
+    "durationToFill": "Rittijd nog in te vullen",
+    "alsoOn": "Ook op lijn {{lines}}",
+    "added": "{{stop}} staat nu tussen {{before}} en {{after}}. Vul de afstand en de rittijd van beide stukjes in.",
+    "moved": "{{stop}} staat nu op plaats {{at}} van {{of}}.",
+    "joined": "{{before}} en {{after}} staan nu na elkaar. Vul de afstand en de rittijd van dat stukje in.",
+    "removed": "{{stop}} staat niet meer in de route.",
+    "save": "Route opslaan",
+    "error": {
+      "check": "Kijk de velden na.",
+      "line": "Vul eerst de lijn in, bijvoorbeeld 70a.",
+      "lineUnclear": "Je hebt twee lijnen {{line}} van dezelfde soort. Een nieuwe route kan op geen van beide: kies eerst welke lijn je wilt houden.",
+      "modeNow": "Je hebt nu een bus en een tram met nummer {{line}}: kies voor welke deze route is.",
+      "stop": "Vul de naam van de halte in.",
+      "stopName": "Een haltenaam heeft minstens één letter of cijfer.",
+      "stopUnclear": "Deze naam past bij meer dan één halte. Kies de halte in de lijst.",
+      "stopGone": "Deze halte bestaat niet meer. Kies een halte in de lijst of typ haar naam.",
+      "stopTwice": "Deze halte staat al in de route.",
+      "stopUnclearNow": "De route is niet bewaard: {{stop}} past nu bij meer dan één halte. Wis ze uit de route en kies de juiste in de lijst.",
+      "noStops": "Een route heeft minstens één halte.",
+      "distance": "Vul een afstand in kilometer in, zoals 0,6: hoogstens 200 km.",
+      "duration": "Vul een heel aantal minuten in, zoals 3, of 0 als het minder dan een minuut is: hoogstens 240.",
+      "notSaved": "De route is niet bewaard. Controleer je verbinding en probeer het opnieuw. Wat je invulde, blijft staan.",
+      "conflict": "De route is niet bewaard: ze, een van haar stukjes of de kleur van de lijn is intussen op een ander toestel gewijzigd. Ga terug naar je routes en open ze opnieuw.",
+      "gone": "De route is niet bewaard: de lijn of een halte bestaat niet meer. Kies ze opnieuw.",
+      "tooLong": "De route is niet bewaard: ze heeft meer haltes dan een route mag hebben.",
+      "routeLimit": "De route is niet bewaard: je hebt het hoogste aantal routes bereikt.",
+      "segmentLimit": "De route is niet bewaard: je hebt het hoogste aantal stukjes bereikt.",
+      "lineLimit": "De route is niet bewaard: je hebt het hoogste aantal eigen lijnen bereikt.",
+      "stopLimit": "De route is niet bewaard: je hebt het hoogste aantal eigen haltes bereikt.",
+      "signedOut": "De route is niet bewaard: je bent niet meer aangemeld. Meld je opnieuw aan."
     }
   }
 }

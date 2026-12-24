@@ -499,6 +499,122 @@
   }
 }
 
+/* The stops of a route, as in the artefact: a yellow dot per stop and, under
+   it, a line in the colour of the lines down to the next stop, with what
+   lies between them. The line runs through the middle of the dots. The
+   controls of a stop stand beside its name, and under it on a phone. */
+.route-stops {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.route-stops__row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-3);
+  align-items: center;
+  min-height: var(--touch);
+}
+
+.route-stops__dot {
+  flex: none;
+  width: var(--route-dot);
+  height: var(--route-dot);
+  border-radius: var(--radius-round);
+  background: var(--accent);
+}
+
+.route-stops__name {
+  flex: 1;
+  min-width: 0;
+  font-weight: var(--weight-strong);
+  overflow-wrap: anywhere;
+}
+
+.route-stops__actions {
+  display: flex;
+  flex-wrap: wrap;
+  flex-basis: var(--full);
+  gap: var(--space-1) var(--space-2);
+  /* Under the name on a phone, the text of the first button lines up with
+     it, as the actions of a list row do: the button's own padding stands
+     where the gap after the dot would be. */
+  padding-inline-start: var(--route-dot);
+}
+
+@media (min-width: 560px) {
+  .route-stops__actions {
+    flex-basis: auto;
+    padding-inline-start: 0;
+  }
+}
+
+/* The line beside a segment stands in the column of the dots. */
+.route-stops__segment {
+  display: grid;
+  grid-template-columns: var(--route-dot) minmax(0, 1fr);
+  gap: 0 var(--space-3);
+  color: var(--text-soft);
+  font-size: var(--text-s);
+}
+
+.route-stops__rail {
+  justify-self: center;
+  width: var(--route-rail);
+  background: var(--line);
+}
+
+.route-stops__between {
+  min-width: 0;
+  padding-block: var(--space-1) var(--space-2);
+}
+
+/* The two small fields of a segment, each with its unit beside it. A field
+   that is still empty has a border in the colour of a warning. */
+.segment-fields__row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
+  align-items: center;
+}
+
+.segment-fields__part {
+  display: inline-flex;
+  gap: var(--space-1);
+  align-items: center;
+}
+
+.segment-fields__input {
+  width: var(--segment-input);
+  min-height: var(--touch);
+  padding: var(--space-2);
+  border: var(--border) solid var(--muted);
+  border-radius: var(--radius-medium);
+  background: var(--background);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--text-m);
+  font-variant-numeric: tabular-nums;
+}
+
+.segment-fields__input--empty {
+  border-color: var(--warning);
+}
+
+.segment-fields__input[aria-invalid="true"] {
+  border-color: var(--error);
+}
+
+.segment-fields__unit {
+  color: var(--text-soft);
+  font-size: var(--text-s);
+}
+
+.segment-fields__note:empty {
+  display: none;
+}
+
 /* Pager: back, where the list stands, on. The two buttons keep their place
    at the ends, also when one of them is off. */
 .pager {
