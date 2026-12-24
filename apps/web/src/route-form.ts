@@ -526,15 +526,28 @@ function draw(app: App, still: Still, editing: { route: Route; line: Line } | un
         lineField?.setError(t("routeForm.error.lineUnclear", { line: at.number }));
         return stops.setError(t("routeForm.error.check"));
       }
+      // So are the new stops, before anything is written: a stop the first
+      // try made is found by its name, and a name that fits more than one
+      // stop now is for the visitor to pick from the list.
+      const ids = new Map<string, string>();
+      const toMake: Entry[] = [];
+      for (const entry of at.entries) {
+        let id = entry.id ?? book().stops.find((stop) => stop.id === idOf.get(`stop ${nameKey(entry.name)}`))?.id;
+        if (id === undefined) {
+          const found = stopNamed(entry.name, null);
+          if (found === null) {
+            setBusy(save, false);
+            return stops.setError(t("routeForm.error.stopUnclearNow", { stop: entry.name }));
+          }
+          id = found?.id;
+        }
+        if (id === undefined) toMake.push(entry);
+        else ids.set(entry.key, id);
+      }
       const line =
         named ?? (await client.putLine(idFor(`line ${lineKey(at.number)} ${at.mode}`), { public_number: at.number, mode: at.mode, base_version: 0 }));
-      // A new stop is looked up again by its name: the first try may have
-      // made it.
-      const ids = new Map<string, string>();
-      for (const entry of at.entries) {
-        const madeBefore = entry.id ?? book().stops.find((stop) => stop.id === idOf.get(`stop ${nameKey(entry.name)}`))?.id ?? stopNamed(entry.name, null)?.id;
-        const id = madeBefore ?? (await client.putStop(idFor(`stop ${nameKey(entry.name)}`), { name: entry.name, municipality: null, base_version: 0 })).id;
-        ids.set(entry.key, id);
+      for (const entry of toMake) {
+        ids.set(entry.key, (await client.putStop(idFor(`stop ${nameKey(entry.name)}`), { name: entry.name, municipality: null, base_version: 0 })).id);
       }
       if (at.colour !== null && at.colour !== book().colours.get(line.id)) await client.paintLine(line.id, at.colour);
       const stopIds = at.entries.map((entry) => ids.get(entry.key)!);

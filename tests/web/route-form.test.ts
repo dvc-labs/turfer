@@ -471,6 +471,26 @@ describe("keeping a route", () => {
     expect(api.state.routes).toEqual([]);
   });
 
+  it("asks again which stop is meant when another stop of the name came in between two tries", async () => {
+    const { api } = await openNew({ segments: [] });
+    type(inputOf("Lijn"), "3");
+    addStop("Teststad Station");
+    addStop("Markt");
+    api.hooks.before = (request) => (request.url.startsWith("/v1/stops") ? { status: 500, body: { code: "internal_error" } } : undefined);
+    save();
+    await vi.waitFor(() => expect(formError()).toContain("De route is niet bewaard."));
+    delete api.hooks.before;
+    // Another device adds two stops of that name, each in its own municipality.
+    api.state.stops.push(stopOf(5, "Markt", "Teststad"), stopOf(6, "Markt", "Voorbeeldgem"));
+    for (const stop of api.state.stops.slice(-2)) stop.version = 990;
+
+    save();
+
+    await vi.waitFor(() => expect(formError()).toBe("De route is niet bewaard: Markt past nu bij meer dan één halte. Wis ze uit de route en kies de juiste in de lijst."));
+    expect(api.state.stops).toHaveLength(5);
+    expect(api.state.routes).toEqual([]);
+  });
+
   // Four new stops whose names, as keys, could make two pairs look alike
   // (second review of Codex on turfer#58).
   it("keeps each pair of stops apart, whatever their names", async () => {
