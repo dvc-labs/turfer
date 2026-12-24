@@ -237,11 +237,6 @@ export function playedApi({ today, ridesPerDay = 10, ...seed }: PlayedOptions) {
     if (version !== "v1") throw new Refusal(refuse(404, "not_found"));
     const route = `${method} /v1/${resource ?? ""}${key === undefined ? "" : "/:id"}`;
     if (route === "GET /v1/session") return { signed_in: state.signedIn };
-    // Shared data needs no session, as on the server. The state holds the
-    // active rewards only; the server leaves the others out, and also one
-    // whose rule this version cannot read.
-    if (route === "GET /v1/rewards") return state.rewards.filter((reward) => Reward.safeParse(reward).success).sort((a, b) => a.sort_order - b.sort_order);
-    if (route === "GET /v1/tariffs") return state.tariffs;
     if (pathname === "/v1/auth/sign-out" && method === "POST") {
       state.signedIn = false;
       return { success: true };
@@ -253,6 +248,12 @@ export function playedApi({ today, ridesPerDay = 10, ...seed }: PlayedOptions) {
       return { url: "https://provider.example/authorize?client_id=invented", redirect: true };
     }
     if (!state.signedIn) throw new Refusal(refuse(401, "unauthenticated"));
+    // Shared data is the same for everyone, but only for a signed-in Turfer,
+    // as on the server. The state holds the active rewards only; the server
+    // leaves the others out, and also one whose rule this version cannot
+    // read.
+    if (route === "GET /v1/rewards") return state.rewards.filter((reward) => Reward.safeParse(reward).success).sort((a, b) => a.sort_order - b.sort_order);
+    if (route === "GET /v1/tariffs") return state.tariffs;
     const id = key === undefined ? "" : parsed(Uuid, key);
     switch (route) {
       case "GET /v1/me":

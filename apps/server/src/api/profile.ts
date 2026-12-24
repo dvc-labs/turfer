@@ -29,6 +29,14 @@ export interface Turfer {
   locale: Locale;
 }
 
+// The session of the request, or unauthenticated. Every route but a public
+// one starts here, also one that reads no profile's data.
+export async function signedIn(api: Api, request: FastifyRequest, reply: FastifyReply) {
+  const session = await sessionOf(api.auth, request, reply);
+  if (!session) throw new ApiError(401, "unauthenticated");
+  return session;
+}
+
 // Runs the work for the signed-in Turfer, in one transaction that names their
 // profile: row security then shows nothing of anyone else, also not to a
 // query that forgets to filter. Without a session: unauthenticated. The
@@ -39,8 +47,7 @@ export async function forProfile<T>(
   reply: FastifyReply,
   work: (trx: Trx, turfer: Turfer) => Promise<T>,
 ): Promise<T> {
-  const session = await sessionOf(api.auth, request, reply);
-  if (!session) throw new ApiError(401, "unauthenticated");
+  const session = await signedIn(api, request, reply);
   const turfer = { profileId: session.user.profileId, locale: Locale.catch("nl").parse(session.user.locale) };
   return asProfile(api.db, turfer.profileId, async (trx) => {
     // Looked for first: an insert that meets the row still runs its trigger,

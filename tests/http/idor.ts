@@ -16,6 +16,7 @@
 // for it, and fails for a route that has no suite.
 import type { FastifyInstance, InjectOptions } from "fastify";
 import { expect, it } from "vitest";
+import type { RouteSpec } from "../../apps/server/src/http/routes.ts";
 
 // How a request is made as one user: the headers of a signed-in browser, such
 // as its session cookie. tests/database/google.ts signs two users in.
@@ -92,7 +93,7 @@ const onlyCode = (source: string) =>
 // The routes that work on a profile's data and have no idorSuite that runs in
 // the test sources. The lint refuses .skip and .todo in a test file.
 export function uncoveredRoutes(
-  routes: readonly { operationId: string; access: "profile" | "public" }[],
+  routes: readonly Pick<RouteSpec, "operationId" | "access">[],
   testSources: readonly string[],
 ): string[] {
   const covered = new Set(

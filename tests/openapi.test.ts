@@ -22,16 +22,31 @@ describe("OpenAPI skeleton", () => {
     for (const r of routes) expect(operation(r.path, r.method)).toBeDefined();
   });
 
-  // A route on a profile's data needs the session cookie; a tool that reads
-  // the description knows so, and sends it.
-  it("asks for the session cookie on every route on a profile's data, and on no other", () => {
+  // A route that needs a session says so; a tool that reads the description
+  // knows to send the cookie.
+  it("asks for the session cookie on every route but a public one", () => {
     expect(spec.components.securitySchemes).toEqual({
       session: { type: "apiKey", in: "cookie", name: sessionCookie },
     });
     for (const r of routes) {
       const security = (spec.paths[r.path]?.[r.method] as { security?: unknown } | undefined)?.security;
-      expect([r.operationId, security]).toEqual([r.operationId, r.access === "profile" ? [{ session: [] }] : []]);
+      expect([r.operationId, security]).toEqual([r.operationId, r.access === "public" ? [] : [{ session: [] }]]);
     }
+  });
+
+  // Every route without a session is a door that anyone can knock on, and
+  // makes the server work for someone it does not know. Only the question
+  // whether this browser is signed in has to be open. A new public route is
+  // a choice, with a limit on requests: this list keeps it from slipping in.
+  it("has no public route but the one that says whether this browser is signed in", () => {
+    expect(routes.filter((r) => r.access === "public").map((r) => r.operationId)).toEqual(["getSession"]);
+  });
+
+  // Rewards and tariffs are shared data: the same for every Turfer, but only
+  // a signed-in Turfer needs them.
+  it("asks a session for the rewards and the tariffs", () => {
+    const access = Object.fromEntries(routes.map((r) => [r.operationId, r.access]));
+    expect([access["listRewards"], access["getTariffs"]]).toEqual(["session", "session"]);
   });
 
   it("names the cookie that sign-in really sets", () => {

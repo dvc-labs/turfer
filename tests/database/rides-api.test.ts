@@ -75,7 +75,7 @@ const passBody = (overrides: Record<string, unknown> = {}) => ({
 });
 
 describe("without a session", () => {
-  it("every route on a profile's data answers unauthenticated, and makes nothing", async () => {
+  it("every route but a public one answers unauthenticated, and makes nothing", async () => {
     const app = world.appWith();
     // Valid input for every route, so that only the missing session counts.
     const valid: Record<string, { url: string; payload?: object }> = {
@@ -107,12 +107,15 @@ describe("without a session", () => {
         payload: { distance_m: 600, duration_s: 120, base_version: 0 },
       },
       deleteSegment: { url: `/v1/segments/${stops[0]}/${stops[1]}?base_version=1` },
+      // Shared data, the same for everyone, but only for a signed-in Turfer.
+      listRewards: { url: "/v1/rewards" },
+      getTariffs: { url: "/v1/tariffs" },
     };
     const profiles = await env.owner.query<{ n: number }>("select count(*)::int as n from app.profile");
 
-    const profileRoutes = routesOf(app).filter((route) => route.access === "profile");
-    expect(profileRoutes.map((route) => route.operationId).sort()).toEqual(Object.keys(valid).sort());
-    for (const route of profileRoutes) {
+    const closed = routesOf(app).filter((route) => route.access !== "public");
+    expect(closed.map((route) => route.operationId).sort()).toEqual(Object.keys(valid).sort());
+    for (const route of closed) {
       const input = valid[route.operationId]!;
       const response = await app.inject({
         method: route.method.toUpperCase() as Method,

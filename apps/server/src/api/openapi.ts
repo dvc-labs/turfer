@@ -273,12 +273,13 @@ export const deleteSegmentRoute = {
 } as const satisfies RouteSpec;
 
 // Shared data, the same for everyone and written only by the admin: it
-// reaches no profile's data, so it needs no session.
+// reaches no profile's data, so it needs no IDOR test, but only a signed-in
+// Turfer needs it, so it asks for the session.
 export const listRewardsRoute = {
   method: "get",
   path: "/v1/rewards",
   operationId: "listRewards",
-  access: "public",
+  access: "session",
   response: z.array(Reward),
 } as const satisfies RouteSpec;
 
@@ -286,7 +287,7 @@ export const getTariffsRoute = {
   method: "get",
   path: "/v1/tariffs",
   operationId: "getTariffs",
-  access: "public",
+  access: "session",
   response: Tariffs,
 } as const satisfies RouteSpec;
 
@@ -359,8 +360,8 @@ export function buildOpenApi() {
     paths[r.path] ??= {};
     paths[r.path]![r.method] = {
       operationId: r.operationId,
-      // A route on a profile's data needs the session cookie; any other none.
-      security: r.access === "profile" ? [{ session: [] }] : [],
+      // Every route needs the session cookie, but a public one.
+      security: r.access === "public" ? [] : [{ session: [] }],
       parameters: [...parameters("path", r.params), ...parameters("query", r.query)],
       ...(r.body ? { requestBody: { required: true, content: { "application/json": { schema: schemaOf(r.body, "input") } } } } : {}),
       responses: {
