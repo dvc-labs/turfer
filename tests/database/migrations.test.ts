@@ -110,4 +110,33 @@ describe("migrations", () => {
     }
     await migrateUp(env.db("turfer_migrate"));
   });
+
+  // A reward made under 0006 has no name and no order. 0014 gives it its
+  // code as its Dutch name and an order after the start content, keeps its
+  // id and rule, and adds the start rewards beside it; one with the code of
+  // a start reward keeps its own rule.
+  it("give a reward that was there before 0014 a name and an order", async () => {
+    const names = Object.keys(await sqlFileProvider.getMigrations()).sort();
+    const fresh = await freshDatabase();
+    try {
+      for (let i = names.indexOf("0014_reward_texts"); i < names.length; i++) await migrateDownOne(fresh.db("turfer_migrate"));
+      const before = await fresh.owner.query<{ id: string }>(
+        `insert into app.reward (code, turfs, rule) values ('night_owl', 5, '{"type": "ride_count", "rides": 3}'),
+          ('transfer', 2, '{"type": "transfer", "within_minutes": 30}') returning id`,
+      );
+      await migrateUp(fresh.db("turfer_migrate"));
+      const { rows } = await fresh.owner.query<{ id: string; code: string; name: unknown; sort_order: number; rule: unknown }>(
+        "select id, code, name, sort_order, rule from app.reward order by sort_order, code",
+      );
+
+      expect(names).toContain("0014_reward_texts");
+      expect(rows).toHaveLength(12);
+      const owl = rows.find((row) => row.code === "night_owl");
+      expect(owl).toMatchObject({ id: before.rows[0]?.id, name: { nl: "night_owl" }, rule: { type: "ride_count", rides: 3 } });
+      expect(owl?.sort_order).toBeGreaterThan(11);
+      expect(rows.find((row) => row.code === "transfer")).toMatchObject({ id: before.rows[1]?.id, rule: { type: "transfer", within_minutes: 30 } });
+    } finally {
+      await fresh.drop();
+    }
+  });
 });

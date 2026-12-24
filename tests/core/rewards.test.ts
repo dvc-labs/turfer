@@ -74,6 +74,9 @@ describe("the rule types", () => {
     // In any order, and past midnight.
     expect(earned(transfer, [ride({ planned_departure: "08:30" }), ride({ planned_departure: "07:42" })])).toBe(true);
     expect(earned(transfer, [ride({ service_date: "2026-12-14", planned_departure: "23:40" }), ride({ service_date: "2026-12-15", planned_departure: "00:20" })])).toBe(true);
+    // The real boarding: the planned departure with its delay, when known.
+    expect(earned(transfer, [ride({ planned_departure: "07:00", departure_delay_min: 0 }), ride({ planned_departure: "07:50", departure_delay_min: 30 })])).toBe(false);
+    expect(earned(transfer, [ride({ planned_departure: "07:00", departure_delay_min: 30 }), ride({ planned_departure: "08:10", departure_delay_min: 0 })])).toBe(true);
     // A ride without a departure is no boarding to measure from.
     expect(earned(transfer, [ride({ planned_departure: null }), ride({ planned_departure: "07:50" })])).toBe(false);
     expect(earned(transfer, [ride()])).toBe(false);
