@@ -3,7 +3,7 @@
 // needs no session. The texts are read as plain jsonb, whatever the driver
 // makes of their type. Where a price was found and when it was last checked is
 // for the admin, and stays out of the answer.
-import type { Reward, Tariffs } from "@turfer/core";
+import { Reward, type Tariffs } from "@turfer/core";
 import type { FastifyBaseLogger } from "fastify";
 import { sql } from "kysely";
 import { type AnyApp, addRoute } from "../http/routes.ts";
@@ -14,7 +14,9 @@ export function addSharedDataRoutes<L extends FastifyBaseLogger>(app: AnyApp<L>,
   addRoute(app, listRewardsRoute, async () => {
     const { rows } = await sql<Reward>`select id, code, name::jsonb as name, explanation::jsonb as explanation, rule, sort_order from app.reward
       where active order by sort_order, code`.execute(api.db);
-    return rows;
+    // A reward whose rule this version of Turfer cannot read, such as a rule
+    // type of a later version, is left out: it never breaks the list.
+    return rows.filter((row) => Reward.safeParse(row).success);
   });
 
   addRoute(app, getTariffsRoute, async () => {

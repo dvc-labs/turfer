@@ -30,7 +30,12 @@ update app.reward set name = jsonb_build_object('nl', code),
 alter table app.reward alter column name set not null;
 alter table app.reward alter column sort_order set not null;
 -- The condition is one rule type with its parameters (RewardRule in
--- packages/core). The database keeps at least that it names a type.
+-- packages/core). The database keeps at least that it names a type. 0006
+-- took any JSON: a rule that names no type is one Turfer cannot read, so
+-- such a reward is switched off, with its old rule kept inside. It keeps
+-- its id, so whoever earned it keeps that.
+update app.reward set active = false, rule = jsonb_build_object('type', 'unknown', 'was', rule)
+  where not ((jsonb_typeof(rule) = 'object' and jsonb_typeof(rule -> 'type') = 'string') is true);
 alter table app.reward add constraint reward_rule_has_type
   check ((jsonb_typeof(rule) = 'object' and jsonb_typeof(rule -> 'type') = 'string') is true);
 -- The Turfs of a reward are chosen by the admin; until then a reward has
