@@ -98,11 +98,14 @@ describe("an import into an empty account", () => {
     expect(result.counts.rides_without_product).toBe(1);
   });
 
-  it("writes in the order the server needs: what a row points at comes first", () => {
+  it("is a plan the server takes, in its order: what a row points at is there before it", () => {
+    // applied() refuses what the server refuses, such as a ride on a line
+    // that is not there yet.
     const account = applied(emptyAccount(), result);
 
     expect(account.rides).toHaveLength(3);
     expect(account.lines).toHaveLength(2);
+    expect(() => applied(emptyAccount(), { ...result, lines: [], line_colors: [] })).toThrow("reference_not_found");
   });
 });
 
@@ -118,6 +121,32 @@ describe("importing twice", () => {
     expect(again.counts.routes).toEqual({ added: 0, present: 1, unclear: 0 });
     expect(again.counts.segments).toEqual({ added: 0, present: 2, unclear: 0 });
     expect(again.counts.rides).toMatchObject({ added: 0, present: 3, before_first_day: 1 });
+  });
+
+  it("adds nothing the second time for a file with two routes of one line along the same stops", () => {
+    // The second time both routes fit two routes of the account: unclear. A
+    // ride on one of them is still the same ride.
+    const file = frozenFile();
+    file.routes.push({ ...file.routes[0]!, id: fileId(22) });
+    file.rides[2] = { ...file.rides[2]!, line_id: fileId(1), route_id: fileId(22), from_stop_id: fileId(11), to_stop_id: fileId(13) };
+    const once = applied(emptyAccount(), planned(file, emptyAccount()));
+    const again = planned(file, once);
+
+    expect(once.routes).toHaveLength(2);
+    expect(again.counts.routes).toEqual({ added: 0, present: 0, unclear: 2 });
+    expect(writesOf(again)).toBe(0);
+    expect(again.conflicts).toEqual([]);
+  });
+
+  it("adds no ride the second time when the account wiped its route in between", () => {
+    const once = applied(emptyAccount(), planned(frozenFile(), emptyAccount()));
+    const wiped = { ...once, routes: once.routes.map((route) => ({ ...route, deleted: true, version: route.version + 100 })) };
+    const again = planned(frozenFile(), wiped);
+
+    // The route comes back as a route; the ride on it stays the one ride.
+    expect(again.routes).toHaveLength(1);
+    expect(again.rides).toEqual([]);
+    expect(again.conflicts).toEqual([]);
   });
 
   it("adds nothing the second time, also when the rows were renamed in between by their id", () => {
@@ -165,6 +194,19 @@ describe("an export imported into the same account", () => {
     };
 
     expect(writesOf(planned(file, changed))).toBe(0);
+  });
+
+  it("brings back a ride without a departure that was wiped since, beside the same ride that stayed", () => {
+    // Rides 42 and 43 are the same ride, twice: ride 42 of the file is found
+    // by its id, so ride 43 of the file is not found in it again.
+    const file = exportOf(account);
+    const wiped: AccountRows = { ...account, rides: account.rides.map((ride) => (ride.id === accountId(43) ? { ...ride, deleted: true, version: 2 } : ride)) };
+    const result = planned(file, wiped);
+
+    expect(result.rides).toHaveLength(1);
+    expect(result.rides[0]!.write).toMatchObject({ planned_departure: null, note: "Laat", base_version: 0 });
+    expect(result.rides[0]!.id).not.toBe(accountId(43));
+    expect(result.counts.rides).toMatchObject({ added: 1, present: 2 });
   });
 
   it("brings back a ride that was wiped since, as a new ride", () => {
@@ -244,6 +286,7 @@ describe("a name that fits more than one row", () => {
     const result = planned(frozenFile(), account);
 
     expect(result.counts.stops).toEqual({ added: 1, present: 1, unclear: 1 });
+    expect(result.counts.segments).toEqual({ added: 0, present: 0, unclear: 2 });
     expect(result.stops.map(({ write }) => write.name)).toEqual(["Kerk"]);
     // The ride that leaves from the market is left out; the others come in.
     expect(result.rides.map(({ write }) => write.planned_departure)).toEqual(["07:42", null]);
@@ -257,6 +300,36 @@ describe("a name that fits more than one row", () => {
 
     expect(result.counts.routes).toEqual({ added: 0, present: 0, unclear: 1 });
     expect(writesOf(result)).toBe(0);
+    // The ride on it is the same ride: no question which one to keep.
+    expect(result.conflicts).toEqual([]);
+  });
+
+  it("leaves out the route of a new ride when the route is unclear, and counts it", () => {
+    const once = applied(emptyAccount(), planned({ ...frozenFile(), rides: [] }, emptyAccount()));
+    const twin = { ...once.routes[0]!, id: accountId(99) };
+    const result = planned(frozenFile(), { ...once, routes: [...once.routes, twin] });
+    const ride = result.rides.find(({ write }) => write.planned_departure === "07:42")!.write;
+
+    expect(ride.route_id).toBeNull();
+    expect(result.counts.rides_without_route).toBe(1);
+  });
+});
+
+describe("what the account wiped", () => {
+  it("is not found again: a line, stop or route of the file comes back as a new one", () => {
+    const once = applied(emptyAccount(), planned(frozenFile(), emptyAccount()));
+    const wipe = <R extends { deleted: boolean; version: number }>(rows: R[]) => rows.map((row) => ({ ...row, deleted: true, version: row.version + 100 }));
+    const wiped = { ...once, lines: wipe(once.lines), stops: wipe(once.stops), routes: wipe(once.routes), rides: [] };
+    const result = planned(frozenFile(), wiped);
+
+    expect(result.counts.lines).toEqual({ added: 2, present: 0, unclear: 0 });
+    expect(result.counts.stops).toEqual({ added: 3, present: 0, unclear: 0 });
+    expect(result.counts.routes).toEqual({ added: 1, present: 0, unclear: 0 });
+    const newIds = new Set([...result.lines, ...result.stops, ...result.routes].map(({ id }) => id));
+    for (const { write } of result.rides) {
+      expect(newIds.has(write.line_id) && newIds.has(write.from_stop_id) && newIds.has(write.to_stop_id)).toBe(true);
+    }
+    expect(applied(wiped, result).rides).toHaveLength(3);
   });
 });
 
@@ -303,6 +376,8 @@ describe("a ride at a departure that the account has already", () => {
 
   it("is another ride when any value that a device writes differs", () => {
     const changes: Partial<Ride>[] = [
+      { from_stop_id: once.stops[1]!.id, to_stop_id: once.stops[2]!.id },
+      { wallet_item_id: accountId(31) },
       { planned_arrival: "07:52" },
       { departure_delay_min: 3 },
       { arrival_delay_min: null },
@@ -332,6 +407,8 @@ describe("a ride at a departure that the account has already", () => {
     expect(result.conflicts).toEqual([{ ride_id: mine.id, version: 50, file_ride_id: fileId(42) }]);
     expect(result.rides).toEqual([]);
     expect(result.counts.rides).toMatchObject({ added: 0, present: 2, replaced: 0, kept: 1 });
+    // Only a ride that is written counts as losing its product.
+    expect(result.counts.rides_without_product).toBe(0);
   });
 
   it("takes the place of the account's ride when the Turfer keeps the file's, on the version the Turfer saw", () => {
@@ -341,7 +418,16 @@ describe("a ride at a departure that the account has already", () => {
     expect(result.rides[0]!.id).toBe(mine.id);
     expect(result.rides[0]!.write).toMatchObject({ note: "Vol", base_version: 50 });
     expect(result.counts.rides).toMatchObject({ replaced: 1, kept: 0 });
+    expect(result.conflicts).toHaveLength(1);
     expect(applied(other, result).rides.find((ride) => ride.id === mine.id)!.note).toBe("Vol");
+  });
+
+  it("takes the place of the account's ride on a full day: it takes no room of its own", () => {
+    const onDay = other.rides.filter((ride) => ride.service_date === mine.service_date).length;
+    const result = planned(frozenFile(), other, { rules: { rides_per_day: onDay }, keepFile: [{ ride_id: mine.id, version: 50 }] });
+
+    expect(result.counts.rides).toMatchObject({ replaced: 1, day_full: 0 });
+    expect(applied(other, result, { ...rules, rides_per_day: onDay }).rides).toHaveLength(other.rides.length);
   });
 
   it("is a conflict when the account's ride changed after the Turfer chose", () => {
@@ -425,7 +511,7 @@ describe("the limits of the account", () => {
     expect(plan(frozenFile(), account, { rules: { own_lines: 3, own_stops: 4 } }).ok).toBe(true);
   });
 
-    it("count what the account has already, and a segment that comes back", () => {
+  it("count what the account has already, and a segment that comes back", () => {
     const once = applied(emptyAccount(), planned(frozenFile(), emptyAccount()));
     const wiped = { ...once, segments: once.segments.map((segment) => ({ ...segment, deleted: true })) };
 

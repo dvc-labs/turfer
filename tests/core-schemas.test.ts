@@ -15,6 +15,7 @@ import {
   Ride,
   RideWrite,
   RouteWrite,
+  rideWriteFields,
   ruleOf,
   SegmentWrite,
   StopWrite,
@@ -129,7 +130,16 @@ describe("the rules for a ride", () => {
   });
 
   // Only the server says a distance came from the catalogue.
-  it("let a device say nothing about where the distance comes from", () => {
+  it("compare every value a device writes, so that a write that differs is never taken for the same", () => {
+    // sameRide decides whether a write on an old version changes nothing, and
+    // whether an imported ride is one the account has: a field missing from
+    // the list would be a change that goes unseen.
+    const written = Object.keys(RideWrite.shape).filter((field) => field !== "base_version");
+
+    expect([...rideWriteFields].sort()).toEqual(written.sort());
+  });
+
+    it("let a device say nothing about where the distance comes from", () => {
     const parsed = RideWrite.parse({ ...ride, distance_source: "catalogue" });
 
     expect(parsed).not.toHaveProperty("distance_source");

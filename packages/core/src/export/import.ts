@@ -18,7 +18,7 @@
 // another device is a conflict and not overwritten.
 import { z } from "zod";
 import { lineKey } from "../network/lines.ts";
-import { stopPair } from "../network/segments.ts";
+import { pairKey, stopPair } from "../network/segments.ts";
 import { stopKey } from "../network/stops.ts";
 import { Uuid } from "../schemas/common.ts";
 import type { ErrorCode } from "../schemas/errors.ts";
@@ -28,7 +28,7 @@ import { type Ride, type RideWrite, firstRideDay, sameRide } from "../schemas/ri
 import type { RouteWrite } from "../schemas/route.ts";
 import type { SegmentWrite } from "../schemas/segment.ts";
 import type { StopWrite } from "../schemas/stop.ts";
-import { type AccountRows, rideOrder } from "./export.ts";
+import { type AccountRows, live, rideOrder } from "./export.ts";
 import type { ExportFile } from "./format.ts";
 
 // The rules of the server that an import follows: today in Brussels, and the
@@ -106,8 +106,6 @@ export type ImportPlanning = { ok: true; plan: ImportPlan } | { ok: false; code:
 // Where a row of the file lands: on a row the account has, on a new row, or
 // nowhere, because its name fits more than one row.
 type Landing = { kind: "present"; id: string } | { kind: "added"; id: string } | { kind: "unclear" };
-
-const live = <R extends { deleted: boolean }>(rows: readonly R[]) => rows.filter((row) => !row.deleted);
 
 function groupBy<R>(rows: readonly R[], key: (row: R) => string): Map<string, R[]> {
   const groups = new Map<string, R[]>();
@@ -190,6 +188,10 @@ export function planImport({
     return lineId === null || stopIds.includes(null) ? null : { lineId, stopIds: stopIds as string[] };
   };
   const routeMark = (lineId: string, stopIds: readonly string[]) => [lineId, ...stopIds].join(" ");
+  // What each route is, its line and its stops, also a wiped one: a ride
+  // compares its route by what it is, not by its id. Two routes of one line
+  // along the same stops are the same route to a ride.
+  const routeMarks = new Map(account.routes.map((route) => [route.id, routeMark(route.line_id, route.stop_ids)]));
   const routes = land(
     file.routes,
     accountRoutes,
@@ -209,6 +211,7 @@ export function planImport({
     routeWrites.push({ id: landing.id, write: { line_id: lineId, stop_ids: stopIds, base_version: 0 } });
     routeStops.set(landing.id, stopIds);
     routeLines.set(landing.id, lineId);
+    routeMarks.set(landing.id, routeMark(lineId, stopIds));
   }
 
   // Lines and stops in the order of the file; a new one is written new.
@@ -236,7 +239,6 @@ export function planImport({
 
   // A segment: the account's own stays; one that was wiped comes back on the
   // version of its tombstone, as the API wants.
-  const pairKey = (a: string, b: string) => stopPair(a, b).join(" ");
   const segmentRows = new Map(account.segments.map((row) => [pairKey(row.stop_a_id, row.stop_b_id), row]));
   const segmentWrites: ImportPlan["segments"] = [];
   const segmentCounts = { added: 0, present: 0, unclear: 0 };
@@ -260,7 +262,13 @@ export function planImport({
   const accountRides = live(account.rides);
   const ridesById = new Set(accountRides.map((ride) => ride.id));
   const departures = new Map(accountRides.filter((ride) => ride.planned_departure !== null).map((ride) => [`${ride.service_date} ${ride.planned_departure!}`, ride]));
-  const withoutDeparture: Ride[] = accountRides.filter((ride) => ride.planned_departure === null);
+  // Rides without a departure, by day, but those that a ride of the file
+  // finds by its id: each is present once.
+  const foundById = new Set(file.rides.map((ride) => ride.id).filter((id) => ridesById.has(id)));
+  const withoutDeparture = groupBy(
+    accountRides.filter((ride) => ride.planned_departure === null && !foundById.has(ride.id)),
+    (ride) => ride.service_date,
+  );
   const perDay = new Map<string, number>();
   for (const ride of accountRides) perDay.set(ride.service_date, (perDay.get(ride.service_date) ?? 0) + 1);
   const wallet = new Set(live(account.wallet).map((item) => item.id));
@@ -315,6 +323,13 @@ export function planImport({
       note: ride.note,
       base_version: 0,
     };
+    // The same ride: every value the same, and the same route by what it is.
+    // A route that did not land, unclear or without the ride's stops, says
+    // nothing either way.
+    const fileRoute = ride.route_id === null ? "" : onRoute ? routeMarks.get(routeId)! : null;
+    const same = (mine: Ride) =>
+      sameRide(mine, { ...write, route_id: mine.route_id }) &&
+      (fileRoute === null || fileRoute === (mine.route_id === null ? "" : (routeMarks.get(mine.route_id) ?? mine.route_id)));
     const written = (id: string, baseVersion: number) => {
       rideWrites.push({ id, write: { ...write, base_version: baseVersion } });
       if (ride.route_id !== null && !onRoute) withoutRoute++;
@@ -323,7 +338,7 @@ export function planImport({
 
     if (ride.planned_departure !== null) {
       const mine = departures.get(`${ride.service_date} ${ride.planned_departure}`);
-      if (mine && sameRide(mine, write)) {
+      if (mine && same(mine)) {
         rideCounts.present++;
         continue;
       }
@@ -344,9 +359,10 @@ export function planImport({
     } else {
       // Without a departure, only the very same ride is present, once for
       // each ride of the account.
-      const same = withoutDeparture.findIndex((mine) => sameRide(mine, write));
-      if (same >= 0) {
-        withoutDeparture.splice(same, 1);
+      const sameDay = withoutDeparture.get(ride.service_date) ?? [];
+      const found = sameDay.findIndex(same);
+      if (found >= 0) {
+        sameDay.splice(found, 1);
         rideCounts.present++;
         continue;
       }

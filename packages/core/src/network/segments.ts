@@ -9,7 +9,9 @@ export function stopPair(a: string, b: string): [string, string] {
   return x < y ? [x, y] : [y, x];
 }
 
-const pairKey = (a: string, b: string) => stopPair(a, b).join(" ");
+// One text for a pair of stops, the same in either order: to find a segment
+// by its two stops.
+export const pairKey = (a: string, b: string) => stopPair(a, b).join(" ");
 
 export interface StopPair {
   stop_a_id: string;

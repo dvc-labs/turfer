@@ -3,8 +3,9 @@
 // export of Turfer, or a damaged one, is refused whole: nothing of it is read.
 // Invented data only.
 import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { exportFormat, exportOf, exportVersion, parseExport, readExport } from "@turfer/core";
+import { ExportImpossible, exportFormat, exportOf, exportVersion, parseExport, readExport } from "@turfer/core";
 import {
   accountId,
   colourRow,
@@ -56,6 +57,28 @@ describe("the file of version 1", () => {
   });
 });
 
+describe("the file of version 1 with every value at its limit", () => {
+  const limits = new URL("./export-v1-limits.json", import.meta.url);
+  const text = () => readFileSync(limits, "utf8");
+
+  it("never changes either", () => {
+    expect(createHash("sha256").update(text()).digest("hex")).toBe("69aa05a5eb4af605bcacdf280693d9e0cd7e0ed0980abc7a9f93a0dd12c2a205");
+  });
+
+  it("is read: version 1 keeps its own rules, whatever the rules of the API become", () => {
+    const reading = parseExport(text());
+
+    expect(reading.ok).toBe(true);
+    if (!reading.ok) return;
+    expect(reading.file.routes[0]!.stop_ids).toHaveLength(200);
+    expect(reading.file.rides.map((ride) => [ride.departure_delay_min, ride.arrival_delay_min])).toEqual([
+      [-1440, 1440],
+      [0, null],
+      [null, null],
+    ]);
+  });
+});
+
 describe("a file that is not an export of Turfer", () => {
   it("says so, also for the backup of another app or a file of no JSON at all", () => {
     for (const value of [null, [], "text", 3, {}, { app: "another-app", v: 2, rides: [] }, { format: "other", version: 1 }]) {
@@ -102,9 +125,17 @@ describe("a damaged file", () => {
       ["a colour that is no colour", (file) => (file.lines[0]!["color"] = "red")],
       ["a mode that is no mode", (file) => (file.lines[0]!["mode"] = "train")],
       ["a stop without a name", (file) => (file.stops[0]!["name"] = " ")],
+      ["a stop without a letter or a digit", (file) => (file.stops[0]!["name"] = "–!?")],
       ["a route with a stop twice", (file) => (file.routes[0]!["stop_ids"] = [fileId(11), fileId(12), fileId(11)])],
       ["a segment that knows nothing", (file) => Object.assign(file.segments[0]!, { distance_m: null, duration_s: null })],
       ["a segment from a stop to itself", (file) => (file.segments[0]!["stop_b_id"] = fileId(11))],
+      // Postgres stores no NUL in text: such a file could never be written.
+      ["a NUL in a line number", (file) => (file.lines[0]!["public_number"] = "3\u0000")],
+      ["a NUL in the name of a stop", (file) => (file.stops[0]!["name"] = "Teststad\u0000Station")],
+      ["a NUL in a municipality", (file) => (file.stops[2]!["municipality"] = "Voorbeeld\u0000gem")],
+      ["a NUL in a vehicle number", (file) => (file.rides[1]!["vehicle_number"] = "43\u000021")],
+      ["a NUL in a note", (file) => (file.rides[1]!["note"] = "V\u0000l")],
+      ["a NUL in the name of a pass", (file) => (file.wallet[0]!["name"] = "Test\u0000pas")],
       ["a pass that ends before it starts", (file) => (file.wallet[0]!["last_day"] = "2026-11-30")],
     ];
     for (const [name, change] of cases) {
@@ -114,7 +145,7 @@ describe("a damaged file", () => {
 
   it("is refused whole when a row points at something the file does not have", () => {
     const cases: [string, (file: ReturnType<typeof copy>) => void][] = [
-      ["a ride on a line that is missing", (file) => (file.rides[1]!["line_id"] = fileId(9))],
+      ["a ride on a line that is missing", (file) => (file.rides[2]!["line_id"] = fileId(9))],
       ["a ride from a stop that is missing", (file) => (file.rides[1]!["from_stop_id"] = fileId(19))],
       ["a ride on a route that is missing", (file) => (file.rides[1]!["route_id"] = fileId(29))],
       ["a ride on a route of another line", (file) => (file.rides[1]!["line_id"] = fileId(2))],
@@ -122,6 +153,8 @@ describe("a damaged file", () => {
       ["a route of a line that is missing", (file) => (file.routes[0]!["line_id"] = fileId(9))],
       ["a route through a stop that is missing", (file) => (file.routes[0]!["stop_ids"] = [fileId(11), fileId(19)])],
       ["a segment of a stop that is missing", (file) => (file.segments[0]!["stop_b_id"] = fileId(19))],
+      ["a segment from a stop that is missing", (file) => (file.segments[0]!["stop_a_id"] = fileId(10))],
+      ["a ride to a stop that is missing", (file) => (file.rides[1]!["to_stop_id"] = fileId(19))],
     ];
     for (const [name, change] of cases) {
       expect(damaged(change), name).toEqual({ ok: false, reason: "damaged" });
@@ -133,6 +166,8 @@ describe("a damaged file", () => {
       ["one id for two rides", (file) => (file.rides[2]!["id"] = fileId(42))],
       ["one id for two lines", (file) => (file.lines[1]!["id"] = fileId(1))],
       ["one id for two stops", (file) => (file.stops[1]!["id"] = fileId(11))],
+      ["one id for two routes", (file) => file.routes.push({ ...file.routes[0]!, stop_ids: [fileId(11), fileId(12)] })],
+      ["one id for two products", (file) => file.wallet.push({ ...file.wallet[0]!, name: "Andere pas" })],
       ["two rides that leave at one time on one day", (file) => Object.assign(file.rides[2]!, { planned_departure: "07:42" })],
       ["two stops that are one stop", (file) => (file.stops[1]!["name"] = "TESTSTAD  station")],
       ["one pair of stops twice", (file) => Object.assign(file.segments[1]!, { stop_a_id: fileId(11), stop_b_id: fileId(12) })],
@@ -148,6 +183,42 @@ describe("a damaged file", () => {
     file.lines.push({ id: fileId(3), public_number: "3", mode: "bus", color: null });
 
     expect(readExport(file).ok).toBe(true);
+  });
+
+  it("keeps what an account does hold: one departure on two days, one name in two municipalities", () => {
+    const file = copy();
+    file.rides[3]!["planned_departure"] = "07:42";
+    file.stops.push({ id: fileId(14), name: "Kerk", municipality: "Teststad" });
+    // The name and the municipality never run together into one name.
+    file.stops.push({ id: fileId(15), name: "Markt", municipality: "Oost" }, { id: fileId(16), name: "Marktoost", municipality: null });
+
+    expect(readExport(file).ok).toBe(true);
+  });
+
+  it("is refused whole, never thrown, when a great many rows are broken", () => {
+    // zod lists every broken field; with enough of them it once ran out of stack.
+    const empty = { ...copy(), rides: Array.from({ length: 20_000 }, () => ({})) };
+
+    expect(readExport(empty)).toEqual({ ok: false, reason: "damaged" });
+    expect(parseExport(JSON.stringify(empty))).toEqual({ ok: false, reason: "damaged" });
+  });
+
+  it("is refused whole, never thrown, whatever goes wrong while it is read", () => {
+    const failing = {
+      ...copy(),
+      get rides(): never {
+        throw new RangeError("Maximum call stack size exceeded");
+      },
+    };
+
+    expect(readExport(failing)).toEqual({ ok: false, reason: "damaged" });
+  });
+
+  it("is refused whole when a list holds more rows than any account may", () => {
+    const stops = Array.from({ length: 100_001 }, (_, n) => ({ id: `0190c8a0-0000-7000-9000-${String(n).padStart(12, "0")}`, name: `Halte ${String(n)}`, municipality: null }));
+
+    expect(readExport({ ...copy(), stops, routes: [], segments: [], rides: [] })).toEqual({ ok: false, reason: "damaged" });
+    expect(readExport({ ...copy(), stops: stops.slice(0, 1000), routes: [], segments: [], rides: [] }).ok).toBe(true);
   });
 });
 
@@ -205,6 +276,31 @@ describe("the export of an account", () => {
     const file = exportOf(account);
 
     expect(readExport(JSON.parse(JSON.stringify(file)))).toEqual({ ok: true, file });
+  });
+
+  it("refuses, loudly, a row that points at something the account never had", () => {
+    // A line or stop of the catalogue (step 5.1), or a product that is no own
+    // pass (step 5.9): the format moves to a new version for them.
+    const unknown = accountId(999);
+    const cases: [string, typeof account][] = [
+      ["a ride on a line of the catalogue", { ...account, rides: [{ ...account.rides[0]!, line_id: unknown }] }],
+      ["a ride from a stop of the catalogue", { ...account, rides: [{ ...account.rides[0]!, from_stop_id: unknown }] }],
+      ["a ride on a route it never had", { ...account, rides: [{ ...account.rides[0]!, route_id: unknown }] }],
+      ["a ride with a product it never had", { ...account, rides: [{ ...account.rides[0]!, wallet_item_id: unknown }] }],
+      ["a route through a stop of the catalogue", { ...account, routes: [{ ...account.routes[0]!, stop_ids: [station, unknown] }] }],
+      ["a segment of a stop of the catalogue", { ...account, segments: [segmentRow(station, unknown, 100, null)] }],
+      ["the colour of a line of the catalogue", { ...account, line_colors: [colourRow(unknown, "#E40521")] }],
+    ];
+    for (const [name, broken] of cases) {
+      expect(() => exportOf(broken), name).toThrow(ExportImpossible);
+    }
+  });
+
+  it("refuses a file it could not read again", () => {
+    // As if a rule of the API grew looser than version 1: a longer note.
+    const longer = { ...account, rides: [{ ...account.rides[0]!, note: "x".repeat(31) }] };
+
+    expect(() => exportOf(longer)).toThrow(ExportImpossible);
   });
 
   it("is the same file for the same account, whatever order the rows came in", () => {

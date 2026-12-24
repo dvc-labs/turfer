@@ -1,5 +1,7 @@
-// The export format of Turfer: everything of an account in one JSON file that
-// a Turfer keeps and imports again, into the same account or another one.
+// The export format of Turfer: the lines, stops, routes, segments, rides and
+// wallet of an account in one JSON file, which a Turfer keeps and imports
+// again, into the same account or another one. Settings and age groups are
+// not in it (Beslissingen, 2026-12-24).
 // The file carries a version number, so that an export of an older Turfer is
 // still read: a new version adds a schema below and an upgrade from the
 // version before, and the file of version 1 in the tests never changes.
@@ -7,42 +9,121 @@
 // The ids in a file only tie its rows together: a ride points at a line of
 // the same file. An import gives every new row an id of its own.
 import { z } from "zod";
-import { stopKey } from "../network/stops.ts";
-import { stopPair } from "../network/segments.ts";
-import { Day, Uuid } from "../schemas/common.ts";
-import { HexColor } from "../schemas/line-color.ts";
-import { Line } from "../schemas/line.ts";
-import { Ride } from "../schemas/ride.ts";
-import { RouteWrite } from "../schemas/route.ts";
-import { Segment } from "../schemas/segment.ts";
-import { Stop } from "../schemas/stop.ts";
-import { WalletItem } from "../schemas/wallet.ts";
+import { pairKey } from "../network/segments.ts";
 
 export const exportFormat = "turfer";
 // The version this Turfer writes. It reads every version up to this one.
 export const exportVersion = 1;
 
-const ExportLineV1 = Line.pick({ id: true, public_number: true, mode: true }).extend({
+// Version 1, frozen: its own rules, written out here, and not those of the
+// API. A rule of the API may change later; a file of version 1 that someone
+// kept must still read the same. The limits are those of the API when
+// version 1 was made (step 3.8).
+const IdV1 = z.uuid().toLowerCase();
+const DayV1 = z.iso.date();
+const TimeV1 = z.iso.time({ precision: -1 });
+// Postgres stores no NUL in text: a file that holds one could never be
+// written, so it is damaged.
+const textV1 = (most: number) =>
+  z
+    .string()
+    .min(1)
+    .max(most)
+    .refine((value) => !value.includes("\u0000"));
+// A name of a stop or a municipality: with a letter or a digit in it.
+const nameV1 = z
+  .string()
+  .trim()
+  .min(1)
+  .max(60)
+  .refine((value) => /[\p{L}\p{N}]/u.test(value) && !value.includes("\u0000"));
+
+// When two stops of a file of version 1 are one stop: their names without
+// capitals, accents, spaces and punctuation, as nameKey had it then.
+const keyV1 = (name: string) =>
+  name
+    .normalize("NFD")
+    .replace(/\p{M}/gu, "")
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim();
+
+const ExportLineV1 = z.object({
+  id: IdV1,
+  public_number: z
+    .string()
+    .trim()
+    .min(1)
+    .max(12)
+    .refine((value) => !value.includes("\u0000")),
+  mode: z.enum(["bus", "tram"]),
   // The colour the Turfer gave the line, if any.
-  color: HexColor.nullable(),
+  color: z
+    .string()
+    .regex(/^#[0-9A-F]{6}$/)
+    .nullable(),
 });
 
-const ExportStopV1 = Stop.pick({ id: true, name: true, municipality: true });
+const ExportStopV1 = z.object({ id: IdV1, name: nameV1, municipality: nameV1.nullable() });
 
-const ExportRouteV1 = z.object({ id: Uuid, line_id: Uuid, stop_ids: RouteWrite.shape.stop_ids });
+const ExportRouteV1 = z.object({
+  id: IdV1,
+  line_id: IdV1,
+  stop_ids: z
+    .array(IdV1)
+    .min(1)
+    .max(200)
+    .refine((ids) => new Set(ids).size === ids.length),
+});
 
-const ExportSegmentV1 = Segment.pick({ stop_a_id: true, stop_b_id: true, distance_m: true, duration_s: true }).refine(
-  (segment) => segment.stop_a_id !== segment.stop_b_id && (segment.distance_m !== null || segment.duration_s !== null),
-);
+const ExportSegmentV1 = z
+  .object({
+    stop_a_id: IdV1,
+    stop_b_id: IdV1,
+    distance_m: z.int().positive().max(200_000).nullable(),
+    duration_s: z.int().min(0).max(14_400).nullable(),
+  })
+  .refine((segment) => segment.stop_a_id !== segment.stop_b_id && (segment.distance_m !== null || segment.duration_s !== null));
 
 // The wallet is in the file, so that it is whole; the import reads it from
 // step 5.9 on, when the web app writes the wallet.
-const ExportWalletItemV1 = WalletItem.omit({ version: true, deleted: true }).refine((item) => item.last_day >= item.first_day);
+const ExportWalletItemV1 = z
+  .object({
+    id: IdV1,
+    kind: z.literal("own"),
+    name: textV1(60),
+    price_cents: z.int().min(0).max(1_000_000),
+    first_day: DayV1,
+    last_day: DayV1,
+    minimum_rides: z.int().min(1).max(40),
+  })
+  .refine((item) => item.last_day >= item.first_day);
+
+const delayV1 = z.int().min(-1440).max(1440).nullable();
 
 // A ride as the account holds it. Any day: the import leaves out a ride
-// before the first day of Turfer, and says how many.
-const ExportRideV1 = Ride.omit({ version: true, deleted: true })
-  .extend({ service_date: Day })
+// before the first day of Turfer, and says how many. A note the server
+// could not open is null, with note_unreadable.
+const ExportRideV1 = z
+  .object({
+    id: IdV1,
+    service_date: DayV1,
+    line_id: IdV1,
+    route_id: IdV1.nullable(),
+    from_stop_id: IdV1,
+    to_stop_id: IdV1,
+    planned_departure: TimeV1.nullable(),
+    planned_arrival: TimeV1.nullable(),
+    departure_delay_min: delayV1,
+    arrival_delay_min: delayV1,
+    distance_m: z.int().positive().max(1_000_000).nullable(),
+    distance_source: z.enum(["catalogue", "manual"]).nullable(),
+    detour: z.boolean(),
+    vehicle_number: textV1(20).nullable(),
+    wallet_item_id: IdV1.nullable(),
+    note: textV1(30).nullable(),
+    note_unreadable: z.boolean(),
+  })
   .refine((ride) => ride.from_stop_id !== ride.to_stop_id);
 
 // A list of at most this many rows of one kind: more than any account may
@@ -74,9 +155,9 @@ function holdsTogether(file: z.infer<typeof ExportV1Shape>): boolean {
   const wallet = new Set(ids(file.wallet));
 
   // Two stops that are one stop: the API makes no second one.
-  if (!unique(file.stops.map(stopKey))) return false;
+  if (!unique(file.stops.map((stop) => `${keyV1(stop.name)}\n${keyV1(stop.municipality ?? "")}`))) return false;
   // One segment per pair of stops, in either order.
-  if (!unique(file.segments.map((segment) => stopPair(segment.stop_a_id, segment.stop_b_id).join(" ")))) return false;
+  if (!unique(file.segments.map((segment) => pairKey(segment.stop_a_id, segment.stop_b_id)))) return false;
   if (!file.segments.every((segment) => stops.has(segment.stop_a_id) && stops.has(segment.stop_b_id))) return false;
   if (!file.routes.every((route) => lines.has(route.line_id) && route.stop_ids.every((stop) => stops.has(stop)))) return false;
 
@@ -113,6 +194,9 @@ const readers: Record<number, (value: unknown) => ExportFile | null> = {
   },
 };
 
+// The schema of the version this Turfer writes, for the answer of the API.
+export const ExportFile = ExportV1;
+
 export type ExportReading =
   | { ok: true; file: ExportFile }
   // not_turfer: no export of Turfer at all, such as the backup of another
@@ -127,8 +211,14 @@ export function readExport(value: unknown): ExportReading {
   const version = "version" in value ? value.version : undefined;
   if (typeof version !== "number" || !Number.isInteger(version)) return { ok: false, reason: "damaged" };
   if (version > exportVersion) return { ok: false, reason: "newer" };
-  // A version below 1 has no reader.
-  const file = readers[version]?.(value) ?? null;
+  // A version below 1 has no reader. A file with a great many broken rows
+  // can make zod run out of stack while it lists them: damaged as well.
+  let file: ExportFile | null;
+  try {
+    file = readers[version]?.(value) ?? null;
+  } catch {
+    return { ok: false, reason: "damaged" };
+  }
   return file ? { ok: true, file } : { ok: false, reason: "damaged" };
 }
 
