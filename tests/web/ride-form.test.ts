@@ -426,6 +426,357 @@ describe("the line of a ride", () => {
     await vi.waitFor(() => expect(went).toEqual(["/app/rides"]));
     expect(api.writes()).toEqual([`PUT /v1/rides/${playedId(901)}`]);
   });
+
+  // Only a tram carried the number, so the form asked nothing and showed the
+  // tram. Its first try failed, and another device made a bus of the number
+  // since. The line of the first try is the line of the second: an answer
+  // nobody gave decides nothing.
+  it("keeps the line it showed for a second try, also when another line of the number came in between", async () => {
+    const { api, went } = await open();
+    fill();
+    type(fieldOf("Lijn"), "70a");
+    api.hooks.before = (request) => (request.method === "PUT" ? "offline" : undefined);
+    submit();
+    await vi.waitFor(() => expect(formError()).toBe(t("rideForm.error.unknown")));
+
+    // The second try reads, and so has the bus in its book; it fails too.
+    api.state.lines.push({ ...lines.seventy, id: playedId(17), mode: "bus", version: 500 });
+    submit();
+    await vi.waitFor(() => expect(rideWrites(api)).toHaveLength(2));
+    await vi.waitFor(() => expect(named("Rit opslaan").hasAttribute("disabled")).toBe(false));
+    expect(errorOf("Lijn")).toBe("");
+
+    delete api.hooks.before;
+    submit();
+    await vi.waitFor(() => expect(went).toEqual(["/app/rides"]));
+
+    expect(api.writes()).toEqual([`PUT /v1/rides/${playedId(901)}`, `PUT /v1/rides/${playedId(901)}`, `PUT /v1/rides/${playedId(901)}`]);
+    expect(rideWrites(api).map((call) => (call.body as { line_id: string }).line_id)).toEqual([lines.seventy.id, lines.seventy.id, lines.seventy.id]);
+    expect(api.state.rides).toMatchObject([{ line_id: lines.seventy.id }]);
+  });
+
+  // Bus was answered for a number that was new. A tram of the number that
+  // another device made since is another line: the answer decides.
+  it("makes the line it asked about, also when the other kind of the number came in between", async () => {
+    const { api, went } = await open();
+    fill();
+    type(fieldOf("Lijn"), "44");
+    api.hooks.before = (request) => (request.method === "PUT" ? "offline" : undefined);
+    submit();
+    await vi.waitFor(() => expect(formError()).toBe(t("rideForm.error.notSaved")));
+
+    delete api.hooks.before;
+    api.state.lines.push({ ...lines.three, id: playedId(17), public_number: "44", mode: "tram", version: 500 });
+    submit();
+    await vi.waitFor(() => expect(went).toEqual(["/app/rides"]));
+
+    expect(api.state.lines.filter((known) => known.public_number === "44").map((known) => known.mode)).toEqual(["tram", "bus"]);
+    expect(api.state.rides).toMatchObject([{ line_id: playedId(901) }]);
+  });
+
+  // Two lines of the number and the kind that was answered came in between:
+  // nothing tells them apart, so neither is taken and no third is made.
+  it("refuses a second try when two lines of the number and kind came in between, and makes no third", async () => {
+    const { api, went } = await open();
+    fill();
+    type(fieldOf("Lijn"), "44");
+    api.hooks.before = (request) => (request.method === "PUT" ? "offline" : undefined);
+    submit();
+    await vi.waitFor(() => expect(formError()).toBe(t("rideForm.error.notSaved")));
+
+    delete api.hooks.before;
+    api.state.lines.push({ ...lines.three, id: playedId(17), public_number: "44", version: 500 }, { ...lines.three, id: playedId(18), public_number: "44", version: 501 });
+    const sent = api.writes().length;
+    submit();
+    await vi.waitFor(() => expect(errorOf("Lijn")).toBe(t("rideForm.error.lineUnclear", { line: "44" })));
+
+    expect(api.writes()).toHaveLength(sent);
+    expect(went).toEqual([]);
+    expect(named("Rit opslaan").hasAttribute("disabled")).toBe(false);
+  });
+
+  // Two lines of one number and one kind can only come from the API. A new
+  // ride cannot tell which is meant: the form says so, and takes neither.
+  it("refuses a number that two lines of one kind carry, and sends nothing", async () => {
+    const twin = { ...lines.three, id: playedId(18), version: 8 };
+    const { api, went } = await open({ lines: [...network.lines, twin], stops: network.stops, lineColors: [{ line_id: lines.three.id, color: "#E40521", version: 50, deleted: false }] });
+    type(fieldOf("Lijn"), "3");
+    type(fieldOf("Van (halte)"), "Teststad Station");
+
+    // Neither line is shown as the one that is meant.
+    expect(radio("Rood").checked).toBe(false);
+    // Said with every other field that is wrong, before anything is sent.
+    submit();
+    await vi.waitFor(() => expect(errorOf("Lijn")).toBe(t("rideForm.error.lineUnclear", { line: "3" })));
+    expect(errorOf("Lijn")).toContain("twee lijnen 3 van dezelfde soort");
+    expect(errorOf("Naar (halte)")).toBe(t("rideForm.error.to"));
+    expect(formError()).toBe(t("rideForm.error.check"));
+
+    type(fieldOf("Naar (halte)"), "Teststad Markt");
+    type(fieldOf("Gepland vertrek"), "742");
+    submit();
+    await new Promise((settle) => setTimeout(settle, 20));
+    expect(errorOf("Lijn")).toBe(t("rideForm.error.lineUnclear", { line: "3" }));
+    expect(api.writes()).toEqual([]);
+    expect(went).toEqual([]);
+
+    // Another line in the field is another question.
+    type(fieldOf("Lijn"), "70a");
+    expect(errorOf("Lijn")).toBe("");
+  });
+
+  // The line this form made is the line of its next try, also when another
+  // device made one of the same number and kind meanwhile: the form knows
+  // its own by the id it chose.
+  it("takes the line an earlier try made, also when another device made one like it since", async () => {
+    const { api, went } = await open();
+    fill();
+    type(fieldOf("Lijn"), "44");
+    api.hooks.after = (request) => (request.method === "PUT" && request.url.startsWith("/v1/lines/") ? "offline" : undefined);
+    submit();
+    await vi.waitFor(() => expect(formError()).toBe(t("rideForm.error.notSaved")));
+
+    // The line of the other device comes first in what the form reads.
+    api.state.lines.push({ ...lines.three, id: playedId(17), public_number: "44", version: 500 });
+    api.hooks.after = (request, given) => {
+      if (!request.url.startsWith("/v1/changes")) return undefined;
+      const body = given.body as { lines: unknown[] };
+      return { status: 200, body: { ...body, lines: body.lines.toReversed() } };
+    };
+    submit();
+    await vi.waitFor(() => expect(went).toEqual(["/app/rides"]));
+
+    expect(api.state.lines.filter((known) => known.public_number === "44")).toHaveLength(2);
+    expect(api.state.rides).toMatchObject([{ line_id: playedId(901) }]);
+  });
+
+  // A colour is picked for the line on show. Another line in the field is
+  // another line: the pick does not go with it.
+  it("forgets a picked colour when the line changes", async () => {
+    const { api, went } = await open({ lineColors: [{ line_id: lines.seventy.id, color: "#E40521", version: 50, deleted: false }] });
+    fill();
+    choose("Donkerblauw");
+    type(fieldOf("Lijn"), "70a");
+    expect(radio("Rood").checked).toBe(true);
+    api.hooks.before = (request) => (request.method === "PUT" ? "offline" : undefined);
+    submit();
+    await vi.waitFor(() => expect(formError()).toBe(t("rideForm.error.unknown")));
+
+    // The colour on show is the line's own, which nobody picked: another
+    // device may change it.
+    delete api.hooks.before;
+    api.state.lineColors[0] = { line_id: lines.seventy.id, color: "#15882E", version: 500, deleted: false };
+    submit();
+    await vi.waitFor(() => expect(went).toEqual(["/app/rides"]));
+
+    expect(api.writes()).toEqual([`PUT /v1/rides/${playedId(901)}`, `PUT /v1/rides/${playedId(901)}`]);
+    expect(api.state.lineColors).toMatchObject([{ color: "#15882E", version: 500 }]);
+  });
+
+  // The form showed the colour the line had. Nobody picked it, so it is not
+  // the form's to write: a colour another device chose since stays.
+  it("writes no colour that nobody picked, also on a second try after another device changed it", async () => {
+    const { api, went } = await open({ lineColors: [{ line_id: lines.three.id, color: "#E40521", version: 50, deleted: false }] });
+    fill();
+    api.hooks.before = (request) => (request.method === "PUT" ? "offline" : undefined);
+    submit();
+    await vi.waitFor(() => expect(formError()).toBe(t("rideForm.error.unknown")));
+
+    delete api.hooks.before;
+    api.state.lineColors[0] = { line_id: lines.three.id, color: "#0056A4", version: 500, deleted: false };
+    submit();
+    await vi.waitFor(() => expect(went).toEqual(["/app/rides"]));
+
+    expect(api.writes().filter((write) => write.includes("/v1/line-colors/"))).toEqual([]);
+    expect(api.state.lineColors).toMatchObject([{ color: "#0056A4", version: 500 }]);
+  });
+
+  // A colour that was picked is written on the version the form saw. What
+  // another device chose meanwhile is a conflict, also on the next try after
+  // a read: the form then shows that colour, and says how to go on.
+  it("keeps the colour another device chose while a picked one was on its way, shows it and says so", async () => {
+    const { api, went } = await open({ lineColors: [{ line_id: lines.three.id, color: "#E40521", version: 50, deleted: false }] });
+    fill();
+    choose("Donkerblauw");
+    api.hooks.before = (request) => (request.method === "PUT" ? "offline" : undefined);
+    submit();
+    await vi.waitFor(() => expect(formError()).toBe(t("rideForm.error.notSaved")));
+
+    delete api.hooks.before;
+    api.state.lineColors[0] = { line_id: lines.three.id, color: "#15882E", version: 500, deleted: false };
+    submit();
+    await vi.waitFor(() => expect(formError()).toBe(t("rideForm.error.colourConflict", { line: "3" })));
+
+    expect(api.calls.filter((call) => call.url.startsWith("/v1/line-colors/")).map((call) => call.body)).toEqual([
+      { color: "#0056A4", base_version: 50 },
+      { color: "#0056A4", base_version: 50 },
+    ]);
+    expect(api.state.lineColors).toMatchObject([{ color: "#15882E", version: 500 }]);
+    expect(api.state.rides).toEqual([]);
+    expect(went).toEqual([]);
+    // The colour of the other device is on show, and the next try keeps the
+    // ride without writing a colour.
+    expect(radio("Groen").checked).toBe(true);
+    submit();
+    await vi.waitFor(() => expect(went).toEqual(["/app/rides"]));
+    expect(api.state.lineColors).toMatchObject([{ color: "#15882E", version: 500 }]);
+    expect(api.state.rides).toHaveLength(1);
+  });
+
+  // The fields stay open while the form reads the colour of the other
+  // device. A line or a colour chosen meanwhile is newer than that read:
+  // it stays, and is written with the next try.
+  describe("while it reads after a conflict of colours", () => {
+    // Line 3 was red, blue is picked for it, and another device made it
+    // green: the save is refused, and the read after it waits.
+    async function reading() {
+      const opened = await open({
+        lineColors: [
+          { line_id: lines.three.id, color: "#E40521", version: 50, deleted: false },
+          { line_id: lines.seventy.id, color: "#FFCC00", version: 51, deleted: false },
+        ],
+      });
+      const { api } = opened;
+      fill();
+      choose("Donkerblauw");
+      api.state.lineColors[0] = { line_id: lines.three.id, color: "#15882E", version: 500, deleted: false };
+      const { promise, resolve } = Promise.withResolvers<void>();
+      let waits = false;
+      api.hooks.wait = (request) => {
+        if (!request.url.startsWith("/v1/changes")) return undefined;
+        waits = true;
+        return promise;
+      };
+      submit();
+      await vi.waitFor(() => expect(waits).toBe(true));
+      const read = async () => {
+        delete api.hooks.wait;
+        resolve();
+        await vi.waitFor(() => expect(named("Rit opslaan").hasAttribute("disabled")).toBe(false));
+      };
+      return { ...opened, read };
+    }
+    const painted = (api: ReturnType<typeof playedApi>) => api.calls.filter((call) => call.url.startsWith("/v1/line-colors/")).map((call) => [call.url, call.body]);
+
+    it.each([
+      ["another colour", "Paars", "#8C2B87"],
+      // The colour that was refused for line 3 is a new pick for line 70a.
+      ["the same colour", "Donkerblauw", "#0056A4"],
+    ])("keeps another line with %s picked for it", async (_name, pick, hex) => {
+      const { api, went, read } = await reading();
+      type(fieldOf("Lijn"), "70a");
+      choose(pick);
+      await read();
+
+      // Nothing of the read is put over what was chosen since, and the form
+      // does not say that it shows the other colour.
+      expect(radio(pick).checked).toBe(true);
+      expect(radio("Groen").checked).toBe(false);
+      expect(formError()).toBe(t("rideForm.error.notSaved"));
+      expect(api.state.rides).toEqual([]);
+
+      submit();
+      await vi.waitFor(() => expect(went).toEqual(["/app/rides"]));
+      expect(painted(api)).toEqual([
+        [`/v1/line-colors/${lines.three.id}`, { color: "#0056A4", base_version: 50 }],
+        [`/v1/line-colors/${lines.seventy.id}`, { color: hex, base_version: 51 }],
+      ]);
+      expect(api.state.rides).toMatchObject([{ line_id: lines.seventy.id }]);
+      expect(api.state.lineColors.find((row) => row.line_id === lines.three.id)).toMatchObject({ color: "#15882E", version: 500 });
+    });
+
+    // Another colour for the same line was picked before the form showed
+    // the colour of the other device: it is written on the version the form
+    // saw, so the conflict comes again, and then the form shows that colour.
+    it("keeps another colour picked for the same line, and shows the other device's only once nothing was chosen meanwhile", async () => {
+      const { api, went, read } = await reading();
+      choose("Paars");
+      await read();
+
+      expect(radio("Paars").checked).toBe(true);
+      expect(formError()).toBe(t("rideForm.error.notSaved"));
+
+      submit();
+      await vi.waitFor(() => expect(formError()).toBe(t("rideForm.error.colourConflict", { line: "3" })));
+      expect(radio("Groen").checked).toBe(true);
+      expect(painted(api).map(([, body]) => body)).toEqual([
+        { color: "#0056A4", base_version: 50 },
+        { color: "#8C2B87", base_version: 50 },
+      ]);
+      expect(api.state.lineColors.find((row) => row.line_id === lines.three.id)).toMatchObject({ color: "#15882E", version: 500 });
+      expect(went).toEqual([]);
+    });
+  });
+
+  // After such a conflict the form saw the colour of the other device. A
+  // colour picked again is written on that version: a conflict never stays
+  // for good.
+  it("writes a colour picked again after a conflict, on the version it then saw", async () => {
+    const { api, went } = await open({ lineColors: [{ line_id: lines.three.id, color: "#E40521", version: 50, deleted: false }] });
+    fill();
+    choose("Donkerblauw");
+    api.state.lineColors[0] = { line_id: lines.three.id, color: "#15882E", version: 500, deleted: false };
+    submit();
+    await vi.waitFor(() => expect(formError()).toBe(t("rideForm.error.colourConflict", { line: "3" })));
+    expect(radio("Groen").checked).toBe(true);
+
+    choose("Donkerblauw");
+    submit();
+    await vi.waitFor(() => expect(went).toEqual(["/app/rides"]));
+
+    expect(api.calls.filter((call) => call.url.startsWith("/v1/line-colors/")).map((call) => call.body)).toEqual([
+      { color: "#0056A4", base_version: 50 },
+      { color: "#0056A4", base_version: 500 },
+    ]);
+    expect(api.state.lineColors).toMatchObject([{ color: "#0056A4" }]);
+  });
+
+  // The server wrote the colour and its answer got lost. The next try reads
+  // first and finds the colour it sent: another colour that is picked then
+  // goes on the version of that write, not on the one the form opened with.
+  it("builds the next try on a colour whose answer got lost", async () => {
+    const { api, went } = await open({ lineColors: [{ line_id: lines.three.id, color: "#E40521", version: 50, deleted: false }] });
+    fill();
+    choose("Donkerblauw");
+    api.hooks.after = (request) => (request.url.startsWith("/v1/line-colors/") ? "offline" : undefined);
+    submit();
+    await vi.waitFor(() => expect(formError()).toBe(t("rideForm.error.notSaved")));
+    const written = api.state.lineColors[0]?.version;
+
+    delete api.hooks.after;
+    choose("Rood");
+    submit();
+    await vi.waitFor(() => expect(went).toEqual(["/app/rides"]));
+
+    expect(api.calls.filter((call) => call.url.startsWith("/v1/line-colors/")).map((call) => call.body)).toEqual([
+      { color: "#0056A4", base_version: 50 },
+      { color: "#E40521", base_version: written },
+    ]);
+    expect(api.state.lineColors).toMatchObject([{ color: "#E40521" }]);
+  });
+
+  // Without a read nothing says whether the colour came through: that try
+  // sends nothing.
+  it("sends nothing after a colour without an answer while it cannot read", async () => {
+    const { api, went } = await open({ lineColors: [{ line_id: lines.three.id, color: "#E40521", version: 50, deleted: false }] });
+    fill();
+    choose("Donkerblauw");
+    api.hooks.after = (request) => (request.url.startsWith("/v1/line-colors/") ? "offline" : undefined);
+    submit();
+    await vi.waitFor(() => expect(formError()).toBe(t("rideForm.error.notSaved")));
+
+    delete api.hooks.after;
+    api.hooks.before = (request) => (request.url.startsWith("/v1/changes") ? "offline" : undefined);
+    const sent = api.writes().length;
+    choose("Rood");
+    submit();
+    await vi.waitFor(() => expect(api.calls.filter((call) => call.url.startsWith("/v1/changes"))).toHaveLength(2));
+    await vi.waitFor(() => expect(named("Rit opslaan").hasAttribute("disabled")).toBe(false));
+
+    expect(api.writes()).toHaveLength(sent);
+    expect(formError()).toBe(t("rideForm.error.notSaved"));
+    expect(went).toEqual([]);
+  });
 });
 
 describe("the stops of a ride", () => {
@@ -824,6 +1175,70 @@ describe("a ride that cannot be kept", () => {
     expect(fieldOf("Lijn").value).toBe("3");
   });
 
+  // A form that stays open past midnight takes the new day: today is read at
+  // the click, not when the form opened.
+  it("takes a ride of the day that began while the form was open", async () => {
+    const api = playedApi({ today: "2026-12-22", ...network });
+    const { app, went } = appAround(api, { day: "2026-12-21" });
+    await showNewRide(app, still);
+    app.today = () => "2026-12-22";
+    fill();
+    type(fieldOf("Datum"), "22/12/2026");
+    submit();
+
+    await vi.waitFor(() => expect(went).toEqual(["/app/rides"]));
+    expect(dialog()).toBeNull();
+    expect(api.state.rides).toMatchObject([{ service_date: "2026-12-22" }]);
+  });
+
+  it("offers the day that began while the form was open in its calendar", async () => {
+    const api = playedApi({ today: "2026-12-22", ...network });
+    const { app } = appAround(api, { day: "2026-12-21" });
+    await showNewRide(app, still);
+    app.today = () => "2026-12-22";
+    named("Kalender openen").click();
+
+    const day = [...document.querySelectorAll<HTMLButtonElement>(".month-grid__day")].find((candidate) => candidate.textContent === "22");
+    expect(day?.disabled).toBe(false);
+    day?.click();
+    expect(fieldOf("Datum").value).toBe("22/12/2026");
+  });
+
+  // A return is a new ride: it does not start on a pass that was wiped
+  // since the way there, as a ride that is changed keeps its own.
+  it("starts a return on a single ticket when the pass of the way there was wiped since", async () => {
+    const pass = { id: playedId(40), kind: "own" as const, name: "Winterpas", price_cents: 3100, first_day: "2026-12-01", last_day: "2027-02-28", minimum_rides: 10, version: 30, deleted: true };
+    const out = rideOf(5, { service_date: "2026-12-18", wallet_item_id: pass.id });
+    const { api, went } = await open({ rides: [out], wallet: [pass] }, `?return=${out.id}`);
+
+    expect(radio("Los ticket").checked).toBe(true);
+    expect(document.querySelector("form")?.textContent).not.toContain("Winterpas");
+    type(fieldOf("Gepland vertrek"), "17:05");
+    submit();
+    await vi.waitFor(() => expect(went).toEqual(["/app/rides"]));
+    expect(rideWrites(api)[0]?.body).toMatchObject({ wallet_item_id: null });
+  });
+
+  it("starts a return on the pass of the way there while that pass is there", async () => {
+    const pass = { id: playedId(40), kind: "own" as const, name: "Winterpas", price_cents: 3100, first_day: "2026-12-01", last_day: "2027-02-28", minimum_rides: 10, version: 30, deleted: false };
+    const out = rideOf(5, { service_date: "2026-12-18", wallet_item_id: pass.id });
+    await open({ rides: [out], wallet: [pass] }, `?return=${out.id}`);
+
+    expect(radio("Winterpas").checked).toBe(true);
+  });
+
+  // The server answered, and refused: the connection is not what failed.
+  it("says that the ride was refused, not that the connection failed, for a code it has no words of its own for", async () => {
+    const { api, went } = await open();
+    api.hooks.before = (request) => (request.method === "PUT" ? { status: 409, body: { code: "in_use" } } : undefined);
+    fill();
+    submit();
+
+    await vi.waitFor(() => expect(formError()).toBe(t("rideForm.error.refused")));
+    expect(formError()).not.toContain("verbinding");
+    expect(went).toEqual([]);
+  });
+
   it("explains a day after today in a window, and sends nothing", async () => {
     const { api } = await open();
     fill();
@@ -853,15 +1268,18 @@ describe("a ride that cannot be kept", () => {
     expect(named("Rit opslaan").hasAttribute("disabled")).toBe(false);
   });
 
-  it("says plainly that the ride is not kept when the server does not answer, and keeps what was filled in", async () => {
+  // No answer says nothing about the ride: the server may have kept it and
+  // lost its answer on the way. The form says what it knows, and no more.
+  it("says that it does not know whether the ride is kept when no answer comes, and keeps what was filled in", async () => {
     const { api, went } = await open();
     api.hooks.before = (request) => (request.method === "PUT" ? "offline" : undefined);
     fill();
     type(fieldOf("Notitie (optioneel)"), "Druk");
     submit();
 
-    await vi.waitFor(() => expect(formError()).toBe(t("rideForm.error.notSaved")));
-    expect(formError()).toContain("De rit is niet bewaard.");
+    await vi.waitFor(() => expect(formError()).toBe(t("rideForm.error.unknown")));
+    expect(formError()).toContain("Het is niet zeker of de rit bewaard is");
+    expect(formError()).not.toContain("niet bewaard.");
     expect(went).toEqual([]);
     expect(fieldOf("Lijn").value).toBe("3");
     expect(fieldOf("Notitie (optioneel)").value).toBe("Druk");
@@ -966,8 +1384,96 @@ describe("a ride that cannot be kept", () => {
     fill();
     submit();
 
-    await vi.waitFor(() => expect(formError()).toBe(t("rideForm.error.notSaved")));
+    await vi.waitFor(() => expect(formError()).toBe(t("rideForm.error.unknown")));
     expect(went).toEqual([]);
+  });
+
+  // A line or a stop that could not be made is no doubt about the ride: it
+  // was never sent.
+  it("says plainly that the ride is not kept when a new stop got no answer", async () => {
+    const { api, went } = await open();
+    fill();
+    type(fieldOf("Naar (halte)"), "Teststad Park");
+    api.hooks.before = (request) => (request.method === "PUT" ? "offline" : undefined);
+    submit();
+
+    await vi.waitFor(() => expect(formError()).toBe(t("rideForm.error.notSaved")));
+    expect(formError()).toContain("De rit is niet bewaard.");
+    expect(rideWrites(api)).toEqual([]);
+    expect(went).toEqual([]);
+  });
+
+  // The server kept the ride and its answer got lost. The next try reads
+  // first and finds the ride: what is corrected since goes on the version of
+  // that write. Sent on version 0 again, the server refused it for ever as
+  // changed on another device, for a ride no other device knows.
+  it("builds the next try on a new ride whose answer got lost, also when a field is corrected since", async () => {
+    const { api, went } = await open();
+    fill();
+    api.hooks.after = (request) => (request.method === "PUT" ? "offline" : undefined);
+    submit();
+    await vi.waitFor(() => expect(formError()).toBe(t("rideForm.error.unknown")));
+    const written = api.state.rides[0]?.version;
+    expect(written).toBeGreaterThan(0);
+
+    delete api.hooks.after;
+    type(fieldOf("Notitie (optioneel)"), "Druk");
+    submit();
+    await vi.waitFor(() => expect(went).toEqual(["/app/rides"]));
+
+    expect(rideWrites(api).map((call) => (call.body as { base_version: number }).base_version)).toEqual([0, written]);
+    expect(api.state.rides).toMatchObject([{ id: playedId(901), note: "Druk" }]);
+  });
+
+  // The id of a new ride is the form's own only until its first write came
+  // through: from then on another device reads the ride with its changes,
+  // and may change it before this form tries again. So a new ride too is the
+  // form's own write only while it holds what was sent; else the conflict
+  // stays one, and what the other device wrote stays.
+  it("keeps a conflict for a new ride that another device changed after its answer got lost", async () => {
+    const { api, went } = await open();
+    fill();
+    api.hooks.after = (request) => (request.method === "PUT" ? "offline" : undefined);
+    submit();
+    await vi.waitFor(() => expect(formError()).toBe(t("rideForm.error.unknown")));
+
+    delete api.hooks.after;
+    const other = api.state.rides[0];
+    if (other) Object.assign(other, { note: "Elders gewijzigd", version: 500 });
+    type(fieldOf("Notitie (optioneel)"), "Druk");
+    submit();
+    await vi.waitFor(() => expect(formError()).toBe(t("rideForm.error.conflict")));
+
+    expect(rideWrites(api).map((call) => (call.body as { base_version: number }).base_version)).toEqual([0, 0]);
+    expect(api.state.rides).toMatchObject([{ note: "Elders gewijzigd", version: 500 }]);
+    expect(went).toEqual([]);
+  });
+
+  // Without a read nothing says whether the ride came through: that try
+  // sends nothing, and the form still does not know.
+  it("sends nothing after a ride without an answer while it cannot read, and says it still does not know", async () => {
+    const { api, went } = await open();
+    fill();
+    api.hooks.after = (request) => (request.method === "PUT" ? "offline" : undefined);
+    submit();
+    await vi.waitFor(() => expect(formError()).toBe(t("rideForm.error.unknown")));
+
+    delete api.hooks.after;
+    api.hooks.before = (request) => (request.url.startsWith("/v1/changes") ? "offline" : undefined);
+    type(fieldOf("Notitie (optioneel)"), "Druk");
+    submit();
+    await vi.waitFor(() => expect(api.calls.filter((call) => call.url.startsWith("/v1/changes"))).toHaveLength(2));
+    await vi.waitFor(() => expect(named("Rit opslaan").hasAttribute("disabled")).toBe(false));
+
+    expect(rideWrites(api)).toHaveLength(1);
+    expect(formError()).toBe(t("rideForm.error.unknown"));
+
+    // Once it can read, the corrected ride is kept on the write that came
+    // through.
+    delete api.hooks.before;
+    submit();
+    await vi.waitFor(() => expect(went).toEqual(["/app/rides"]));
+    expect(api.state.rides).toMatchObject([{ note: "Druk" }]);
   });
 
   // Someone who left the form while the ride was on its way is on another
@@ -1002,13 +1508,13 @@ describe("a ride that cannot be kept", () => {
 
   // Every code the form handles has its own words, and the form stays as it
   // was. An answer that does not fit the schema of a ride is a fault of the
-  // server: not kept.
+  // server, which may have kept the ride all the same: not known.
   it.each([
     ["a ride that is gone", { status: 404, body: { code: "not_found" } }, "rideForm.error.conflict"],
     ["a line or stop that is gone", { status: 400, body: { code: "reference_not_found" } }, "rideForm.error.gone"],
     ["too many lines", { status: 409, body: { code: "line_limit_reached" } }, "rideForm.error.lineLimit"],
     ["too many stops", { status: 409, body: { code: "stop_limit_reached" } }, "rideForm.error.stopLimit"],
-    ["an answer that is no ride", { status: 200, body: { id: "nonsense" } }, "rideForm.error.notSaved"],
+    ["an answer that is no ride", { status: 200, body: { id: "nonsense" } }, "rideForm.error.unknown"],
   ] as const)("says what %s means, and keeps the form", async (_name, answer, key) => {
     const { api, went } = await open();
     api.hooks.before = (request) => (request.method === "PUT" ? answer : undefined);
@@ -1085,7 +1591,7 @@ describe("a ride that cannot be kept", () => {
     fill();
     api.hooks.before = (request) => (request.method === "PUT" ? "offline" : undefined);
     submit();
-    await vi.waitFor(() => expect(formError()).toBe(t("rideForm.error.notSaved")));
+    await vi.waitFor(() => expect(formError()).toBe(t("rideForm.error.unknown")));
     delete api.hooks.before;
     const { promise, resolve } = Promise.withResolvers<void>();
     let reading = false;
@@ -1121,7 +1627,7 @@ describe("a ride that cannot be kept", () => {
     listOf(label).find((option) => option.textContent === "Markt, Teststad")?.click();
     api.hooks.before = (request) => (request.method === "PUT" ? "offline" : undefined);
     submit();
-    await vi.waitFor(() => expect(formError()).toBe(t("rideForm.error.notSaved")));
+    await vi.waitFor(() => expect(formError()).toBe(t("rideForm.error.unknown")));
     delete api.hooks.before;
     // Another device wipes the stop that was picked.
     const wiped = api.state.stops.find((stop) => stop.id === inTeststad.id);
@@ -1159,7 +1665,7 @@ describe("a ride that cannot be kept", () => {
     fill();
     api.hooks.before = (request) => (request.method === "PUT" ? "offline" : undefined);
     submit();
-    await vi.waitFor(() => expect(formError()).toBe(t("rideForm.error.notSaved")));
+    await vi.waitFor(() => expect(formError()).toBe(t("rideForm.error.unknown")));
     delete api.hooks.before;
     const { promise, resolve } = Promise.withResolvers<void>();
     let reading = false;
@@ -1276,6 +1782,45 @@ describe("the form of a ride that exists", () => {
 
     await vi.waitFor(() => expect(went).toEqual(["/app/rides"]));
     expect(rideWrites(api)[0]?.body).toMatchObject({ route_id: other.id });
+  });
+
+  // The change came through and its answer got lost: the next try reads,
+  // finds the ride as it sent it, and writes a correction on that version.
+  it("builds the next try on a change whose answer got lost", async () => {
+    const { api, went } = await edit({ rides: [ride] }, `?id=${ride.id}`);
+    type(fieldOf("Geplande aankomst"), "7:55");
+    api.hooks.after = (request) => (request.method === "PUT" ? "offline" : undefined);
+    submit();
+    await vi.waitFor(() => expect(formError()).toBe(t("rideForm.error.unknown")));
+    const written = api.state.rides[0]?.version;
+
+    delete api.hooks.after;
+    type(fieldOf("Geplande aankomst"), "7:56");
+    submit();
+    await vi.waitFor(() => expect(went).toEqual(["/app/rides"]));
+
+    expect(rideWrites(api).map((call) => (call.body as { base_version: number }).base_version)).toEqual([ride.version, written]);
+    expect(api.state.rides).toMatchObject([{ planned_arrival: "07:56" }]);
+  });
+
+  // The change never arrived, and another device changed the ride since.
+  // The ride the next try reads is not what this form sent, so its version
+  // is not the form's to build on: the conflict stays one.
+  it("keeps a conflict with another device, also after a try without an answer", async () => {
+    const { api, went } = await edit({ rides: [ride] }, `?id=${ride.id}`);
+    type(fieldOf("Geplande aankomst"), "7:55");
+    api.hooks.before = (request) => (request.method === "PUT" ? "offline" : undefined);
+    submit();
+    await vi.waitFor(() => expect(formError()).toBe(t("rideForm.error.unknown")));
+
+    delete api.hooks.before;
+    const other = api.state.rides[0];
+    if (other) Object.assign(other, { note: "Elders gewijzigd", version: 500 });
+    submit();
+    await vi.waitFor(() => expect(formError()).toBe(t("rideForm.error.conflict")));
+
+    expect(api.state.rides[0]).toMatchObject({ note: "Elders gewijzigd", planned_arrival: "07:51", version: 500 });
+    expect(went).toEqual([]);
   });
 
   it("says so when another device changed the ride in the meantime", async () => {
