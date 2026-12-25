@@ -386,23 +386,49 @@ export function planImport({
   const counted = (ride: FileRide) => ride.service_date >= firstRideDay && ride.service_date <= rules.today && !ridesById.has(ride.id);
 
   // Rides without a departure are found as the very same ride, once for each
-  // ride of the account: first those that say everything, then those whose
-  // route or note says nothing, then those of which both say nothing.
-  // Otherwise a ride that says nothing of something could take the account's
-  // ride that another ride of the file is exactly.
+  // ride of the account. A ride that says nothing of its route or its note
+  // can be the same as more than one, so taking the first that fits could
+  // take the account's ride that another ride of the file needs, and that
+  // ride would come in twice; two rides can be as vague in different ways,
+  // so no order of turns avoids it. Which ride of the file is which ride of
+  // the account is therefore a matching on each day: a ride that finds none
+  // free may move an earlier one to another ride it fits (an augmenting
+  // path), so every ride that can be found is found. Rides that say
+  // everything take their turn first, then the vaguer ones: a ride once found
+  // stays found, so a vaguer ride never leaves one that says everything out.
   const sorted = [...file.rides].sort(rideOrder);
   const foundAsSame = new Set<string>();
-  for (const vagueness of [0, 1, 2]) {
-    for (const ride of sorted) {
-      if (ride.planned_departure !== null || !counted(ride)) continue;
-      const ready = preparedOf(ride);
-      if (!ready || ready.vagueness !== vagueness) continue;
-      const sameDay = withoutDeparture.get(ride.service_date) ?? [];
-      const found = sameDay.findIndex(ready.same);
-      if (found < 0) continue;
-      sameDay.splice(found, 1);
-      foundAsSame.add(ride.id);
-    }
+  const loose = groupBy(
+    sorted.filter((ride) => ride.planned_departure === null && counted(ride) && preparedOf(ride) !== null),
+    (ride) => ride.service_date,
+  );
+  for (const [day, rides] of loose) {
+    const mine = withoutDeparture.get(day) ?? [];
+    if (mine.length === 0) continue;
+    // A stable sort: within each vagueness, the order of the file.
+    const turns = [...rides].sort((a, b) => preparedOf(a).vagueness - preparedOf(b).vagueness);
+    const fits = new Map<number, number[]>();
+    const fitsOf = (turn: number) => {
+      if (!fits.has(turn)) fits.set(turn, mine.flatMap((ride, at) => (preparedOf(turns[turn]!).same(ride) ? [at] : [])));
+      return fits.get(turn)!;
+    };
+    // The turn that holds each ride of the account, or -1.
+    const holder = mine.map(() => -1);
+    const take = (turn: number, tried: Set<number>): boolean => {
+      for (const at of fitsOf(turn)) {
+        if (tried.has(at)) continue;
+        tried.add(at);
+        if (holder[at] === -1 || take(holder[at]!, tried)) {
+          holder[at] = turn;
+          return true;
+        }
+      }
+      return false;
+    };
+    // Once every ride of the account is taken, no later turn finds one.
+    let taken = 0;
+    for (let turn = 0; turn < turns.length && taken < mine.length; turn++) if (take(turn, new Set())) taken++;
+    for (const turn of holder) if (turn !== -1) foundAsSame.add(turns[turn]!.id);
   }
 
   for (const ride of sorted) {

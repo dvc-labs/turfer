@@ -608,6 +608,56 @@ describe("a ride without a departure", () => {
     expect(result.rides).toEqual([]);
   });
 
+  it("finds both rides also when one says nothing of its route and the other nothing of its note", () => {
+    // As above, but the second ride of the file has a note it could not
+    // open: both rides are as vague, in another way. The first can be either
+    // ride of the account, the second only the one on R; a greedy choice gave
+    // the one on R to the first, and the second came in twice.
+    const file = frozenFile();
+    file.routes.push({ id: fileId(22), line_id: fileId(1), stop_ids: [fileId(11), fileId(12)] });
+    const base = { ...file.rides[1]!, planned_departure: null, planned_arrival: null, wallet_item_id: null, note: null };
+    const once = applied(emptyAccount(), planned({ ...file, rides: [] }, emptyAccount()));
+    const routeR = once.routes.find((route) => route.stop_ids.length === 3)!;
+    const [line, station, , church] = [once.lines[0]!, once.stops[0]!, once.stops[1]!, once.stops[2]!];
+    const mine = { line_id: line.id, from_stop_id: station.id, to_stop_id: church.id, planned_departure: null, planned_arrival: null, vehicle_number: "4321", departure_delay_min: 1, arrival_delay_min: 2 };
+    const account = { ...once, rides: [rideRow(1, { ...mine, route_id: routeR.id }), rideRow(2, { ...mine, route_id: null })] };
+    for (const [vagueRoute, silentNote] of [
+      [fileId(600), fileId(601)],
+      [fileId(601), fileId(600)],
+    ] as const) {
+      file.rides = [
+        { ...base, id: vagueRoute, route_id: fileId(22) },
+        { ...base, id: silentNote, route_id: fileId(21), note_unreadable: true },
+      ];
+      const result = planned(file, account);
+
+      expect(result.counts.rides, `the ride whose route says nothing: ${vagueRoute}`).toMatchObject({ added: 0, present: 2 });
+      expect(result.rides).toEqual([]);
+    }
+  });
+
+  it("gives the account's one ride to the file's ride that says everything, when a vaguer one fits it too", () => {
+    const loose = applied(emptyAccount(), planned(frozenFile(), emptyAccount()));
+    const account = { ...loose, rides: loose.rides.map((ride) => (ride.planned_departure === null ? { ...ride, note: "Eerste" } : ride)) };
+    const file = frozenFile();
+    const fileLoose = file.rides.find((ride) => ride.id === fileId(43))!;
+    for (const [exact, silent] of [
+      [fileId(61), fileId(60)],
+      [fileId(60), fileId(61)],
+    ] as const) {
+      const rides = [
+        ...file.rides.filter((ride) => ride.id !== fileId(43)),
+        { ...fileLoose, id: exact, note: "Eerste" },
+        { ...fileLoose, id: silent, note: null, note_unreadable: true },
+      ];
+      const result = planned({ ...file, rides }, account);
+
+      // The exact ride is there; the vague one comes in, without a note.
+      expect(result.counts.rides, `the exact ride ${exact}`).toMatchObject({ added: 1 });
+      expect(result.rides.map(({ write }) => write.note)).toEqual([null]);
+    }
+  });
+
   it("is present only when the account has the very same ride, once for each", () => {
     const file = withRides([{ planned_departure: null }, { planned_departure: null }, { planned_departure: null, note: "Anders" }]);
     const once = applied(emptyAccount(), planned({ ...file, rides: [file.rides[0]!] }, emptyAccount()));
