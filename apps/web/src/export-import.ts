@@ -166,22 +166,30 @@ function importCard(app: App, still: Still): HTMLElement {
             : null,
           theirs
             ? stack([
+                // As the import would write it: a line, a stop or a route
+                // that lands on one of the account's is that row as the
+                // account has it now; one that comes new is the file's.
                 text([
                   t("export.conflict.file"),
                   " ",
-                  ...rideTitle(t, { line: lineOfFile(theirs.line_id)?.public_number ?? t("rides.unknown"), colour: lineOfFile(theirs.line_id)?.color ?? undefined, from: stopOfFile(theirs.from_stop_id), to: stopOfFile(theirs.to_stop_id) }),
+                  ...rideTitle(t, {
+                    line: conflict.account.line_id !== null ? lineOfBook(conflict.account.line_id) : (lineOfFile(theirs.line_id)?.public_number ?? t("rides.unknown")),
+                    colour: conflict.account.line_id !== null ? book.colours.get(conflict.account.line_id) : (lineOfFile(theirs.line_id)?.color ?? undefined),
+                    from: conflict.account.from_stop_id !== null ? stopOfBook(conflict.account.from_stop_id) : stopOfFile(theirs.from_stop_id),
+                    to: conflict.account.to_stop_id !== null ? stopOfBook(conflict.account.to_stop_id) : stopOfFile(theirs.to_stop_id),
+                  }),
                 ]),
-                // As the import would write it: a route or a product that
-                // cannot come along is said to stay behind, never shown.
+                // A route or a product that cannot come along is said to
+                // stay behind, never shown.
                 text(
                   [
-                    ...rideFacts(app, theirs, conflict.without_product ? undefined : read.wallet.find((item) => item.id === theirs.wallet_item_id)?.name),
-                    // A route that lands on one of the account's is that
-                    // route as the account has it now.
+                    // A product comes along only when the account has it, so
+                    // its name is the account's.
+                    ...rideFacts(app, theirs, conflict.without_product || theirs.wallet_item_id === null ? undefined : client.product(theirs.wallet_item_id)?.name),
                     ...(conflict.without_route
                       ? [t("export.conflict.withoutRoute")]
-                      : conflict.account_route_id !== null
-                        ? routeText(bookRoute(conflict.account_route_id), stopOfBook)
+                      : conflict.account.route_id !== null
+                        ? routeText(bookRoute(conflict.account.route_id), stopOfBook)
                         : routeText(fileRoute(theirs.route_id), stopOfFile)),
                     ...(conflict.without_product ? [t("export.conflict.withoutProduct")] : []),
                   ].join(" · "),

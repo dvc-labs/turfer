@@ -52,17 +52,18 @@ export type ImportChoice = z.infer<typeof ImportChoice>;
 // day, and differ. And what the file's ride would lose if it took the
 // account's ride's place: a route that cannot come along (unclear, or
 // without the ride's stops), and a product the account does not have. And
-// the route of the account it would take, when its route lands on one the
-// account has: that route, as the account has it now, is what the ride gets,
-// not the route as the file has it. The screen then shows the file's ride as
-// the import would write it.
+// the rows of the account it would take (account): its line, its stops and
+// its route, each where it lands on a row the account has, null where it
+// comes new from the file. Such a row, as the account has it now, is what
+// the ride gets, not the row as an older file names it. The screen then
+// shows the file's ride as the import would write it.
 export const ImportConflict = z.object({
   ride_id: Uuid,
   version: z.int(),
   file_ride_id: Uuid,
   without_route: z.boolean(),
   without_product: z.boolean(),
-  account_route_id: Uuid.nullable(),
+  account: z.object({ line_id: Uuid.nullable(), from_stop_id: Uuid.nullable(), to_stop_id: Uuid.nullable(), route_id: Uuid.nullable() }),
 });
 export type ImportConflict = z.infer<typeof ImportConflict>;
 
@@ -349,8 +350,14 @@ export function planImport({
     const same = (mine: Ride) =>
       sameRide(mine, { ...write, route_id: mine.route_id }) &&
       (fileRoute === null || fileRoute === (mine.route_id === null ? "" : (routeMarks.get(mine.route_id) ?? mine.route_id)));
-    const accountRoute = onRoute && ride.route_id !== null && at(routes, ride.route_id).kind === "present" ? routeId : null;
-    return { write, onRoute, productId, same, routeSaysNothing: fileRoute === null, accountRoute };
+    const present = (landing: Landing, id: string | null) => (landing.kind === "present" ? id : null);
+    const account = {
+      line_id: present(at(lines, ride.line_id), lineId),
+      from_stop_id: present(at(stops, ride.from_stop_id), fromId),
+      to_stop_id: present(at(stops, ride.to_stop_id), toId),
+      route_id: onRoute && ride.route_id !== null ? present(at(routes, ride.route_id), routeId) : null,
+    };
+    return { write, onRoute, productId, same, routeSaysNothing: fileRoute === null, account };
   }
   const preparedOf = (ride: FileRide) => {
     if (!prepared.has(ride.id)) prepared.set(ride.id, prepare(ride));
@@ -414,7 +421,7 @@ export function planImport({
           file_ride_id: ride.id,
           without_route: ride.route_id !== null && !ready.onRoute,
           without_product: ride.wallet_item_id !== null && ready.productId === null,
-          account_route_id: ready.accountRoute,
+          account: ready.account,
         });
         const version = choices.get(mine.id);
         if (version === undefined) {

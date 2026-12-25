@@ -421,7 +421,14 @@ describe("a ride at a departure that the account has already", () => {
     const result = planned(frozenFile(), other);
 
     expect(result.conflicts).toEqual([
-      { ride_id: mine.id, version: 50, file_ride_id: fileId(42), without_route: false, without_product: true, account_route_id: once.routes[0]!.id },
+      {
+        ride_id: mine.id,
+        version: 50,
+        file_ride_id: fileId(42),
+        without_route: false,
+        without_product: true,
+        account: { line_id: once.lines[0]!.id, from_stop_id: once.stops[0]!.id, to_stop_id: once.stops[2]!.id, route_id: once.routes[0]!.id },
+      },
     ]);
     expect(result.rides).toEqual([]);
     expect(result.counts.rides).toMatchObject({ added: 0, present: 2, replaced: 0, kept: 1 });
@@ -459,11 +466,11 @@ describe("a ride at a departure that the account has already", () => {
     expect(kept.conflicts).toMatchObject([{ without_route: false, without_product: false }]);
   });
 
-  it("names the route of the account the file's ride would take, and none for a route that comes from the file", () => {
+  it("names the rows of the account the file's ride would take, and none for a row that comes from the file", () => {
     const fromFile = { ...once, rides: other.rides, routes: [] };
 
-    expect(planned(frozenFile(), other).conflicts[0]?.account_route_id).toBe(once.routes[0]!.id);
-    expect(planned(frozenFile(), fromFile).conflicts[0]?.account_route_id).toBeNull();
+    expect(planned(frozenFile(), other).conflicts[0]?.account.route_id).toBe(once.routes[0]!.id);
+    expect(planned(frozenFile(), fromFile).conflicts[0]?.account).toMatchObject({ line_id: once.lines[0]!.id, route_id: null });
   });
 
   it("is a conflict when the account's ride changed after the Turfer chose", () => {

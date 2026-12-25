@@ -171,6 +171,40 @@ describe("an import", () => {
     expect(document.body.textContent).not.toContain("route van");
   });
 
+  it("shows the line and stops of the account that the file's ride would take, as they are named now", async () => {
+    // An older export of this account: the line and the market had other
+    // names then.
+    const old = {
+      format: "turfer",
+      version: 1,
+      lines: [{ id: lines.three.id, public_number: "3oud", mode: "bus", color: null }],
+      stops: [
+        { id: stops.station.id, name: "Teststad Station", municipality: null },
+        { id: stops.market.id, name: "Teststad Oude Markt", municipality: null },
+      ],
+      routes: [],
+      segments: [],
+      wallet: [],
+      rides: [{ ...theirFile().rides[0]!, line_id: lines.three.id, from_stop_id: stops.station.id, to_stop_id: stops.market.id }],
+    };
+    await open();
+    await pick(JSON.stringify(old));
+
+    expect(document.body.textContent).toContain("Uit het bestand: 3Lijn 3 Teststad Station →naar Teststad Markt");
+    expect(document.body.textContent).not.toContain("Oude Markt");
+    expect(document.body.textContent).not.toContain("3oud");
+
+    // A product it keeps is the account's, under the name the account gives it.
+    const pass = { id: playedId(70), kind: "own" as const, name: "Winterpas", price_cents: 3100, first_day: "2026-12-01", last_day: "2026-12-31", minimum_rides: 10, version: 70, deleted: false };
+    document.body.replaceChildren();
+    await open({ wallet: [pass] });
+    const { id, kind, first_day, last_day, price_cents, minimum_rides } = pass;
+    const fileItem = { id, kind, first_day, last_day, price_cents, minimum_rides, name: "Oude pas" };
+    await pick(JSON.stringify({ ...old, wallet: [fileItem], rides: [{ ...old.rides[0]!, wallet_item_id: pass.id }] }));
+    expect(document.body.textContent).toContain("2,1 km · Winterpas · Uit het bestand");
+    expect(document.body.textContent).not.toContain("Oude pas");
+  });
+
   it("shows the route of the account that the file's ride would take, not the file's older one", async () => {
     // An older export of this account: its route went from the station to
     // the market; the account's route now goes on to the church.
