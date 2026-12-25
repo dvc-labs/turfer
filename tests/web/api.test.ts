@@ -1,7 +1,7 @@
 // The web app's side of /v1: what the account holds, read once and then only
 // what changed since, the writes of a screen, and a refusal as its code. The
 // server is the played API.
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { ApiFailure, createClient, failureOf } from "../../apps/web/src/api.ts";
 import { lines, network, rideOf, stops, today } from "./invented.ts";
 import { playedApi, playedFetch, playedId } from "./played-api.ts";
@@ -258,6 +258,39 @@ describe("the client of the API", () => {
     const back = await client.putSegment(stops.station.id, stops.market.id, { distance_m: 700, duration_s: 60, base_version: tombstone.version });
     expect(client.book().segments).toEqual([back]);
     expect(client.segment(stops.station.id, stops.church.id)).toBeUndefined();
+  });
+});
+
+describe("who hears that the book changed", () => {
+  const settled = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+  it("is told once for all the rows one answer brought, and after a write that came through", async () => {
+    const { client } = start();
+    const heard = vi.fn();
+    client.onChange(heard);
+    await client.load();
+    await settled();
+    expect(client.book().lines.length + client.book().stops.length).toBeGreaterThan(2);
+    expect(heard).toHaveBeenCalledTimes(1);
+
+    await client.putLine(playedId(960), { public_number: "9", mode: "bus", base_version: 0 });
+    await settled();
+    expect(heard).toHaveBeenCalledTimes(2);
+  });
+
+  it("is told nothing by a read that brought nothing new, or once it stopped hearing", async () => {
+    const { client } = start();
+    await client.load();
+    const heard = vi.fn();
+    const stop = client.onChange(heard);
+    await client.load();
+    await settled();
+    expect(heard).not.toHaveBeenCalled();
+
+    stop();
+    await client.putLine(playedId(960), { public_number: "9", mode: "bus", base_version: 0 });
+    await settled();
+    expect(heard).not.toHaveBeenCalled();
   });
 });
 

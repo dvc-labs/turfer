@@ -610,6 +610,31 @@ describe("month grid", () => {
     expect(title()).toBe("november 2026");
     expect(day("maandag 30 november 2026")?.querySelector(".month-grid__detail")?.textContent).toBe("1");
   });
+
+  // Every day is a new element after the drawing. A day that had the focus
+  // keeps it, or the arrow keys would do nothing more.
+  it("keeps the keyboard on its day when it is drawn anew", () => {
+    const grid = build();
+    const before = document.querySelector<HTMLButtonElement>('.month-grid__day[tabindex="0"]');
+    before?.focus();
+    const name = before?.getAttribute("aria-label");
+    grid.refresh();
+
+    expect(document.activeElement).not.toBe(before);
+    expect(document.activeElement?.getAttribute("aria-label")).toBe(name);
+    document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true }));
+    expect(document.activeElement?.getAttribute("aria-label")).not.toBe(name);
+    expect(document.activeElement?.classList.contains("month-grid__day")).toBe(true);
+  });
+
+  it("takes no focus that was outside its days when it is drawn anew", () => {
+    const grid = build();
+    const previous = document.querySelector<HTMLButtonElement>('[aria-label="Vorige maand"]');
+    previous?.focus();
+    grid.refresh();
+
+    expect(document.activeElement).toBe(previous);
+  });
 });
 
 describe("date field", () => {

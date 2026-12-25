@@ -10,7 +10,7 @@ import { button, buttonLink, setBusy } from "./components/button.ts";
 import { card } from "./components/card.ts";
 import { emptyState } from "./components/empty-state.ts";
 import { lineBadge } from "./components/line-badge.ts";
-import { list, listRow } from "./components/list.ts";
+import { keepingFocus, list, listRow } from "./components/list.ts";
 import { loadingState } from "./components/loading-state.ts";
 import { renderPage } from "./components/page.ts";
 import { region, sign, text } from "./components/text.ts";
@@ -59,6 +59,18 @@ function draw(app: App, still: Still, show: (content: Node[]) => void): void {
     showToast({ kind: "error", text: t(key), action: { label: t("message.again"), onClick: () => void bringBack(tombstone) }, close: t("message.close") });
 
   const redraw = () => show([routeList()]);
+  // A write of the route maker may end while this list is on show, when the
+  // maker was left before its answer came: the list draws again when the
+  // book changes, for as long as it is the screen on show.
+  // Every control of the list is a new element then, so the keyboard stays
+  // on the control it was on, by what that control is for.
+  const stopHearing = client.onChange(() => {
+    if (still()) keepingFocus(() => controls, redraw);
+    else stopHearing();
+  });
+  // The controls of the list on show, each by the id of its route and what
+  // it does.
+  const controls = new Map<string, HTMLElement>();
 
   // What changed elsewhere since the list loaded. It says whether the list
   // on show is the new one; null for someone who went elsewhere meanwhile,
@@ -131,6 +143,8 @@ function draw(app: App, still: Still, show: (content: Node[]) => void): void {
     const stop = (id: string | undefined) => book.stops.find((candidate) => candidate.id === id)?.name ?? "?";
     const [first, last] = [route.stop_ids[0], route.stop_ids.at(-1)];
     const wipeButton = button({ label: t("routes.wipe"), kind: "text", size: "compact", onClick: () => void wipe(route, wipeButton) });
+    const edit = buttonLink({ label: t("routes.edit"), href: `${editRouteAddress}?id=${route.id}`, kind: "text", size: "compact" });
+    controls.set(`${route.id} edit`, edit).set(`${route.id} wipe`, wipeButton);
     return listRow({
       title: [
         lineBadge({ line: number, name: t("routes.line", { line: number }), colour: book.colours.get(route.line_id) }),
@@ -138,11 +152,12 @@ function draw(app: App, still: Still, show: (content: Node[]) => void): void {
         ...(route.stop_ids.length > 1 ? [" ", sign("→", t("routes.to")), ` ${stop(last)}`] : []),
       ],
       meta: routeFacts(t, locale, route.stop_ids.length, stretchAlong(route.stop_ids, book.segments)),
-      actions: [buttonLink({ label: t("routes.edit"), href: `${editRouteAddress}?id=${route.id}`, kind: "text", size: "compact" }), wipeButton],
+      actions: [edit, wipeButton],
     });
   }
 
   function routeList(): HTMLElement {
+    controls.clear();
     const book = client.book();
     const numberOf = (route: Route) => book.lines.find((line) => line.id === route.line_id)?.public_number ?? "";
     const firstStop = (route: Route) => book.stops.find((stop) => stop.id === route.stop_ids[0])?.name ?? "";

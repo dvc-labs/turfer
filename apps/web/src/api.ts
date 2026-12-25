@@ -71,6 +71,11 @@ export interface Client {
   // Asks for what changed since the last time, and gives the book.
   load: () => Promise<Book>;
   book: () => Book;
+  // Hears that the book changed: after a read, and after a write that came
+  // through, also one whose own screen was left by then. A list on show
+  // draws what the book has now. Told once for all that one answer brought;
+  // gives back how to stop hearing.
+  onChange: (listener: () => void) => () => void;
   // The rewards and the tariffs, read once: they change with a step of the
   // admin, not with what the Turfer does. A read that failed is tried again.
   shared: () => Promise<Shared>;
@@ -126,11 +131,25 @@ export function createClient(fetch: typeof window.fetch): Client {
   const ageGroups = new Map<string, ProfileAgeGroup>();
   let shared: Promise<Shared> | null = null;
 
+  // Who hears that the book changed, told once after all the rows of one
+  // answer are in it.
+  const listeners = new Set<() => void>();
+  let telling = false;
+  const changed = () => {
+    if (telling) return;
+    telling = true;
+    queueMicrotask(() => {
+      telling = false;
+      for (const listener of [...listeners]) listener();
+    });
+  };
+
   // The newest version of a row wins, whichever answer brought it.
   const keep = <R extends Versioned>(rows: Map<string, R>, key: string, row: R): R => {
     const known = rows.get(key);
     if (known && known.version > row.version) return known;
     rows.set(key, row);
+    if (known?.version !== row.version) changed();
     return row;
   };
   const live = <R extends Versioned>(rows: Map<string, R>) => [...rows.values()].filter((row) => !row.deleted);
@@ -189,6 +208,10 @@ export function createClient(fetch: typeof window.fetch): Client {
       return book();
     },
     book,
+    onChange(listener) {
+      listeners.add(listener);
+      return () => void listeners.delete(listener);
+    },
     shared() {
       shared ??= Promise.all([call("GET", "/v1/rewards", Rewards), call("GET", "/v1/tariffs", Tariffs)]).then(
         ([rewards, tariffs]) => ({ rewards, tariffs }),

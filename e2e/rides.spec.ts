@@ -285,6 +285,48 @@ test("keeps the keyboard on the content of a screen once it has loaded", async (
   expect(errors).toEqual([]);
 });
 
+// A ride kept in a form that was left before its answer came: the list is on
+// show when the answer comes, and draws again. Every control of it is a new
+// element then. The keyboard stays where it was, on the same control of the
+// same ride or on the same day of the calendar, where the arrow keys go on.
+for (const on of ["a ride", "the calendar"] as const) {
+  test(`keeps the keyboard on ${on} when a ride comes in late`, async ({ page }) => {
+    const errors = errorsOf(page);
+    const api = await playApi(page, { ...network, rides: [rideOf(1)] });
+    await page.goto("/app/rides");
+    await expect(row(page, "07:42")).toBeVisible();
+    await page.getByRole("link", { name: "Nieuwe rit" }).click();
+    await fill(page, "Lijn", "3");
+    await fill(page, "Van (halte)", "Teststad Station");
+    await fill(page, "Naar (halte)", "Teststad Markt");
+    await fill(page, "Gepland vertrek", "815");
+    const held: (() => void)[] = [];
+    api.hooks.wait = (request) => (request.method === "PUT" ? new Promise<void>((resolve) => held.push(resolve)) : undefined);
+    await page.getByRole("button", { name: "Rit opslaan" }).click();
+    await expect.poll(() => held.length).toBe(1);
+    await page.goBack();
+    await ridesShown(page);
+    await expect(page.getByRole("listitem").filter({ hasText: "Teststad" })).toHaveCount(1);
+
+    const day = page.getByRole("button", { name: /^maandag 21 december 2026/ });
+    const wipe = row(page, "07:42").getByRole("button", { name: "Wis" });
+    await (on === "a ride" ? wipe : day).focus();
+    for (const release of held) release();
+    await expect(page.getByRole("listitem").filter({ hasText: "Teststad" })).toHaveCount(2);
+
+    if (on === "a ride") {
+      // The ride that came in leaves later, so it stands first.
+      await expect(row(page, "07:42").getByRole("button", { name: "Wis" })).toBeFocused();
+    } else {
+      await expect(day).toBeFocused();
+      await expect(day).toHaveAccessibleName("maandag 21 december 2026, 2 ritten");
+      await page.keyboard.press("ArrowLeft");
+      await expect(page.getByRole("button", { name: /^zondag 20 december 2026/ })).toBeFocused();
+    }
+    expect(errors).toEqual([]);
+  });
+}
+
 // A reload while a font is still on its way breaks that download off, and
 // Firefox writes it to the console. A visitor who reloads loses nothing by
 // it, so a test reloads a page that has its letters.
