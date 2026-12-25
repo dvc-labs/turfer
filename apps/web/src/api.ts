@@ -14,7 +14,8 @@ import {
   LineColor,
   type LineWrite,
   type ProfileAgeGroup,
-  Reward,
+  type Reward,
+  Rewards,
   Ride,
   type RideWrite,
   Route,
@@ -189,7 +190,7 @@ export function createClient(fetch: typeof window.fetch): Client {
     },
     book,
     shared() {
-      shared ??= Promise.all([call("GET", "/v1/rewards", Reward.array()), call("GET", "/v1/tariffs", Tariffs)]).then(
+      shared ??= Promise.all([call("GET", "/v1/rewards", Rewards), call("GET", "/v1/tariffs", Tariffs)]).then(
         ([rewards, tariffs]) => ({ rewards, tariffs }),
         (error: unknown) => {
           shared = null;

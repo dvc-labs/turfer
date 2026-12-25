@@ -5,7 +5,7 @@
 // e2e/export.spec.ts drives the same screen in real browsers.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { showExportImport } from "../../apps/web/src/export-import.ts";
-import { appAround, lines, named, network, rideOf, routeOf, still, stops, texts, today } from "./app-fixture.ts";
+import { appAround, lines, named, network, rideOf, routeOf, still, stops, t, texts, today } from "./app-fixture.ts";
 import { type PlayedOptions, playedApi, playedId } from "./played-api.ts";
 
 beforeEach(() => {
@@ -240,6 +240,46 @@ describe("an import", () => {
     expect(document.body.textContent).not.toContain("2 haltes");
   });
 
+  // Two routes of one line between the same two stops, with as many stops,
+  // read the same by their ends and their length. Then every stop is named,
+  // on both rides: which ride to keep is the difference between them.
+  it("names every stop of both routes where the ends and the length do not tell them apart", async () => {
+    const route = routeOf(1, lines.three.id, [stops.station.id, stops.church.id, stops.market.id]);
+    const id = (n: number) => playedId(600 + n);
+    const file = theirFile();
+    const other = {
+      ...file,
+      stops: [...file.stops, { id: id(13), name: "Teststad Brug", municipality: null }],
+      routes: [{ id: id(40), line_id: id(1), stop_ids: [id(11), id(13), id(12)] }],
+      rides: [{ ...file.rides[0]!, route_id: id(40) }],
+    };
+    await open({ routes: [route], rides: [rideOf(1, { note: "Mijn rit", route_id: route.id })] });
+    await pick(JSON.stringify(other));
+
+    expect(document.body.textContent).toContain("Mijn rit · route langs Teststad Station, Voorbeeldgem Kerk, Teststad Markt");
+    expect(document.body.textContent).toContain("Uit het bestand · route langs Teststad Station, Teststad Brug, Teststad Markt");
+    expect(document.body.textContent).not.toContain("3 haltes");
+  });
+
+  // The same route on both rides is no difference between them: it stays
+  // short.
+  it("keeps a route short where both rides take the same one", async () => {
+    const route = routeOf(1, lines.three.id, [stops.station.id, stops.church.id, stops.market.id]);
+    const id = (n: number) => playedId(600 + n);
+    const file = theirFile();
+    const same = {
+      ...file,
+      stops: [...file.stops, { id: id(13), name: "Voorbeeldgem Kerk", municipality: null }],
+      routes: [{ id: id(40), line_id: id(1), stop_ids: [id(11), id(13), id(12)] }],
+      rides: [{ ...file.rides[0]!, route_id: id(40) }],
+    };
+    await open({ routes: [route], rides: [rideOf(1, { note: "Mijn rit", route_id: route.id })] });
+    await pick(JSON.stringify(same));
+
+    expect(document.body.textContent).toContain("Uit het bestand · route van Teststad Station tot Teststad Markt, 3 haltes");
+    expect(document.body.textContent).not.toContain("route langs");
+  });
+
   it("keeps the account's ride unless the Turfer keeps the file's, and goes back to the rides", async () => {
     const { api, went } = await open();
     let cursorTold: unknown;
@@ -395,6 +435,35 @@ describe("an import", () => {
     // The ride that came in is there now; the Turfer's own ride stayed, so
     // its choice is asked again.
     expect(told()).toEqual(["1 rit heb je al", "1 rit valt op een vertrekuur waar je al een andere rit hebt: kies welke je behoudt"]);
+  });
+
+  // The answer of the import got lost and the connection stays away: the
+  // preview that would say what the account has now cannot come either.
+  // What the screen does not know, it still says; "could not check the
+  // file" alone hid that the file may be in.
+  it("still says that it does not know whether the file is in when it cannot look after an import without an answer", async () => {
+    const { api } = await open();
+    await pick(JSON.stringify(theirFile()));
+    api.hooks.after = (request) => (request.url === "/v1/import" ? "offline" : undefined);
+    api.hooks.before = (request) => (request.url === "/v1/import/preview" ? "offline" : undefined);
+    named("Importeren").click();
+    for (let n = 0; n < 8; n++) await settle();
+
+    expect(message()).toBe(t("export.import.unknownUnreachable"));
+    expect(message()).toContain("Turfer weet niet of het bestand is ingelezen");
+    // The file is in: nothing on the screen says it is not.
+    expect(api.state.rides).toHaveLength(2);
+    expect(told()).toEqual([]);
+  });
+
+  it("says that a file is too large for an import, in words of its own", async () => {
+    const { api } = await open();
+    api.hooks.before = (request) => (request.url === "/v1/import/preview" ? { status: 413, body: { code: "payload_too_large" } } : undefined);
+    await pick(JSON.stringify(theirFile()));
+
+    expect(message()).toBe(t("export.import.tooLarge"));
+    expect(message()).toContain("te groot");
+    expect(api.writes()).toEqual(["POST /v1/import/preview"]);
   });
 
   it("asks again when the import was never sent: nothing was written", async () => {

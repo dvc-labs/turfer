@@ -98,6 +98,32 @@ describe("the client of the API", () => {
     expect((await client.shared()).rewards).toEqual([]);
   });
 
+  // A page that stays open is older than the server it talks to. A reward
+  // with a rule type that came since is left out, as the server leaves out
+  // what its own version cannot read: one such reward broke the whole list,
+  // and with it the statistics and the payback screen.
+  it("leaves out a reward whose rule type this version does not know, and keeps the others", async () => {
+    const tariffs = { age_groups: [], products: [], tariffs: [] };
+    const reward = { id: playedId(70), code: "first_stop", name: { nl: "Eerste halte" }, explanation: null, rule: { type: "ride_count" as const, rides: 1 }, sort_order: 1 };
+    const later = { ...reward, id: playedId(71), code: "night_owl", rule: { type: "night_ride", after: "23:00" }, sort_order: 2 };
+    const { api, client } = start({ rewards: [reward], tariffs });
+    api.hooks.after = (request, given) => (request.url === "/v1/rewards" ? { status: 200, body: [later, ...(given.body as unknown[])] } : undefined);
+
+    expect((await client.shared()).rewards).toEqual([reward]);
+  });
+
+  // Only the rule may be of a later version: a rule of a known type that
+  // breaks its own limits is a fault of the server, as is any other field.
+  it("refuses a reward whose rule is of a known type and does not fit it", async () => {
+    const reward = { id: playedId(70), code: "first_stop", name: { nl: "Eerste halte" }, explanation: null, rule: { type: "ride_count", rides: 0 }, sort_order: 1 };
+    const { api, client } = start();
+    api.hooks.before = (request) => (request.url === "/v1/rewards" ? { status: 200, body: [reward] } : undefined);
+
+    // Refused, not read: codeOf alone could not tell the two apart.
+    await expect(client.shared()).rejects.toBeInstanceOf(Error);
+    expect(await codeOf(client.shared())).toBe("internal_error");
+  });
+
   it("refuses shared data that does not fit its schema", async () => {
     const { api, client } = start();
     api.hooks.before = (request) => (request.url === "/v1/rewards" ? { status: 200, body: [{ code: "first_stop" }] } : undefined);

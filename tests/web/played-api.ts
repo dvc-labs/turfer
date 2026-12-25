@@ -566,7 +566,18 @@ export function playedApi({ today, settings = {}, ...seed }: PlayedOptions) {
       state.rewards
         .filter((reward) => Reward.safeParse(reward).success)
         .sort((a, b) => a.sort_order - b.sort_order || a.code.localeCompare(b.code)),
-    getTariffs: () => state.tariffs,
+    // In the order of the server: age groups by their place and code,
+    // products by code, prices by product, age group and first day.
+    getTariffs: () => {
+      const byText = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+      return {
+        age_groups: [...state.tariffs.age_groups].sort((a, b) => a.sort_order - b.sort_order || byText(a.code, b.code)),
+        products: [...state.tariffs.products].sort((a, b) => byText(a.code, b.code)),
+        tariffs: [...state.tariffs.tariffs].sort(
+          (a, b) => byText(a.product_code, b.product_code) || byText(a.age_group_code, b.age_group_code) || byText(a.valid_from, b.valid_from),
+        ),
+      };
+    },
     getExport: () => exported(),
     previewImport: ({ body }) => {
       const { counts, conflicts } = planned(body as ImportPreviewRequest);

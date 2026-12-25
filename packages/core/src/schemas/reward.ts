@@ -34,3 +34,14 @@ export const Reward = z.object({
   sort_order: z.int(),
 });
 export type Reward = z.infer<typeof Reward>;
+
+// The rewards as a client reads them. A page that stays open is older than
+// the server it talks to: a reward with a rule type that came since is left
+// out, as the server leaves out what its own version cannot read. Only the
+// type of the rule may be unknown: a rule of a known type that breaks its
+// limits, and any other field that does not fit, is a fault of the server.
+const ruleTypes: ReadonlySet<string> = new Set(RewardRule.options.map((option) => option.shape.type.value));
+const LaterRule = z.looseObject({ type: z.string().refine((type) => !ruleTypes.has(type)) });
+export const Rewards = z
+  .array(Reward.extend({ rule: z.union([RewardRule, LaterRule]) }))
+  .transform((rewards) => rewards.filter((reward): reward is Reward => ruleTypes.has(reward.rule.type)));
