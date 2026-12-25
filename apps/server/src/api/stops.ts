@@ -2,7 +2,7 @@
 // municipality, however the name is typed, so that two lines through the same
 // stop meet there and share their segments. Joining two stops that exist
 // already is step 5.5.
-import { type Stop, type StopName, sameStop } from "@turfer/core";
+import { type Stop, type StopName, type StopWrite, sameStop } from "@turfer/core";
 import type { FastifyBaseLogger } from "fastify";
 import { sql } from "kysely";
 import { ApiError } from "../http/errors.ts";
@@ -43,39 +43,43 @@ async function requireUnused(trx: Trx, turfer: Turfer, id: string) {
   if (used) throw new ApiError(409, "in_use");
 }
 
+// PUT /v1/stops/{id}, inside the transaction of forWrite: the route and the
+// import (import-export.ts) write a stop the same way.
+export async function writeStop(api: Api, trx: Trx, turfer: Turfer, id: string, body: StopWrite): Promise<Stop> {
+  return putVersioned({
+    current: await find(trx, turfer, id),
+    baseVersion: body.base_version,
+    same: (stop) => stop.name === body.name && stop.municipality === body.municipality,
+    create: async () => {
+      await requireFreeName(trx, turfer, id, body);
+      await enterOwn(api, trx, turfer, "own_stops");
+      // An id that is taken, by someone else or the catalogue, meets that
+      // row: nothing is made.
+      return one(
+        sql<Stop>`insert into app.stop (id, profile_id, name, municipality)
+          values (${id}, ${turfer.profileId}, ${body.name}, ${body.municipality})
+          on conflict (id) do nothing
+          returning ${stopColumns}`,
+        trx,
+      );
+    },
+    change: async (stop) => {
+      await requireFreeName(trx, turfer, id, body);
+      if (stop.deleted) await enterOwn(api, trx, turfer, "own_stops");
+      return (await one(
+        sql<Stop>`update app.stop set name = ${body.name}, municipality = ${body.municipality}, deleted_at = null
+          where id = ${id} and profile_id = ${turfer.profileId} returning ${stopColumns}`,
+        trx,
+      ))!;
+    },
+  });
+}
+
 export function addStopRoutes<L extends FastifyBaseLogger>(app: AnyApp<L>, api: Api): void {
   addRoute(app, listStopsRoute, ({ request, reply }) => forProfile(api, request, reply, listOwn));
 
   addRoute(app, putStopRoute, ({ params, body, request, reply }) =>
-    forWrite(api, request, reply, async (trx, turfer) =>
-      putVersioned({
-        current: await find(trx, turfer, params.id),
-        baseVersion: body.base_version,
-        same: (stop) => stop.name === body.name && stop.municipality === body.municipality,
-        create: async () => {
-          await requireFreeName(trx, turfer, params.id, body);
-          await enterOwn(api, trx, turfer, "own_stops");
-          // An id that is taken, by someone else or the catalogue, meets that
-          // row: nothing is made.
-          return one(
-            sql<Stop>`insert into app.stop (id, profile_id, name, municipality)
-              values (${params.id}, ${turfer.profileId}, ${body.name}, ${body.municipality})
-              on conflict (id) do nothing
-              returning ${stopColumns}`,
-            trx,
-          );
-        },
-        change: async (stop) => {
-          await requireFreeName(trx, turfer, params.id, body);
-          if (stop.deleted) await enterOwn(api, trx, turfer, "own_stops");
-          return (await one(
-            sql<Stop>`update app.stop set name = ${body.name}, municipality = ${body.municipality}, deleted_at = null
-              where id = ${params.id} and profile_id = ${turfer.profileId} returning ${stopColumns}`,
-            trx,
-          ))!;
-        },
-      }),
-    ),
+    forWrite(api, request, reply, (trx, turfer) => writeStop(api, trx, turfer, params.id, body)),
   );
 
   addRoute(app, deleteStopRoute, ({ params, query, request, reply }) =>

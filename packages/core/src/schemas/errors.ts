@@ -29,6 +29,10 @@ export const errorCodes = [
   "stop_limit_reached",
   "route_limit_reached",
   "segment_limit_reached",
+  // The import: a file that is no export of Turfer or is damaged, and an
+  // export of a newer Turfer than this server.
+  "import_file_invalid",
+  "import_version_unsupported",
   "payload_too_large",
   "unsupported_media_type",
   "internal_error",

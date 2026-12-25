@@ -39,7 +39,7 @@ type Lazy<T> = T | (() => T);
 const now = <T>(value: Lazy<T>): T => (typeof value === "function" ? (value as () => T)() : value);
 
 interface Step {
-  method: "GET" | "PUT" | "DELETE";
+  method: "GET" | "POST" | "PUT" | "DELETE";
   url: Lazy<string>;
   body?: Lazy<unknown>;
   // Sent without the session cookie, as after signing out in another tab.
@@ -223,13 +223,35 @@ function differences(server: Outcome[], played: Outcome[]): Difference[] {
   });
 }
 
+// An import makes rows with ids of the server's own choosing, on both sides
+// another. Each id that no step named becomes "new 1", "new 2" and so on, in
+// the order it first shows: the same row on both sides, as long as both
+// write in the same order. Every other id stays as it is.
+// A segment keeps its two stops in the order of their ids (stopPair): for
+// two new stops that order is a toss of the ids, so it is put right by name.
+function named(outcomes: Outcome[], known: ReadonlySet<string>): Outcome[] {
+  const made = new Map<string, string>();
+  const text = JSON.stringify(outcomes).replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g, (uuid) =>
+    known.has(uuid) ? uuid : (made.get(uuid) ?? made.set(uuid, `new ${String(made.size + 1)}`).get(uuid)!),
+  );
+  return JSON.parse(text, (_key, value: unknown) => {
+    const pair = value as { stop_a_id?: unknown; stop_b_id?: unknown } | null;
+    if (typeof pair?.stop_a_id !== "string" || typeof pair.stop_b_id !== "string") return value;
+    if (!pair.stop_a_id.startsWith("new ") || !pair.stop_b_id.startsWith("new ")) return value;
+    const [a, b] = [pair.stop_a_id, pair.stop_b_id].sort();
+    return { ...pair, stop_a_id: a, stop_b_id: b };
+  }) as Outcome[];
+}
+
 function compare(scenarios: Scenario[]) {
   for (const scenario of scenarios) {
     it(scenario.name, async () => {
       const ids = new Map<string, string>();
       const id: Ids = (name) => ids.get(name) ?? ids.set(name, randomUUID()).get(name) ?? "";
-      const { outcomes: server, givenRows } = await onServer(scenario, id);
-      const played = onPlayed(scenario, id, givenRows);
+      const { outcomes: serverOutcomes, givenRows } = await onServer(scenario, id);
+      const known = new Set(ids.values());
+      const server = named(serverOutcomes, known);
+      const played = named(onPlayed(scenario, id, givenRows), known);
       expect(differences(server, played), "where the played API answers otherwise than the server").toEqual([]);
       expect(played).toEqual(server);
     });
@@ -788,6 +810,152 @@ describe("routes and segments", () => {
         put(segmentUrl(id, "brug", "park"), segment(600, 60), { signedOut: true }),
         put(segmentUrl(id, "brug", "park"), segment(null, null), { signedOut: true }),
         wipe(segmentUrl(id, "brug", "park"), 1, { signedOut: true }),
+      ],
+    },
+  ]);
+});
+
+// An export file, as GET /v1/export gives one. Its ids only tie its rows
+// together: an import makes rows with ids of its own.
+const fileOf = (parts: Record<string, unknown[]>) => ({
+  format: "turfer",
+  version: 1,
+  lines: [],
+  stops: [],
+  routes: [],
+  segments: [],
+  wallet: [],
+  rides: [],
+  ...parts,
+});
+const fileLine = (id: string, number = "70a", mode = "bus", color: string | null = null) => ({ id, public_number: number, mode, color });
+const fileStop = (id: string, name: string, municipality: string | null = null) => ({ id, name, municipality });
+function fileRide(id: Ids, name: string, overrides: Record<string, unknown> = {}) {
+  const values: Record<string, unknown> = { ...ride(id, overrides) };
+  delete values["base_version"];
+  return { id: id(name), ...values, distance_source: values["distance_m"] === null ? null : "manual", note_unreadable: false };
+}
+const importing = (file: Lazy<unknown>, keep_file: Lazy<unknown[]> = [], extra: Partial<Step> = {}): Step => ({
+  method: "POST",
+  url: "/v1/import",
+  body: () => ({ file: now(file), keep_file: now(keep_file) }),
+  ...extra,
+});
+const previewing = (file: Lazy<unknown>, keep_file: Lazy<unknown[]> = []): Step => ({ ...importing(file, keep_file), url: "/v1/import/preview" });
+
+// The account's own network and rides, as an export file names them: the
+// line and stops of network(), and a file line, stops and rides of its own.
+const theirs = (id: Ids, rides: Record<string, unknown>[]) =>
+  fileOf({
+    lines: [fileLine(id("f-line"), "70a", "bus", "#E40521"), fileLine(id("f-tram"), "4", "tram")],
+    stops: [fileStop(id("f-brug"), "Teststad Brug"), fileStop(id("f-park"), "Teststad Park"), fileStop(id("f-kerk"), "Kerk", "Voorbeeldgem")],
+    routes: [{ id: id("f-route"), line_id: id("f-line"), stop_ids: [id("f-brug"), id("f-park"), id("f-kerk")] }],
+    segments: [{ stop_a_id: id("f-brug"), stop_b_id: id("f-park"), distance_m: 900, duration_s: 120 }].map((segment) => {
+      const [a, b] = stopPair(segment.stop_a_id, segment.stop_b_id);
+      return { ...segment, stop_a_id: a, stop_b_id: b };
+    }),
+    rides,
+  });
+const fileRideOn = (id: Ids, name: string, overrides: Record<string, unknown> = {}) =>
+  fileRide(id, name, { line_id: id("f-line"), from_stop_id: id("f-brug"), to_stop_id: id("f-park"), ...overrides });
+
+describe("the export and the import", () => {
+  compare([
+    {
+      name: "an export, and the same file imported into the same account",
+      given: (id) => [
+        ...network(id),
+        put(`/v1/line-colors/${id("line")}`, { color: "#E40521", base_version: 0 }),
+        put(`/v1/routes/${id("route")}`, routeBody(id, ["brug", "park"])),
+        put(segmentUrl(id, "brug", "park"), segment(600, 60)),
+        put(`/v1/rides/${id("ride")}`, ride(id, { route_id: id("route"), planned_departure: "07:42", note: "Vol" })),
+        put(`/v1/rides/${id("loose")}`, ride(id)),
+      ],
+      steps: (id) => {
+        const file = fileOf({
+          lines: [fileLine(id("line"), "70a", "bus", "#E40521")],
+          stops: [fileStop(id("brug"), "Teststad Brug"), fileStop(id("park"), "Teststad Park")],
+          routes: [{ id: id("route"), line_id: id("line"), stop_ids: [id("brug"), id("park")] }],
+          segments: [{ ...Object.fromEntries(stopPair(id("brug"), id("park")).map((stopId, n) => [n === 0 ? "stop_a_id" : "stop_b_id", stopId])), distance_m: 600, duration_s: 60 }],
+          rides: [fileRide(id, "ride", { route_id: id("route"), planned_departure: "07:42", note: "Vol" }), fileRide(id, "loose")],
+        });
+        return [{ method: "GET", url: "/v1/export" }, previewing(file), importing(file)];
+      },
+    },
+    {
+      name: "an import into an empty account, and the same file again",
+      steps: (id) => {
+        const file = theirs(id, [
+          fileRideOn(id, "f-ride", { route_id: id("f-route"), planned_departure: "07:42", note: "Vol", vehicle_number: "4321" }),
+          fileRideOn(id, "f-loose", { line_id: id("f-tram"), from_stop_id: id("f-kerk"), detour: true }),
+          fileRideOn(id, "f-early", { service_date: "2026-11-30", planned_departure: "08:00" }),
+          fileRideOn(id, "f-later", { service_date: "2026-12-21", planned_departure: "08:00" }),
+        ]);
+        return [previewing(file), { method: "GET", url: "/v1/changes?since=0" }, importing(file), { method: "GET", url: "/v1/changes?since=0" }, importing(file)];
+      },
+    },
+    {
+      name: "a ride at a departure the account has: kept without a choice, refused on an old version, replaced on the version seen",
+      given: (id) => [...network(id), put(`/v1/rides/${id("ride")}`, ride(id, { planned_departure: "07:42", note: "Mijn rit" }))],
+      steps: (id, seen) => {
+        const file = theirs(id, [fileRideOn(id, "f-ride", { planned_departure: "07:42", note: "Uit het bestand" })]);
+        return [
+          previewing(file),
+          importing(file),
+          importing(file, () => [{ ride_id: id("ride"), version: seen("ride") - 1 }]),
+          importing(file, () => [{ ride_id: id("unknown"), version: 1 }]),
+          previewing(file, () => [{ ride_id: id("ride"), version: seen("ride") }]),
+          importing(file, () => [{ ride_id: id("ride"), version: seen("ride") }]),
+          importing(file, () => [{ ride_id: id("ride"), version: seen("ride") }]),
+        ];
+      },
+    },
+    {
+      name: "a file that is no export of Turfer, a damaged one, one of a newer Turfer, and a choice that is no choice",
+      given: (id) => network(id),
+      steps: (id) => {
+        const file = theirs(id, [fileRideOn(id, "f-ride")]);
+        return [
+          importing({ app: "another-app", v: 2, rides: [] }),
+          importing(undefined),
+          importing("not a file"),
+          importing({ ...file, rides: [fileRideOn(id, "f-ride", { line_id: id("missing") })] }),
+          importing({ ...file, version: 2 }),
+          previewing({ ...file, version: 0 }),
+          importing(file, [{ ride_id: "not-an-id", version: 1 }]),
+          importing(file, [{ ride_id: id("ride"), version: 0 }]),
+          { method: "POST", url: "/v1/import", body: { keep_file: [] } },
+          { method: "POST", url: "/v1/import", body: { file } },
+        ];
+      },
+    },
+    {
+      name: "the rules of the account in an import: a full day, two lines of one number, and its limits",
+      settings: { rides_per_day: 2, own_routes: 1 },
+      given: (id) => [
+        ...network(id),
+        put(`/v1/lines/${id("twin")}`, line()),
+        put(`/v1/routes/${id("route")}`, routeBody(id, ["brug", "park"])),
+        put(`/v1/rides/${id("ride")}`, ride(id, { service_date: "2026-12-15", planned_departure: "06:00" })),
+      ],
+      steps: (id) => {
+        const busy = theirs(id, [
+          fileRide(id, "f-1", { line_id: id("f-tram"), from_stop_id: id("f-kerk"), to_stop_id: id("f-park"), service_date: "2026-12-15", planned_departure: "09:00" }),
+          fileRide(id, "f-2", { line_id: id("f-tram"), from_stop_id: id("f-kerk"), to_stop_id: id("f-park"), service_date: "2026-12-15", planned_departure: "08:00" }),
+          fileRideOn(id, "f-3", { planned_departure: "10:00" }),
+        ]);
+        const routes = { ...busy, routes: [...busy.routes, { id: id("f-route-2"), line_id: id("f-tram"), stop_ids: [id("f-kerk"), id("f-park")] }] };
+        return [previewing(busy), previewing(routes), importing(routes), importing(busy), { method: "GET", url: "/v1/changes?since=0" }];
+      },
+    },
+    {
+      name: "the export and the import without a session, with input that is right and with input that is wrong",
+      steps: (id) => [
+        { method: "GET", url: "/v1/export", signedOut: true },
+        importing(theirs(id, []), [], { signedOut: true }),
+        importing({ app: "another-app" }, [], { signedOut: true }),
+        importing(theirs(id, []), [{ ride_id: "not-an-id", version: 1 }], { signedOut: true }),
+        { ...previewing(theirs(id, [])), signedOut: true },
       ],
     },
   ]);

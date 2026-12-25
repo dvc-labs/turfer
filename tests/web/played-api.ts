@@ -9,7 +9,12 @@
 // tests/database/played-api-parity.test.ts sends the same requests to both
 // and compares every answer; a rule that changes on one side fails there.
 import {
+  type AccountRows,
   type ErrorCode,
+  ExportImpossible,
+  type ImportPlan,
+  type ImportRequest,
+  type ImportRules,
   type Line,
   type LineColor,
   LineColorWrite,
@@ -28,6 +33,9 @@ import {
   type StopWrite,
   type Tariffs,
   type WalletItem,
+  exportOf,
+  planImport,
+  readExport,
   returnAddress,
   sameStop,
   stopPair,
@@ -123,6 +131,9 @@ export const playedOperations: ReadonlySet<string> = new Set([
   "putLineColor",
   "listRewards",
   "getTariffs",
+  "getExport",
+  "previewImport",
+  "postImport",
 ]);
 
 // The route of an address, as Fastify finds it: the whole path, each part of
@@ -452,6 +463,69 @@ export function playedApi({ today, settings = {}, ...seed }: PlayedOptions) {
     return state.me;
   }
 
+  // The account's own rows, wiped ones too, as the export and the import read
+  // them on the server (changesOf from 0).
+  const accountRows = (): AccountRows => ({
+    lines: state.lines,
+    stops: state.stops,
+    routes: state.routes,
+    segments: state.segments,
+    line_colors: state.lineColors,
+    wallet: state.wallet,
+    rides: state.rides.map(shown),
+  });
+
+  function exported() {
+    try {
+      return exportOf(accountRows());
+    } catch (error) {
+      // As the server: a 500, with the reason in its log only.
+      if (error instanceof ExportImpossible) throw refusal(500, "internal_error");
+      throw error;
+    }
+  }
+
+  // As planned() in apps/server/src/api/import-export.ts: the file first,
+  // then the plan on what the account has now.
+  function planned({ file, keep_file }: ImportRequest): ImportPlan {
+    const reading = readExport(file);
+    if (!reading.ok) throw refusal(400, reading.reason === "newer" ? "import_version_unsupported" : "import_file_invalid");
+    const rules: ImportRules = {
+      today,
+      rides_per_day: setting("rides_per_day"),
+      own_lines: setting("own_lines"),
+      own_stops: setting("own_stops"),
+      own_routes: setting("own_routes"),
+      own_segments: setting("own_segments"),
+      stops_per_route: setting("stops_per_route"),
+    };
+    const planning = planImport({ file: reading.file, account: accountRows(), rules, keepFile: keep_file, newId: () => crypto.randomUUID() });
+    if (!planning.ok) throw refusal(409, planning.code);
+    return planning.plan;
+  }
+
+  // One transaction, as on the server: a write refused halfway leaves the
+  // account as it was.
+  function postImport(body: ImportRequest) {
+    const plan = planned(body);
+    const before = { state: structuredClone(state), clock, seals: new Map(seals) };
+    try {
+      for (const { id, write } of plan.lines) putLine(id, write);
+      for (const { id, write } of plan.stops) putStop(id, write);
+      for (const { line_id, write } of plan.line_colors) putLineColor(line_id, write);
+      for (const { id, write } of plan.routes) putRoute(id, write);
+      for (const { stop_a_id, stop_b_id, write } of plan.segments) putSegment(stop_a_id, stop_b_id, write);
+      for (const { id, write } of plan.rides) putRide(id, write);
+    } catch (error) {
+      Object.assign(state, before.state);
+      clock = before.clock;
+      seals.clear();
+      for (const [id, key] of before.seals) seals.set(id, key);
+      throw error;
+    }
+    return { counts: plan.counts, conflicts: plan.conflicts };
+  }
+
   function changes(since: number) {
     const after = <R extends { version: number }>(rows: R[]) => rows.filter((row) => row.version > since).sort((a, b) => a.version - b.version);
     return {
@@ -490,6 +564,12 @@ export function playedApi({ today, settings = {}, ...seed }: PlayedOptions) {
         .filter((reward) => Reward.safeParse(reward).success)
         .sort((a, b) => a.sort_order - b.sort_order || a.code.localeCompare(b.code)),
     getTariffs: () => state.tariffs,
+    getExport: () => exported(),
+    previewImport: ({ body }) => {
+      const { counts, conflicts } = planned(body as ImportRequest);
+      return { counts, conflicts };
+    },
+    postImport: ({ body }) => postImport(body as ImportRequest),
   };
 
   function answer({ method, url, body }: PlayedRequest): unknown {

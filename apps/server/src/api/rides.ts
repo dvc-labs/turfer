@@ -104,6 +104,63 @@ async function checkPlaces(trx: Trx, turfer: Turfer, body: RideWrite, current?: 
   }
 }
 
+// PUT /v1/rides/{id}, inside the transaction of forWrite: the route and the
+// import (import-export.ts) write a ride the same way.
+export function writeRide(api: Api, trx: Trx, turfer: Turfer, id: string, body: RideWrite): Promise<Ride> {
+  return translated(async () => {
+    if (body.service_date > brusselsDay(api.clock)) throw new ApiError(400, "ride_in_future");
+    const row = await one(sql<RideRow>`select ${rideColumns} from app.ride where id = ${id}`, trx);
+    const current = row && (await rideOf(row, api));
+    // Only the server says a distance came from the catalogue (step 5.1).
+    const source = body.distance_m === null ? null : "manual";
+    // A write without a note keeps a note the server cannot open, so that
+    // the right key still finds it; a new note replaces it.
+    const kept = current?.note_unreadable ? row!.note : null;
+    const note = body.note === null ? kept : await api.notes.seal(body.note);
+    const values = sql`${body.service_date}, ${body.line_id}, ${body.route_id}, ${body.from_stop_id}, ${body.to_stop_id},
+      ${body.planned_departure}, ${body.planned_arrival}, ${body.departure_delay_min}, ${body.arrival_delay_min},
+      ${body.distance_m}, ${source}, ${body.detour}, ${body.vehicle_number}, ${body.wallet_item_id}, ${note}`;
+    const saved = (made: RideRow | undefined) => (made ? rideOf(made, api) : Promise.resolve(undefined));
+
+    return putVersioned({
+      current,
+      baseVersion: body.base_version,
+      same: (ride) => sameRide(ride, body),
+      create: async () => {
+        await checkPlaces(trx, turfer, body);
+        await enterDay(api, trx, body.service_date, id);
+        // An id that is someone else's meets their row: nothing is made.
+        return saved(
+          await one(
+            sql<RideRow>`insert into app.ride (profile_id, id, service_date, line_id, route_id, from_stop_id,
+              to_stop_id, planned_departure, planned_arrival, departure_delay_min, arrival_delay_min, distance_m,
+              distance_source, detour, vehicle_number, wallet_item_id, note)
+              values (${turfer.profileId}, ${id}, ${values})
+              on conflict (id) do nothing
+              returning ${rideColumns}`,
+            trx,
+          ),
+        );
+      },
+      change: async (ride) => {
+        await checkPlaces(trx, turfer, body, ride);
+        if (ride.deleted || ride.service_date !== body.service_date) {
+          await enterDay(api, trx, body.service_date, id);
+        }
+        const changed = await one(
+          sql<RideRow>`update app.ride set (service_date, line_id, route_id, from_stop_id, to_stop_id,
+            planned_departure, planned_arrival, departure_delay_min, arrival_delay_min, distance_m,
+            distance_source, detour, vehicle_number, wallet_item_id, note, deleted_at) = (${values}, null)
+            where id = ${id}
+            returning ${rideColumns}`,
+          trx,
+        );
+        return rideOf(changed!, api);
+      },
+    });
+  }, codes);
+}
+
 export function addRideRoutes<L extends FastifyBaseLogger>(app: AnyApp<L>, api: Api): void {
   addRoute(app, listRidesRoute, ({ query, request, reply }) =>
     forProfile(api, request, reply, async (trx) => {
@@ -115,62 +172,7 @@ export function addRideRoutes<L extends FastifyBaseLogger>(app: AnyApp<L>, api: 
   );
 
   addRoute(app, putRideRoute, ({ params, body, request, reply }) =>
-    translated(
-      () =>
-        forWrite(api, request, reply, async (trx, turfer) => {
-          if (body.service_date > brusselsDay(api.clock)) throw new ApiError(400, "ride_in_future");
-          const row = await one(sql<RideRow>`select ${rideColumns} from app.ride where id = ${params.id}`, trx);
-          const current = row && (await rideOf(row, api));
-          // Only the server says a distance came from the catalogue (step 5.1).
-          const source = body.distance_m === null ? null : "manual";
-          // A write without a note keeps a note the server cannot open, so that
-          // the right key still finds it; a new note replaces it.
-          const kept = current?.note_unreadable ? row!.note : null;
-          const note = body.note === null ? kept : await api.notes.seal(body.note);
-          const values = sql`${body.service_date}, ${body.line_id}, ${body.route_id}, ${body.from_stop_id}, ${body.to_stop_id},
-            ${body.planned_departure}, ${body.planned_arrival}, ${body.departure_delay_min}, ${body.arrival_delay_min},
-            ${body.distance_m}, ${source}, ${body.detour}, ${body.vehicle_number}, ${body.wallet_item_id}, ${note}`;
-          const saved = (made: RideRow | undefined) => (made ? rideOf(made, api) : Promise.resolve(undefined));
-
-          return putVersioned({
-            current,
-            baseVersion: body.base_version,
-            same: (ride) => sameRide(ride, body),
-            create: async () => {
-              await checkPlaces(trx, turfer, body);
-              await enterDay(api, trx, body.service_date, params.id);
-              // An id that is someone else's meets their row: nothing is made.
-              return saved(
-                await one(
-                  sql<RideRow>`insert into app.ride (profile_id, id, service_date, line_id, route_id, from_stop_id,
-                    to_stop_id, planned_departure, planned_arrival, departure_delay_min, arrival_delay_min, distance_m,
-                    distance_source, detour, vehicle_number, wallet_item_id, note)
-                    values (${turfer.profileId}, ${params.id}, ${values})
-                    on conflict (id) do nothing
-                    returning ${rideColumns}`,
-                  trx,
-                ),
-              );
-            },
-            change: async (ride) => {
-              await checkPlaces(trx, turfer, body, ride);
-              if (ride.deleted || ride.service_date !== body.service_date) {
-                await enterDay(api, trx, body.service_date, params.id);
-              }
-              const changed = await one(
-                sql<RideRow>`update app.ride set (service_date, line_id, route_id, from_stop_id, to_stop_id,
-                  planned_departure, planned_arrival, departure_delay_min, arrival_delay_min, distance_m,
-                  distance_source, detour, vehicle_number, wallet_item_id, note, deleted_at) = (${values}, null)
-                  where id = ${params.id}
-                  returning ${rideColumns}`,
-                trx,
-              );
-              return rideOf(changed!, api);
-            },
-          });
-        }),
-      codes,
-    ),
+    forWrite(api, request, reply, (trx, turfer) => writeRide(api, trx, turfer, params.id, body)),
   );
 
   addRoute(app, deleteRideRoute, ({ params, query, request, reply }) =>
