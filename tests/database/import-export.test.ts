@@ -5,12 +5,13 @@
 // All data is made up.
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { type ExportFile, type ImportResult, exportVersion, readExport } from "@turfer/core";
+import { type ExportFile, type ImportResult, type Ride, exportVersion, readExport, rideWriteFields } from "@turfer/core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import type { App } from "../../apps/server/src/app.ts";
 import { TestClock } from "../../apps/server/src/clock.ts";
 import { type IdorSetup, idorSuite } from "../http/idor.ts";
 import { origin } from "./google.ts";
-import { type Turfer, type Turfers, codeOf, startTurfers } from "./turfers.ts";
+import { type Method, type Turfer, type Turfers, codeOf, startTurfers } from "./turfers.ts";
 
 let world: Turfers;
 
@@ -35,7 +36,7 @@ const imported = (t: Turfer, file: unknown, keep_file: unknown[] = []) => t.call
 
 // An account of one's own: two lines, one with a colour, three stops, a
 // route with its two segments, and three rides, one with a note.
-async function filled(t: Turfer) {
+async function filled(t: Turfer, note = "Vol") {
   const [bus, tram, station, market, church, route] = Array.from({ length: 6 }, () => randomUUID());
   const put = async (url: string, payload: object) => ok<{ version: number }>(await t.call("PUT", url, payload));
   await put(`/v1/lines/${bus!}`, { public_number: "3", mode: "bus", base_version: 0 });
@@ -66,7 +67,7 @@ async function filled(t: Turfer) {
     ...values,
   });
   const rides = { morning: randomUUID(), loose: randomUUID(), evening: randomUUID() };
-  const morning = await put(`/v1/rides/${rides.morning}`, ride({ route_id: route, to_stop_id: church, note: "Vol", vehicle_number: "4321" }));
+  const morning = await put(`/v1/rides/${rides.morning}`, ride({ route_id: route, to_stop_id: church, note, vehicle_number: "4321" }));
   await put(`/v1/rides/${rides.loose}`, ride({ line_id: tram, from_stop_id: church, to_stop_id: station, planned_departure: null, planned_arrival: null, detour: true }));
   await put(`/v1/rides/${rides.evening}`, ride({ service_date: "2026-12-03", from_stop_id: market, to_stop_id: station, planned_departure: "17:05" }));
   return { bus, tram, station, market, church, route, rides, morningVersion: morning.version };
@@ -420,6 +421,130 @@ describe("an import, beside the rest of the server", () => {
     const many = await t.call("POST", "/v1/import", { file: {}, keep_file: Array.from({ length: 10_000 }, () => ({})) });
     expect(codeOf(many)).toEqual([400, "validation_failed"]);
     expect(many.json<{ fields: unknown[] }>().fields).toHaveLength(100);
+  });
+});
+
+// A note from one environment to another. Each environment seals notes with
+// a key of its own (NOTE_KEYS), so the export opens a note and the import
+// seals it again with the key of the environment it comes into; a copy of
+// the database could not. Two apps on the one database stand in for staging
+// and production, each with only its own key, as on the real servers. A
+// change here would lose a Turfer's notes on the way, or bring them in
+// unreadable.
+describe("a note, from one environment to another", () => {
+  // The other environment's key, made up; this one has the key of the test
+  // configuration, version 1.
+  const otherKey = "invented-production-note-key-0123456789abcdef";
+  let production: App;
+
+  beforeAll(() => {
+    production = world.appWith({ GOOGLE_ALLOWED_SUB: "200000000000000000000", NOTE_KEYS: `2:${otherKey}` });
+  });
+
+  const via = (app: App, t: Turfer, method: Method, url: string, payload?: object) =>
+    app.inject({ method, url, headers: t.headers(), ...(payload === undefined ? {} : { payload }) });
+  const exportedThere = async (t: Turfer) => ok<ExportFile>(await via(production, t, "GET", "/v1/export"));
+  // The note as the database holds it, never as the API gives it.
+  const stored = async (id: string) =>
+    (await world.env.owner.query<{ note: string | null }>("select note from app.ride where id = $1", [id])).rows[0]?.note;
+
+  it("opens the note in the export, and seals it again with the key of the environment it comes into", async () => {
+    const here = await world.turfer();
+    const there = await world.turfer();
+    const made = await filled(here, "Ruit stond open in tram");
+    expect(await stored(made.rides.morning)).toMatch(/^\$ba\$1\$/);
+
+    const file = await exported(here);
+    expect(file.rides.find((ride) => ride.id === made.rides.morning)).toMatchObject({ note: "Ruit stond open in tram", note_unreadable: false });
+    // The other environment cannot open a note of this one.
+    expect((await exportedThere(here)).rides.find((ride) => ride.id === made.rides.morning)).toMatchObject({ note: null, note_unreadable: true });
+
+    ok<ImportResult>(await via(production, there, "POST", "/v1/import", { file, keep_file: [] }));
+
+    const noted = (await exportedThere(there)).rides.filter((ride) => ride.note !== null);
+    expect(noted).toEqual([expect.objectContaining({ note: "Ruit stond open in tram", note_unreadable: false })]);
+    const sealed = await stored(noted[0]!.id);
+    expect(sealed).toMatch(/^\$ba\$2\$/);
+    expect(sealed).not.toContain("Ruit stond open");
+    // Sealed again, not copied: this environment's key cannot open it.
+    expect((await exported(there)).rides.find((ride) => ride.id === noted[0]!.id)).toMatchObject({ note: null, note_unreadable: true });
+  });
+
+  it("brings a note changed there back here when the Turfer keeps the file's ride, sealed with this environment's key", async () => {
+    const here = await world.turfer();
+    const there = await world.turfer();
+    const made = await filled(here, "Ruit stond open in tram");
+    ok<ImportResult>(await via(production, there, "POST", "/v1/import", { file: await exported(here), keep_file: [] }));
+
+    // There the Turfer changes the note, and exports.
+    const rides = ok<{ rides: Ride[] }>(await via(production, there, "GET", "/v1/changes?since=0")).rides;
+    const theirs = rides.find((ride) => ride.note !== null)!;
+    const write = Object.fromEntries(rideWriteFields.map((field) => [field, theirs[field]]));
+    ok(await via(production, there, "PUT", `/v1/rides/${theirs.id}`, { ...write, note: "Toch rechtstreeks", base_version: theirs.version }));
+    const back = await exportedThere(there);
+
+    // Here the same departure has another note: which ride to keep?
+    const told = ok<ImportResult>(await preview(here, back));
+    const conflict = { ride_id: made.rides.morning, version: made.morningVersion };
+    expect(told.conflicts).toEqual([expect.objectContaining({ ...conflict, file_ride_id: theirs.id })]);
+    expect(ok<ImportResult>(await imported(here, back, [conflict])).counts.rides).toMatchObject({ replaced: 1 });
+
+    expect((await exported(here)).rides.find((ride) => ride.id === made.rides.morning)).toMatchObject({ note: "Toch rechtstreeks", note_unreadable: false });
+    const sealed = await stored(made.rides.morning);
+    expect(sealed).toMatch(/^\$ba\$1\$/);
+    expect(sealed).not.toContain("rechtstreeks");
+  });
+
+  it("clears the note here when the Turfer removed it there and keeps the file's ride", async () => {
+    const here = await world.turfer();
+    const there = await world.turfer();
+    const made = await filled(here, "Ruit stond open in tram");
+    ok<ImportResult>(await via(production, there, "POST", "/v1/import", { file: await exported(here), keep_file: [] }));
+
+    // There the Turfer removes the note, and exports.
+    const rides = ok<{ rides: Ride[] }>(await via(production, there, "GET", "/v1/changes?since=0")).rides;
+    const noted = rides.filter((ride) => ride.note !== null);
+    expect(noted).toHaveLength(1);
+    const write = Object.fromEntries(rideWriteFields.map((field) => [field, noted[0]![field]]));
+    ok(await via(production, there, "PUT", `/v1/rides/${noted[0]!.id}`, { ...write, note: null, base_version: noted[0]!.version }));
+    const back = await exportedThere(there);
+
+    const conflict = { ride_id: made.rides.morning, version: made.morningVersion };
+    expect(ok<ImportResult>(await preview(here, back)).conflicts).toEqual([expect.objectContaining(conflict)]);
+    ok<ImportResult>(await imported(here, back, [conflict]));
+
+    expect((await exported(here)).rides.find((ride) => ride.id === made.rides.morning)).toMatchObject({ note: null, note_unreadable: false });
+    expect(await stored(made.rides.morning)).toBeNull();
+  });
+
+  it("keeps a note it cannot open when a file of that environment comes in there, so that the right key still opens it", async () => {
+    const t = await world.turfer();
+    const made = await filled(t, "Ruit stond open in tram");
+    const before = await stored(made.rides.morning);
+
+    // In an environment without the key, as after a key that left NOTE_KEYS
+    // too early, or a database restored from the other environment: the
+    // export gives the ride without its note, and says so.
+    const file = await exportedThere(t);
+    expect(file.rides.find((ride) => ride.id === made.rides.morning)).toMatchObject({ note: null, note_unreadable: true });
+
+    // The same ride under another id, as in a file of another account: the
+    // same ride at its departure, so no question and nothing written.
+    const moved = { ...file, rides: file.rides.map((ride) => (ride.id === made.rides.morning ? { ...ride, id: randomUUID() } : ride)) };
+    const same = ok<ImportResult>(await via(production, t, "POST", "/v1/import", { file: moved, keep_file: [] }));
+    expect(same.conflicts).toEqual([]);
+    expect(same.counts.rides).toMatchObject({ added: 0, present: 3, replaced: 0 });
+    expect(await stored(made.rides.morning)).toBe(before);
+
+    // When the Turfer keeps the file's ride at its departure: the file
+    // changes the vehicle, and says nothing of the note.
+    const changed = { ...file, rides: file.rides.map((ride) => (ride.id === made.rides.morning ? { ...ride, id: randomUUID(), vehicle_number: "5555" } : ride)) };
+    const told = ok<ImportResult>(await via(production, t, "POST", "/v1/import/preview", { file: changed, keep_file: [] }));
+    expect(told.conflicts).toEqual([expect.objectContaining({ ride_id: made.rides.morning })]);
+    const keep = told.conflicts.map(({ ride_id, version }) => ({ ride_id, version }));
+    expect(ok<ImportResult>(await via(production, t, "POST", "/v1/import", { file: changed, keep_file: keep })).counts.rides).toMatchObject({ replaced: 1 });
+    expect(await stored(made.rides.morning)).toBe(before);
+    expect((await exported(t)).rides.find((ride) => ride.id === made.rides.morning)).toMatchObject({ note: "Ruit stond open in tram", vehicle_number: "5555" });
   });
 });
 

@@ -447,6 +447,15 @@ describe("a ride at a departure that the account has already", () => {
     expect(applied(other, result).rides.find((ride) => ride.id === mine.id)!.note).toBe("Vol");
   });
 
+  it("takes the place of the account's ride also without a note: the account's note goes, as the file says", () => {
+    const file = frozenFile();
+    const withoutNote = { ...file, rides: file.rides.map((ride) => (ride.id === fileId(42) ? { ...ride, note: null } : ride)) };
+    const result = planned(withoutNote, other, { keepFile: [{ ride_id: mine.id, version: 50 }] });
+
+    expect(result.rides[0]!.write).toMatchObject({ note: null, base_version: 50 });
+    expect(applied(other, result).rides.find((ride) => ride.id === mine.id)!.note).toBeNull();
+  });
+
   it("takes the place of the account's ride on a full day: it takes no room of its own", () => {
     const onDay = other.rides.filter((ride) => ride.service_date === mine.service_date).length;
     const result = planned(frozenFile(), other, { rules: { rides_per_day: onDay }, keepFile: [{ ride_id: mine.id, version: 50 }] });
