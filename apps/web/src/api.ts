@@ -8,12 +8,14 @@ import {
   type ErrorCode,
   ExportFile,
   type ImportChoice,
+  ImportPreview,
   ImportResult,
   Line,
   LineColor,
   type LineWrite,
   type ProfileAgeGroup,
-  Reward,
+  type Reward,
+  Rewards,
   Ride,
   type RideWrite,
   Route,
@@ -99,9 +101,12 @@ export interface Client {
   exportFile: () => Promise<ExportFile>;
   // What an import of a file would do, and the import itself with the rides
   // of the account the Turfer chose to replace, on the versions the preview
-  // showed. After an import the book is read again: the account changed.
-  previewImport: (file: unknown, keepFile: ImportChoice[]) => Promise<ImportResult>;
-  importFile: (file: unknown, keepFile: ImportChoice[]) => Promise<ImportResult>;
+  // showed, and on the cursor of the account that preview looked at: once
+  // the account changed since, the server refuses, so an import never writes
+  // anything else than its preview showed. After an import the book is read
+  // again: the account changed.
+  previewImport: (file: unknown, keepFile: ImportChoice[]) => Promise<ImportPreview>;
+  importFile: (file: unknown, keepFile: ImportChoice[], baseCursor: number) => Promise<ImportResult>;
 }
 
 interface Versioned {
@@ -185,7 +190,7 @@ export function createClient(fetch: typeof window.fetch): Client {
     },
     book,
     shared() {
-      shared ??= Promise.all([call("GET", "/v1/rewards", Reward.array()), call("GET", "/v1/tariffs", Tariffs)]).then(
+      shared ??= Promise.all([call("GET", "/v1/rewards", Rewards), call("GET", "/v1/tariffs", Tariffs)]).then(
         ([rewards, tariffs]) => ({ rewards, tariffs }),
         (error: unknown) => {
           shared = null;
@@ -209,9 +214,9 @@ export function createClient(fetch: typeof window.fetch): Client {
       keep(segments, pairKey(stop_a_id, stop_b_id), await call("DELETE", `/v1/segments/${stop_a_id}/${stop_b_id}?base_version=${String(version)}`, Segment)),
     colour: (lineId) => colours.get(lineId),
     exportFile: () => call("GET", "/v1/export", ExportFile),
-    previewImport: (file, keepFile) => call("POST", "/v1/import/preview", ImportResult, { file, keep_file: keepFile }),
-    async importFile(file, keepFile) {
-      const result = await call("POST", "/v1/import", ImportResult, { file, keep_file: keepFile });
+    previewImport: (file, keepFile) => call("POST", "/v1/import/preview", ImportPreview, { file, keep_file: keepFile }),
+    async importFile(file, keepFile, baseCursor) {
+      const result = await call("POST", "/v1/import", ImportResult, { file, keep_file: keepFile, base_cursor: baseCursor });
       // The import is written; a reading that fails now changes nothing about
       // that, and the next screen reads again when it opens.
       await this.load().catch(() => undefined);

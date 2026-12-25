@@ -5,7 +5,7 @@
 // All data is made up.
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { type ExportFile, type ImportResult, type Ride, exportVersion, readExport, rideWriteFields } from "@turfer/core";
+import { type ExportFile, type ImportPreview, type ImportResult, type Ride, exportVersion, readExport, rideWriteFields } from "@turfer/core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { App } from "../../apps/server/src/app.ts";
 import { TestClock } from "../../apps/server/src/clock.ts";
@@ -32,7 +32,9 @@ const ok = <T>(response: { statusCode: number; json: <R>() => R; body: string })
 const cursorOf = async (t: Turfer) => ok<{ cursor: number }>(await t.call("GET", "/v1/changes?since=0")).cursor;
 const exported = async (t: Turfer) => ok<ExportFile>(await t.call("GET", "/v1/export"));
 const preview = (t: Turfer, file: unknown, keep_file: unknown[] = []) => t.call("POST", "/v1/import/preview", { file, keep_file });
-const imported = (t: Turfer, file: unknown, keep_file: unknown[] = []) => t.call("POST", "/v1/import", { file, keep_file });
+// An import that replaces a ride names the cursor of the account it saw.
+const imported = async (t: Turfer, file: unknown, keep_file: unknown[] = []) =>
+  t.call("POST", "/v1/import", keep_file.length === 0 ? { file, keep_file } : { file, keep_file, base_cursor: await cursorOf(t) });
 
 // An account of one's own: two lines, one with a colour, three stops, a
 // route with its two segments, and three rides, one with a note.
@@ -188,10 +190,12 @@ describe("an import", () => {
     await filled(a);
     const file = await exported(a);
     const cursor = await cursorOf(b);
-    const told = ok<ImportResult>(await preview(b, file));
+    const told = ok<ImportPreview>(await preview(b, file));
 
     expect(await cursorOf(b)).toBe(cursor);
-    expect(ok<ImportResult>(await imported(b, file))).toEqual(told);
+    // The preview also names the account it looked at.
+    expect(told.cursor).toBe(cursor);
+    expect(ok<ImportResult>(await imported(b, file))).toEqual({ counts: told.counts, conflicts: told.conflicts });
   });
 
   it("asks which ride to keep at a departure the account has, and keeps the file's only on the version the Turfer saw", async () => {
@@ -216,6 +220,68 @@ describe("an import", () => {
 
     expect(replaced.counts.rides).toMatchObject({ replaced: 1, kept: 0 });
     expect(after.rides.find((ride) => ride.id === made.rides.morning)!.note).toBe("Uit het bestand");
+  });
+
+  // What an import writes is what its preview showed (review 3.8b). The
+  // import made its plan anew, and for a choice looked only at the version
+  // of the ride: a route that lost a stop on another device in between made
+  // it write the file's ride without the route the preview showed it with.
+  // The preview now names the cursor of the account it looked at, and an
+  // import on that cursor is refused once the account changed since.
+  it("refuses an import when the account changed since its preview, and writes nothing", async () => {
+    const t = await world.turfer();
+    const made = await filled(t);
+    const file = await exported(t);
+    const other = { ...file, rides: file.rides.map((ride) => (ride.id === made.rides.morning ? { ...ride, id: randomUUID(), note: "Uit het bestand" } : ride)) };
+    const told = ok<ImportPreview>(await preview(t, other));
+    const conflict = { ride_id: made.rides.morning, version: made.morningVersion };
+    expect(told.conflicts).toMatchObject([{ ...conflict, without_route: false }]);
+    expect(told.cursor).toBe(await cursorOf(t));
+
+    // Another device takes the stop where the ride ends out of the route.
+    const route = ok<{ routes: { id: string; version: number }[] }>(await t.call("GET", "/v1/changes?since=0")).routes.find((known) => known.id === made.route)!;
+    ok(await t.call("PUT", `/v1/routes/${made.route!}`, { line_id: made.bus, stop_ids: [made.station, made.market], base_version: route.version }));
+    const cursor = await cursorOf(t);
+    const before = await exported(t);
+
+    const refused = await t.call("POST", "/v1/import", { file: other, keep_file: [conflict], base_cursor: told.cursor });
+    expect(codeOf(refused)).toEqual([409, "version_conflict"]);
+    expect(await cursorOf(t)).toBe(cursor);
+    expect(await exported(t)).toEqual(before);
+
+    // The preview of now says what the import does now, and that import is
+    // taken: the Turfer chose it knowing that the ride loses its route.
+    const again = ok<ImportPreview>(await preview(t, other));
+    expect(again.conflicts).toMatchObject([{ ...conflict, without_route: true }]);
+    expect(again.cursor).toBe(cursor);
+    const written = ok<ImportResult>(await t.call("POST", "/v1/import", { file: other, keep_file: [conflict], base_cursor: again.cursor }));
+    expect(written.counts).toMatchObject({ rides: { replaced: 1 }, rides_without_route: 1 });
+    expect((await exported(t)).rides.find((ride) => ride.id === made.rides.morning)).toMatchObject({ note: "Uit het bestand", route_id: null });
+  });
+
+  // A choice replaces a ride of the account: that import names the account
+  // it saw, always. One that only adds may leave it out, and then runs on
+  // what the account has now.
+  it("takes no choice without the cursor of its preview, and an import that only adds also without one", async () => {
+    const t = await world.turfer();
+    const made = await filled(t);
+    const file = await exported(t);
+    const other = { ...file, rides: file.rides.map((ride) => (ride.id === made.rides.morning ? { ...ride, id: randomUUID(), note: "Uit het bestand" } : ride)) };
+    const conflict = { ride_id: made.rides.morning, version: made.morningVersion };
+    const cursor = await cursorOf(t);
+
+    const without = await t.call("POST", "/v1/import", { file: other, keep_file: [conflict] });
+    expect(codeOf(without)).toEqual([400, "validation_failed"]);
+    expect(without.json<{ fields: { path: string }[] }>().fields.map((field) => field.path)).toEqual(["base_cursor"]);
+    for (const base_cursor of [-1, 1.5, "7"]) {
+      expect(codeOf(await t.call("POST", "/v1/import", { file: other, keep_file: [], base_cursor })), String(base_cursor)).toEqual([400, "validation_failed"]);
+    }
+    // An old cursor refuses an import that only adds as well.
+    expect(codeOf(await t.call("POST", "/v1/import", { file, keep_file: [], base_cursor: cursor - 1 }))).toEqual([409, "version_conflict"]);
+    expect(await cursorOf(t)).toBe(cursor);
+
+    expect(ok<ImportResult>(await t.call("POST", "/v1/import", { file, keep_file: [] })).counts.rides).toMatchObject({ added: 0, present: 3 });
+    expect(ok<ImportResult>(await t.call("POST", "/v1/import", { file, keep_file: [], base_cursor: cursor })).counts.rides).toMatchObject({ added: 0, present: 3 });
   });
 
   it("writes all or nothing: a write the server refuses halfway leaves the account as it was", async () => {
@@ -574,10 +640,10 @@ describe("a note, from one environment to another", () => {
     // When the Turfer keeps the file's ride at its departure: the file
     // changes the vehicle, and says nothing of the note.
     const changed = { ...file, rides: file.rides.map((ride) => (ride.id === made.rides.morning ? { ...ride, id: randomUUID(), vehicle_number: "5555" } : ride)) };
-    const told = ok<ImportResult>(await via(production, t, "POST", "/v1/import/preview", { file: changed, keep_file: [] }));
+    const told = ok<ImportPreview>(await via(production, t, "POST", "/v1/import/preview", { file: changed, keep_file: [] }));
     expect(told.conflicts).toEqual([expect.objectContaining({ ride_id: made.rides.morning })]);
     const keep = told.conflicts.map(({ ride_id, version }) => ({ ride_id, version }));
-    expect(ok<ImportResult>(await via(production, t, "POST", "/v1/import", { file: changed, keep_file: keep })).counts.rides).toMatchObject({ replaced: 1 });
+    expect(ok<ImportResult>(await via(production, t, "POST", "/v1/import", { file: changed, keep_file: keep, base_cursor: told.cursor })).counts.rides).toMatchObject({ replaced: 1 });
     expect(await stored(made.rides.morning)).toBe(before);
     expect((await exported(t)).rides.find((ride) => ride.id === made.rides.morning)).toMatchObject({ note: "Ruit stond open in tram", vehicle_number: "5555" });
   });

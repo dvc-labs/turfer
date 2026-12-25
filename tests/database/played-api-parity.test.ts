@@ -60,6 +60,9 @@ interface Seen {
   // Of the segment between two stops, by their names, in either order.
   segment: (stop: string, otherStop: string) => number;
   me: () => number;
+  // The cursor of the account in the latest answer that named one: of
+  // /v1/changes, or of the preview of an import.
+  cursor: () => number;
 }
 
 interface Scenario {
@@ -78,9 +81,11 @@ function seenOf(id: Ids) {
     colour: (line: string) => versions.get(`colour ${id(line)}`) ?? 0,
     segment: (stop: string, otherStop: string) => versions.get(`segment ${stopPair(id(stop), id(otherStop)).join(" ")}`) ?? 0,
     me: () => versions.get("me") ?? 0,
+    cursor: () => versions.get("cursor") ?? 0,
   });
   const note = (body: unknown) => {
-    const row = body as { id?: string; line_id?: string; color?: string; theme?: string; stop_a_id?: string; stop_b_id?: string; version?: number };
+    const row = body as { id?: string; line_id?: string; color?: string; theme?: string; stop_a_id?: string; stop_b_id?: string; version?: number; cursor?: number };
+    if (typeof row.cursor === "number") versions.set("cursor", row.cursor);
     if (typeof row.version !== "number") return;
     if (row.theme !== undefined) versions.set("me", row.version);
     else if (row.color !== undefined && row.line_id) versions.set(`colour ${row.line_id}`, row.version);
@@ -835,10 +840,12 @@ function fileRide(id: Ids, name: string, overrides: Record<string, unknown> = {}
   delete values["base_version"];
   return { id: id(name), ...values, distance_source: values["distance_m"] === null ? null : "manual", note_unreadable: false };
 }
-const importing = (file: Lazy<unknown>, keep_file: Lazy<unknown[]> = [], extra: Partial<Step> = {}): Step => ({
+// An import, on the cursor of the account that the side saw last (on) where
+// it names one: an import that replaces a ride always does.
+const importing = (file: Lazy<unknown>, keep_file: Lazy<unknown[]> = [], { on, ...extra }: Partial<Step> & { on?: Lazy<unknown> } = {}): Step => ({
   method: "POST",
   url: "/v1/import",
-  body: () => ({ file: now(file), keep_file: now(keep_file) }),
+  body: () => ({ file: now(file), keep_file: now(keep_file), ...(on === undefined ? {} : { base_cursor: now(on) }) }),
   ...extra,
 });
 const previewing = (file: Lazy<unknown>, keep_file: Lazy<unknown[]> = []): Step => ({ ...importing(file, keep_file), url: "/v1/import/preview" });
@@ -899,14 +906,46 @@ describe("the export and the import", () => {
       given: (id) => [...network(id), put(`/v1/rides/${id("ride")}`, ride(id, { planned_departure: "07:42", note: "Mijn rit" }))],
       steps: (id, seen) => {
         const file = theirs(id, [fileRideOn(id, "f-ride", { planned_departure: "07:42", note: "Uit het bestand" })]);
+        const on = () => seen.cursor();
         return [
           previewing(file),
           importing(file),
-          importing(file, () => [{ ride_id: id("ride"), version: seen("ride") - 1 }]),
-          importing(file, () => [{ ride_id: id("unknown"), version: 1 }]),
+          // On the account as it is now, so that the choice is what refuses.
+          everything,
+          importing(file, () => [{ ride_id: id("ride"), version: seen("ride") - 1 }], { on }),
+          importing(file, () => [{ ride_id: id("unknown"), version: 1 }], { on }),
           previewing(file, () => [{ ride_id: id("ride"), version: seen("ride") }]),
-          importing(file, () => [{ ride_id: id("ride"), version: seen("ride") }]),
-          importing(file, () => [{ ride_id: id("ride"), version: seen("ride") }]),
+          importing(file, () => [{ ride_id: id("ride"), version: seen("ride") }], { on }),
+          // The same again: the account changed with the import before it.
+          importing(file, () => [{ ride_id: id("ride"), version: seen("ride") }], { on }),
+        ];
+      },
+    },
+    {
+      name: "an import on the cursor of its preview: refused once the account changed since, with a choice and without, and a choice without a cursor",
+      given: (id) => [...network(id), put(`/v1/rides/${id("ride")}`, ride(id, { planned_departure: "07:42", note: "Mijn rit" }))],
+      steps: (id, seen) => {
+        const file = theirs(id, [fileRideOn(id, "f-ride", { planned_departure: "07:42", note: "Uit het bestand" })]);
+        const choice = () => [{ ride_id: id("ride"), version: seen("ride") }];
+        const on = () => seen.cursor();
+        return [
+          previewing(file),
+          // Another device writes: the account is no longer the one the
+          // preview looked at.
+          put(`/v1/line-colors/${id("line")}`, { color: "#E40521", base_version: 0 }),
+          importing(file, [], { on }),
+          importing(file, choice, { on }),
+          // A choice names the account it saw, always; a cursor is a whole
+          // number from 0.
+          importing(file, choice),
+          importing(file, [], { on: -1 }),
+          importing(file, [], { on: 1.5 }),
+          importing(file, [], { on: "7" }),
+          // An import that only adds runs without one, on the account of now.
+          previewing(file),
+          importing(file, choice, { on }),
+          importing(file),
+          everything,
         ];
       },
     },
@@ -920,7 +959,7 @@ describe("the export and the import", () => {
           previewing(silent()),
           importing(silent()),
           previewing(silent({ vehicle_number: "5555" })),
-          importing(silent({ vehicle_number: "5555" }), () => [{ ride_id: id("ride"), version: seen("ride") }]),
+          importing(silent({ vehicle_number: "5555" }), () => [{ ride_id: id("ride"), version: seen("ride") }], { on: () => seen.cursor() }),
           { method: "GET", url: "/v1/changes?since=0" },
         ];
       },
@@ -934,7 +973,7 @@ describe("the export and the import", () => {
         const silent = theirs(id, [{ ...fileRideOn(id, "f-ride", { planned_departure: "07:42", vehicle_number: "6666" }), note: null, note_unreadable: true }]);
         return [
           { ...previewing(silent), otherNoteKeys: true },
-          importing(silent, () => [{ ride_id: id("ride"), version: seen("ride") }], { otherNoteKeys: true }),
+          importing(silent, () => [{ ride_id: id("ride"), version: seen("ride") }], { otherNoteKeys: true, on: () => seen.cursor() }),
           { method: "GET", url: "/v1/changes?since=0" },
         ];
       },
@@ -996,9 +1035,20 @@ describe("the export and the import", () => {
 describe("the shared data", () => {
   it("gives the rewards and the tariffs in the order of the server, to a signed-in Turfer only", async () => {
     // Two rewards in one place: the code decides.
-    await world.env.owner.query(`insert into app.reward (code, rule, name, sort_order) values
-      ('probe_b', '{"type":"weekend_ride"}', '{"nl":"Proef B"}', 50), ('probe_a', '{"type":"weekend_ride"}', '{"nl":"Proef A"}', 50)`);
     try {
+      await world.env.owner.query(`insert into app.reward (code, rule, name, sort_order) values
+        ('probe_b', '{"type":"weekend_ride"}', '{"nl":"Proef B"}', 50), ('probe_a', '{"type":"weekend_ride"}', '{"nl":"Proef A"}', 50)`);
+      // Age groups in one place, products, and prices of one product for two
+      // groups and from two days on: each list has an order of its own.
+      await world.env.owner.query(`insert into app.age_group (code, min_age, max_age, sort_order) values
+        ('probe_old', 65, null, 90), ('probe_young', 6, 24, 90), ('probe_first', 25, 64, 80)`);
+      await world.env.owner.query(`insert into app.product (code, kind, rides, period_months) values
+        ('probe_single', 'single', null, null), ('probe_card', 'ride_card', 10, null)`);
+      await world.env.owner.query(`insert into app.tariff (product_id, age_group_id, price_cents, valid_from, valid_until, source, checked_on)
+        select p.id, g.id, price, day::date, until::date, 'invented', '2026-12-01'
+        from (values ('probe_single', 'probe_young', 250, '2027-02-01', null), ('probe_single', 'probe_young', 240, '2026-12-01', '2027-02-01'),
+                     ('probe_single', 'probe_old', 200, '2026-12-01', null), ('probe_card', 'probe_young', 1700, '2026-12-01', null)) as row (product, age_group, price, day, until)
+        join app.product p on p.code = row.product join app.age_group g on g.code = row.age_group`);
       const t = await world.turfer();
       const ask = async (url: string, signedOut = false) => {
         const response = await t.app.inject({ method: "GET", url, headers: signedOut ? { origin } : t.headers() });
@@ -1009,13 +1059,20 @@ describe("the shared data", () => {
       expect(rewards.length).toBeGreaterThan(2);
       // As rows of the database, with what the answer leaves out.
       const stored = rewards.map((reward) => ({ ...reward, turfs: null, active: true }));
-      const api = playedApi({ today, rewards: stored.reverse(), tariffs: server[1]!.body as PlayedState["tariffs"] });
+      const tariffs = server[1]!.body as PlayedState["tariffs"];
+      expect([tariffs.age_groups.length, tariffs.products.length, tariffs.tariffs.length].every((rows) => rows >= 2)).toBe(true);
+      // As the admin wrote them: in another order than the server gives.
+      const unordered = { age_groups: tariffs.age_groups.toReversed(), products: tariffs.products.toReversed(), tariffs: tariffs.tariffs.toReversed() };
+      const api = playedApi({ today, rewards: stored.reverse(), tariffs: unordered });
       const played = ["/v1/rewards", "/v1/tariffs"].map((url) => api.handle({ method: "GET", url }) as PlayedAnswer);
       api.state.signedIn = false;
       played.push(...["/v1/rewards", "/v1/tariffs"].map((url) => api.handle({ method: "GET", url }) as PlayedAnswer));
       expect(played.map((answer) => ({ status: answer.status, body: json(answer.body) }))).toEqual(server);
     } finally {
       await world.env.owner.query("delete from app.reward where code like 'probe_%'");
+      await world.env.owner.query("delete from app.tariff where source = 'invented'");
+      await world.env.owner.query("delete from app.product where code like 'probe_%'");
+      await world.env.owner.query("delete from app.age_group where code like 'probe_%'");
     }
   });
 });
