@@ -305,9 +305,13 @@ export const getExportRoute = {
   response: ExportFile,
 } as const satisfies RouteSpec;
 
-// An export of a few years of rides is larger than the server's default of
-// 1 MiB: about 480 bytes a ride, so 5 MiB holds some 10,000 rides.
-export const importBodyLimit = 5 * 1024 * 1024;
+// An export of a few years of rides is larger than an ordinary write: about
+// 480 bytes a ride, so 5 MiB holds some 10,000 rides. The densest file Turfer
+// writes, a list of lines, has one value per 15 bytes; one per 12 leaves room
+// for every file that fits, and keeps a body of 5 MiB full of {} out
+// (http/limits.ts).
+const importBytes = 5 * 1024 * 1024;
+export const importBodyLimit = { bytes: importBytes, values: Math.floor(importBytes / 12) };
 
 export const previewImportRoute = {
   method: "post",

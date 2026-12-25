@@ -21,6 +21,7 @@ import { type Clock, systemClock } from "./clock.ts";
 import type { Config } from "./config.ts";
 import { createAppPool, createPool } from "./db/postgres.ts";
 import { earlyErrors, useErrorFormat } from "./http/errors.ts";
+import { limitBodies, serverLimits } from "./http/limits.ts";
 import { requireOwnOrigin } from "./http/origin.ts";
 import { addRoute, trackRoutes } from "./http/routes.ts";
 import { noteCipher } from "./notes.ts";
@@ -43,13 +44,15 @@ const answersWithCode = (path: string) => /^\/(v1|assets)(\/|$)/i.test(path);
 export function buildApp({ logger, config, clock = systemClock }: { logger: Logger; config: Config; clock?: Clock }) {
   const web = loadWebApp();
   const headers = securityHeaders(web.scriptHashes);
-  const app = fastify({ loggerInstance: logger, ...earlyErrors(headers) });
+  const app = fastify({ loggerInstance: logger, ...serverLimits, ...earlyErrors(headers) });
   useErrorFormat(app, {
     notFoundPage: (request) =>
       (request.method === "GET" || request.method === "HEAD") && !answersWithCode(pathOf(request.url)) ? web.page : undefined,
   });
   // Before the first route, so that none is added unseen.
   trackRoutes(app);
+  // Every body is counted before it is parsed, whichever route it is for.
+  limitBodies(app);
 
   // Nothing is cached unless a route says otherwise: the app, the API and the
   // admin answer with no-store.
