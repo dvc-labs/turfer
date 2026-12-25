@@ -316,7 +316,8 @@ describe("a route that is edited", () => {
     type(durationOf("Teststad Markt", "Voorbeeldgem Kerk"), "");
     save();
 
-    await vi.waitFor(() => expect(api.writes()).toEqual([`PUT /v1/routes/${route.id}`, `DELETE /v1/segments/${a}/${b}?base_version=400`]));
+    // The route itself stays as it was, so it is not written.
+    await vi.waitFor(() => expect(api.writes()).toEqual([`DELETE /v1/segments/${a}/${b}?base_version=400`]));
   });
 
   it("writes a segment that was wiped on the version of its tombstone", async () => {
@@ -360,7 +361,8 @@ describe("keeping a route", () => {
     const asked = api.calls.map((call) => `${call.method} ${call.url.split("?")[0] ?? ""}`);
     expect(asked.filter((call) => call.startsWith("GET /v1/changes"))).toHaveLength(2);
     const routeWrites = api.writes().filter((write) => write.startsWith("PUT /v1/routes"));
-    expect(new Set(routeWrites).size).toBe(1);
+    // The read showed the route as it was sent: it is not written again.
+    expect(routeWrites).toHaveLength(1);
   });
 
   it("writes nothing for a segment of seconds that are no whole minute, while it is not changed", async () => {
@@ -370,7 +372,8 @@ describe("keeping a route", () => {
     save();
 
     await vi.waitFor(() => expect(went).toEqual(["/app/routes"]));
-    expect(api.writes()).toEqual([`PUT /v1/routes/${route.id}`]);
+    // Nothing changed: neither the segment nor the route is written.
+    expect(api.writes()).toEqual([]);
     expect(api.state.segments[0]?.duration_s).toBe(90);
   });
 
@@ -460,6 +463,35 @@ describe("keeping a route", () => {
 
     await vi.waitFor(() => expect(went).toEqual(["/app/routes"]));
     expect(api.state.segments[0]?.distance_m).toBe(800);
+  });
+
+  // The same, after the stops were changed since: the route that is kept is
+  // the one of the try before, not the one on show. A try that cannot read
+  // sends nothing, so it must not say that the route is kept (review of the
+  // pull request): someone who leaves on those words loses the change.
+  it("does not say that the route is kept when its stops changed since and it cannot read", async () => {
+    const { api, went } = await openEdit();
+    const stationMarket = `/v1/segments/${stops.station.id}/${stops.market.id}`;
+    api.hooks.after = (request) => (request.url === stationMarket ? "offline" : undefined);
+    type(distanceOf("Teststad Station", "Teststad Markt"), "0,9");
+    save();
+    await vi.waitFor(() => expect(formError()).toContain("De route is bewaard, maar het is niet zeker of al haar stukjes bewaard zijn"));
+    delete api.hooks.after;
+    const written = api.writes().length;
+
+    named("Voorbeeldgem Kerk omhoog").click();
+    api.hooks.before = (request) => (request.url.startsWith("/v1/changes") ? "offline" : undefined);
+    document.querySelector(".form__error")?.replaceChildren();
+    save();
+    await vi.waitFor(() => expect(formError()).toBe(t("routeForm.error.notSaved")));
+    expect(formError()).not.toContain("De route is bewaard");
+    expect(api.writes()).toHaveLength(written);
+    delete api.hooks.before;
+
+    // Once it can read, the route as it is on show is kept.
+    save();
+    await vi.waitFor(() => expect(went).toEqual(["/app/routes"]));
+    expect(api.state.routes[0]?.stop_ids).toEqual([stops.station.id, stops.church.id, stops.market.id]);
   });
 
   // A write without an answer that never came through is no reason to take
@@ -601,6 +633,7 @@ describe("keeping a route", () => {
     const colour = { line_id: lines.three.id, color: "#0056A4", version: 50, deleted: false };
     const { api, went } = await openEdit({ lineColors: [colour] });
     api.hooks.before = (request) => (request.url.startsWith("/v1/routes") ? { status: 500, body: { code: "internal_error" } } : undefined);
+    named("Voorbeeldgem Kerk omhoog").click();
     save();
     await vi.waitFor(() => expect(formError()).toContain("Het is niet zeker of de route bewaard is"));
     delete api.hooks.before;
@@ -663,6 +696,7 @@ describe("keeping a route", () => {
     const pick = (name: string) => [...document.querySelectorAll<HTMLLabelElement>("fieldset label")].find((label) => label.textContent === name)?.click();
     api.hooks.before = (request) => (request.url.startsWith("/v1/routes") ? { status: 500, body: { code: "internal_error" } } : undefined);
     pick("Rood");
+    named("Voorbeeldgem Kerk omhoog").click();
     save();
     await vi.waitFor(() => expect(formError()).toContain("Het is niet zeker of de route bewaard is"));
     expect(api.state.lineColors[0]?.color).toBe("#E40521");
@@ -790,7 +824,8 @@ describe("keeping a route", () => {
     await vi.waitFor(() =>
       expect(formError()).toBe("De route is bewaard, maar niet al haar stukjes: een stukje is intussen op een ander toestel gewijzigd. Ga terug naar je routes en open ze opnieuw."),
     );
-    expect(api.state.routes[0]?.version).toBeGreaterThan(route.version);
+    // The route stays as it was and is not written again: kept all the same.
+    expect(api.state.routes[0]?.version).toBe(route.version);
     expect(api.state.segments[0]?.distance_m).toBe(950);
     expect(went).toEqual([]);
   });
@@ -801,7 +836,8 @@ describe("keeping a route", () => {
       if (request.url.startsWith("/v1/routes")) api.state.signedIn = false;
       return undefined;
     };
-    type(distanceOf("Teststad Station", "Teststad Markt"), "0,9");
+    named("Voorbeeldgem Kerk omhoog").click();
+    type(distanceOf("Teststad Station", "Voorbeeldgem Kerk"), "0,9");
     save();
 
     await vi.waitFor(() => expect(formError()).toBe("De route is bewaard, maar niet al haar stukjes: je bent niet meer aangemeld. Meld je opnieuw aan."));
@@ -847,6 +883,87 @@ describe("keeping a route", () => {
 
     await vi.waitFor(() => expect(formError()).toBe(t("routeForm.error.notSaved")));
     expect(api.writes().filter((write) => write.includes("/v1/routes"))).toEqual([]);
+  });
+
+  // A name that stands in the field of the next stop was typed for a
+  // reason. Kept without it, the route lost a stop without a word: the
+  // screen asks to add it or to empty the field, and sends nothing.
+  it("keeps nothing while a stop is typed that is not added yet, and says so at the field", async () => {
+    const { api, went } = await openEdit();
+    type(inputOf("Halte toevoegen"), "Teststad Brug");
+    save();
+    await settle();
+
+    expect(fieldErrors()).toEqual([t("routeForm.error.stopNotAdded")]);
+    expect(formError()).toBe(t("routeForm.error.check"));
+    expect(api.writes()).toEqual([]);
+    expect(went).toEqual([]);
+
+    // Emptied, or added: then it is kept.
+    type(inputOf("Halte toevoegen"), "");
+    save();
+    await vi.waitFor(() => expect(went).toEqual(["/app/routes"]));
+  });
+
+  // What the visitor did not change is not written: a route whose line and
+  // stops stay as they were is not sent again, so that its version stays
+  // and a change of it on another device is not this screen's conflict.
+  it("does not write a route whose stops stay as they were, only the segment that changed", async () => {
+    const { api, went } = await openEdit();
+    // Another device changed the route meanwhile: no business of a save
+    // that only changes a segment.
+    Object.assign(api.state.routes[0]!, { version: 800 });
+    type(distanceOf("Teststad Station", "Teststad Markt"), "0,9");
+    save();
+
+    await vi.waitFor(() => expect(went).toEqual(["/app/routes"]));
+    expect(api.writes()).toEqual([`PUT /v1/segments/${stops.station.id}/${stops.market.id}`]);
+    expect(api.state.routes[0]?.version).toBe(800);
+  });
+
+  it("writes a route again once its stops changed, also back to what they were after a write", async () => {
+    const { api, went } = await openEdit();
+    api.hooks.before = (request) => (request.url.startsWith("/v1/segments") ? { status: 500, body: { code: "internal_error" } } : undefined);
+    named("Voorbeeldgem Kerk omhoog").click();
+    type(distanceOf("Teststad Station", "Voorbeeldgem Kerk"), "2");
+    save();
+    await vi.waitFor(() => expect(formError()).toContain("De route is bewaard"));
+    delete api.hooks.before;
+
+    // Back as it opened: the server has the other order by now.
+    named("Voorbeeldgem Kerk omlaag").click();
+    save();
+    await vi.waitFor(() => expect(went).toEqual(["/app/routes"]));
+    expect(api.writes().filter((write) => write.startsWith("PUT /v1/routes"))).toHaveLength(2);
+    expect(api.state.routes[0]?.stop_ids).toEqual(route.stop_ids);
+  });
+
+  it("writes a new route again when its line changed after a write that came through", async () => {
+    const { api, went } = await openNew({ segments: [] });
+    type(inputOf("Lijn"), "3");
+    addStop("Teststad Station");
+    addStop("Teststad Markt");
+    type(distanceOf("Teststad Station", "Teststad Markt"), "1");
+    api.hooks.before = (request) => (request.url.startsWith("/v1/segments") ? { status: 500, body: { code: "internal_error" } } : undefined);
+    save();
+    await vi.waitFor(() => expect(formError()).toContain("De route is bewaard"));
+    delete api.hooks.before;
+
+    type(inputOf("Lijn"), "70a");
+    save();
+    await vi.waitFor(() => expect(went).toEqual(["/app/routes"]));
+    expect(api.calls.filter((call) => call.method === "PUT" && call.url.startsWith("/v1/routes")).map((call) => (call.body as { line_id: string }).line_id)).toEqual([lines.three.id, lines.seventy.id]);
+  });
+
+  // The server answered, and refused: the connection is not what failed.
+  it("says that the route was refused, not that the connection failed, for a code it has no words of its own for", async () => {
+    const { api } = await openEdit();
+    api.hooks.before = (request) => (request.url.startsWith("/v1/routes") ? { status: 409, body: { code: "in_use" } } : undefined);
+    named("Voorbeeldgem Kerk omhoog").click();
+    save();
+
+    await vi.waitFor(() => expect(formError()).toBe(t("routeForm.error.refused")));
+    expect(formError()).not.toContain("verbinding");
   });
 
   it("keeps the form, and says so, when the session is gone", async () => {
