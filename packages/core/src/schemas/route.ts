@@ -1,7 +1,7 @@
 // A route a Turfer adds: the stops of a line in order. What lies between two
 // stops is a segment, which routes share: segmentsOnRoute lays them along.
 import { z } from "zod";
-import { Uuid } from "./common.ts";
+import { BaseVersion, Uuid } from "./common.ts";
 import { rule } from "./errors.ts";
 
 // No route is longer than this, whatever the setting stops_per_route says.
@@ -24,6 +24,6 @@ export const RouteWrite = Route.omit({ id: true, version: true, deleted: true })
     .min(1)
     .max(maxStopsPerRoute)
     .refine((ids) => new Set(ids).size === ids.length, rule("route_stop_twice")),
-  base_version: z.int().min(0),
+  base_version: BaseVersion,
 });
 export type RouteWrite = z.infer<typeof RouteWrite>;

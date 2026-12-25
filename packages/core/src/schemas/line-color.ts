@@ -1,7 +1,7 @@
 // The colour a Turfer gives a line. One per line and account: a change or a
 // wipe is kept on that line, never as a second colour.
 import { z } from "zod";
-import { Uuid } from "./common.ts";
+import { BaseVersion, Uuid } from "./common.ts";
 
 export const HexColor = z.string().regex(/^#[0-9A-F]{6}$/);
 
@@ -15,6 +15,6 @@ export type LineColor = z.infer<typeof LineColor>;
 
 export const LineColorWrite = z.object({
   color: HexColor,
-  base_version: z.int().min(0),
+  base_version: BaseVersion,
 });
 export type LineColorWrite = z.infer<typeof LineColorWrite>;

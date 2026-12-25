@@ -20,7 +20,7 @@ import { z } from "zod";
 import { lineKey } from "../network/lines.ts";
 import { pairKey, stopPair } from "../network/segments.ts";
 import { stopKey } from "../network/stops.ts";
-import { Uuid } from "../schemas/common.ts";
+import { BaseVersion, Uuid } from "../schemas/common.ts";
 import type { ErrorCode } from "../schemas/errors.ts";
 import type { LineColorWrite } from "../schemas/line-color.ts";
 import type { LineWrite } from "../schemas/line.ts";
@@ -45,7 +45,7 @@ export interface ImportRules {
 
 // The Turfer keeps the file's ride instead of this ride of the account, on
 // the version of it that the preview showed.
-export const ImportChoice = z.object({ ride_id: Uuid, version: z.int().min(1) });
+export const ImportChoice = z.object({ ride_id: Uuid, version: BaseVersion.min(1) });
 export type ImportChoice = z.infer<typeof ImportChoice>;
 
 // A ride of the account and a ride of the file that leave at one time on one
@@ -117,7 +117,7 @@ export type ImportPreviewRequest = z.infer<typeof ImportPreviewRequest>;
 // would otherwise bring a ride in without the route it was shown with. An
 // import that replaces a ride always names it; one that only adds may leave
 // it out, and then runs on what the account has now.
-export const ImportRequest = ImportPreviewRequest.extend({ base_cursor: z.int().min(0).optional() }).refine(
+export const ImportRequest = ImportPreviewRequest.extend({ base_cursor: BaseVersion.optional() }).refine(
   (request) => request.keep_file.length === 0 || request.base_cursor !== undefined,
   { path: ["base_cursor"] },
 );

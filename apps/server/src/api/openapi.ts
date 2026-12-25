@@ -31,6 +31,7 @@ import {
   ImportPreviewRequest,
   ImportRequest,
   ImportResult,
+  maxVersion,
 } from "@turfer/core";
 import { z } from "zod";
 import { sessionCookie } from "../auth/auth.ts";
@@ -46,7 +47,7 @@ export const sessionRoute = {
 } as const satisfies RouteSpec;
 
 // A wipe names the version it builds on, as every write does.
-const wipe = z.object({ base_version: z.coerce.number().int().min(1) });
+const wipe = z.object({ base_version: z.coerce.number().int().min(1).max(maxVersion) });
 const byId = z.object({ id: Uuid });
 
 export const getMeRoute = { method: "get", path: "/v1/me", operationId: "getMe", access: "profile", response: Me } as const satisfies RouteSpec;
@@ -94,7 +95,7 @@ export const listChangesRoute = {
   path: "/v1/changes",
   operationId: "listChanges",
   access: "profile",
-  query: z.object({ since: z.coerce.number().int().min(0) }),
+  query: z.object({ since: z.coerce.number().int().min(0).max(maxVersion) }),
   response: Changes,
 } as const satisfies RouteSpec;
 

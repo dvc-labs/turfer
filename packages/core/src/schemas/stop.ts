@@ -2,7 +2,7 @@
 // another name has it everywhere at once. A name is never translated.
 import { z } from "zod";
 import { nameKey } from "../network/stops.ts";
-import { Uuid } from "./common.ts";
+import { BaseVersion, Uuid, withoutNul } from "./common.ts";
 
 // With a letter or a digit in it: names are compared by those.
 const name = z
@@ -10,7 +10,7 @@ const name = z
   .trim()
   .min(1)
   .max(60)
-  .refine((value) => nameKey(value) !== "");
+  .refine((value) => nameKey(value) !== "" && withoutNul(value));
 
 export const Stop = z.object({
   id: Uuid,
@@ -22,5 +22,5 @@ export const Stop = z.object({
 });
 export type Stop = z.infer<typeof Stop>;
 
-export const StopWrite = Stop.omit({ id: true, version: true, deleted: true }).extend({ base_version: z.int().min(0) });
+export const StopWrite = Stop.omit({ id: true, version: true, deleted: true }).extend({ base_version: BaseVersion });
 export type StopWrite = z.infer<typeof StopWrite>;
