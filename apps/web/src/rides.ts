@@ -9,7 +9,7 @@ import type { App, Still } from "./app.ts";
 import { button, buttonLink, setBusy } from "./components/button.ts";
 import { card } from "./components/card.ts";
 import { emptyState } from "./components/empty-state.ts";
-import { type Pager, list, listRow, pager } from "./components/list.ts";
+import { type Pager, keepingFocus, list, listRow, pager } from "./components/list.ts";
 import { loadingState } from "./components/loading-state.ts";
 import { monthGrid } from "./components/month-grid.ts";
 import { renderPage } from "./components/page.ts";
@@ -83,10 +83,11 @@ function draw(app: App, frame: Frame, still: Still): void {
     showToast({ kind: "error", text: t(key), action: { label: t("message.again"), onClick: () => void bringBack(tombstone) }, close: t("message.close") });
 
   // After a ride went or came back: the list and the days of the calendar.
-  const redraw = () => {
+  // The list may follow a ride, to the part that holds it.
+  const redraw = (follow: string | null = null) => {
     book = client.book();
     counts = perDay();
-    rides.show([rideList()]);
+    rides.show([rideList(follow)]);
     grid.refresh();
   };
 
@@ -94,10 +95,16 @@ function draw(app: App, frame: Frame, still: Still): void {
   // kept in a form that was left before its answer came. The list read the
   // account before that, so it draws again when the book changes, for as
   // long as it is the screen on show.
+  // Every control of the list is a new element then, so the keyboard stays
+  // on the control it was on, by what that control is for (controls below),
+  // and the list leafs to the part that holds its ride.
   const stopHearing = client.onChange(() => {
-    if (still()) redraw();
+    if (still()) keepingFocus(() => controls, (held) => redraw(held?.split(" ")[0]));
     else stopHearing();
   });
+  // The controls of the list on show, each by the id of its ride and what it
+  // does; those that are of no ride by their own name.
+  const controls = new Map<string, HTMLElement>();
 
   // What changed elsewhere since the list loaded, as after a wipe that was
   // refused because another device changed the ride. It says whether the
@@ -183,42 +190,48 @@ function draw(app: App, frame: Frame, still: Still): void {
     const product = ride.wallet_item_id === null ? undefined : client.product(ride.wallet_item_id)?.name;
     const meta = rideFacts(app, ride, product);
     const wipeButton = button({ label: t("rides.wipe"), kind: "text", size: "compact", onClick: () => void wipe(ride, wipeButton) });
+    const [back, edit] = [
+      buttonLink({ label: t("rides.return"), href: `${newRideAddress}?return=${ride.id}`, kind: "text", size: "compact" }),
+      buttonLink({ label: t("rides.edit"), href: `${editRideAddress}?id=${ride.id}`, kind: "text", size: "compact" }),
+    ];
+    controls.set(`${ride.id} return`, back).set(`${ride.id} edit`, edit).set(`${ride.id} wipe`, wipeButton);
     return listRow({
       lead: lead(ride.service_date),
       // An arrow between the stops, as in the prototype, said as a word.
       title: rideTitle(t, { line: number, colour: book.colours.get(ride.line_id), from: stop(ride.from_stop_id), to: stop(ride.to_stop_id) }),
       meta: meta.join(" · "),
-      actions: [
-        buttonLink({ label: t("rides.return"), href: `${newRideAddress}?return=${ride.id}`, kind: "text", size: "compact" }),
-        buttonLink({ label: t("rides.edit"), href: `${editRideAddress}?id=${ride.id}`, kind: "text", size: "compact" }),
-        wipeButton,
-      ],
+      actions: [back, edit, wipeButton],
     });
   }
 
-  function rideList(): HTMLElement {
+  function rideList(follow: string | null = null): HTMLElement {
+    controls.clear();
     const shown = book.rides.filter((ride) => picked === null || ride.service_date === picked).sort(latestFirst);
-    const filter =
+    const all =
       picked === null
         ? null
-        : row([
-            button({
-              label: t("rides.showAll"),
-              kind: "secondary",
-              size: "compact",
-              onClick: () => {
-                // The calendar stays on the month it shows.
-                grid.show((picked ?? today).slice(0, 7));
-                picked = null;
-                page = 0;
-                redraw();
-              },
-            }),
-          ]);
+        : button({
+            label: t("rides.showAll"),
+            kind: "secondary",
+            size: "compact",
+            onClick: () => {
+              // The calendar stays on the month it shows.
+              grid.show((picked ?? today).slice(0, 7));
+              picked = null;
+              page = 0;
+              redraw();
+            },
+          });
+    if (all) controls.set("all", all);
+    const filter = all ? row([all]) : null;
     const empty =
       picked === null
         ? emptyState({ title: t("rides.empty.title"), text: t("rides.empty.text") })
         : emptyState({ title: t("rides.emptyDay.title"), text: t("rides.emptyDay.text") });
+    // The part that holds the ride the keyboard is on, where the list is
+    // drawn anew for a change the visitor did not make.
+    const followed = shown.findIndex((ride) => ride.id === follow);
+    if (followed !== -1) page = Math.floor(followed / perPage);
     // A part at a time. The last part may have emptied, as after a wipe.
     page = Math.max(0, Math.min(page, Math.ceil(shown.length / perPage) - 1));
     const first = page * perPage;
@@ -240,6 +253,7 @@ function draw(app: App, frame: Frame, still: Still): void {
             next: { label: t("rides.next"), onClick: first + perPage < shown.length ? turn(1) : undefined },
           })
         : null;
+    if (pages) controls.set("previous", pages.previous).set("next", pages.next);
     return card({
       // All rides, or the day that was picked in the calendar.
       title: picked === null ? t("rides.all") : formatDay(picked, locale),

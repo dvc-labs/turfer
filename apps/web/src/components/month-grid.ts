@@ -231,7 +231,13 @@ export function monthGrid({ month, today, selected, min, max, locale, labels, on
       if (chosen) current = chosen;
       draw();
     },
-    refresh: draw,
+    // The days are new elements then: a day that had the focus keeps it, as
+    // when the month is turned, so the arrow keys go on from where they were.
+    refresh() {
+      const onDay = days.contains(document.activeElement);
+      draw();
+      if (onDay) focus();
+    },
     setPrevious(shown) {
       showsPrevious = shown;
       draw();

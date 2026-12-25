@@ -42,6 +42,20 @@ export function listRow({ title, lead, meta, actions = [] }: ListRowOptions): HT
   );
 }
 
+// Draws a list anew for a change the visitor did not make, such as a write of
+// another screen that ends late, and keeps the keyboard where it was. Every
+// control of the list is a new element after the drawing, so the screen names
+// its controls by a key that says what each is for, such as the id of a ride
+// and its action: the control with the key that had the focus gets it back,
+// whatever row it stands in by then. The drawing hears which key that is, to
+// leaf to the part of the list that holds it. A focus elsewhere on the page
+// is left alone.
+export function keepingFocus(controls: () => ReadonlyMap<string, HTMLElement>, draw: (held: string | null) => void): void {
+  const held = [...controls()].find(([, control]) => control === document.activeElement)?.[0] ?? null;
+  draw(held);
+  if (held !== null) controls().get(held)?.focus();
+}
+
 export interface PagerOptions {
   // What is leafed through: "Bladeren door de ritten".
   label: string;

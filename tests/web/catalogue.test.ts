@@ -65,6 +65,8 @@ const drawsNothing = new Set([
   "createRouter",
   // Hands the browser a file to save; nothing stays on the screen.
   "saveFile",
+  // Keeps the keyboard on a control of a list that is drawn anew.
+  "keepingFocus",
 ]);
 
 describe("the shared blocks", () => {

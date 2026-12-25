@@ -6,7 +6,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { type Router, createRouter } from "../../apps/web/src/components/router.ts";
 import { appScreens } from "../../apps/web/src/screens.ts";
-import { appAround, fieldOf, named, network, rideOf, submit, toast, today, type } from "./app-fixture.ts";
+import { appAround, fieldOf, lines, named, network, rideOf, routeOf, stops, submit, toast, today, type } from "./app-fixture.ts";
 import { type PlayedAnswer, type PlayedApi, type PlayedOptions, type PlayedRequest, playedApi } from "./played-api.ts";
 
 let router: Router | undefined;
@@ -186,6 +186,142 @@ describe("a write that ends once its form was left", () => {
 
     await vi.waitFor(() => expect(document.querySelectorAll(".list-row")).toHaveLength(1));
     expect(toast()).toBeNull();
+  });
+
+  // The list is drawn anew for a change the visitor did not make. Every
+  // control of it is a new element then: the keyboard must stay where it
+  // was, on the same control of the same ride, or a late answer takes the
+  // focus to the page and the arrow keys of the calendar do nothing more
+  // (review of the pull request).
+  describe("and the keyboard", () => {
+    // A ride on its way from the form, and the list on show before it ends.
+    async function listWhileWriting(rides: ReturnType<typeof rideOf>[]) {
+      const api = start("/app/rides/new", { rides });
+      await loaded("Nieuwe rit");
+      type(fieldOf("Lijn"), "3");
+      type(fieldOf("Van (halte)"), "Teststad Station");
+      type(fieldOf("Naar (halte)"), "Teststad Markt");
+      type(fieldOf("Gepland vertrek"), "815");
+      const writes = hold(api, (request) => request.method === "PUT");
+      submit();
+      await vi.waitFor(() => expect(writes.held).toHaveLength(1));
+      router?.go("/app/rides");
+      await loaded("Ritten");
+      return { api, writes };
+    }
+    const rows = () => [...document.querySelectorAll<HTMLElement>(".list-row")];
+    const active = () => document.activeElement as HTMLElement | null;
+
+    it.each(["Terugrit", "Bewerk", "Wis"])("stays on %s of the same ride, also when that ride moves a row down", async (control) => {
+      const ride = rideOf(1, { planned_departure: "07:42" });
+      const { writes } = await listWhileWriting([ride]);
+      named(control, rows()[0]).focus();
+      writes.release();
+      await vi.waitFor(() => expect(rows()).toHaveLength(2));
+      await settle();
+
+      // The new ride leaves later, so it stands first; the keyboard is on
+      // the ride it was on.
+      expect(active()?.isConnected).toBe(true);
+      expect(active()).toBe(named(control, rows()[1]));
+      expect(rows()[1]?.textContent).toContain("07:42");
+    });
+
+    it("stays on the day of the calendar that had it, and the arrow keys go on", async () => {
+      const { writes } = await listWhileWriting([rideOf(1, { planned_departure: "07:42" })]);
+      const day = () => document.querySelector<HTMLButtonElement>('.month-grid__day[tabindex="0"]');
+      day()?.focus();
+      expect(active()?.getAttribute("aria-label")).toBe("maandag 21 december 2026, 1 rit");
+      writes.release();
+      await vi.waitFor(() => expect(rows()).toHaveLength(2));
+      await settle();
+
+      expect(active()?.isConnected).toBe(true);
+      // The same day, which now shows the ride that came in.
+      expect(active()?.getAttribute("aria-label")).toBe("maandag 21 december 2026, 2 ritten");
+      active()?.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true }));
+      expect(active()?.getAttribute("aria-label")).toContain("20 december 2026");
+    });
+
+    // Five rides on a phone fill the part on show. The ride that comes in
+    // pushes the last one to the next part: the list follows the ride the
+    // keyboard is on.
+    it("follows the ride it is on to the next part of the list", async () => {
+      const five = [1, 2, 3, 4, 5].map((n) => rideOf(n, { service_date: `2026-12-1${String(n)}`, planned_departure: "07:42" }));
+      const { writes } = await listWhileWriting(five);
+      expect(rows()).toHaveLength(5);
+      named("Bewerk", rows()[4]).focus();
+      const href = active()?.getAttribute("href");
+      expect(href).toContain(rideOf(1).id);
+      writes.release();
+      await vi.waitFor(() => expect(document.querySelector(".section-header__count")?.textContent).toBe("6 ritten"));
+      await settle();
+
+      expect(active()?.isConnected).toBe(true);
+      expect(active()?.getAttribute("href")).toBe(href);
+      expect(rows()).toHaveLength(1);
+    });
+
+    it.each([
+      { on: "Vorige", part: 1 },
+      { on: "Volgende", part: 0 },
+    ])("stays on $on of the pager, on the part that was on show", async ({ on, part }) => {
+      const six = [1, 2, 3, 4, 5, 6].map((n) => rideOf(n, { service_date: `2026-12-1${String(n)}`, planned_departure: "07:42" }));
+      const { writes } = await listWhileWriting(six);
+      if (part === 1) named("Volgende").click();
+      named(on).focus();
+      writes.release();
+      await vi.waitFor(() => expect(document.querySelector(".section-header__count")?.textContent).toBe("7 ritten"));
+      await settle();
+
+      expect(active()).toBe(named(on));
+      expect(document.querySelector(".pager__position")?.textContent).toBe(part === 1 ? "6 tot 7 van 7" : "1 tot 5 van 7");
+    });
+
+    it("stays on the button that shows all rides again", async () => {
+      const { writes } = await listWhileWriting([rideOf(1, { planned_departure: "07:42" })]);
+      document.querySelector<HTMLButtonElement>('.month-grid__day[tabindex="0"]')?.click();
+      named("Toon alle ritten").focus();
+      writes.release();
+      await vi.waitFor(() => expect(rows()).toHaveLength(2));
+      await settle();
+
+      expect(active()).toBe(named("Toon alle ritten"));
+    });
+
+    it("takes no focus that was elsewhere on the page", async () => {
+      const { writes } = await listWhileWriting([rideOf(1, { planned_departure: "07:42" })]);
+      const elsewhere = named("Statistieken");
+      elsewhere.focus();
+      writes.release();
+      await vi.waitFor(() => expect(rows()).toHaveLength(2));
+      await settle();
+
+      expect(active()).toBe(elsewhere);
+    });
+
+    it.each(["Bewerk", "Wis"])("stays on %s of the same route in the list of routes", async (control) => {
+      const route = routeOf(1, lines.seventy.id, [stops.church.id, stops.station.id]);
+      const api = start("/app/routes/new", { routes: [route] });
+      await loaded("Nieuwe route");
+      type(fieldOf("Lijn"), "3");
+      type(fieldOf("Halte toevoegen"), "Teststad Station");
+      named("Halte toevoegen").closest("form")?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+      const writes = hold(api, (request) => request.method === "PUT");
+      named("Route opslaan").click();
+      await vi.waitFor(() => expect(writes.held).toHaveLength(1));
+      router?.go("/app/routes");
+      await loaded("Routes");
+      named(control, rows()[0]).focus();
+      writes.release();
+      await vi.waitFor(() => expect(rows()).toHaveLength(2));
+      await settle();
+
+      // Line 3 comes before line 70a: the route it was on is the second now.
+      expect(active()?.isConnected).toBe(true);
+      expect(active()).toBe(named(control, rows()[1]));
+      expect(rows()[1]?.textContent).toContain("70a");
+    });
   });
 
   // A screen that was left hears nothing more: it draws nothing over the
