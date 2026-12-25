@@ -63,6 +63,8 @@ const drawsNothing = new Set([
   "showThemeChoice",
   "isAppPath",
   "createRouter",
+  // Hands the browser a file to save; nothing stays on the screen.
+  "saveFile",
 ]);
 
 describe("the shared blocks", () => {

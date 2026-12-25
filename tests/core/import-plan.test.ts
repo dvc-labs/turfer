@@ -420,7 +420,16 @@ describe("a ride at a departure that the account has already", () => {
   it("is shown next to the account's ride, and the account's ride stays without a choice", () => {
     const result = planned(frozenFile(), other);
 
-    expect(result.conflicts).toEqual([{ ride_id: mine.id, version: 50, file_ride_id: fileId(42) }]);
+    expect(result.conflicts).toEqual([
+      {
+        ride_id: mine.id,
+        version: 50,
+        file_ride_id: fileId(42),
+        without_route: false,
+        without_product: true,
+        account: { line_id: once.lines[0]!.id, from_stop_id: once.stops[0]!.id, to_stop_id: once.stops[2]!.id, route_id: once.routes[0]!.id },
+      },
+    ]);
     expect(result.rides).toEqual([]);
     expect(result.counts.rides).toMatchObject({ added: 0, present: 2, replaced: 0, kept: 1 });
     // Only a ride that is written counts as losing its product.
@@ -444,6 +453,24 @@ describe("a ride at a departure that the account has already", () => {
 
     expect(result.counts.rides).toMatchObject({ replaced: 1, day_full: 0 });
     expect(applied(other, result, { ...rules, rides_per_day: onDay }).rides).toHaveLength(other.rides.length);
+  });
+
+  it("says what the file's ride would lose if it took the account's place: its route and its product", () => {
+    const file = frozenFile();
+    // The route of the file lacks the ride's last stop: it cannot come along.
+    file.routes[0] = { ...file.routes[0]!, stop_ids: [fileId(11), fileId(12)] };
+    const result = planned(file, other);
+
+    expect(result.conflicts).toMatchObject([{ ride_id: mine.id, without_route: true, without_product: true }]);
+    const kept = planned(frozenFile(), { ...other, wallet: [walletRow(31, { id: fileId(31) })] });
+    expect(kept.conflicts).toMatchObject([{ without_route: false, without_product: false }]);
+  });
+
+  it("names the rows of the account the file's ride would take, and none for a row that comes from the file", () => {
+    const fromFile = { ...once, rides: other.rides, routes: [] };
+
+    expect(planned(frozenFile(), other).conflicts[0]?.account.route_id).toBe(once.routes[0]!.id);
+    expect(planned(frozenFile(), fromFile).conflicts[0]?.account).toMatchObject({ line_id: once.lines[0]!.id, route_id: null });
   });
 
   it("is a conflict when the account's ride changed after the Turfer chose", () => {

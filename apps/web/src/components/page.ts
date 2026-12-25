@@ -55,7 +55,8 @@ function themeControl(t: T, onThemeChosen: PageOptions["onThemeChosen"]): HTMLEl
   });
 }
 
-export function renderPage(t: T, { title, content = [], back, mainAction, signOut, centred = false, onThemeChosen }: PageOptions): void {
+// Gives the main action it drew, for a screen that changes it later (setKind).
+export function renderPage(t: T, { title, content = [], back, mainAction, signOut, centred = false, onThemeChosen }: PageOptions): HTMLButtonElement | HTMLAnchorElement | null {
   const out = signOut ? button({ label: t("signIn.signOut"), kind: "text", size: "compact", onClick: () => signOut(out as HTMLButtonElement) }) : null;
   const main = !mainAction
     ? null
@@ -73,6 +74,10 @@ export function renderPage(t: T, { title, content = [], back, mainAction, signOu
   // So does the keyboard on the content, where the router put it on the way
   // to this screen: a screen that loads is drawn again once it has its data.
   const onContent = document.activeElement?.id === "main";
+  // And the keyboard inside the content, when the screen draws the page
+  // again around the same blocks, as when a preview comes: moving an element
+  // takes the focus off it.
+  const focused = !onContent && document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
   // What comes after a wait comes in gently; a screen that is drawn again,
   // as after a ride was wiped, stays put.
   const waited = document.querySelector("main .loading-state") !== null;
@@ -100,6 +105,8 @@ export function renderPage(t: T, { title, content = [], back, mainAction, signOu
     ...(confetti ? [confetti] : []),
   );
   if (onContent) document.getElementById("main")?.focus();
+  else if (focused?.isConnected) focused.focus({ preventScroll: true });
+  return main;
 }
 
 // Shows another theme as chosen in the header, as when the account names its

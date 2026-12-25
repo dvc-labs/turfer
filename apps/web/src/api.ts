@@ -6,6 +6,9 @@ import {
   ApiErrorBody,
   Changes,
   type ErrorCode,
+  ExportFile,
+  type ImportChoice,
+  ImportResult,
   Line,
   LineColor,
   type LineWrite,
@@ -92,6 +95,13 @@ export interface Client {
   // a colour passes its version, so that a change from another device
   // meanwhile is a conflict and not overwritten.
   paintLine: (lineId: string, color: string, baseVersion?: number) => Promise<LineColor>;
+  // The account's own data as an export file (step 3.8).
+  exportFile: () => Promise<ExportFile>;
+  // What an import of a file would do, and the import itself with the rides
+  // of the account the Turfer chose to replace, on the versions the preview
+  // showed. After an import the book is read again: the account changed.
+  previewImport: (file: unknown, keepFile: ImportChoice[]) => Promise<ImportResult>;
+  importFile: (file: unknown, keepFile: ImportChoice[]) => Promise<ImportResult>;
 }
 
 interface Versioned {
@@ -198,6 +208,15 @@ export function createClient(fetch: typeof window.fetch): Client {
     wipeSegment: async ({ stop_a_id, stop_b_id, version }) =>
       keep(segments, pairKey(stop_a_id, stop_b_id), await call("DELETE", `/v1/segments/${stop_a_id}/${stop_b_id}?base_version=${String(version)}`, Segment)),
     colour: (lineId) => colours.get(lineId),
+    exportFile: () => call("GET", "/v1/export", ExportFile),
+    previewImport: (file, keepFile) => call("POST", "/v1/import/preview", ImportResult, { file, keep_file: keepFile }),
+    async importFile(file, keepFile) {
+      const result = await call("POST", "/v1/import", ImportResult, { file, keep_file: keepFile });
+      // The import is written; a reading that fails now changes nothing about
+      // that, and the next screen reads again when it opens.
+      await this.load().catch(() => undefined);
+      return result;
+    },
     async paintLine(lineId, color, baseVersion) {
       const base_version = baseVersion ?? colours.get(lineId)?.version ?? 0;
       return keep(colours, lineId, await call("PUT", `/v1/line-colors/${lineId}`, LineColor, { color, base_version }));

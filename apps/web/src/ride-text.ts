@@ -1,11 +1,13 @@
 // What the list of rides and the form of a ride both say: a number of rides,
 // a number of minutes, a time with a delay, and the friendly window for a
 // ride that breaks one of the four rules for rides.
-import { type Ride, type RideWrite, firstRideDay } from "@turfer/core";
-import { formatDay } from "@turfer/i18n";
+import { type Ride, type RideWrite, firstRideDay, travelMinutes } from "@turfer/core";
+import { formatDay, formatDistance } from "@turfer/i18n";
 import type { FailureCode } from "./api.ts";
 import type { App } from "./app.ts";
 import { messageDialog } from "./components/dialog.ts";
+import { lineBadge } from "./components/line-badge.ts";
+import { sign } from "./components/text.ts";
 
 type T = App["t"];
 
@@ -65,3 +67,35 @@ export const rideValues = (ride: Ride): Omit<RideWrite, "base_version"> => ({
   wallet_item_id: ride.wallet_item_id,
   note: ride.note,
 });
+
+// A ride as the list of rides shows it, wherever a ride is shown: its line in
+// its colour, and its stops with the arrow between them, said as a word.
+export function rideTitle(t: T, { line, colour, from, to }: { line: string; colour: string | undefined; from: string; to: string }): (Node | string)[] {
+  return [lineBadge({ line, name: t("rides.line", { line }), colour }), ` ${from} `, sign("→", t("rides.to")), ` ${to}`];
+}
+
+type RideFacts = Pick<
+  Ride,
+  "service_date" | "planned_departure" | "planned_arrival" | "departure_delay_min" | "arrival_delay_min" | "distance_m" | "detour" | "vehicle_number" | "note"
+>;
+
+// What else a ride holds, in the words of the list of rides: its times, the
+// real times when it was late, its minutes, its distance or detour, its
+// product, its vehicle and its note.
+export function rideFacts({ t, locale }: Pick<App, "t" | "locale">, ride: RideFacts, product?: string): string[] {
+  const { planned_departure: departure, planned_arrival: arrival, departure_delay_min: late, arrival_delay_min: lateIn } = ride;
+  const minutes = travelMinutes(ride);
+  const delayed = (late ?? 0) !== 0 || (lateIn ?? 0) !== 0;
+  const real = (time: string | null, delay: number | null) => (time === null ? t("rides.unknown") : clockAfter(time, delay ?? 0));
+  const distance = ride.distance_m === null ? null : formatDistance(ride.distance_m, locale);
+  return [
+    departure !== null || arrival !== null ? t("rides.times", { from: departure ?? t("rides.unknown"), to: arrival ?? t("rides.unknown") }) : null,
+    delayed ? t("rides.real", { from: real(departure, late), to: real(arrival, lateIn) }) : null,
+    minutes === null ? null : minutesText(t, minutes),
+    distance !== null && ride.detour ? t("rides.detourDistance", { distance }) : distance,
+    distance === null && ride.detour ? t("rides.detour") : null,
+    product ?? null,
+    ride.vehicle_number === null ? null : t("rides.vehicle", { number: ride.vehicle_number }),
+    ride.note,
+  ].filter((part): part is string => part !== null);
+}
