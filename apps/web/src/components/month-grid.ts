@@ -10,11 +10,13 @@ import { button } from "./button.ts";
 export interface MonthGridOptions {
   // The month to show first: 2026-12.
   month: string;
-  today: string;
+  // Today, and the last day that can be picked, may be asked anew each time
+  // the grid is drawn: a screen may stay open past midnight.
+  today: string | (() => string);
   selected?: string | undefined;
   // The first and the last day that can be picked.
   min?: string | undefined;
-  max?: string | undefined;
+  max?: string | (() => string) | undefined;
   locale: Locale;
   labels: { previousMonth: string; nextMonth: string };
   onPick: (day: string) => void;
@@ -47,14 +49,21 @@ export function monthGrid({ month, today, selected, min, max, locale, labels, on
   const dayName = format({ weekday: "long", day: "numeric", month: "long", year: "numeric" });
   const weekdayName = format({ weekday: "short" });
   const first = min ? PlainDate.from(min) : null;
-  const last = max ? PlainDate.from(max) : null;
+  const dayNow = (day: string | (() => string) | undefined) => (typeof day === "function" ? day() : day);
+  const lastNow = () => {
+    const day = dayNow(max);
+    return day ? PlainDate.from(day) : null;
+  };
+  // As they are at the latest drawing.
+  let last = lastNow();
+  let todayIs = dayNow(today) ?? "";
   const allowed = (day: Temporal.PlainDate) =>
     (!first || PlainDate.compare(day, first) >= 0) && (!last || PlainDate.compare(day, last) <= 0);
 
   let shown = PlainYearMonth.from(month);
   let chosen = selected ? PlainDate.from(selected) : null;
   // The one day the Tab key reaches.
-  let current = chosen ?? PlainDate.from(today);
+  let current = chosen ?? PlainDate.from(todayIs);
 
   const titleId = uniqueId("month");
   const title = el("p", { class: "month-grid__title", attrs: { id: titleId, "aria-live": "polite" } });
@@ -82,6 +91,8 @@ export function monthGrid({ month, today, selected, min, max, locale, labels, on
   const monthOf = (day: Temporal.PlainDate) => PlainYearMonth.from({ year: day.year, month: day.month });
 
   function draw() {
+    last = lastNow();
+    todayIs = dayNow(today) ?? "";
     // A month wholly outside the first and the last day has no day to stand
     // on, so the keyboard could not reach the grid: show the nearest month
     // that has one instead.
@@ -136,7 +147,7 @@ export function monthGrid({ month, today, selected, min, max, locale, labels, on
       const classes = [
         "month-grid__day",
         isChosen && "month-grid__day--chosen",
-        iso === today && "month-grid__day--today",
+        iso === todayIs && "month-grid__day--today",
         extra?.marked && "month-grid__day--marked",
       ];
       const name = dayName.format(atNoon(day));
@@ -150,7 +161,7 @@ export function monthGrid({ month, today, selected, min, max, locale, labels, on
             "data-day": iso,
             "aria-label": extra?.name ? `${name}, ${extra.name}` : name,
             "aria-pressed": isChosen ? "true" : "false",
-            ...(iso === today ? { "aria-current": "date" } : {}),
+            ...(iso === todayIs ? { "aria-current": "date" } : {}),
             ...(allowed(day) ? {} : { disabled: "" }),
           },
           on: { click: () => onPick(iso) },
@@ -220,7 +231,13 @@ export function monthGrid({ month, today, selected, min, max, locale, labels, on
       if (chosen) current = chosen;
       draw();
     },
-    refresh: draw,
+    // The days are new elements then: a day that had the focus keeps it, as
+    // when the month is turned, so the arrow keys go on from where they were.
+    refresh() {
+      const onDay = days.contains(document.activeElement);
+      draw();
+      if (onDay) focus();
+    },
     setPrevious(shown) {
       showsPrevious = shown;
       draw();

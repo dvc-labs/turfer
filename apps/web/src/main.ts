@@ -10,8 +10,9 @@ import { renderPage } from "./components/page.ts";
 import { type Router, createRouter, isAppPath } from "./components/router.ts";
 import { text } from "./components/text.ts";
 import { showNotFound } from "./not-found.ts";
+import { watchOtherTabs } from "./other-tabs.ts";
 import { appScreens } from "./screens.ts";
-import { createSession, showSignedOutMessage } from "./sign-in.ts";
+import { browserDeps, createSession, showSignedOutMessage } from "./sign-in.ts";
 import { applyTheme, followSystem } from "./theme.ts";
 
 const { locale, t } = createTranslator(pickLocale(navigator.languages));
@@ -25,11 +26,14 @@ followSystem();
 const inBrussels = () => Temporal.Instant.fromEpochMilliseconds(Date.now()).toZonedDateTimeISO("Europe/Brussels");
 
 function startApp(): void {
+  // The client holds the data of the account this page loaded for. Once
+  // another tab signs in, it sends nothing more, and the page loads again.
+  const tabs = watchOtherTabs();
   const app: App = {
     t,
     locale,
-    session: createSession(t),
-    client: createClient((input, init) => window.fetch(input, init)),
+    session: createSession(t, browserDeps(tabs)),
+    client: createClient(tabs.guarded((input, init) => window.fetch(input, init))),
     go: (address, options) => router.go(address, options),
     search: () => window.location.search,
     today: () => inBrussels().toPlainDate().toString(),

@@ -13,7 +13,7 @@ import { messageDialog } from "../../apps/web/src/components/dialog.ts";
 import { disclosure } from "../../apps/web/src/components/disclosure.ts";
 import { form, formWide } from "../../apps/web/src/components/form.ts";
 import { lineBadge } from "../../apps/web/src/components/line-badge.ts";
-import { list, listRow, pager } from "../../apps/web/src/components/list.ts";
+import { keepingFocus, list, listRow, pager } from "../../apps/web/src/components/list.ts";
 import { loadingState } from "../../apps/web/src/components/loading-state.ts";
 import { palette, themeColours } from "../../apps/web/src/components/palette.ts";
 import { badge, pill } from "../../apps/web/src/components/pill.ts";
@@ -142,6 +142,75 @@ describe("list", () => {
 
     expect([...item.children].map((part) => part.className)).toEqual(["list-row__lead", "list-row__body", "list-row__actions"]);
     expect(css).toMatch(/\.list-row__actions\s*\{[^}]*grid-column:\s*1 \/ -1;/);
+  });
+});
+
+// A list drawn anew for a change the visitor did not make: every control is
+// a new element, and the keyboard must not fall to the page.
+describe("a list that is drawn anew", () => {
+  // Rows with their controls, each named by what it is for, and a button
+  // elsewhere on the page.
+  function listOf(first: string[]) {
+    const controls = new Map<string, HTMLElement>();
+    const rows = document.createElement("div");
+    const elsewhere = button({ label: "Elders" });
+    const draw = (order: string[]) => {
+      controls.clear();
+      for (const id of order) controls.set(`${id} edit`, button({ label: `Bewerk ${id}`, kind: "text" })).set(`${id} wipe`, button({ label: `Wis ${id}`, kind: "text" }));
+      rows.replaceChildren(...controls.values());
+    };
+    draw(first);
+    document.body.replaceChildren(rows, elsewhere);
+    return { controls, draw, elsewhere };
+  }
+
+  it("puts the focus on the new control with the name of the one that had it, wherever it stands", () => {
+    const { controls, draw } = listOf(["a", "b"]);
+    const before = controls.get("b wipe");
+    before?.focus();
+    const heard: (string | null)[] = [];
+    keepingFocus(
+      () => controls,
+      (held) => {
+        heard.push(held);
+        draw(["b", "c", "a"]);
+      },
+    );
+
+    // The drawing hears which control it is, to show the part that holds it.
+    expect(heard).toEqual(["b wipe"]);
+    expect(document.activeElement).not.toBe(before);
+    expect(document.activeElement).toBe(controls.get("b wipe"));
+    expect(document.activeElement?.textContent).toBe("Wis b");
+  });
+
+  it("leaves a focus that is on no control of the list where it is", () => {
+    const { controls, draw, elsewhere } = listOf(["a"]);
+    elsewhere.focus();
+    const heard: (string | null)[] = [];
+    keepingFocus(
+      () => controls,
+      (held) => {
+        heard.push(held);
+        draw(["a"]);
+      },
+    );
+
+    expect(heard).toEqual([null]);
+    expect(document.activeElement).toBe(elsewhere);
+  });
+
+  it("takes the focus nowhere when the control it was on is gone", () => {
+    const { controls, draw } = listOf(["a", "b"]);
+    controls.get("b edit")?.focus();
+    keepingFocus(
+      () => controls,
+      () => {
+        draw(["a"]);
+      },
+    );
+
+    expect(document.activeElement).toBe(document.body);
   });
 });
 

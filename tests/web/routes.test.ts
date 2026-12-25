@@ -5,7 +5,7 @@
 // same screen in real browsers.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { showRoutes } from "../../apps/web/src/routes.ts";
-import { appAround, lines, named, network, routeOf, segmentOf, still, stops, texts, toast, today } from "./app-fixture.ts";
+import { appAround, lines, named, network, routeOf, segmentOf, still, stops, t, texts, toast, today } from "./app-fixture.ts";
 import { type PlayedOptions, playedApi, playedId } from "./played-api.ts";
 
 beforeEach(() => {
@@ -137,6 +137,102 @@ describe("wiping a route", () => {
     named("Ongedaan maken").click();
 
     await vi.waitFor(() => expect(toast()?.textContent).toContain("De route is niet teruggezet: je hebt het hoogste aantal routes bereikt."));
+  });
+
+  // No screen shows wiped routes: an undo that failed can be tried again
+  // from the message that says so, which stays until it is closed.
+  it("offers to try an undo again when it got no answer, and brings the same route back then", async () => {
+    const { api } = await open();
+    named("Wis", rows()[0]).click();
+    await vi.waitFor(() => expect(toast()?.textContent).toContain("Route gewist"));
+    api.hooks.before = (request) => (request.method === "PUT" ? "offline" : undefined);
+    named("Ongedaan maken").click();
+
+    await vi.waitFor(() => expect(toast()?.getAttribute("role")).toBe("alert"));
+    expect(toast()?.querySelector(".toast__text")?.textContent).toBe("Het is niet zeker of de route teruggezet is: er kwam geen antwoord. Probeer het opnieuw.");
+    expect(rows()).toHaveLength(1);
+
+    delete api.hooks.before;
+    named("Opnieuw proberen").click();
+    await vi.waitFor(() => expect(toast()?.textContent).toContain("Route teruggezet"));
+    expect(rows()).toHaveLength(2);
+    expect(api.state.routes.filter((route) => !route.deleted)).toHaveLength(2);
+  });
+
+  // Room may come back: the same undo is offered again.
+  it("offers to try again when the account was full, and brings the route back once there is room", async () => {
+    const { api } = await open({ settings: { own_routes: 2 } });
+    named("Wis", rows()[0]).click();
+    await vi.waitFor(() => expect(toast()?.textContent).toContain("Route gewist"));
+    api.state.routes.push(routeOf(9, lines.three.id, [stops.church.id]));
+    named("Ongedaan maken").click();
+    await vi.waitFor(() => expect(toast()?.textContent).toContain("je hebt het hoogste aantal routes bereikt"));
+
+    api.state.routes.pop();
+    named("Opnieuw proberen").click();
+    await vi.waitFor(() => expect(toast()?.textContent).toContain("Route teruggezet"));
+  });
+
+  // Another device brought the route back and changed it: an undo on the
+  // version of the tombstone stays refused, however often it is tried, and
+  // the list kept hiding a route that was back. So no other try is offered
+  // there: the list loads again, shows the route as it is, and says so (a
+  // finding of the review of this pull request).
+  describe("an undo that another device was ahead of", () => {
+    async function ahead(options: Parameters<typeof open>[0] = {}) {
+      const opened = await open(options);
+      named("Wis", rows()[0]).click();
+      await vi.waitFor(() => expect(toast()?.textContent).toContain("Route gewist"));
+      const back = opened.api.state.routes.find((route) => route.id === playedId(302))!;
+      Object.assign(back, { deleted: false, stop_ids: [stops.station.id, stops.church.id], version: 950 });
+      return opened;
+    }
+
+    it("loads the list again and says so, without another try", async () => {
+      const { api } = await ahead();
+      named("Ongedaan maken").click();
+
+      await vi.waitFor(() => expect(toast()?.querySelector(".toast__text")?.textContent).toBe(t("routes.undoConflict")));
+      expect(toast()?.querySelector(".toast__text")?.textContent).toBe("De route is niet teruggezet: ze is intussen op een ander toestel gewijzigd. Je routes zijn opnieuw geladen.");
+      // The route is back in the list, as the other device left it.
+      expect(rows()).toHaveLength(2);
+      expect(texts(".list-row__meta")[0]).toContain("2 haltes");
+      // Only the cross: nothing to try again.
+      expect(toast()?.querySelectorAll("button")).toHaveLength(1);
+      expect(api.writes().filter((write) => write.startsWith("PUT /v1/routes"))).toHaveLength(1);
+    });
+
+    // A route the server no longer finds at all is the same to the list.
+    it("does the same when the server no longer finds the route", async () => {
+      const { api } = await open();
+      named("Wis", rows()[0]).click();
+      await vi.waitFor(() => expect(toast()?.textContent).toContain("Route gewist"));
+      api.hooks.before = (request) => (request.method === "PUT" ? { status: 404, body: { code: "not_found" } } : undefined);
+      named("Ongedaan maken").click();
+
+      await vi.waitFor(() => expect(toast()?.querySelector(".toast__text")?.textContent).toBe(t("routes.undoConflict")));
+      expect(toast()?.querySelectorAll("button")).toHaveLength(1);
+    });
+
+    it("says that the routes could not be loaded again when they could not", async () => {
+      const { api } = await ahead();
+      api.hooks.before = (request) => (request.url.startsWith("/v1/changes") ? "offline" : undefined);
+      named("Ongedaan maken").click();
+
+      await vi.waitFor(() => expect(toast()?.querySelector(".toast__text")?.textContent).toBe(t("routes.undoConflictNotLoaded")));
+      expect(rows()).toHaveLength(1);
+      expect(toast()?.querySelectorAll("button")).toHaveLength(1);
+    });
+
+    it("offers to sign in, and says nothing more, when the session is gone by the time the list loads again", async () => {
+      const { api } = await ahead();
+      api.hooks.before = (request) => (request.url.startsWith("/v1/changes") ? { status: 401, body: { code: "unauthenticated" } } : undefined);
+      named("Ongedaan maken").click();
+
+      await vi.waitFor(() => expect(named("Aanmelden met Google")).toBeTruthy());
+      await new Promise((settle) => setTimeout(settle, 20));
+      expect(toast()).toBeNull();
+    });
   });
 
   it("shows the sign-in when the session is gone", async () => {

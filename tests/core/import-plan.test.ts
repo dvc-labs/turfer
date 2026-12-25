@@ -266,6 +266,84 @@ describe("a file of another account, with the same lines, stops and rides under 
   });
 });
 
+// The export leaves a wiped route or pass out of a ride (keptIf in
+// export.ts), while the ride of the account still carries it. A file that
+// comes back by way of another account finds no ride by its id: the ride of
+// the account is then the same ride as the file's ride without a route or a
+// product. Compared with the wiped row it carries, a ride without a
+// departure came in twice, and a ride with one asked which to keep.
+describe("a ride whose route or pass the account wiped since", () => {
+  const three = lineRow(1, "3");
+  const [station, market] = [stopRow(11, "Teststad Station"), stopRow(12, "Teststad Markt")];
+  const base = { line_id: three.id, from_stop_id: station.id, to_stop_id: market.id };
+  const accountWith = (rides: Ride[], wiped: { route: boolean; pass: boolean }): AccountRows => ({
+    ...emptyAccount(),
+    lines: [three],
+    stops: [station, market],
+    routes: [routeRow(21, three.id, [station.id, market.id], { deleted: wiped.route, version: 9 })],
+    wallet: [walletRow(31, { deleted: wiped.pass, version: 9 })],
+    rides,
+  });
+  // The same file under the ids of another account.
+  const elsewhere = (file: ExportFile): ExportFile => JSON.parse(JSON.stringify(file).replaceAll("-7000-a000-", "-7000-b000-")) as ExportFile;
+
+  it.each([
+    ["a wiped route, with a departure", { route_id: accountId(21) }, { route: true, pass: false }],
+    ["a wiped route, without a departure", { route_id: accountId(21), planned_departure: null }, { route: true, pass: false }],
+    ["a wiped pass, with a departure", { wallet_item_id: accountId(31) }, { route: false, pass: true }],
+    ["a wiped pass, without a departure", { wallet_item_id: accountId(31), planned_departure: null }, { route: false, pass: true }],
+    ["both wiped, without a departure", { route_id: accountId(21), wallet_item_id: accountId(31), planned_departure: null }, { route: true, pass: true }],
+  ] as const)("is the same ride as the file's ride that lost it: %s", (_name, values, wiped) => {
+    const account = accountWith([rideRow(41, { ...base, ...values })], wiped);
+    const file = elsewhere(exportOf(account));
+    expect(file.rides[0]).toMatchObject({ route_id: null, wallet_item_id: null });
+    const result = planned(file, account);
+
+    expect(result.rides).toEqual([]);
+    expect(result.conflicts).toEqual([]);
+    expect(result.counts.rides).toMatchObject({ added: 0, present: 1, kept: 0 });
+  });
+
+  // An export of before the wipe names the route. It comes back as a new
+  // route of the same line and stops, and the ride on it is still the ride.
+  it("is the same ride as the file's ride that still names the route", () => {
+    const before = accountWith([rideRow(41, { ...base, route_id: accountId(21) })], { route: false, pass: false });
+    const file = elsewhere(exportOf(before));
+    const result = planned(file, accountWith(before.rides, { route: true, pass: false }));
+
+    expect(result.rides).toEqual([]);
+    expect(result.conflicts).toEqual([]);
+    expect(result.counts.rides).toMatchObject({ added: 0, present: 1 });
+  });
+
+  // A route or a pass that is still there is a value of the ride like any
+  // other: a file's ride without it is another ride.
+  it("is another ride than the file's ride without it while the route or the pass is there", () => {
+    for (const values of [{ route_id: accountId(21) }, { wallet_item_id: accountId(31) }]) {
+      const account = accountWith([rideRow(41, { ...base, ...values })], { route: false, pass: false });
+      const file = elsewhere(exportOf(account));
+      file.rides[0] = { ...file.rides[0]!, route_id: null, wallet_item_id: null };
+
+      expect(planned(file, account).conflicts, JSON.stringify(values)).toHaveLength(1);
+    }
+  });
+
+  // A wiped route says only that the ride may have none. Another route in
+  // the file is another ride.
+  it("is another ride than the file's ride on another route", () => {
+    const church = stopRow(13, "Kerk");
+    const account: AccountRows = {
+      ...accountWith([rideRow(41, { ...base, route_id: accountId(21) })], { route: true, pass: false }),
+      stops: [station, market, church],
+    };
+    const file = elsewhere(exportOf(account));
+    file.routes.push({ id: fileId(90), line_id: file.lines[0]!.id, stop_ids: [file.stops.find((stop) => stop.name === "Teststad Station")!.id, file.stops.find((stop) => stop.name === "Kerk")!.id, file.stops.find((stop) => stop.name === "Teststad Markt")!.id] });
+    file.rides[0] = { ...file.rides[0]!, route_id: fileId(90) };
+
+    expect(planned(file, account).conflicts).toHaveLength(1);
+  });
+});
+
 describe("a name that fits more than one row", () => {
   it("is never guessed: the rides on it are left out and counted", () => {
     const account: AccountRows = { ...emptyAccount(), lines: [lineRow(1, "3"), lineRow(2, "3")] };

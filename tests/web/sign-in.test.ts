@@ -69,9 +69,12 @@ async function open(answers: Record<string, (body: unknown) => Response>, { path
   const address = { path, search };
   // Every query the page put in the address.
   const queries: string[] = [];
+  // What the other tabs were told, among the requests in their order.
+  const signingIn = vi.fn(() => void calls.push({ url: "the other tabs", method: "TOLD" }));
   const session = createSession(t, {
     fetch,
     navigate,
+    signingIn,
     path: () => address.path,
     search: () => address.search,
     setSearch: (query) => {
@@ -124,6 +127,24 @@ describe("the page of the app, signed out", () => {
 
     expect(calls).toContainEqual({ url: "/v1/auth/sign-in/social", method: "POST" });
     expect(navigate).toHaveBeenCalledWith(googleUrl);
+  });
+
+  // All tabs of a browser share the session: whoever signs in here is who
+  // they all are. They hear it before the server is asked, so before the
+  // session can change (other-tabs.ts).
+  it("tells the other tabs that it signs in, before it asks the server", async () => {
+    const { calls } = await open({
+      "GET /v1/session": signedOut,
+      "POST /v1/auth/sign-in/social": () => Response.json({ url: googleUrl, redirect: true }),
+    });
+    expect(calls.map((call) => call.method)).not.toContain("TOLD");
+
+    document.querySelector<HTMLButtonElement>("main button")?.click();
+    await settle();
+
+    const order = calls.map((call) => `${call.method} ${call.url}`);
+    expect(order.filter((call) => call.startsWith("TOLD"))).toHaveLength(1);
+    expect(order.indexOf("TOLD the other tabs")).toBeLessThan(order.indexOf("POST /v1/auth/sign-in/social"));
   });
 
   // Step 3.5a: the browser comes back to the screen it opened. The page
@@ -515,7 +536,7 @@ describe("a session question answered late", () => {
       await gate.promise;
       return fetch(input, init);
     };
-    const session = createSession(t, { fetch: slow, navigate: vi.fn(), path: () => "/app/rides", search: () => "", setSearch: vi.fn(), storage: () => sessionStorage });
+    const session = createSession(t, { fetch: slow, navigate: vi.fn(), path: () => "/app/rides", search: () => "", setSearch: vi.fn(), storage: () => sessionStorage, signingIn: vi.fn() });
     let onShow = true;
     const screen = vi.fn();
 
@@ -542,7 +563,7 @@ describe("a session question answered late", () => {
       if (typeof input === "string" && input.endsWith("/v1/me")) await gate.promise;
       return fetch(input, init);
     };
-    const session = createSession(t, { fetch: slow, navigate: vi.fn(), path: () => "/app/rides", search: () => "", setSearch: vi.fn(), storage: () => sessionStorage });
+    const session = createSession(t, { fetch: slow, navigate: vi.fn(), path: () => "/app/rides", search: () => "", setSearch: vi.fn(), storage: () => sessionStorage, signingIn: vi.fn() });
     let onShow = true;
     const screen = vi.fn();
 
@@ -573,7 +594,7 @@ describe("the way into a screen", () => {
       if (typeof input === "string" && input.endsWith(path)) await gate.promise;
       return fetch(input, init);
     };
-    const session = createSession(t, { fetch: slow, navigate: vi.fn(), path: () => "/app/rides", search: () => "", setSearch: vi.fn(), storage: () => sessionStorage });
+    const session = createSession(t, { fetch: slow, navigate: vi.fn(), path: () => "/app/rides", search: () => "", setSearch: vi.fn(), storage: () => sessionStorage, signingIn: vi.fn() });
     return { session, gate, calls, sent };
   }
 

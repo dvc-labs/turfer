@@ -442,6 +442,22 @@ function draw(app: App, still: Still, editing: { route: Route; line: Line } | un
   // builds on what the server answered, so the version of the route and the
   // segment of each pair follow every write that came through.
   let routeVersion = editing?.route.version ?? 0;
+  // The route as the server has it, as far as this screen knows: as it
+  // opened, or as the last write of this screen that came through. A route
+  // whose line and stops stay as that is not written again: what the visitor
+  // did not change is not written, and its version is not this save's.
+  let routeHeld: { line_id: string; stop_ids: string[] } | null = editing ? { line_id: editing.route.line_id, stop_ids: editing.route.stop_ids } : null;
+  const sameRoute = (a: { line_id: string; stop_ids: string[] } | null, b: { line_id: string; stop_ids: string[] }) =>
+    a !== null && a.line_id === b.line_id && a.stop_ids.join() === b.stop_ids.join();
+  // The line and the stops as they were on show at the click of the try
+  // that last kept the route. "The route is kept" is said only while the
+  // form shows that same route: only the main action is off while a try is
+  // on its way, so the visitor may have moved a stop or typed another line
+  // since the click, in a later try or in this very one, and that was never
+  // sent.
+  const shown = (number: string, kind: Mode, stops: readonly Entry[]) => [number, kind, ...stops.map((entry) => entry.key)].join(" ");
+  const onShow = () => shown(lineField?.input.value.trim() ?? "", mode, entries);
+  let keptAsShown: string | null = null;
   // A write whose answer never came may have come through. Only the write
   // that was on its way when a try failed without an answer of the API: the
   // next try reads first, and takes the version the server then has only
@@ -479,8 +495,31 @@ function draw(app: App, still: Still, editing: { route: Route; line: Line } | un
         // The form stays, with the route in it. The next screen hears the
         // same from the API when it loads, and shows sign-in.
         return t("routeForm.error.signedOut");
-      default:
+      case "unreachable":
+      case "internal_error":
         return t("routeForm.error.notSaved");
+      default:
+        // The server answered, and refused: the connection is not what
+        // failed.
+        return t("routeForm.error.refused");
+    }
+  };
+  // The route goes first, then its segments: once a segment is on its way,
+  // the route is kept, whatever stops the segment.
+  const keptWithout = (code: FailureCode): string => {
+    switch (code) {
+      case "unreachable":
+      case "internal_error":
+        return t("routeForm.error.keptUnknown");
+      case "version_conflict":
+      case "not_found":
+        return t("routeForm.error.keptConflict");
+      case "segment_limit_reached":
+        return t("routeForm.error.keptSegmentLimit");
+      case "unauthenticated":
+        return t("routeForm.error.keptSignedOut");
+      default:
+        return t("routeForm.error.keptNotAll");
     }
   };
 
@@ -502,7 +541,14 @@ function draw(app: App, still: Still, editing: { route: Route; line: Line } | un
     };
     stops.setError(null);
     lineField?.setError(null);
+    stopField.setError(null);
     let wrong = false;
+    // A name in the field of the next stop is not in the route yet. Kept
+    // without it, the route would lose a stop without a word.
+    if (stopField.input.value.trim() !== "") {
+      stopField.setError(t("routeForm.error.stopNotAdded"));
+      wrong = true;
+    }
     if (lineField && at.number === "") {
       lineField.setError(t("routeForm.error.line"));
       wrong = true;
@@ -544,7 +590,10 @@ function draw(app: App, still: Still, editing: { route: Route; line: Line } | un
         if (unknown && "route" in unknown) {
           const sent = unknown.route;
           const known = book().routes.find((route) => route.id === routeId);
-          if (known && known.line_id === sent.line_id && known.stop_ids.join() === sent.stop_ids.join()) routeVersion = known.version;
+          if (known && sameRoute(known, sent)) {
+            routeVersion = known.version;
+            routeHeld = sent;
+          }
         }
         if (unknown && "pair" in unknown) {
           const known = client.segment(...unknown.stops);
@@ -554,6 +603,19 @@ function draw(app: App, still: Still, editing: { route: Route; line: Line } | un
           if (arrived) seenOfPair.set(unknown.pair, { version: known.version, live: !wiped, distance_m: unknown.distance_m, duration_s: unknown.duration_s });
         }
         unknown = null;
+        // A route whose stops stay as they were is not written again below,
+        // so the server never gets to say that another device changed or
+        // wiped it. What this try just read says it instead: where the route
+        // the server has is no longer the one this screen holds, the try
+        // stops here as a write on an old version would, and sends nothing.
+        // Otherwise the screen went on to say that the route is kept, of a
+        // route that was wiped or has other stops by now. A read that failed
+        // left the book as it was, and the route in it as this screen holds
+        // it.
+        if (routeHeld !== null) {
+          const now = book().routes.find((route) => route.id === routeId);
+          if (!now || !sameRoute(now, routeHeld)) throw new ApiFailure("version_conflict");
+        }
       }
       // A number that one kind of line carried needs no question; once both a
       // bus and a tram carry it, the visitor says which (eighth review of
@@ -601,8 +663,13 @@ function draw(app: App, still: Still, editing: { route: Route; line: Line } | un
         colourSeen.set(line.id, (await client.paintLine(line.id, at.colour, base)).version);
       }
       const stopIds = at.entries.map((entry) => ids.get(entry.key)!);
-      onItsWay = { route: { line_id: line.id, stop_ids: stopIds } };
-      routeVersion = (await client.putRoute(routeId, { line_id: line.id, stop_ids: stopIds, base_version: routeVersion })).version;
+      const asked = { line_id: line.id, stop_ids: stopIds };
+      if (!sameRoute(routeHeld, asked)) {
+        onItsWay = { route: asked };
+        routeVersion = (await client.putRoute(routeId, { ...asked, base_version: routeVersion })).version;
+        routeHeld = asked;
+      }
+      keptAsShown = shown(at.number, at.mode, at.entries);
       // Only what the visitor changed, on the version this screen saw or
       // last wrote.
       for (const { from, to, typed } of at.pairs) {
@@ -634,10 +701,18 @@ function draw(app: App, still: Still, editing: { route: Route; line: Line } | un
       failedBefore = true;
       setBusy(save, false);
       const code = failureOf(error);
-      if (code === "unreachable" || code === "internal_error") unknown = onItsWay ?? unknown;
+      // No answer of the API says nothing about the write that was on its
+      // way, or about the one of an earlier try that no read could look up
+      // since: the server may have kept it. A refusal wrote nothing.
+      const noAnswer = code === "unreachable" || code === "internal_error";
+      if (noAnswer) unknown = onItsWay ?? unknown;
+      const about = noAnswer ? unknown : onItsWay;
       onItsWay = null;
       if (!still()) return;
-      stops.setError(notSaved(code));
+      // "Kept" is said of the route on show now, not of the one at the
+      // click: the form may have moved on while the segment was on its way.
+      const routeKept = about !== null && "pair" in about && keptAsShown === onShow();
+      stops.setError(routeKept ? keptWithout(code) : about && "route" in about && noAnswer ? t("routeForm.error.unknown") : notSaved(code));
     }
   }
 
