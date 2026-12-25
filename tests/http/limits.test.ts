@@ -285,4 +285,37 @@ describe("the server's time limits", () => {
     expect(JSON.parse(body)).toEqual({ code: "bad_request" });
     expect(head.toLowerCase()).toContain("cache-control: no-store");
   }, 20_000);
+
+  // A sender that keeps its side of the connection open, and keeps sending,
+  // after its import ran out of time: the server closes the connection
+  // whole, so that the import's turn goes to the next one.
+  it("free the import's turn when its sender keeps sending past its time", async () => {
+    const app = realApp();
+    await app.listen({ port: 0, host: "127.0.0.1" });
+    app.server.headersTimeout = 200;
+    app.server.requestTimeout = 200;
+    const { port } = app.server.address() as AddressInfo;
+
+    const stubborn = connect({ port, host: "127.0.0.1", allowHalfOpen: true }, () =>
+      stubborn.write(`POST /v1/import/preview HTTP/1.1\r\nHost: x\r\nOrigin: ${origin}\r\nContent-Type: application/json\r\nContent-Length: 100000\r\n\r\n{"f`),
+    );
+    stubborn.on("error", () => undefined);
+    const trickle = setInterval(() => stubborn.writable && stubborn.write(" "), 100);
+    // Long enough for its request to reach the server and take the turn.
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    try {
+      // Waits for the turn of the stubborn sender, then is refused for its type.
+      const next = await app.inject({
+        method: "POST",
+        url: "/v1/import/preview",
+        headers: { origin, "content-type": "application/xml" },
+        payload: "<file/>",
+      });
+
+      expect(next.statusCode).toBe(415);
+    } finally {
+      clearInterval(trickle);
+      stubborn.destroy();
+    }
+  }, 20_000);
 });
