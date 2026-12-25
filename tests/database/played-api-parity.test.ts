@@ -1029,6 +1029,31 @@ describe("the export and the import", () => {
   ]);
 });
 
+// Input the database cannot keep is refused by the shared schemas, so on
+// both sides alike: tests/database/unkeepable-input.test.ts shows what each
+// did on the server before.
+describe("input the database cannot keep", () => {
+  compare([
+    {
+      name: "a version beyond the integer, a NUL in a text, and the largest version there is",
+      given: (id) => [...network(id), put(`/v1/rides/${id("ride")}`, ride(id, { planned_departure: "07:42" }))],
+      steps: (id) => [
+        { method: "GET", url: "/v1/changes?since=2147483648" },
+        { method: "GET", url: "/v1/changes?since=2147483647" },
+        { method: "DELETE", url: `/v1/rides/${id("ride")}?base_version=2147483648` },
+        put(`/v1/rides/${id("ride")}`, ride(id, { planned_departure: "07:42", base_version: 2147483648 })),
+        put(`/v1/rides/${id("ride")}`, ride(id, { planned_departure: "07:42", note: "Later", base_version: 2147483647 })),
+        put(`/v1/lines/${id("nul-line")}`, line("7\u0000")),
+        put(`/v1/stops/${id("nul-stop")}`, stop("Teststad\u0000Plein")),
+        put(`/v1/stops/${id("nul-town")}`, stop("Plein", "Test\u0000stad")),
+        put(`/v1/rides/${id("nul-vehicle")}`, ride(id, { planned_departure: "08:00", vehicle_number: "55\u000012" })),
+        put(`/v1/rides/${id("nul-note")}`, ride(id, { planned_departure: "08:10", note: "Druk\u0000" })),
+        { method: "POST", url: "/v1/import", body: { file: {}, keep_file: [], base_cursor: 2147483648 } },
+      ],
+    },
+  ]);
+});
+
 // The rewards and the tariffs are the same for everyone, and only the admin
 // writes them: the played API starts with the rows the server has, in
 // another order, and must give them as the server does.
