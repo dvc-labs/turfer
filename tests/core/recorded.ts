@@ -53,6 +53,8 @@ export function recordedFigures() {
     },
     payback: turferPayback(),
     milestones: golden.milestones,
+    // The artefact cheered in one way; the app's own way must give the same.
+    milestonesInTheApp: golden.milestones,
     days: golden.days,
   };
 }

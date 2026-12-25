@@ -1,7 +1,7 @@
 // Turfer's figures for the made-up rides, in the shape of golden.json, so
 // that one comparison checks them in Node and in every browser. No test
 // framework here: e2e/core.spec.ts runs this file in the browsers.
-import { inPass, payback, paybackMilestone, punctuality, rideStatistics, type PassTerms } from "@turfer/core";
+import { inPass, milestoneBetween, payback, paybackMilestone, punctuality, rideStatistics, type PassTerms } from "@turfer/core";
 import { daysSeenOn, daysWithRides, lineId, passes, rides, rows, stopId, today } from "./fixture.ts";
 
 const round2 = (value: number) => Math.round(value * 100) / 100;
@@ -95,6 +95,19 @@ function milestones(terms: PassTerms) {
   return Array.from({ length: routeStops + 2 }, (_, count) => paybackMilestone(terms, count, count + 1));
 }
 
+// The same cheers as the app works them out: from the progress of the pass
+// before and after a ride (milestoneBetween), which also takes prices per
+// day. The app never calls paybackMilestone: a golden test of that one alone
+// said nothing of what a Turfer sees.
+function milestonesInTheApp(terms: PassTerms) {
+  const progress = (count: number) => {
+    const { rides: counted, minimum, breakEven, breakEvenSingle, singleShown } = payback(terms, ridesOn(count, terms.first_day), today);
+    return { rides: counted, minimum, breakEven, breakEvenSingle, singleShown };
+  };
+  const { routeStops } = payback(terms, [], today);
+  return Array.from({ length: routeStops + 2 }, (_, count) => milestoneBetween(progress(count), progress(count + 1)));
+}
+
 function days() {
   return daysSeenOn.flatMap((day) =>
     daysWithRides.map((count) => {
@@ -117,6 +130,7 @@ export function goldenFigures() {
     statistics: statistics(passes.basic),
     payback: Object.fromEntries(Object.entries(passes).map(([key, terms]) => [key, paybackScreen(terms)])),
     milestones: Object.fromEntries(Object.entries(passes).map(([key, terms]) => [key, milestones(terms)])),
+    milestonesInTheApp: Object.fromEntries(Object.entries(passes).map(([key, terms]) => [key, milestonesInTheApp(terms)])),
     days: days(),
   };
 }

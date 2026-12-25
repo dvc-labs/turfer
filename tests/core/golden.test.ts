@@ -57,6 +57,14 @@ describe("Turfer and the artefact", () => {
     expect(actual.milestones).toEqual(recorded.milestones);
   });
 
+  // The app cheers from the progress of a pass before and after a ride
+  // (milestoneBetween), never from two counts (paybackMilestone): that way
+  // too gives the cheers of the artefact, at every ride of every pass.
+  it("cheer at the same rides as the app works them out", () => {
+    expect(actual.milestonesInTheApp).toEqual(recorded.milestones);
+    expect(Object.values(actual.milestonesInTheApp).flat().filter((cheer) => cheer !== null).length).toBeGreaterThanOrEqual(8);
+  });
+
   it("count the same days of the pass", () => {
     expect(actual.days).toEqual(recorded.days);
   });
