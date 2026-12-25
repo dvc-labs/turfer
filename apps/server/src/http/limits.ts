@@ -139,16 +139,23 @@ function saysTooLarge(request: FastifyRequest, limit: BodyLimit) {
   return Number.isFinite(length) && length > limit.bytes;
 }
 
+// A limit that lets in more than an ordinary body, in bytes or in values.
+// Only such a body waits for its turn: a route with a smaller limit of its
+// own, such as a sign-in, never queues behind an import.
+function takesLargeBodies(limit: BodyLimit) {
+  return limit.bytes > defaultBodyLimit.bytes || limit.values > defaultBodyLimit.values;
+}
+
 // Call this before the first route is added: every body of the app, also of
 // a route outside addRoute or an address that has nothing, is counted.
 export function limitBodies<L extends FastifyBaseLogger>(app: AnyApp<L>): void {
   const largeBody = oneAtATime();
   app.addHook("preParsing", async (request, reply, payload) => {
     const limit = limitOf(request);
-    // A route with a limit of its own takes a large body. It waits here,
-    // before a byte is read, until the large body before it has its answer
-    // or its connection closed; so does the next one after it.
-    if (limit !== defaultBodyLimit && !saysTooLarge(request, limit)) {
+    // A large body waits here, before a byte is read, until the large body
+    // before it has its answer or its connection closed; so does the next
+    // one after it.
+    if (takesLargeBodies(limit) && !saysTooLarge(request, limit)) {
       const turn = largeBody();
       reply.raw.once("close", () => void turn.then((leave) => leave()));
       await turn;

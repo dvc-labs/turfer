@@ -203,11 +203,49 @@ describe("a large body", () => {
           }),
         ),
     );
+    // A route with a limit of its own that is smaller than an ordinary
+    // body's, as a sign-in of phase 4 may have. It answers at once.
+    addRoute(
+      app,
+      {
+        method: "post",
+        path: "/v1/small",
+        operationId: "postSmall",
+        access: "public",
+        body: z.object({ name: z.string() }),
+        response: z.object({ name: z.string() }),
+        bodyLimit: { bytes: 4 * 1024, values: 100 },
+      },
+      ({ body }) => {
+        events.push(`answered ${body.name}`);
+        return Promise.resolve({ name: body.name });
+      },
+    );
+    // A route that takes no more bytes than an ordinary body, but more values:
+    // parsed, that is more memory, so it waits like a large body.
+    addRoute(
+      app,
+      {
+        method: "post",
+        path: "/v1/many",
+        operationId: "postMany",
+        access: "public",
+        body: z.object({ name: z.string() }),
+        response: z.object({ name: z.string() }),
+        bodyLimit: { bytes: defaultBodyLimit.bytes, values: 5_000 },
+      },
+      ({ body }) => {
+        events.push(`answered ${body.name}`);
+        return Promise.resolve({ name: body.name });
+      },
+    );
     const post = (name: string) => app.inject({ method: "POST", url: "/v1/large", payload: { name } });
+    const postSmall = (name: string) => app.inject({ method: "POST", url: "/v1/small", payload: { name } });
+    const postMany = (name: string) => app.inject({ method: "POST", url: "/v1/many", payload: { name } });
     const until = async (check: () => boolean) => {
       while (!check()) await new Promise((resolve) => setTimeout(resolve, 5));
     };
-    return { app, post, events, answers, until };
+    return { app, post, postSmall, postMany, events, answers, until };
   }
 
   it("is read only once the large body before it has its answer", async () => {
@@ -226,6 +264,37 @@ describe("a large body", () => {
     await second;
 
     expect(events).toEqual(["parsed first", "answered first", "parsed second", "answered second"]);
+  });
+
+  it("never holds up a route whose own limit is smaller than an ordinary body's", async () => {
+    const { post, postSmall, events, answers, until } = waitingApp();
+
+    const large = post("large");
+    await until(() => answers.has("large"));
+    const small = await Promise.race([
+      postSmall("small").then((answer) => answer.statusCode),
+      new Promise((resolve) => setTimeout(() => resolve("still waiting"), 500)),
+    ]);
+
+    expect(small).toBe(200);
+    expect(events).toEqual(["parsed large", "parsed small", "answered small"]);
+    answers.get("large")?.();
+    expect((await large).statusCode).toBe(200);
+  });
+
+  it("holds up a route that takes more values than an ordinary body, even in as many bytes", async () => {
+    const { post, postMany, events, answers, until } = waitingApp();
+
+    const large = post("large");
+    await until(() => answers.has("large"));
+    const many = postMany("many");
+    await new Promise((resolve) => setTimeout(resolve, 50));
+
+    expect(events).toEqual(["parsed large"]);
+    answers.get("large")?.();
+    await large;
+    expect((await many).statusCode).toBe(200);
+    expect(events).toEqual(["parsed large", "answered large", "parsed many", "answered many"]);
   });
 
   it("frees its turn when it is refused", async () => {
