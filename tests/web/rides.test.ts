@@ -49,6 +49,28 @@ describe("the rides, signed out", () => {
 });
 
 describe("the list of rides", () => {
+  // A delay that is not known is not a delay of 0: the real time on that
+  // side is not known either. Shown as the planned time, the list said the
+  // ride was on time there. Turfer never estimates.
+  it("shows a real time as unknown where the delay is not known, never as on time", async () => {
+    await open({
+      rides: [
+        rideOf(1, { departure_delay_min: 3, arrival_delay_min: null }),
+        rideOf(2, { planned_departure: "09:00", planned_arrival: "09:10", departure_delay_min: null, arrival_delay_min: -2 }),
+        rideOf(3, { planned_departure: "10:00", planned_arrival: "10:10", departure_delay_min: null, arrival_delay_min: null }),
+        rideOf(4, { planned_departure: "11:00", planned_arrival: "11:10", departure_delay_min: 0, arrival_delay_min: null }),
+      ],
+    });
+
+    expect(texts(".list-row__meta")).toEqual([
+      // Nothing is known to differ from the plan: no real times at all.
+      "11:00 tot 11:10 · 10 min · 2,1 km",
+      "10:00 tot 10:10 · 10 min · 2,1 km",
+      "09:00 tot 09:10 · echt ? tot 09:08 · 10 min · 2,1 km",
+      "07:42 tot 07:51 · echt 07:45 tot ? · 9 min · 2,1 km",
+    ]);
+  });
+
   it("shows every ride, the latest first, with its line, stops, times and distance", async () => {
     await open({ lineColors: [{ line_id: lines.three.id, color: "#0056A4", version: 50, deleted: false }] });
 
