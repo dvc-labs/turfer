@@ -181,6 +181,7 @@
       "delay": "Vul een aantal minuten in, zoals +3, -2 of 0.",
       "distance": "Vul een afstand in, zoals 6,5.",
       "notSaved": "De rit is niet bewaard. Controleer je verbinding en probeer het opnieuw. Wat je invulde, blijft staan.",
+      "refused": "De rit is niet bewaard: Turfer nam ze niet aan. Wat je invulde, blijft staan.",
       "unknown": "Het is niet zeker of de rit bewaard is: er kwam geen antwoord. Controleer je verbinding en probeer het opnieuw: er komt geen tweede rit bij. Wat je invulde, blijft staan.",
       "conflict": "De rit is niet bewaard: ze is intussen op een ander toestel gewijzigd. Ga terug naar je ritten en open ze opnieuw.",
       "colourConflict": "De rit is niet bewaard: de kleur van lijn {{line}} is intussen op een ander toestel gewijzigd. Je ziet nu die kleur. Bewaar opnieuw, of kies eerst een andere kleur.",

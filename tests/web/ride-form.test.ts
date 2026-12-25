@@ -1191,6 +1191,54 @@ describe("a ride that cannot be kept", () => {
     expect(api.state.rides).toMatchObject([{ service_date: "2026-12-22" }]);
   });
 
+  it("offers the day that began while the form was open in its calendar", async () => {
+    const api = playedApi({ today: "2026-12-22", ...network });
+    const { app } = appAround(api, { day: "2026-12-21" });
+    await showNewRide(app, still);
+    app.today = () => "2026-12-22";
+    named("Kalender openen").click();
+
+    const day = [...document.querySelectorAll<HTMLButtonElement>(".month-grid__day")].find((candidate) => candidate.textContent === "22");
+    expect(day?.disabled).toBe(false);
+    day?.click();
+    expect(fieldOf("Datum").value).toBe("22/12/2026");
+  });
+
+  // A return is a new ride: it does not start on a pass that was wiped
+  // since the way there, as a ride that is changed keeps its own.
+  it("starts a return on a single ticket when the pass of the way there was wiped since", async () => {
+    const pass = { id: playedId(40), kind: "own" as const, name: "Winterpas", price_cents: 3100, first_day: "2026-12-01", last_day: "2027-02-28", minimum_rides: 10, version: 30, deleted: true };
+    const out = rideOf(5, { service_date: "2026-12-18", wallet_item_id: pass.id });
+    const { api, went } = await open({ rides: [out], wallet: [pass] }, `?return=${out.id}`);
+
+    expect(radio("Los ticket").checked).toBe(true);
+    expect(document.querySelector("form")?.textContent).not.toContain("Winterpas");
+    type(fieldOf("Gepland vertrek"), "17:05");
+    submit();
+    await vi.waitFor(() => expect(went).toEqual(["/app/rides"]));
+    expect(rideWrites(api)[0]?.body).toMatchObject({ wallet_item_id: null });
+  });
+
+  it("starts a return on the pass of the way there while that pass is there", async () => {
+    const pass = { id: playedId(40), kind: "own" as const, name: "Winterpas", price_cents: 3100, first_day: "2026-12-01", last_day: "2027-02-28", minimum_rides: 10, version: 30, deleted: false };
+    const out = rideOf(5, { service_date: "2026-12-18", wallet_item_id: pass.id });
+    await open({ rides: [out], wallet: [pass] }, `?return=${out.id}`);
+
+    expect(radio("Winterpas").checked).toBe(true);
+  });
+
+  // The server answered, and refused: the connection is not what failed.
+  it("says that the ride was refused, not that the connection failed, for a code it has no words of its own for", async () => {
+    const { api, went } = await open();
+    api.hooks.before = (request) => (request.method === "PUT" ? { status: 409, body: { code: "in_use" } } : undefined);
+    fill();
+    submit();
+
+    await vi.waitFor(() => expect(formError()).toBe(t("rideForm.error.refused")));
+    expect(formError()).not.toContain("verbinding");
+    expect(went).toEqual([]);
+  });
+
   it("explains a day after today in a window, and sends nothing", async () => {
     const { api } = await open();
     fill();

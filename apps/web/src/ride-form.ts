@@ -186,16 +186,20 @@ function draw(app: App, still: Still, heading: string, start: Start): HTMLElemen
     line: lineOf(editing?.line_id ?? from?.line_id),
     from: stopOf(editing?.from_stop_id ?? from?.to_stop_id),
     to: stopOf(editing?.to_stop_id ?? from?.from_stop_id),
-    product: editing?.wallet_item_id ?? from?.wallet_item_id ?? "",
+    // A ride that is changed keeps its product, also one that was wiped
+    // since. A return is a new ride: it starts on the pass of the way there
+    // only while that pass is there.
+    product: editing?.wallet_item_id ?? (book().wallet.some((item) => item.id === from?.wallet_item_id) ? (from?.wallet_item_id ?? "") : ""),
   };
 
   const date = dateField({
     label: t("rideForm.date"),
     name: "service_date",
     value: editing?.service_date ?? today,
-    today,
+    // Asked each time the calendar opens: the day may have turned.
+    today: () => app.today(),
     min: firstRideDay,
-    max: today,
+    max: () => app.today(),
     locale,
     labels: { open: t("date.open"), previousMonth: t("date.previousMonth"), nextMonth: t("date.nextMonth") },
     placeholder: t("date.placeholder"),
@@ -585,8 +589,13 @@ function draw(app: App, still: Still, heading: string, start: Start): HTMLElemen
         // The form stays, with the ride in it. The next screen hears the
         // same from the API when it loads, and shows sign-in.
         return t("rideForm.error.signedOut");
-      default:
+      case "unreachable":
+      case "internal_error":
         return t("rideForm.error.notSaved");
+      default:
+        // The server answered, and refused: the connection is not what
+        // failed.
+        return t("rideForm.error.refused");
     }
   };
 
