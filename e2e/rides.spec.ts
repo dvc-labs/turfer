@@ -332,7 +332,7 @@ test("goes on to the rides from /app once signed in, and back leaves the app", a
   expect(errors).toEqual([]);
 });
 
-test("says plainly that a ride is not kept when the server does not answer, and keeps what was filled in", async ({ page }) => {
+test("says that it does not know whether a ride is kept when the server does not answer, and keeps what was filled in", async ({ page }) => {
   // The browser writes the failed request to the console itself.
   const errors = errorsOf(page, [/Failed to load resource/i, /\/v1\/rides\//]);
   const api = await playApi(page, network);
@@ -345,7 +345,7 @@ test("says plainly that a ride is not kept when the server does not answer, and 
   api.hooks.before = (request) => (request.method === "PUT" ? "offline" : undefined);
   await page.getByRole("button", { name: "Rit opslaan" }).click();
 
-  await expect(page.getByRole("alert").filter({ hasText: "De rit is niet bewaard." })).toBeVisible();
+  await expect(page.getByRole("alert").filter({ hasText: "Het is niet zeker of de rit bewaard is" })).toBeVisible();
   await expect(page).toHaveURL(/\/app\/rides\/new$/);
   await expect(field(page, "Lijn")).toHaveValue("3");
   await expect(field(page, "Van (halte)")).toHaveValue("Teststad Station");

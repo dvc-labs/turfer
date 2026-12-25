@@ -27,7 +27,7 @@ import {
   travelMinutes,
 } from "@turfer/core";
 import { formatDistance } from "@turfer/i18n";
-import { type FailureCode, type Shared, failureOf } from "./api.ts";
+import { ApiFailure, type FailureCode, type Shared, failureOf } from "./api.ts";
 import type { App, Still } from "./app.ts";
 import { button, buttonLink, setBusy } from "./components/button.ts";
 import { celebrate } from "./components/confetti.ts";
@@ -107,6 +107,8 @@ function parseDistance(typed: string): number | null | undefined {
 
 function draw(app: App, still: Still, heading: string, start: Start): HTMLElement {
   const { t, locale, client } = app;
+  // The day the form opens on. Whether a ride lies in the future is asked at
+  // the click: a form may stay open past midnight.
   const today = app.today();
   const editing = start.ride;
   const from = start.returnOf;
@@ -135,13 +137,16 @@ function draw(app: App, still: Still, heading: string, start: Start): HTMLElemen
   // by: the line the form opened with then stays the line, so a ride never
   // moves to another line while its line is not changed.
   const opensWith = editing?.line_id ?? from?.line_id;
-  // Where the form asks bus or tram, the answer decides; where it does not,
-  // a number that one kind of line carries is that line.
-  const lineNamed = (number: string, kind: Mode = mode, asked: boolean = modeAsked !== null) => {
+  // The line a number means. Where the form asks bus or tram, the answer
+  // decides; where it does not, a number that one kind of line carries is
+  // that line, and bus or tram, which nobody answered, decides nothing.
+  // Undefined for a line that is new, null when more than one line fits and
+  // nothing tells which: one is never picked for the visitor.
+  const lineNamed = (number: string): Line | null | undefined => {
     const same = linesNumbered(number);
-    const ofKind = same.filter((line) => line.mode === kind);
-    const meant = ofKind.length > 0 || asked ? ofKind : same;
-    return meant.find((line) => line.id === opensWith) ?? meant[0];
+    const fits = modeAsked === null ? same : same.filter((line) => line.mode === mode);
+    if (fits.length > 1) return fits.find((line) => line.id === opensWith) ?? null;
+    return fits[0];
   };
   // The stop that is meant: the one picked from the list, as long as its
   // name stays in the field; else the one the typed name fits. Undefined for
@@ -165,6 +170,11 @@ function draw(app: App, still: Still, heading: string, start: Start): HTMLElemen
   };
   const opened = { from: editing?.from_stop_id ?? from?.to_stop_id, to: editing?.to_stop_id ?? from?.from_stop_id };
   const lineOf = (id: string | undefined) => book().lines.find((line) => line.id === id);
+  // The line the form shows for the number in its field: looked up when the
+  // form opens and when the visitor changes the line or answers bus or tram,
+  // and then kept by its id. What another device writes while a try is on
+  // its way changes the book, never the line that was meant.
+  let meant: Line | null | undefined = lineOf(opensWith);
   const stopOf = (id: string | undefined) => book().stops.find((candidate) => candidate.id === id)?.name ?? "";
   // Each number once, for the list and the quick choice.
   const knownLines = [...book().lines]
@@ -262,7 +272,19 @@ function draw(app: App, still: Still, heading: string, start: Start): HTMLElemen
   };
 
   // The colour of the line. One that is picked holds for every ride of it.
-  let colour: string | null = first.line ? (book().colours.get(first.line.id) ?? null) : null;
+  // Only a colour the visitor picked is written: one the form showed, as the
+  // line had it, may have changed on another device since.
+  const colourOf = (known: Line | null | undefined) => (known ? (book().colours.get(known.id) ?? null) : null);
+  let colour: string | null = colourOf(meant);
+  let colourPicked = false;
+  // The version of the colour row of each line on show, as the form first
+  // saw it: a picked colour is written on it, also on a next try after a
+  // read, so that what another device chose meanwhile stays a conflict.
+  const colourSeen = new Map<string, number>();
+  const seeColour = (known: Line | null | undefined) => {
+    if (known && !colourSeen.has(known.id)) colourSeen.set(known.id, client.colour(known.id)?.version ?? 0);
+  };
+  seeColour(meant);
   const colours = choiceGroup<string>({
     legend: t("rideForm.colour"),
     name: "line_colour",
@@ -270,6 +292,7 @@ function draw(app: App, still: Still, heading: string, start: Start): HTMLElemen
     value: colour,
     onChange: (value) => {
       colour = value;
+      colourPicked = true;
     },
     look: "swatches",
   });
@@ -388,7 +411,7 @@ function draw(app: App, still: Still, heading: string, start: Start): HTMLElemen
   // The ride as far as its line and both stops exist already.
   const trip = (): Trip | null => {
     const [known, a, b] = [
-      lineNamed(line.input.value),
+      meant,
       stopNamed(fromStop.input.value, fromStop.picked(), opened.from),
       stopNamed(toStop.input.value, toStop.picked(), opened.to),
     ];
@@ -413,7 +436,7 @@ function draw(app: App, still: Still, heading: string, start: Start): HTMLElemen
     if (metres === null) return clear();
     distance.setValue(kilometres.format(metres / 1000));
     distanceFilled = true;
-    const number = lineNamed(line.input.value)?.public_number ?? "";
+    const number = meant?.public_number ?? "";
     setHint(
       distanceHint,
       stretch?.distance_m == null
@@ -436,7 +459,7 @@ function draw(app: App, still: Still, heading: string, start: Start): HTMLElemen
       const minutes = Math.round(seconds / 60);
       arrival.setValue(clockAfter(leaves, minutes));
       arrivalFilled = true;
-      setHint(arrivalHint, t("rideForm.arrivalFromRoute", { line: lineNamed(line.input.value)?.public_number ?? "", time: minutesText(t, minutes) }));
+      setHint(arrivalHint, t("rideForm.arrivalFromRoute", { line: meant?.public_number ?? "", time: minutesText(t, minutes) }));
     } else if (!typed) {
       if (arrivalFilled) arrival.setValue("");
       arrivalFilled = false;
@@ -480,7 +503,7 @@ function draw(app: App, still: Still, heading: string, start: Start): HTMLElemen
   function showOverview() {
     if (!wide) return overview.show([]);
     const number = line.input.value.trim();
-    const known = number === "" ? undefined : lineNamed(number);
+    const known = number === "" ? undefined : (meant ?? undefined);
     const ofLine = known ? book().routes.filter((route) => route.line_id === known.id) : [];
     const from = stopNamed(fromStop.input.value, fromStop.picked());
     const to = stopNamed(toStop.input.value, toStop.picked());
@@ -515,10 +538,13 @@ function draw(app: App, still: Still, heading: string, start: Start): HTMLElemen
     // depends on it, and the answer to an earlier number says nothing here.
     // The overview follows through tripChanged.
     askMode(modeNeed(line.input.value));
-    const known = lineNamed(line.input.value);
-    if (quick) setChoice(quick, known?.public_number ?? null);
-    colour = known ? (book().colours.get(known.id) ?? null) : null;
+    meant = lineNamed(line.input.value);
+    if (quick) setChoice(quick, meant?.public_number ?? null);
+    colour = colourOf(meant);
+    seeColour(meant);
+    colourPicked = false;
     setChoice(colours, colour);
+    line.setError(null);
     tripChanged();
   }
 
@@ -531,6 +557,18 @@ function draw(app: App, still: Still, heading: string, start: Start): HTMLElemen
   let rideId = editing?.id;
   const made = new Map<string, string>();
   const idFor = (what: string) => made.get(what) ?? made.set(what, app.newId()).get(what) ?? "";
+  // The version the ride is written on: the one the form opened with, or
+  // the one of a write of this form that came through.
+  let rideVersion = editing?.version ?? 0;
+  // A write whose answer never came may have come through: the colour or
+  // the ride that was on its way when a try failed without an answer of the
+  // API. The next try reads first, and takes the version the server then has
+  // only when that row is the form's own write. Otherwise the write never
+  // arrived, and what another device wrote meanwhile stays a conflict. A
+  // refusal wrote nothing, so a version conflict stays one.
+  type Sent = { colour: { lineId: string; color: string } } | { ride: Omit<RideWrite, "base_version"> };
+  let onItsWay: Sent | null = null;
+  let unknown: Sent | null = null;
 
   const notSaved = (code: FailureCode): string => {
     switch (code) {
@@ -556,6 +594,9 @@ function draw(app: App, still: Still, heading: string, start: Start): HTMLElemen
   // server: a line or a stop that the failed try made is there, also when
   // its answer got lost and its name is written another way since.
   let failedBefore = false;
+  // Whether the ride the server has is the one this form sent.
+  const holds = (known: Ride, sent: Omit<RideWrite, "base_version">) =>
+    (Object.keys(sent) as (keyof typeof sent)[]).every((key) => known[key] === sent[key]);
 
   async function submitted() {
     if (save.disabled) return;
@@ -564,8 +605,8 @@ function draw(app: App, still: Still, heading: string, start: Start): HTMLElemen
     const at = {
       day: date.value(),
       number: line.input.value.trim(),
+      line: meant,
       mode,
-      modeAsked: modeAsked !== null,
       from: { name: fromStop.input.value.trim(), picked: fromStop.picked() },
       to: { name: toStop.input.value.trim(), picked: toStop.picked() },
       departure: departure.input.value.trim(),
@@ -577,12 +618,18 @@ function draw(app: App, still: Still, heading: string, start: Start): HTMLElemen
       vehicle: vehicle.input.value.trim() || null,
       product: product.value() || null,
       note: note.input.value.trim() || null,
-      colour,
+      colour: colourPicked ? colour : null,
     };
+    // Whether this try read what the server has. Reading may fail as the try
+    // before it did; a write that is the same however often it is sent then
+    // goes all the same.
+    let read = !failedBefore;
     if (failedBefore) {
       setBusy(save, true);
-      // Reading may fail as the try did; the writes below then say why.
-      await client.load().catch(() => undefined);
+      read = await client.load().then(
+        () => true,
+        () => false,
+      );
       setBusy(save, false);
       if (!still()) return;
       // The lists offer the stops there are now.
@@ -600,6 +647,7 @@ function draw(app: App, still: Still, heading: string, start: Start): HTMLElemen
     const { day, number } = at;
     if (day === null) complain(date, t("rideForm.error.date"));
     if (number === "") complain(line, t("rideForm.error.line"));
+    else if (at.line === null) complain(line, t("rideForm.error.lineUnclear", { line: number }));
     const [fromName, toName] = [at.from.name, at.to.name];
     // The stop each name means: one that exists, or none yet. A name that
     // fits more than one stop is for the visitor to pick from the list.
@@ -641,30 +689,65 @@ function draw(app: App, still: Still, heading: string, start: Start): HTMLElemen
       await explainRule(app, "ride_before_first_day");
       return;
     }
-    if (day > today) {
+    if (day > app.today()) {
       await explainRule(app, "ride_in_future");
       return;
     }
 
     setBusy(save, true);
     try {
-      // A bus and a tram of one number are two lines, each with its own id:
-      // a try as a tram after one as a bus is not the same write.
-      const known: Line =
-        lineNamed(number, at.mode, at.modeAsked) ??
-        (await client.putLine(idFor(`line ${lineKey(number)} ${at.mode}`), { public_number: number, mode: at.mode, base_version: 0 }));
+      // Whether a write without an answer came through, only what the server
+      // has can tell: without a read this try sends nothing, and the next one
+      // looks again.
+      if (unknown && !read) throw new ApiFailure("unreachable");
+      if (unknown && "colour" in unknown) {
+        const sent = unknown.colour;
+        const known = client.colour(sent.lineId);
+        if (known && !known.deleted && known.color === sent.color) colourSeen.set(sent.lineId, known.version);
+      }
+      if (unknown && "ride" in unknown && rideId !== undefined) {
+        const known = client.ride(rideId);
+        // No other device knows the id of a ride that is new, so a ride of
+        // that id is this form's own write. A ride that existed is, only when
+        // it holds what was sent.
+        if (known && !known.deleted && (editing === undefined || holds(known, unknown.ride))) rideVersion = known.version;
+      }
+      unknown = null;
+
+      // The line that was meant at the click, by its id. A line that was new
+      // then is looked up once more: an earlier try may have made it, and so
+      // may another device since. A bus and a tram of one number are two
+      // lines, each with its own id: a try as a tram after one as a bus is
+      // not the same write. Bus or tram was asked for a line that is new, so
+      // that answer decides, and two lines that fit it are never chosen
+      // between.
+      const newLine = `line ${lineKey(number)} ${at.mode}`;
+      const fits = at.line ? [] : linesNumbered(number).filter((each) => each.mode === at.mode);
+      const mine = fits.find((each) => each.id === made.get(newLine));
+      if (!mine && fits.length > 1) {
+        setBusy(save, false);
+        complain(line, t("rideForm.error.lineUnclear", { line: number }));
+        ride.setError(t("rideForm.error.check"));
+        return;
+      }
+      const known: Line = at.line ?? mine ?? fits[0] ?? (await client.putLine(idFor(newLine), { public_number: number, mode: at.mode, base_version: 0 }));
       // Looked up again: a stop the first try made may be in the book by now.
       const stop = async ({ name, picked }: { name: string; picked: string | null }, was: string | undefined) =>
         stopNamed(name, picked, was) ?? (await client.putStop(idFor(`stop ${nameKey(name)}`), { name, municipality: null, base_version: 0 }));
       const startsAt = await stop(at.from, opened.from);
       const endsAt = await stop(at.to, opened.to);
-      if (at.colour !== null && at.colour !== book().colours.get(known.id)) await client.paintLine(known.id, at.colour);
+      if (at.colour !== null && at.colour !== book().colours.get(known.id)) {
+        const base = colourSeen.get(known.id) ?? client.colour(known.id)?.version ?? 0;
+        onItsWay = { colour: { lineId: known.id, color: at.colour } };
+        colourSeen.set(known.id, (await client.paintLine(known.id, at.colour, base)).version);
+        onItsWay = null;
+      }
 
       const asked = { line_id: known.id, from_stop_id: startsAt.id, to_stop_id: endsAt.id };
       const same = editing?.line_id === asked.line_id && editing.from_stop_id === asked.from_stop_id && editing.to_stop_id === asked.to_stop_id;
       rideId ??= app.newId();
       const before = book();
-      await client.putRide(rideId, {
+      const sent = {
         service_date: day,
         ...asked,
         // The route the ride took. A ride whose line and stops stay as they
@@ -680,24 +763,52 @@ function draw(app: App, still: Still, heading: string, start: Start): HTMLElemen
         vehicle_number: at.vehicle,
         wallet_item_id: at.product,
         note: at.note,
-        base_version: editing?.version ?? 0,
-      });
+      };
+      onItsWay = { ride: sent };
+      await client.putRide(rideId, { ...sent, base_version: rideVersion });
+      onItsWay = null;
       // Someone who left the form meanwhile, by Cancel or Back, is on another
       // screen: the ride is kept, and they stay where they are.
       if (!still()) return;
-      const reached = milestoneOf(shared, at.product, before, book(), today);
+      const reached = milestoneOf(shared, at.product, before, book(), app.today());
       app.go(ridesAddress);
       if (reached) celebrate();
       showToast({ kind: "success", text: reached ? cheerText(t, app.locale, reached) : t("rides.saved"), close: t("message.close") });
     } catch (error) {
       // Everything that was filled in stays, for another try.
       failedBefore = true;
+      const code = failureOf(error);
+      const way = onItsWay;
+      onItsWay = null;
+      // No answer of the API says nothing about the write that was on its
+      // way: the server may have kept it.
+      if (code === "unreachable" || code === "internal_error") unknown = way ?? unknown;
+      // A colour another device chose meanwhile stays. The form reads it and
+      // shows it, so that the next try keeps the ride and writes no colour,
+      // unless the visitor picks one again, now knowing the other.
+      let shown: string | null = null;
+      if (code === "version_conflict" && way && "colour" in way) {
+        const { lineId } = way.colour;
+        const loaded = await client.load().then(
+          () => true,
+          () => false,
+        );
+        if (loaded && still()) {
+          colourSeen.set(lineId, client.colour(lineId)?.version ?? 0);
+          colour = book().colours.get(lineId) ?? null;
+          colourPicked = false;
+          setChoice(colours, colour);
+          shown = t("rideForm.error.colourConflict", { line: number });
+        }
+      }
       setBusy(save, false);
       if (!still()) return;
-      const code = failureOf(error);
       const rule = rideRuleOf(code);
       if (rule) await explainRule(app, rule);
-      else ride.setError(notSaved(code));
+      else if (shown !== null) ride.setError(shown);
+      // The ride itself got no answer: whether it is kept is not known.
+      else if (unknown && "ride" in unknown) ride.setError(t("rideForm.error.unknown"));
+      else ride.setError(way && "colour" in way && code === "version_conflict" ? t("rideForm.error.notSaved") : notSaved(code));
     }
   }
 
