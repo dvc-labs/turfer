@@ -483,6 +483,24 @@ function draw(app: App, still: Still, editing: { route: Route; line: Line } | un
         return t("routeForm.error.notSaved");
     }
   };
+  // The route goes first, then its segments: once a segment is on its way,
+  // the route is kept, whatever stops the segment.
+  const keptWithout = (code: FailureCode): string => {
+    switch (code) {
+      case "unreachable":
+      case "internal_error":
+        return t("routeForm.error.keptUnknown");
+      case "version_conflict":
+      case "not_found":
+        return t("routeForm.error.keptConflict");
+      case "segment_limit_reached":
+        return t("routeForm.error.keptSegmentLimit");
+      case "unauthenticated":
+        return t("routeForm.error.keptSignedOut");
+      default:
+        return t("routeForm.error.keptNotAll");
+    }
+  };
 
   async function submitted(save: HTMLButtonElement) {
     if (save.disabled) return;
@@ -634,10 +652,15 @@ function draw(app: App, still: Still, editing: { route: Route; line: Line } | un
       failedBefore = true;
       setBusy(save, false);
       const code = failureOf(error);
-      if (code === "unreachable" || code === "internal_error") unknown = onItsWay ?? unknown;
+      // No answer of the API says nothing about the write that was on its
+      // way, or about the one of an earlier try that no read could look up
+      // since: the server may have kept it. A refusal wrote nothing.
+      const noAnswer = code === "unreachable" || code === "internal_error";
+      if (noAnswer) unknown = onItsWay ?? unknown;
+      const about = noAnswer ? unknown : onItsWay;
       onItsWay = null;
       if (!still()) return;
-      stops.setError(notSaved(code));
+      stops.setError(about && "pair" in about ? keptWithout(code) : about && "route" in about && noAnswer ? t("routeForm.error.unknown") : notSaved(code));
     }
   }
 

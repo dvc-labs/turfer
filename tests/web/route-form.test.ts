@@ -7,7 +7,7 @@
 // played API; e2e/routes.spec.ts drives the same screen in real browsers.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { showNewRoute, showRouteEdit } from "../../apps/web/src/route-form.ts";
-import { appAround, fieldOf, lines, named, network, routeOf, segmentOf, still, stopOf, stops, texts, toast, today, type } from "./app-fixture.ts";
+import { appAround, fieldOf, lines, named, network, routeOf, segmentOf, still, stopOf, stops, t, texts, toast, today, type } from "./app-fixture.ts";
 import { type PlayedOptions, playedApi, playedId } from "./played-api.ts";
 
 beforeEach(() => {
@@ -351,7 +351,7 @@ describe("keeping a route", () => {
     // The server makes the route, and its answer never comes.
     api.hooks.after = (request) => (request.url.startsWith("/v1/routes") ? "offline" : undefined);
     save();
-    await vi.waitFor(() => expect(formError()).toContain("De route is niet bewaard. Controleer je verbinding"));
+    await vi.waitFor(() => expect(formError()).toContain("Het is niet zeker of de route bewaard is: er kwam geen antwoord."));
     delete api.hooks.after;
     save();
 
@@ -384,7 +384,7 @@ describe("keeping a route", () => {
     type(distanceOf("Teststad Station", "Teststad Markt"), "0,9");
     type(distanceOf("Teststad Markt", "Voorbeeldgem Kerk"), "1,3");
     save();
-    await vi.waitFor(() => expect(formError()).toContain("De route is niet bewaard."));
+    await vi.waitFor(() => expect(formError()).toContain("De route is bewaard, maar het is niet zeker of al haar stukjes bewaard zijn"));
     expect(api.state.segments[0]?.distance_m).toBe(900);
     delete api.hooks.before;
 
@@ -406,7 +406,7 @@ describe("keeping a route", () => {
     named("Voorbeeldgem Kerk omhoog").click();
     type(distanceOf("Teststad Station", "Voorbeeldgem Kerk"), "2");
     save();
-    await vi.waitFor(() => expect(formError()).toContain("De route is niet bewaard."));
+    await vi.waitFor(() => expect(formError()).toContain("De route is bewaard, maar het is niet zeker of al haar stukjes bewaard zijn"));
     delete api.hooks.before;
 
     named("Voorbeeldgem Kerk omhoog").click();
@@ -425,7 +425,7 @@ describe("keeping a route", () => {
     api.hooks.after = (request) => (request.url === stationMarket ? "offline" : undefined);
     type(distanceOf("Teststad Station", "Teststad Markt"), "0,9");
     save();
-    await vi.waitFor(() => expect(formError()).toContain("De route is niet bewaard."));
+    await vi.waitFor(() => expect(formError()).toContain("De route is bewaard, maar het is niet zeker of al haar stukjes bewaard zijn"));
     expect(api.state.segments[0]?.distance_m).toBe(900);
     delete api.hooks.after;
 
@@ -444,7 +444,7 @@ describe("keeping a route", () => {
     api.hooks.after = (request) => (request.url === stationMarket ? "offline" : undefined);
     type(distanceOf("Teststad Station", "Teststad Markt"), "0,9");
     save();
-    await vi.waitFor(() => expect(formError()).toContain("De route is niet bewaard. Controleer je verbinding"));
+    await vi.waitFor(() => expect(formError()).toContain("De route is bewaard, maar het is niet zeker of al haar stukjes bewaard zijn"));
     delete api.hooks.after;
     const written = api.writes().length;
 
@@ -452,7 +452,7 @@ describe("keeping a route", () => {
     api.hooks.before = (request) => (request.url.startsWith("/v1/changes") ? "offline" : undefined);
     document.querySelector(".form__error")?.replaceChildren();
     save();
-    await vi.waitFor(() => expect(formError()).toContain("De route is niet bewaard. Controleer je verbinding"));
+    await vi.waitFor(() => expect(formError()).toContain("De route is bewaard, maar het is niet zeker of al haar stukjes bewaard zijn"));
     expect(api.writes()).toHaveLength(written);
     delete api.hooks.before;
 
@@ -470,7 +470,7 @@ describe("keeping a route", () => {
     api.hooks.before = (request) => (request.url.startsWith("/v1/routes") ? "offline" : undefined);
     named("Voorbeeldgem Kerk omhoog").click();
     save();
-    await vi.waitFor(() => expect(formError()).toContain("De route is niet bewaard. Controleer je verbinding"));
+    await vi.waitFor(() => expect(formError()).toContain("Het is niet zeker of de route bewaard is: er kwam geen antwoord."));
     delete api.hooks.before;
     Object.assign(api.state.routes[0]!, { stop_ids: [stops.market.id, stops.station.id], version: 990 });
 
@@ -486,7 +486,7 @@ describe("keeping a route", () => {
     api.hooks.before = (request) => (request.url === stationMarket ? "offline" : undefined);
     type(distanceOf("Teststad Station", "Teststad Markt"), "0,9");
     save();
-    await vi.waitFor(() => expect(formError()).toContain("De route is niet bewaard. Controleer je verbinding"));
+    await vi.waitFor(() => expect(formError()).toContain("De route is bewaard, maar het is niet zeker of al haar stukjes bewaard zijn"));
     delete api.hooks.before;
     Object.assign(api.state.segments[0]!, { distance_m: 950, version: 990 });
 
@@ -502,7 +502,8 @@ describe("keeping a route", () => {
     named("Voorbeeldgem Kerk omhoog").click();
     type(distanceOf("Teststad Station", "Voorbeeldgem Kerk"), "2");
     save();
-    await vi.waitFor(() => expect(formError()).toContain("De route is niet bewaard."));
+    await vi.waitFor(() => expect(formError()).toContain("Het is niet zeker of de route bewaard is"));
+    expect(formError()).not.toContain("niet bewaard");
     delete api.hooks.after;
 
     named("Voorbeeldgem Kerk omhoog").click();
@@ -519,7 +520,7 @@ describe("keeping a route", () => {
     addStop("Teststad Station");
     api.hooks.before = (request) => (request.url.startsWith("/v1/routes") ? { status: 500, body: { code: "internal_error" } } : undefined);
     save();
-    await vi.waitFor(() => expect(formError()).toContain("De route is niet bewaard."));
+    await vi.waitFor(() => expect(formError()).toContain("Het is niet zeker of de route bewaard is"));
     delete api.hooks.before;
     // Another device adds a second bus 71.
     api.state.lines.push({ ...bus71, id: playedId(18), version: 990 });
@@ -560,7 +561,7 @@ describe("keeping a route", () => {
     addStop("Teststad Station");
     api.hooks.before = (request) => (request.url.startsWith("/v1/routes") ? { status: 500, body: { code: "internal_error" } } : undefined);
     save();
-    await vi.waitFor(() => expect(formError()).toContain("De route is niet bewaard."));
+    await vi.waitFor(() => expect(formError()).toContain("Het is niet zeker of de route bewaard is"));
     delete api.hooks.before;
     // Another device adds a bus 70a.
     api.state.lines.push({ ...lines.seventy, id: playedId(19), mode: "bus", version: 990 });
@@ -601,7 +602,7 @@ describe("keeping a route", () => {
     const { api, went } = await openEdit({ lineColors: [colour] });
     api.hooks.before = (request) => (request.url.startsWith("/v1/routes") ? { status: 500, body: { code: "internal_error" } } : undefined);
     save();
-    await vi.waitFor(() => expect(formError()).toContain("De route is niet bewaard."));
+    await vi.waitFor(() => expect(formError()).toContain("Het is niet zeker of de route bewaard is"));
     delete api.hooks.before;
     // Another device paints the line meanwhile.
     api.state.lineColors[0] = { ...colour, color: "#E40521", version: 990 };
@@ -663,7 +664,7 @@ describe("keeping a route", () => {
     api.hooks.before = (request) => (request.url.startsWith("/v1/routes") ? { status: 500, body: { code: "internal_error" } } : undefined);
     pick("Rood");
     save();
-    await vi.waitFor(() => expect(formError()).toContain("De route is niet bewaard."));
+    await vi.waitFor(() => expect(formError()).toContain("Het is niet zeker of de route bewaard is"));
     expect(api.state.lineColors[0]?.color).toBe("#E40521");
     delete api.hooks.before;
 
@@ -763,7 +764,8 @@ describe("keeping a route", () => {
     for (const [settings, expected] of [
       [{ stops_per_route: 1 }, "De route is niet bewaard: ze heeft meer haltes dan een route mag hebben."],
       [{ own_routes: 0 }, "De route is niet bewaard: je hebt het hoogste aantal routes bereikt."],
-      [{ own_segments: 0 }, "De route is niet bewaard: je hebt het hoogste aantal stukjes bereikt."],
+      // The route is written before its segments: it is kept by then.
+      [{ own_segments: 0 }, "De route is bewaard, maar niet al haar stukjes: je hebt het hoogste aantal stukjes bereikt."],
       [{ own_stops: 3 }, "De route is niet bewaard: je hebt het hoogste aantal eigen haltes bereikt."],
     ] as const) {
       document.body.replaceChildren();
@@ -775,6 +777,76 @@ describe("keeping a route", () => {
       save();
       await vi.waitFor(() => expect(formError()).toBe(expected));
     }
+  });
+
+  // The route goes first, then its segments. Once the route came through,
+  // whatever stops a segment is no reason to say that the route is not kept.
+  it("says that the route is kept and a segment is not, when another device changed that segment", async () => {
+    const { api, went } = await openEdit();
+    Object.assign(api.state.segments[0]!, { distance_m: 950, version: 990 });
+    type(distanceOf("Teststad Station", "Teststad Markt"), "0,9");
+    save();
+
+    await vi.waitFor(() =>
+      expect(formError()).toBe("De route is bewaard, maar niet al haar stukjes: een stukje is intussen op een ander toestel gewijzigd. Ga terug naar je routes en open ze opnieuw."),
+    );
+    expect(api.state.routes[0]?.version).toBeGreaterThan(route.version);
+    expect(api.state.segments[0]?.distance_m).toBe(950);
+    expect(went).toEqual([]);
+  });
+
+  it("says that the route is kept and a segment is not, when the session went in between", async () => {
+    const { api, went } = await openEdit();
+    api.hooks.after = (request) => {
+      if (request.url.startsWith("/v1/routes")) api.state.signedIn = false;
+      return undefined;
+    };
+    type(distanceOf("Teststad Station", "Teststad Markt"), "0,9");
+    save();
+
+    await vi.waitFor(() => expect(formError()).toBe("De route is bewaard, maar niet al haar stukjes: je bent niet meer aangemeld. Meld je opnieuw aan."));
+    expect(went).toEqual([]);
+  });
+
+  it("says that the route is kept when a segment is refused for another reason", async () => {
+    const { api } = await openEdit();
+    api.hooks.before = (request) => (request.url.startsWith("/v1/segments") ? { status: 400, body: { code: "validation_failed", fields: [] } } : undefined);
+    type(distanceOf("Teststad Station", "Teststad Markt"), "0,9");
+    save();
+
+    await vi.waitFor(() => expect(formError()).toBe("De route is bewaard, maar niet al haar stukjes. Probeer het opnieuw. Wat je invulde, blijft staan."));
+  });
+
+  // After a route without an answer, a read that fails says nothing new:
+  // the screen still does not know, and says that, not that the connection
+  // kept the route from being kept.
+  it("still does not know whether the route is kept while it cannot read", async () => {
+    const { api, went } = await openEdit();
+    api.hooks.after = (request) => (request.url.startsWith("/v1/routes") ? "offline" : undefined);
+    named("Voorbeeldgem Kerk omhoog").click();
+    save();
+    await vi.waitFor(() => expect(formError()).toContain("Het is niet zeker of de route bewaard is"));
+    delete api.hooks.after;
+    const written = api.writes().length;
+
+    api.hooks.before = (request) => (request.url.startsWith("/v1/changes") ? "offline" : undefined);
+    document.querySelector(".form__error")?.replaceChildren();
+    save();
+    await vi.waitFor(() => expect(formError()).toBe(t("routeForm.error.unknown")));
+    expect(api.writes()).toHaveLength(written);
+    expect(went).toEqual([]);
+  });
+
+  // A colour comes before the route: without an answer for it, the route
+  // was never sent.
+  it("says plainly that the route is not kept when the colour got no answer", async () => {
+    const { api } = await openEdit();
+    api.hooks.before = (request) => (request.url.startsWith("/v1/line-colors") ? "offline" : undefined);
+    [...document.querySelectorAll<HTMLLabelElement>("fieldset label")].find((label) => label.textContent === "Donkerblauw")?.click();
+    save();
+
+    await vi.waitFor(() => expect(formError()).toBe(t("routeForm.error.notSaved")));
+    expect(api.writes().filter((write) => write.includes("/v1/routes"))).toEqual([]);
   });
 
   it("keeps the form, and says so, when the session is gone", async () => {
