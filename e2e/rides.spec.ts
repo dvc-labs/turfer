@@ -103,6 +103,35 @@ test("changes a ride", async ({ page }) => {
   expect(errors).toEqual([]);
 });
 
+// No screen shows wiped rides: an undo that failed is offered again, from a
+// message that stays until it is closed.
+test("offers an undo again when it got no answer, and brings the same ride back then", async ({ page }) => {
+  // The browser writes the failed request to the console itself.
+  const errors = errorsOf(page, [/Failed to load resource/i, /\/v1\/rides\//]);
+  const api = await playApi(page, { ...network, rides: [rideOf(1), rideOf(2, { planned_departure: "17:05", planned_arrival: "17:20" })] });
+  await page.goto("/app/rides");
+  await row(page, "07:42").getByRole("button", { name: "Wis" }).click();
+  await expect(page.getByRole("listitem")).toHaveCount(1);
+
+  api.hooks.before = (request) => (request.method === "PUT" ? "offline" : undefined);
+  await page.getByRole("status").filter({ hasText: "Rit gewist" }).getByRole("button", { name: "Ongedaan maken" }).click();
+  const failed = page.getByRole("alert").filter({ hasText: "Het is niet zeker of de rit teruggezet is" });
+  await expect(failed).toBeVisible();
+  await expect(page.getByRole("listitem")).toHaveCount(1);
+  // Inside the screen, on a phone held either way as well.
+  const box = await failed.boundingBox();
+  const screen = page.viewportSize();
+  expect(box && screen && box.x >= 0 && box.x + box.width <= screen.width && box.y + box.height <= screen.height).toBe(true);
+
+  delete api.hooks.before;
+  await failed.getByRole("button", { name: "Opnieuw proberen" }).click();
+
+  await expect(page.getByRole("listitem")).toHaveCount(2);
+  await expect(page.getByRole("status").filter({ hasText: "Rit teruggezet" })).toBeVisible();
+  expect(api.state.rides.filter((ride) => !ride.deleted)).toHaveLength(2);
+  expect(errors).toEqual([]);
+});
+
 test("wipes a ride and brings the same ride back", async ({ page }) => {
   const errors = errorsOf(page);
   const api = await playApi(page, { ...network, rides: [rideOf(1), rideOf(2, { planned_departure: "17:05", planned_arrival: "17:20" })] });
@@ -332,7 +361,7 @@ test("goes on to the rides from /app once signed in, and back leaves the app", a
   expect(errors).toEqual([]);
 });
 
-test("says plainly that a ride is not kept when the server does not answer, and keeps what was filled in", async ({ page }) => {
+test("says that it does not know whether a ride is kept when the server does not answer, and keeps what was filled in", async ({ page }) => {
   // The browser writes the failed request to the console itself.
   const errors = errorsOf(page, [/Failed to load resource/i, /\/v1\/rides\//]);
   const api = await playApi(page, network);
@@ -345,7 +374,7 @@ test("says plainly that a ride is not kept when the server does not answer, and 
   api.hooks.before = (request) => (request.method === "PUT" ? "offline" : undefined);
   await page.getByRole("button", { name: "Rit opslaan" }).click();
 
-  await expect(page.getByRole("alert").filter({ hasText: "De rit is niet bewaard." })).toBeVisible();
+  await expect(page.getByRole("alert").filter({ hasText: "Het is niet zeker of de rit bewaard is" })).toBeVisible();
   await expect(page).toHaveURL(/\/app\/rides\/new$/);
   await expect(field(page, "Lijn")).toHaveValue("3");
   await expect(field(page, "Van (halte)")).toHaveValue("Teststad Station");

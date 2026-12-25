@@ -86,7 +86,9 @@ export function rideFacts({ t, locale }: Pick<App, "t" | "locale">, ride: RideFa
   const { planned_departure: departure, planned_arrival: arrival, departure_delay_min: late, arrival_delay_min: lateIn } = ride;
   const minutes = travelMinutes(ride);
   const delayed = (late ?? 0) !== 0 || (lateIn ?? 0) !== 0;
-  const real = (time: string | null, delay: number | null) => (time === null ? t("rides.unknown") : clockAfter(time, delay ?? 0));
+  // A delay that is not known is not a delay of 0: the real time on that
+  // side is not known either, and is never shown as the planned one.
+  const real = (time: string | null, delay: number | null) => (time === null || delay === null ? t("rides.unknown") : clockAfter(time, delay));
   const distance = ride.distance_m === null ? null : formatDistance(ride.distance_m, locale);
   return [
     departure !== null || arrival !== null ? t("rides.times", { from: departure ?? t("rides.unknown"), to: arrival ?? t("rides.unknown") }) : null,
