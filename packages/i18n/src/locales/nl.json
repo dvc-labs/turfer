@@ -446,6 +446,8 @@
     "wipeConflictNotLoaded": "De route is niet gewist: ze is intussen op een ander toestel gewijzigd. Je routes konden niet opnieuw geladen worden.",
     "undoFailed": "De route is niet teruggezet. Probeer het opnieuw.",
     "undoUnknown": "Het is niet zeker of de route teruggezet is: er kwam geen antwoord. Probeer het opnieuw.",
+    "undoConflict": "De route is niet teruggezet: ze is intussen op een ander toestel gewijzigd. Je routes zijn opnieuw geladen.",
+    "undoConflictNotLoaded": "De route is niet teruggezet: ze is intussen op een ander toestel gewijzigd. Je routes konden niet opnieuw geladen worden.",
     "undoFull": "De route is niet teruggezet: je hebt het hoogste aantal routes bereikt."
   },
   "routeForm": {
