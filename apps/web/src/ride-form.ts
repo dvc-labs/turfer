@@ -563,9 +563,9 @@ function draw(app: App, still: Still, heading: string, start: Start): HTMLElemen
   // A write whose answer never came may have come through: the colour or
   // the ride that was on its way when a try failed without an answer of the
   // API. The next try reads first, and takes the version the server then has
-  // only when that row is the form's own write. Otherwise the write never
-  // arrived, and what another device wrote meanwhile stays a conflict. A
-  // refusal wrote nothing, so a version conflict stays one.
+  // only when that row holds what was sent. Otherwise the write never
+  // arrived, or another device changed the row since, and that stays a
+  // conflict. A refusal wrote nothing, so a version conflict stays one.
   type Sent = { colour: { lineId: string; color: string } } | { ride: Omit<RideWrite, "base_version"> };
   let onItsWay: Sent | null = null;
   let unknown: Sent | null = null;
@@ -707,10 +707,9 @@ function draw(app: App, still: Still, heading: string, start: Start): HTMLElemen
       }
       if (unknown && "ride" in unknown && rideId !== undefined) {
         const known = client.ride(rideId);
-        // No other device knows the id of a ride that is new, so a ride of
-        // that id is this form's own write. A ride that existed is, only when
-        // it holds what was sent.
-        if (known && !known.deleted && (editing === undefined || holds(known, unknown.ride))) rideVersion = known.version;
+        // Also for a ride that was new: once its write came through, another
+        // device reads it and may change it before this try.
+        if (known && !known.deleted && holds(known, unknown.ride)) rideVersion = known.version;
       }
       unknown = null;
 
@@ -793,7 +792,10 @@ function draw(app: App, still: Still, heading: string, start: Start): HTMLElemen
           () => true,
           () => false,
         );
-        if (loaded && still()) {
+        // The fields stayed open while it read: a line or a colour chosen
+        // meanwhile is newer than what was read, and stays.
+        const asAtTheClick = line.input.value.trim() === at.number && colour === at.colour;
+        if (loaded && still() && asAtTheClick) {
           colourSeen.set(lineId, client.colour(lineId)?.version ?? 0);
           colour = book().colours.get(lineId) ?? null;
           colourPicked = false;
