@@ -60,6 +60,9 @@ interface Seen {
   // Of the segment between two stops, by their names, in either order.
   segment: (stop: string, otherStop: string) => number;
   me: () => number;
+  // The cursor of the account in the latest answer that named one: of
+  // /v1/changes, or of the preview of an import.
+  cursor: () => number;
 }
 
 interface Scenario {
@@ -78,9 +81,11 @@ function seenOf(id: Ids) {
     colour: (line: string) => versions.get(`colour ${id(line)}`) ?? 0,
     segment: (stop: string, otherStop: string) => versions.get(`segment ${stopPair(id(stop), id(otherStop)).join(" ")}`) ?? 0,
     me: () => versions.get("me") ?? 0,
+    cursor: () => versions.get("cursor") ?? 0,
   });
   const note = (body: unknown) => {
-    const row = body as { id?: string; line_id?: string; color?: string; theme?: string; stop_a_id?: string; stop_b_id?: string; version?: number };
+    const row = body as { id?: string; line_id?: string; color?: string; theme?: string; stop_a_id?: string; stop_b_id?: string; version?: number; cursor?: number };
+    if (typeof row.cursor === "number") versions.set("cursor", row.cursor);
     if (typeof row.version !== "number") return;
     if (row.theme !== undefined) versions.set("me", row.version);
     else if (row.color !== undefined && row.line_id) versions.set(`colour ${row.line_id}`, row.version);
@@ -835,10 +840,12 @@ function fileRide(id: Ids, name: string, overrides: Record<string, unknown> = {}
   delete values["base_version"];
   return { id: id(name), ...values, distance_source: values["distance_m"] === null ? null : "manual", note_unreadable: false };
 }
-const importing = (file: Lazy<unknown>, keep_file: Lazy<unknown[]> = [], extra: Partial<Step> = {}): Step => ({
+// An import, on the cursor of the account that the side saw last (on) where
+// it names one: an import that replaces a ride always does.
+const importing = (file: Lazy<unknown>, keep_file: Lazy<unknown[]> = [], { on, ...extra }: Partial<Step> & { on?: Lazy<unknown> } = {}): Step => ({
   method: "POST",
   url: "/v1/import",
-  body: () => ({ file: now(file), keep_file: now(keep_file) }),
+  body: () => ({ file: now(file), keep_file: now(keep_file), ...(on === undefined ? {} : { base_cursor: now(on) }) }),
   ...extra,
 });
 const previewing = (file: Lazy<unknown>, keep_file: Lazy<unknown[]> = []): Step => ({ ...importing(file, keep_file), url: "/v1/import/preview" });
@@ -899,14 +906,46 @@ describe("the export and the import", () => {
       given: (id) => [...network(id), put(`/v1/rides/${id("ride")}`, ride(id, { planned_departure: "07:42", note: "Mijn rit" }))],
       steps: (id, seen) => {
         const file = theirs(id, [fileRideOn(id, "f-ride", { planned_departure: "07:42", note: "Uit het bestand" })]);
+        const on = () => seen.cursor();
         return [
           previewing(file),
           importing(file),
-          importing(file, () => [{ ride_id: id("ride"), version: seen("ride") - 1 }]),
-          importing(file, () => [{ ride_id: id("unknown"), version: 1 }]),
+          // On the account as it is now, so that the choice is what refuses.
+          everything,
+          importing(file, () => [{ ride_id: id("ride"), version: seen("ride") - 1 }], { on }),
+          importing(file, () => [{ ride_id: id("unknown"), version: 1 }], { on }),
           previewing(file, () => [{ ride_id: id("ride"), version: seen("ride") }]),
-          importing(file, () => [{ ride_id: id("ride"), version: seen("ride") }]),
-          importing(file, () => [{ ride_id: id("ride"), version: seen("ride") }]),
+          importing(file, () => [{ ride_id: id("ride"), version: seen("ride") }], { on }),
+          // The same again: the account changed with the import before it.
+          importing(file, () => [{ ride_id: id("ride"), version: seen("ride") }], { on }),
+        ];
+      },
+    },
+    {
+      name: "an import on the cursor of its preview: refused once the account changed since, with a choice and without, and a choice without a cursor",
+      given: (id) => [...network(id), put(`/v1/rides/${id("ride")}`, ride(id, { planned_departure: "07:42", note: "Mijn rit" }))],
+      steps: (id, seen) => {
+        const file = theirs(id, [fileRideOn(id, "f-ride", { planned_departure: "07:42", note: "Uit het bestand" })]);
+        const choice = () => [{ ride_id: id("ride"), version: seen("ride") }];
+        const on = () => seen.cursor();
+        return [
+          previewing(file),
+          // Another device writes: the account is no longer the one the
+          // preview looked at.
+          put(`/v1/line-colors/${id("line")}`, { color: "#E40521", base_version: 0 }),
+          importing(file, [], { on }),
+          importing(file, choice, { on }),
+          // A choice names the account it saw, always; a cursor is a whole
+          // number from 0.
+          importing(file, choice),
+          importing(file, [], { on: -1 }),
+          importing(file, [], { on: 1.5 }),
+          importing(file, [], { on: "7" }),
+          // An import that only adds runs without one, on the account of now.
+          previewing(file),
+          importing(file, choice, { on }),
+          importing(file),
+          everything,
         ];
       },
     },
@@ -920,7 +959,7 @@ describe("the export and the import", () => {
           previewing(silent()),
           importing(silent()),
           previewing(silent({ vehicle_number: "5555" })),
-          importing(silent({ vehicle_number: "5555" }), () => [{ ride_id: id("ride"), version: seen("ride") }]),
+          importing(silent({ vehicle_number: "5555" }), () => [{ ride_id: id("ride"), version: seen("ride") }], { on: () => seen.cursor() }),
           { method: "GET", url: "/v1/changes?since=0" },
         ];
       },
@@ -934,7 +973,7 @@ describe("the export and the import", () => {
         const silent = theirs(id, [{ ...fileRideOn(id, "f-ride", { planned_departure: "07:42", vehicle_number: "6666" }), note: null, note_unreadable: true }]);
         return [
           { ...previewing(silent), otherNoteKeys: true },
-          importing(silent, () => [{ ride_id: id("ride"), version: seen("ride") }], { otherNoteKeys: true }),
+          importing(silent, () => [{ ride_id: id("ride"), version: seen("ride") }], { otherNoteKeys: true, on: () => seen.cursor() }),
           { method: "GET", url: "/v1/changes?since=0" },
         ];
       },

@@ -4,7 +4,7 @@
 // the account has at that departure which of the two to keep, and writes
 // only then, in one transaction on the server. What a client must do is in
 // api/client.md, part 10, in turfer-ops.
-import { type ExportFile, type ImportCounts, type ImportResult, firstRideDay, noteAfterImport, parseExport } from "@turfer/core";
+import { type ExportFile, type ImportCounts, type ImportPreview, type ImportResult, firstRideDay, noteAfterImport, parseExport } from "@turfer/core";
 import { type Key, formatDay } from "@turfer/i18n";
 import { type FailureCode, failureOf } from "./api.ts";
 import type { App, Still } from "./app.ts";
@@ -101,7 +101,7 @@ function importCard(app: App, still: Still): HTMLElement {
   // again after it: the rides shown are at least as new as the versions the
   // preview names, so a choice never replaces a ride the Turfer did not see.
   async function previewOf(file: unknown, pick: number, said?: Key) {
-    let result: ImportResult;
+    let result: ImportPreview;
     try {
       result = await client.previewImport(file, []);
       if (!current(pick)) return;
@@ -122,7 +122,7 @@ function importCard(app: App, still: Still): HTMLElement {
     if (said) fail(said);
   }
 
-  function drawPreview(file: unknown, pick: number, result: ImportResult) {
+  function drawPreview(file: unknown, pick: number, result: ImportPreview) {
     const read = file as ExportFile;
     const fileRides = new Map(read.rides.map((ride) => [ride.id, ride]));
     const book = client.book();
@@ -234,7 +234,9 @@ function importCard(app: App, still: Still): HTMLElement {
           const choices = [...keep].map(([ride_id, version]) => ({ ride_id, version }));
           let done: ImportResult;
           try {
-            done = await client.importFile(file, choices);
+            // On the account the preview looked at: what is written is what
+            // is on show here, or nothing.
+            done = await client.importFile(file, choices, result.cursor);
           } catch (error) {
             if (!still()) return;
             setFileBusy(picker, false);

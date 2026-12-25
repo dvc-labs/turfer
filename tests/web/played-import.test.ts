@@ -30,7 +30,8 @@ describe("the import of the played API", () => {
       wallet: [],
       rides: [fileRide({ ...rideOf(3), line_id: playedId(900) })],
     };
-    const answer = api.handle({ method: "POST", url: "/v1/import", body: { file, keep_file: [{ ride_id: twins[1]!.id, version: twins[1]!.version }] } });
+    const { cursor } = (before as { body: { cursor: number } }).body;
+    const answer = api.handle({ method: "POST", url: "/v1/import", body: { file, keep_file: [{ ride_id: twins[1]!.id, version: twins[1]!.version }], base_cursor: cursor } });
 
     expect(answer).toMatchObject({ status: 409, body: { code: "ride_departure_taken" } });
     expect(api.state.lines).toHaveLength(Object.values(lines).length);

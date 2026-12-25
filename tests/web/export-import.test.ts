@@ -242,14 +242,22 @@ describe("an import", () => {
 
   it("keeps the account's ride unless the Turfer keeps the file's, and goes back to the rides", async () => {
     const { api, went } = await open();
+    let cursorTold: unknown;
+    api.hooks.after = (request, given) => {
+      if (request.url === "/v1/import/preview") cursorTold = (given.body as { cursor: number }).cursor;
+      return undefined;
+    };
     await pick(JSON.stringify(theirFile()));
     keepFile().click();
     named("Importeren").click();
     for (let n = 0; n < 5; n++) await settle();
 
+    expect(cursorTold).toBeGreaterThan(0);
     expect(api.writes()).toEqual(["POST /v1/import/preview", "POST /v1/import"]);
-    const sent = api.calls.find((call) => call.url === "/v1/import")?.body as { keep_file: unknown[] };
+    const sent = api.calls.find((call) => call.url === "/v1/import")?.body as { keep_file: unknown[]; base_cursor: number };
     expect(sent.keep_file).toEqual([{ ride_id: rideOf(1).id, version: rideOf(1).version }]);
+    // On the account the preview looked at.
+    expect(sent.base_cursor).toBe(cursorTold);
     expect(api.state.rides.find((ride) => ride.id === rideOf(1).id)?.note).toBe("Uit het bestand");
     expect(went).toEqual(["/app/rides"]);
     expect(message()).toBe("Ingelezen: 1 rit erbij, 1 rit vervangen.");
@@ -350,6 +358,29 @@ describe("an import", () => {
     // The ride as it is now, and every choice back on the Turfer's own.
     expect(document.body.textContent).toContain("Elders gewijzigd");
     expect(keepFile().checked).toBe(false);
+  });
+
+  // What is written is what the preview showed. Anything another device
+  // wrote since, also where no choice names it, makes the import of now
+  // another one than the Turfer saw: the server refuses on the cursor of the
+  // preview, and the screen shows the preview of now.
+  it("shows the preview again when anything in the account changed after it, also without a choice, and writes nothing then", async () => {
+    const { api } = await open();
+    await pick(JSON.stringify(theirFile()));
+    // Another device makes a line after the preview.
+    expect(api.handle({ method: "PUT", url: `/v1/lines/${playedId(970)}`, body: { public_number: "9", mode: "bus", base_version: 0 } })).toMatchObject({ status: 200 });
+    const rides = structuredClone(api.state.rides);
+    named("Importeren").click();
+    for (let n = 0; n < 8; n++) await settle();
+
+    expect(message()).toBe("Je account is intussen veranderd. Kijk opnieuw na wat er gebeurt en kies opnieuw welke rit je behoudt.");
+    expect(api.writes().filter((write) => write.startsWith("POST"))).toEqual(["POST /v1/import/preview", "POST /v1/import", "POST /v1/import/preview"]);
+    expect(api.state.rides).toEqual(rides);
+
+    // The import of the preview of now is taken.
+    named("Importeren").click();
+    for (let n = 0; n < 8; n++) await settle();
+    expect(api.state.rides).toHaveLength(rides.length + 1);
   });
 
   it("never says nothing came in when the answer of the import got lost, and shows what the account has now", async () => {

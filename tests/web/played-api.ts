@@ -13,6 +13,7 @@ import {
   type ErrorCode,
   ExportImpossible,
   type ImportPlan,
+  type ImportPreviewRequest,
   type ImportRequest,
   type ImportRules,
   type Line,
@@ -486,10 +487,12 @@ export function playedApi({ today, settings = {}, ...seed }: PlayedOptions) {
   }
 
   // As planned() in apps/server/src/api/import-export.ts: the file first,
-  // then the plan on what the account has now.
-  function planned({ file, keep_file }: ImportRequest): ImportPlan {
+  // then the cursor of an import that names one, then the plan on what the
+  // account has now.
+  function planned({ file, keep_file, base_cursor }: ImportPreviewRequest & Pick<ImportRequest, "base_cursor">): ImportPlan {
     const reading = readExport(file);
     if (!reading.ok) throw refusal(400, reading.reason === "newer" ? "import_version_unsupported" : "import_file_invalid");
+    if (base_cursor !== undefined && base_cursor !== clock) throw refusal(409, "version_conflict");
     const rules: ImportRules = {
       today,
       rides_per_day: setting("rides_per_day"),
@@ -566,8 +569,8 @@ export function playedApi({ today, settings = {}, ...seed }: PlayedOptions) {
     getTariffs: () => state.tariffs,
     getExport: () => exported(),
     previewImport: ({ body }) => {
-      const { counts, conflicts } = planned(body as ImportRequest);
-      return { counts, conflicts };
+      const { counts, conflicts } = planned(body as ImportPreviewRequest);
+      return { counts, conflicts, cursor: clock };
     },
     postImport: ({ body }) => postImport(body as ImportRequest),
   };

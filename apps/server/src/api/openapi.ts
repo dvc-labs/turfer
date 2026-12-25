@@ -27,6 +27,8 @@ import {
   Reward,
   Tariffs,
   ExportFile,
+  ImportPreview,
+  ImportPreviewRequest,
   ImportRequest,
   ImportResult,
 } from "@turfer/core";
@@ -318,8 +320,8 @@ export const previewImportRoute = {
   path: "/v1/import/preview",
   operationId: "previewImport",
   access: "profile",
-  body: ImportRequest,
-  response: ImportResult,
+  body: ImportPreviewRequest,
+  response: ImportPreview,
   bodyLimit: importBodyLimit,
 } as const satisfies RouteSpec;
 

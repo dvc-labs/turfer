@@ -252,13 +252,15 @@ describe("the export and the import", () => {
     const other = { ...file, rides: file.rides.map((ride) => ({ ...ride, id: playedId(950), note: "Uit het bestand" })) };
     const told = await client.previewImport(other, []);
     const choice = told.conflicts.map(({ ride_id, version }) => ({ ride_id, version }));
-    const done = await client.importFile(other, choice);
+    const done = await client.importFile(other, choice, told.cursor);
 
     expect(told.counts.rides).toMatchObject({ kept: 1 });
+    expect(told.cursor).toBeGreaterThan(0);
     expect(done.counts.rides).toMatchObject({ replaced: 1 });
+    // The import names the cursor of the account its preview looked at.
     expect(api.calls.filter((call) => call.method === "POST").map((call) => [call.url, call.body])).toEqual([
       ["/v1/import/preview", { file: other, keep_file: [] }],
-      ["/v1/import", { file: other, keep_file: choice }],
+      ["/v1/import", { file: other, keep_file: choice, base_cursor: told.cursor }],
     ]);
     // The import changed the account: the book has it at once.
     expect(client.book().rides[0]!.note).toBe("Uit het bestand");
@@ -268,7 +270,20 @@ describe("the export and the import", () => {
     const { client } = start();
 
     expect(await codeOf(client.previewImport({ app: "another-app" }, []))).toBe("import_file_invalid");
-    expect(await codeOf(client.importFile({ format: "turfer", version: 2 }, []))).toBe("import_version_unsupported");
+    expect(await codeOf(client.importFile({ format: "turfer", version: 2 }, [], 0))).toBe("import_version_unsupported");
+  });
+
+  // The account changed since the preview: the import is refused, and the
+  // book is as the account is.
+  it("gives version_conflict for an import on the cursor of an account that changed since", async () => {
+    const { api, client } = start();
+    await client.load();
+    const file = await client.exportFile();
+    const told = await client.previewImport(file, []);
+    await client.putLine(playedId(960), { public_number: "9", mode: "bus", base_version: 0 });
+
+    expect(await codeOf(client.importFile(file, [], told.cursor))).toBe("version_conflict");
+    expect(api.calls.at(-1)).toMatchObject({ url: "/v1/import", body: { base_cursor: told.cursor } });
   });
 });
 

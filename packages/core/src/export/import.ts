@@ -99,21 +99,39 @@ export const ImportCounts = z.object({
 });
 export type ImportCounts = z.infer<typeof ImportCounts>;
 
-// What a client sends to POST /v1/import/preview and POST /v1/import: the
-// file as it was read, and the rides of the account the Turfer chose to
-// replace with the file's ride at their departure.
-export const ImportRequest = z.object({
+// What a client sends to POST /v1/import/preview: the file as it was read,
+// and the rides of the account the Turfer chose to replace with the file's
+// ride at their departure.
+export const ImportPreviewRequest = z.object({
   file: z.unknown(),
   // More than a preview could list: a ride of the account at each departure
   // of a few years.
   keep_file: z.array(ImportChoice).max(10_000),
 });
+export type ImportPreviewRequest = z.infer<typeof ImportPreviewRequest>;
+
+// And to POST /v1/import: the same, with the cursor of the account that the
+// preview looked at (base_cursor). An import on a cursor is refused once the
+// account changed since, so what it writes is what the preview showed: the
+// plan is made anew for the import, and a route that lost a stop in between
+// would otherwise bring a ride in without the route it was shown with. An
+// import that replaces a ride always names it; one that only adds may leave
+// it out, and then runs on what the account has now.
+export const ImportRequest = ImportPreviewRequest.extend({ base_cursor: z.int().min(0).optional() }).refine(
+  (request) => request.keep_file.length === 0 || request.base_cursor !== undefined,
+  { path: ["base_cursor"] },
+);
 export type ImportRequest = z.infer<typeof ImportRequest>;
 
 // What both answer: what the import does or did, and each ride at a
 // departure the account has.
 export const ImportResult = z.object({ counts: ImportCounts, conflicts: z.array(ImportConflict) });
 export type ImportResult = z.infer<typeof ImportResult>;
+
+// The preview also names the cursor of the account it looked at, the number
+// of /v1/changes: the import that follows it sends it back as base_cursor.
+export const ImportPreview = ImportResult.extend({ cursor: z.int().min(0) });
+export type ImportPreview = z.infer<typeof ImportPreview>;
 
 export interface ImportPlan {
   lines: { id: string; write: LineWrite }[];
