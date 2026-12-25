@@ -58,6 +58,13 @@ function draw(app: App, still: Still, show: (content: Node[]) => void): void {
     showToast({ kind: "error", text: t(key), action: { label: t("message.again"), onClick: () => void bringBack(tombstone) }, close: t("message.close") });
 
   const redraw = () => show([routeList()]);
+  // A write of the route maker may end while this list is on show, when the
+  // maker was left before its answer came: the list draws again when the
+  // book changes, for as long as it is the screen on show.
+  const stopHearing = client.onChange(() => {
+    if (still()) redraw();
+    else stopHearing();
+  });
 
   // What changed elsewhere since the list loaded. It says whether the list
   // on show is the new one; null for someone who went elsewhere meanwhile,

@@ -90,6 +90,15 @@ function draw(app: App, frame: Frame, still: Still): void {
     grid.refresh();
   };
 
+  // A write of another screen may end while this list is on show: a ride
+  // kept in a form that was left before its answer came. The list read the
+  // account before that, so it draws again when the book changes, for as
+  // long as it is the screen on show.
+  const stopHearing = client.onChange(() => {
+    if (still()) redraw();
+    else stopHearing();
+  });
+
   // What changed elsewhere since the list loaded, as after a wipe that was
   // refused because another device changed the ride. It says whether the
   // list on show is the new one; null for someone who went elsewhere

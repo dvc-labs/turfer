@@ -10,11 +10,13 @@ import { appAround, fieldOf, named, network, rideOf, submit, toast, today, type 
 import { type PlayedAnswer, type PlayedApi, type PlayedOptions, type PlayedRequest, playedApi } from "./played-api.ts";
 
 let router: Router | undefined;
+let hearing = 0;
 
 beforeEach(() => {
   document.body.replaceChildren();
   localStorage.clear();
   sessionStorage.clear();
+  hearing = 0;
 });
 
 afterEach(() => {
@@ -29,6 +31,16 @@ function start(address: string, options: Partial<PlayedOptions> = {}, first: (ap
   const api = playedApi({ today, ...network, ...options });
   first(api);
   const { app } = appAround(api);
+  // How many screens hear the client now.
+  const hear = app.client.onChange;
+  app.client.onChange = (listener) => {
+    hearing++;
+    const stop = hear(listener);
+    return () => {
+      hearing--;
+      stop();
+    };
+  };
   app.go = (to, how) => router?.go(to, how);
   app.search = () => window.location.search;
   router = createRouter(appScreens(app));
@@ -125,6 +137,80 @@ describe("an answer that comes after the visitor went on", () => {
       expect(document.querySelector("form, .list-row")).toBeNull();
       expect(document.querySelector("main button")).toBeNull();
     });
+  });
+});
+
+// A write that ends after its form was left changes nothing on the screen
+// that is on show: the form is gone. But the list that is on show by then
+// read the account before that write came through, and stayed without the
+// ride until it was opened again (review of phase 3). A list hears when the
+// book of the client changes, and draws what it has now.
+describe("a write that ends once its form was left", () => {
+  it("shows in the list of rides that is on show by then", async () => {
+    const api = start("/app/rides/new");
+    await loaded("Nieuwe rit");
+    type(fieldOf("Lijn"), "3");
+    type(fieldOf("Van (halte)"), "Teststad Station");
+    type(fieldOf("Naar (halte)"), "Teststad Markt");
+    type(fieldOf("Gepland vertrek"), "742");
+    const writes = hold(api, (request) => request.method === "PUT");
+    submit();
+    await vi.waitFor(() => expect(writes.held).toHaveLength(1));
+
+    router?.go("/app/rides");
+    await loaded("Ritten");
+    expect(document.querySelectorAll(".list-row")).toHaveLength(0);
+    writes.release();
+
+    await vi.waitFor(() => expect(document.querySelectorAll(".list-row")).toHaveLength(1));
+    expect(api.state.rides).toHaveLength(1);
+    // Nothing of the form shows on the list: no message, and no way back.
+    expect(toast()).toBeNull();
+    expect(heading()).toBe("Ritten");
+  });
+
+  it("shows in the list of routes that is on show by then", async () => {
+    const api = start("/app/routes/new");
+    await loaded("Nieuwe route");
+    type(fieldOf("Lijn"), "3");
+    type(fieldOf("Halte toevoegen"), "Teststad Station");
+    named("Halte toevoegen").closest("form")?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    const writes = hold(api, (request) => request.method === "PUT");
+    named("Route opslaan").click();
+    await vi.waitFor(() => expect(writes.held).toHaveLength(1));
+
+    router?.go("/app/routes");
+    await loaded("Routes");
+    expect(document.querySelectorAll(".list-row")).toHaveLength(0);
+    writes.release();
+
+    await vi.waitFor(() => expect(document.querySelectorAll(".list-row")).toHaveLength(1));
+    expect(toast()).toBeNull();
+  });
+
+  // A screen that was left hears nothing more: it draws nothing over the
+  // screen that is on show.
+  it("draws no list over another screen", async () => {
+    const api = start("/app/rides", { rides: [rideOf(1)] });
+    await loaded("Ritten");
+    router?.go("/app/rides/new");
+    await loaded("Nieuwe rit");
+    type(fieldOf("Lijn"), "3");
+    type(fieldOf("Van (halte)"), "Teststad Station");
+    type(fieldOf("Naar (halte)"), "Teststad Markt");
+    type(fieldOf("Gepland vertrek"), "815");
+    const writes = hold(api, (request) => request.method === "PUT");
+    submit();
+    await vi.waitFor(() => expect(writes.held).toHaveLength(1));
+    expect(hearing).toBe(1);
+    router?.go("/app/nothing");
+    writes.release();
+    await settle();
+
+    expect(heading()).toBe("Niet gevonden");
+    expect(document.querySelector(".list-row")).toBeNull();
+    // And it stopped listening: a list that was left holds on to nothing.
+    expect(hearing).toBe(0);
   });
 });
 
