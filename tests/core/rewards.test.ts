@@ -3,7 +3,7 @@
 // boarding is a ride: a transfer only earns Overstapper, and both of its
 // rides count. Read from the artefact's renderBadges and its rideMin.
 import { describe, expect, it } from "vitest";
-import { type RewardRide, type RewardRule, RewardRule as Rule, payback, rewardEarned, type PassTerms } from "@turfer/core";
+import { type RewardRide, type RewardRule, RewardRule as Rule, Rewards, payback, rewardEarned, type PassTerms } from "@turfer/core";
 
 let next = 0;
 const ride = (values: Partial<RewardRide> = {}): RewardRide => ({
@@ -163,5 +163,25 @@ describe("a rule as data", () => {
     { type: "transfer", within_minutes: 1.5 },
   ])("refuses %j", (rule) => {
     expect(Rule.safeParse(rule).success).toBe(false);
+  });
+});
+
+// A client is older than the server it talks to once a page stays open.
+describe("the rewards as a client reads them", () => {
+  const reward = { id: "0190c8a0-0000-7000-8000-000000000070", code: "first_stop", name: { nl: "Eerste halte" }, explanation: null, sort_order: 1 };
+  const read = (rule: unknown) => Rewards.safeParse([{ ...reward, rule }, { ...reward, rule: { type: "weekend_ride" } }]);
+
+  it("leaves out a reward whose rule type this version does not know, and keeps the others", () => {
+    const later = read({ type: "night_ride", after: "23:00" });
+
+    expect(later.success && later.data.map((row) => row.rule)).toEqual([{ type: "weekend_ride" }]);
+    expect(read({ type: "ride_count", rides: 5 }).data).toHaveLength(2);
+  });
+
+  it("refuses a rule of a known type that does not fit it, and any other field that does not fit", () => {
+    expect(read({ type: "ride_count", rides: 0 }).success).toBe(false);
+    expect(read({ type: "weekend_ride", extra: 1 }).success).toBe(false);
+    expect(read("weekend_ride").success).toBe(false);
+    expect(Rewards.safeParse([{ ...reward, code: "No Code", rule: { type: "night_ride" } }]).success).toBe(false);
   });
 });

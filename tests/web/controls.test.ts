@@ -448,6 +448,22 @@ describe("month grid", () => {
     expect(title()).toBe("december 2026");
   });
 
+  // A screen may stay open past midnight: today and the last day may be
+  // asked each time the grid is drawn, so that the new day can be picked.
+  it("follows a today and a last day that move on", () => {
+    let now = "2026-12-21";
+    const grid = build({ min: "2026-12-01", today: () => now, max: () => now });
+    expect(day("dinsdag 22 december 2026")?.disabled).toBe(true);
+    expect(day("maandag 21 december 2026")?.getAttribute("aria-current")).toBe("date");
+
+    now = "2026-12-22";
+    grid.refresh();
+    expect(day("dinsdag 22 december 2026")?.disabled).toBe(false);
+    expect(day("dinsdag 22 december 2026")?.getAttribute("aria-current")).toBe("date");
+    expect(day("maandag 21 december 2026")?.hasAttribute("aria-current")).toBe(false);
+    expect(day("woensdag 23 december 2026")?.disabled).toBe(true);
+  });
+
   // A day outside the first and the last one can still be typed in the date
   // field. The grid then must not hand the Tab key to that day, which is
   // off: nobody could reach the days with the keyboard.
@@ -594,6 +610,31 @@ describe("month grid", () => {
     expect(title()).toBe("november 2026");
     expect(day("maandag 30 november 2026")?.querySelector(".month-grid__detail")?.textContent).toBe("1");
   });
+
+  // Every day is a new element after the drawing. A day that had the focus
+  // keeps it, or the arrow keys would do nothing more.
+  it("keeps the keyboard on its day when it is drawn anew", () => {
+    const grid = build();
+    const before = document.querySelector<HTMLButtonElement>('.month-grid__day[tabindex="0"]');
+    before?.focus();
+    const name = before?.getAttribute("aria-label");
+    grid.refresh();
+
+    expect(document.activeElement).not.toBe(before);
+    expect(document.activeElement?.getAttribute("aria-label")).toBe(name);
+    document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true }));
+    expect(document.activeElement?.getAttribute("aria-label")).not.toBe(name);
+    expect(document.activeElement?.classList.contains("month-grid__day")).toBe(true);
+  });
+
+  it("takes no focus that was outside its days when it is drawn anew", () => {
+    const grid = build();
+    const previous = document.querySelector<HTMLButtonElement>('[aria-label="Vorige maand"]');
+    previous?.focus();
+    grid.refresh();
+
+    expect(document.activeElement).toBe(previous);
+  });
 });
 
 describe("date field", () => {
@@ -710,6 +751,24 @@ describe("date field", () => {
     expect(popup()?.getAttribute("role")).toBe("dialog");
     expect(popup()?.getAttribute("aria-label")).toBe("Kalender openen");
     expect(document.activeElement?.getAttribute("aria-label")).toBe("maandag 21 december 2026");
+  });
+
+  // A form may stay open past midnight: the calendar that opens then offers
+  // the day that began.
+  it("offers the day that began since the field was made, once its calendar opens", () => {
+    let now = "2026-12-21";
+    const date = dateField({ label: "Datum", name: "date", value: "2026-12-21", today: () => now, min: "2026-12-01", max: () => now, locale: "nl", labels: calendar });
+    document.body.append(date.root);
+    const day22 = () => [...document.querySelectorAll<HTMLButtonElement>(".month-grid__day")].find((day) => day.textContent === "22");
+    opener()?.click();
+    expect(day22()?.disabled).toBe(true);
+    opener()?.click();
+
+    now = "2026-12-22";
+    opener()?.click();
+    expect(day22()?.disabled).toBe(false);
+    day22()?.click();
+    expect(date.value()).toBe("2026-12-22");
   });
 
   it("takes the day that was picked, and closes", () => {

@@ -103,6 +103,35 @@ test("changes a ride", async ({ page }) => {
   expect(errors).toEqual([]);
 });
 
+// No screen shows wiped rides: an undo that failed is offered again, from a
+// message that stays until it is closed.
+test("offers an undo again when it got no answer, and brings the same ride back then", async ({ page }) => {
+  // The browser writes the failed request to the console itself.
+  const errors = errorsOf(page, [/Failed to load resource/i, /\/v1\/rides\//]);
+  const api = await playApi(page, { ...network, rides: [rideOf(1), rideOf(2, { planned_departure: "17:05", planned_arrival: "17:20" })] });
+  await page.goto("/app/rides");
+  await row(page, "07:42").getByRole("button", { name: "Wis" }).click();
+  await expect(page.getByRole("listitem")).toHaveCount(1);
+
+  api.hooks.before = (request) => (request.method === "PUT" ? "offline" : undefined);
+  await page.getByRole("status").filter({ hasText: "Rit gewist" }).getByRole("button", { name: "Ongedaan maken" }).click();
+  const failed = page.getByRole("alert").filter({ hasText: "Het is niet zeker of de rit teruggezet is" });
+  await expect(failed).toBeVisible();
+  await expect(page.getByRole("listitem")).toHaveCount(1);
+  // Inside the screen, on a phone held either way as well.
+  const box = await failed.boundingBox();
+  const screen = page.viewportSize();
+  expect(box && screen && box.x >= 0 && box.x + box.width <= screen.width && box.y + box.height <= screen.height).toBe(true);
+
+  delete api.hooks.before;
+  await failed.getByRole("button", { name: "Opnieuw proberen" }).click();
+
+  await expect(page.getByRole("listitem")).toHaveCount(2);
+  await expect(page.getByRole("status").filter({ hasText: "Rit teruggezet" })).toBeVisible();
+  expect(api.state.rides.filter((ride) => !ride.deleted)).toHaveLength(2);
+  expect(errors).toEqual([]);
+});
+
 test("wipes a ride and brings the same ride back", async ({ page }) => {
   const errors = errorsOf(page);
   const api = await playApi(page, { ...network, rides: [rideOf(1), rideOf(2, { planned_departure: "17:05", planned_arrival: "17:20" })] });
@@ -256,6 +285,48 @@ test("keeps the keyboard on the content of a screen once it has loaded", async (
   expect(errors).toEqual([]);
 });
 
+// A ride kept in a form that was left before its answer came: the list is on
+// show when the answer comes, and draws again. Every control of it is a new
+// element then. The keyboard stays where it was, on the same control of the
+// same ride or on the same day of the calendar, where the arrow keys go on.
+for (const on of ["a ride", "the calendar"] as const) {
+  test(`keeps the keyboard on ${on} when a ride comes in late`, async ({ page }) => {
+    const errors = errorsOf(page);
+    const api = await playApi(page, { ...network, rides: [rideOf(1)] });
+    await page.goto("/app/rides");
+    await expect(row(page, "07:42")).toBeVisible();
+    await page.getByRole("link", { name: "Nieuwe rit" }).click();
+    await fill(page, "Lijn", "3");
+    await fill(page, "Van (halte)", "Teststad Station");
+    await fill(page, "Naar (halte)", "Teststad Markt");
+    await fill(page, "Gepland vertrek", "815");
+    const held: (() => void)[] = [];
+    api.hooks.wait = (request) => (request.method === "PUT" ? new Promise<void>((resolve) => held.push(resolve)) : undefined);
+    await page.getByRole("button", { name: "Rit opslaan" }).click();
+    await expect.poll(() => held.length).toBe(1);
+    await page.goBack();
+    await ridesShown(page);
+    await expect(page.getByRole("listitem").filter({ hasText: "Teststad" })).toHaveCount(1);
+
+    const day = page.getByRole("button", { name: /^maandag 21 december 2026/ });
+    const wipe = row(page, "07:42").getByRole("button", { name: "Wis" });
+    await (on === "a ride" ? wipe : day).focus();
+    for (const release of held) release();
+    await expect(page.getByRole("listitem").filter({ hasText: "Teststad" })).toHaveCount(2);
+
+    if (on === "a ride") {
+      // The ride that came in leaves later, so it stands first.
+      await expect(row(page, "07:42").getByRole("button", { name: "Wis" })).toBeFocused();
+    } else {
+      await expect(day).toBeFocused();
+      await expect(day).toHaveAccessibleName("maandag 21 december 2026, 2 ritten");
+      await page.keyboard.press("ArrowLeft");
+      await expect(page.getByRole("button", { name: /^zondag 20 december 2026/ })).toBeFocused();
+    }
+    expect(errors).toEqual([]);
+  });
+}
+
 // A reload while a font is still on its way breaks that download off, and
 // Firefox writes it to the console. A visitor who reloads loses nothing by
 // it, so a test reloads a page that has its letters.
@@ -332,7 +403,7 @@ test("goes on to the rides from /app once signed in, and back leaves the app", a
   expect(errors).toEqual([]);
 });
 
-test("says plainly that a ride is not kept when the server does not answer, and keeps what was filled in", async ({ page }) => {
+test("says that it does not know whether a ride is kept when the server does not answer, and keeps what was filled in", async ({ page }) => {
   // The browser writes the failed request to the console itself.
   const errors = errorsOf(page, [/Failed to load resource/i, /\/v1\/rides\//]);
   const api = await playApi(page, network);
@@ -345,7 +416,7 @@ test("says plainly that a ride is not kept when the server does not answer, and 
   api.hooks.before = (request) => (request.method === "PUT" ? "offline" : undefined);
   await page.getByRole("button", { name: "Rit opslaan" }).click();
 
-  await expect(page.getByRole("alert").filter({ hasText: "De rit is niet bewaard." })).toBeVisible();
+  await expect(page.getByRole("alert").filter({ hasText: "Het is niet zeker of de rit bewaard is" })).toBeVisible();
   await expect(page).toHaveURL(/\/app\/rides\/new$/);
   await expect(field(page, "Lijn")).toHaveValue("3");
   await expect(field(page, "Van (halte)")).toHaveValue("Teststad Station");

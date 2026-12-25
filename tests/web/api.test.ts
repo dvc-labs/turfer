@@ -1,7 +1,7 @@
 // The web app's side of /v1: what the account holds, read once and then only
 // what changed since, the writes of a screen, and a refusal as its code. The
 // server is the played API.
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { ApiFailure, createClient, failureOf } from "../../apps/web/src/api.ts";
 import { lines, network, rideOf, stops, today } from "./invented.ts";
 import { playedApi, playedFetch, playedId } from "./played-api.ts";
@@ -96,6 +96,32 @@ describe("the client of the API", () => {
     // Signed in again, it asks again.
     api.state.signedIn = true;
     expect((await client.shared()).rewards).toEqual([]);
+  });
+
+  // A page that stays open is older than the server it talks to. A reward
+  // with a rule type that came since is left out, as the server leaves out
+  // what its own version cannot read: one such reward broke the whole list,
+  // and with it the statistics and the payback screen.
+  it("leaves out a reward whose rule type this version does not know, and keeps the others", async () => {
+    const tariffs = { age_groups: [], products: [], tariffs: [] };
+    const reward = { id: playedId(70), code: "first_stop", name: { nl: "Eerste halte" }, explanation: null, rule: { type: "ride_count" as const, rides: 1 }, sort_order: 1 };
+    const later = { ...reward, id: playedId(71), code: "night_owl", rule: { type: "night_ride", after: "23:00" }, sort_order: 2 };
+    const { api, client } = start({ rewards: [reward], tariffs });
+    api.hooks.after = (request, given) => (request.url === "/v1/rewards" ? { status: 200, body: [later, ...(given.body as unknown[])] } : undefined);
+
+    expect((await client.shared()).rewards).toEqual([reward]);
+  });
+
+  // Only the rule may be of a later version: a rule of a known type that
+  // breaks its own limits is a fault of the server, as is any other field.
+  it("refuses a reward whose rule is of a known type and does not fit it", async () => {
+    const reward = { id: playedId(70), code: "first_stop", name: { nl: "Eerste halte" }, explanation: null, rule: { type: "ride_count", rides: 0 }, sort_order: 1 };
+    const { api, client } = start();
+    api.hooks.before = (request) => (request.url === "/v1/rewards" ? { status: 200, body: [reward] } : undefined);
+
+    // Refused, not read: codeOf alone could not tell the two apart.
+    await expect(client.shared()).rejects.toBeInstanceOf(Error);
+    expect(await codeOf(client.shared())).toBe("internal_error");
   });
 
   it("refuses shared data that does not fit its schema", async () => {
@@ -235,6 +261,39 @@ describe("the client of the API", () => {
   });
 });
 
+describe("who hears that the book changed", () => {
+  const settled = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+  it("is told once for all the rows one answer brought, and after a write that came through", async () => {
+    const { client } = start();
+    const heard = vi.fn();
+    client.onChange(heard);
+    await client.load();
+    await settled();
+    expect(client.book().lines.length + client.book().stops.length).toBeGreaterThan(2);
+    expect(heard).toHaveBeenCalledTimes(1);
+
+    await client.putLine(playedId(960), { public_number: "9", mode: "bus", base_version: 0 });
+    await settled();
+    expect(heard).toHaveBeenCalledTimes(2);
+  });
+
+  it("is told nothing by a read that brought nothing new, or once it stopped hearing", async () => {
+    const { client } = start();
+    await client.load();
+    const heard = vi.fn();
+    const stop = client.onChange(heard);
+    await client.load();
+    await settled();
+    expect(heard).not.toHaveBeenCalled();
+
+    stop();
+    await client.putLine(playedId(960), { public_number: "9", mode: "bus", base_version: 0 });
+    await settled();
+    expect(heard).not.toHaveBeenCalled();
+  });
+});
+
 describe("the export and the import", () => {
   it("reads the account's file, and checks it with the schema of the format", async () => {
     const { api, client } = start();
@@ -252,13 +311,15 @@ describe("the export and the import", () => {
     const other = { ...file, rides: file.rides.map((ride) => ({ ...ride, id: playedId(950), note: "Uit het bestand" })) };
     const told = await client.previewImport(other, []);
     const choice = told.conflicts.map(({ ride_id, version }) => ({ ride_id, version }));
-    const done = await client.importFile(other, choice);
+    const done = await client.importFile(other, choice, told.cursor);
 
     expect(told.counts.rides).toMatchObject({ kept: 1 });
+    expect(told.cursor).toBeGreaterThan(0);
     expect(done.counts.rides).toMatchObject({ replaced: 1 });
+    // The import names the cursor of the account its preview looked at.
     expect(api.calls.filter((call) => call.method === "POST").map((call) => [call.url, call.body])).toEqual([
       ["/v1/import/preview", { file: other, keep_file: [] }],
-      ["/v1/import", { file: other, keep_file: choice }],
+      ["/v1/import", { file: other, keep_file: choice, base_cursor: told.cursor }],
     ]);
     // The import changed the account: the book has it at once.
     expect(client.book().rides[0]!.note).toBe("Uit het bestand");
@@ -268,7 +329,20 @@ describe("the export and the import", () => {
     const { client } = start();
 
     expect(await codeOf(client.previewImport({ app: "another-app" }, []))).toBe("import_file_invalid");
-    expect(await codeOf(client.importFile({ format: "turfer", version: 2 }, []))).toBe("import_version_unsupported");
+    expect(await codeOf(client.importFile({ format: "turfer", version: 2 }, [], 0))).toBe("import_version_unsupported");
+  });
+
+  // The account changed since the preview: the import is refused, and the
+  // book is as the account is.
+  it("gives version_conflict for an import on the cursor of an account that changed since", async () => {
+    const { api, client } = start();
+    await client.load();
+    const file = await client.exportFile();
+    const told = await client.previewImport(file, []);
+    await client.putLine(playedId(960), { public_number: "9", mode: "bus", base_version: 0 });
+
+    expect(await codeOf(client.importFile(file, [], told.cursor))).toBe("version_conflict");
+    expect(api.calls.at(-1)).toMatchObject({ url: "/v1/import", body: { base_cursor: told.cursor } });
   });
 });
 
