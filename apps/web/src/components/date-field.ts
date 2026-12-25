@@ -12,11 +12,13 @@ export interface DateFieldOptions {
   name: string;
   // Days as 2026-12-21.
   value?: string;
-  today: string;
+  // Today, and the last day, may be asked anew each time the calendar
+  // opens: a form may stay open past midnight.
+  today: string | (() => string);
   // The first and the last day the grid offers. A day outside them can still
   // be typed: the screen then explains why it cannot be kept.
   min?: string;
-  max?: string;
+  max?: string | (() => string);
   locale: Locale;
   labels: { open: string; previousMonth: string; nextMonth: string };
   hint?: string;
@@ -94,8 +96,9 @@ export function dateField({
     keep();
   };
   setValue(value ?? null);
+  const todayNow = () => (typeof today === "function" ? today() : today);
   const grid = monthGrid({
-    month: (value ?? today).slice(0, 7),
+    month: (value ?? todayNow()).slice(0, 7),
     today,
     selected: value,
     min,
@@ -118,7 +121,7 @@ export function dateField({
           return;
         }
         const day = current();
-        grid.show((day ?? today).slice(0, 7), day ?? undefined);
+        grid.show((day ?? todayNow()).slice(0, 7), day ?? undefined);
         panel.open();
         grid.focus();
       },
