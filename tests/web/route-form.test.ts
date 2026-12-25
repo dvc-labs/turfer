@@ -494,6 +494,116 @@ describe("keeping a route", () => {
     expect(api.state.routes[0]?.stop_ids).toEqual([stops.station.id, stops.church.id, stops.market.id]);
   });
 
+  // The same within one try. Only the main action is off while a route is
+  // on its way: the stops, the line and bus or tram stay open. The route
+  // that is kept is the one of the click; what the visitor did to the form
+  // since was never sent. Compared with the click itself, the screen said
+  // "the route is kept" of a form that had moved on (review of the pull
+  // request), and someone who left on those words lost the change.
+  describe("while a segment is on its way", () => {
+    // A segment that waits, and then fails without an answer or is refused.
+    function held(api: Awaited<ReturnType<typeof openEdit>>["api"], answer: "offline" | { status: number; body: { code: string } } = "offline") {
+      const waiting: (() => void)[] = [];
+      api.hooks.wait = (request) => (request.url.startsWith("/v1/segments") ? new Promise<void>((resolve) => waiting.push(resolve)) : undefined);
+      return {
+        waits: () => vi.waitFor(() => expect(waiting).toHaveLength(1)),
+        fail: () => {
+          delete api.hooks.wait;
+          api.hooks.before = (request) => (request.url.startsWith("/v1/segments") ? answer : undefined);
+          waiting[0]?.();
+        },
+      };
+    }
+    const said = () => vi.waitFor(() => expect(formError()).not.toBe(""));
+
+    it.each([
+      ["a stop is moved", () => named("Voorbeeldgem Kerk omhoog").click()],
+      ["a stop is added", () => addStop("Teststad Brug")],
+      ["a stop is taken out", () => named("Voorbeeldgem Kerk uit de route wissen").click()],
+    ])("does not say that the route is kept when %s meanwhile and the segment fails", async (_name, change) => {
+      const { api, went } = await openEdit();
+      const segment = held(api);
+      type(distanceOf("Teststad Station", "Teststad Markt"), "0,9");
+      save();
+      await segment.waits();
+      change();
+      segment.fail();
+      await said();
+
+      expect(formError()).toBe(t("routeForm.error.notSaved"));
+      expect(formError()).not.toContain("De route is bewaard");
+      expect(went).toEqual([]);
+    });
+
+    it("does not say so for a refusal either, when a stop is moved meanwhile", async () => {
+      const { api } = await openEdit({ settings: { own_segments: 2 } });
+      const segment = held(api, { status: 409, body: { code: "segment_limit_reached" } });
+      type(distanceOf("Teststad Station", "Teststad Markt"), "0,9");
+      save();
+      await segment.waits();
+      named("Voorbeeldgem Kerk omhoog").click();
+      segment.fail();
+      await said();
+
+      expect(formError()).toBe(t("routeForm.error.segmentLimit"));
+      expect(formError()).not.toContain("De route is bewaard");
+    });
+
+    it.each([
+      ["another line is typed", () => type(inputOf("Lijn"), "72")],
+      ["tram is chosen for bus", () => [...document.querySelectorAll<HTMLLabelElement>("fieldset label")].find((label) => label.textContent === "Tram")?.click()],
+    ])("does not say that a new route is kept when %s meanwhile and the segment fails", async (_name, change) => {
+      const { api } = await openNew({ segments: [] });
+      type(inputOf("Lijn"), "71");
+      addStop("Teststad Station");
+      addStop("Teststad Markt");
+      type(distanceOf("Teststad Station", "Teststad Markt"), "1");
+      const segment = held(api);
+      save();
+      await segment.waits();
+      expect(api.state.routes).toHaveLength(1);
+      change();
+      segment.fail();
+      await said();
+
+      expect(formError()).toBe(t("routeForm.error.notSaved"));
+      expect(formError()).not.toContain("De route is bewaard");
+    });
+
+    // A space typed around the number of the line is no other line.
+    it("says that a new route is kept when nothing but a space stands around the number of its line", async () => {
+      const { api } = await openNew({ segments: [] });
+      type(inputOf("Lijn"), " 71 ");
+      addStop("Teststad Station");
+      addStop("Teststad Markt");
+      type(distanceOf("Teststad Station", "Teststad Markt"), "1");
+      const segment = held(api);
+      save();
+      await segment.waits();
+      segment.fail();
+      await said();
+
+      expect(formError()).toBe(t("routeForm.error.keptUnknown"));
+    });
+
+    // What was changed and put back is the route of the click again, and a
+    // field of a segment is no part of the route.
+    it("says that the route is kept when the form shows the route of the click again", async () => {
+      const { api } = await openEdit();
+      const segment = held(api);
+      type(distanceOf("Teststad Station", "Teststad Markt"), "0,9");
+      save();
+      await segment.waits();
+      named("Voorbeeldgem Kerk omhoog").click();
+      named("Voorbeeldgem Kerk omlaag").click();
+      type(durationOf("Teststad Markt", "Voorbeeldgem Kerk"), "7");
+      segment.fail();
+      await said();
+
+      expect(formError()).toBe(t("routeForm.error.keptUnknown"));
+    });
+  });
+
   // A write without an answer that never came through is no reason to take
   // what another device wrote meanwhile: only a row that holds what this
   // screen sent is its own (fifth review of Codex on turfer#58).

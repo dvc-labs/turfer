@@ -449,11 +449,14 @@ function draw(app: App, still: Still, editing: { route: Route; line: Line } | un
   let routeHeld: { line_id: string; stop_ids: string[] } | null = editing ? { line_id: editing.route.line_id, stop_ids: editing.route.stop_ids } : null;
   const sameRoute = (a: { line_id: string; stop_ids: string[] } | null, b: { line_id: string; stop_ids: string[] }) =>
     a !== null && a.line_id === b.line_id && a.stop_ids.join() === b.stop_ids.join();
-  // The line and the stops on show at the try that last kept the route. A
-  // try that sends nothing may say "the route is kept" only of that route:
-  // once the visitor changed a stop since, the route on show is not the one
-  // the server has.
+  // The line and the stops as they were on show at the click of the try
+  // that last kept the route. "The route is kept" is said only while the
+  // form shows that same route: only the main action is off while a try is
+  // on its way, so the visitor may have moved a stop or typed another line
+  // since the click, in a later try or in this very one, and that was never
+  // sent.
   const shown = (number: string, kind: Mode, stops: readonly Entry[]) => [number, kind, ...stops.map((entry) => entry.key)].join(" ");
+  const onShow = () => shown(lineField?.input.value.trim() ?? "", mode, entries);
   let keptAsShown: string | null = null;
   // A write whose answer never came may have come through. Only the write
   // that was on its way when a try failed without an answer of the API: the
@@ -693,9 +696,9 @@ function draw(app: App, still: Still, editing: { route: Route; line: Line } | un
       const about = noAnswer ? unknown : onItsWay;
       onItsWay = null;
       if (!still()) return;
-      // "Kept" is said of the route on show: after a change of its stops
-      // that no try has sent yet, the route that is kept is another one.
-      const routeKept = about !== null && "pair" in about && keptAsShown === shown(at.number, at.mode, at.entries);
+      // "Kept" is said of the route on show now, not of the one at the
+      // click: the form may have moved on while the segment was on its way.
+      const routeKept = about !== null && "pair" in about && keptAsShown === onShow();
       stops.setError(routeKept ? keptWithout(code) : about && "route" in about && noAnswer ? t("routeForm.error.unknown") : notSaved(code));
     }
   }
