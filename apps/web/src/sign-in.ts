@@ -14,6 +14,7 @@ import { Me, SessionState, type SignInRequest, SignInStart, type ThemeChoice, si
 import type { Translator } from "@turfer/i18n";
 import { setBusy } from "./components/button.ts";
 import { loadingState } from "./components/loading-state.ts";
+import type { OtherTabs } from "./other-tabs.ts";
 import { type PageOptions, renderPage, showThemeChoice } from "./components/page.ts";
 import type { Still } from "./components/router.ts";
 import { text } from "./components/text.ts";
@@ -38,9 +39,13 @@ export interface AppPageDeps {
   // Puts another query in the address on show, without loading anything.
   setSearch: (search: string) => void;
   storage: TabStorage;
+  // Tells the other tabs of this browser that this one starts a sign-in:
+  // whoever signs in is then who they all are (other-tabs.ts).
+  signingIn: () => void;
 }
 
-const browserDeps = (): AppPageDeps => ({
+export const browserDeps = (tabs: Pick<OtherTabs, "signingIn">): AppPageDeps => ({
+  signingIn: tabs.signingIn,
   fetch: (input, init) => window.fetch(input, init),
   navigate: (url) => {
     window.location.assign(url);
@@ -199,6 +204,9 @@ function showSignedOut(t: T, deps: AppPageDeps) {
             const search = deps.search();
             if (search === "") forget(deps.storage, returnKey);
             else remember(deps.storage, returnKey, `${request.return_to}${search}`);
+            // Before anything can change who is signed in: the other tabs
+            // stop sending what they hold for the account they loaded for.
+            deps.signingIn();
             const response = await deps.fetch("/v1/auth/sign-in/social", {
               method: "POST",
               headers: { "content-type": "application/json" },
@@ -238,7 +246,7 @@ export function showSignedOutMessage(t: T, storage: TabStorage = tabStorage): vo
   showToast({ text: t("signIn.signedOut"), close: t("message.close") });
 }
 
-export function createSession(t: T, deps: AppPageDeps = browserDeps()): Session {
+export function createSession(t: T, deps: AppPageDeps): Session {
   // Kept once known, so that going from screen to screen asks only once.
   let frame: Frame | undefined;
   // Why sign-in sent the browser back without a session, if it did. Told once.
