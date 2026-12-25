@@ -232,6 +232,9 @@ export function planImport({
   // compares its route by what it is, not by its id. Two routes of one line
   // along the same stops are the same route to a ride.
   const routeMarks = new Map(account.routes.map((route) => [route.id, routeMark(route.line_id, route.stop_ids)]));
+  // The routes the account wiped. A ride keeps a wiped route, and the export
+  // leaves it out of the ride (keptIf in export.ts).
+  const wipedRoutes = new Set(account.routes.filter((route) => route.deleted).map((route) => route.id));
   const routes = land(
     file.routes,
     accountRoutes,
@@ -312,6 +315,8 @@ export function planImport({
   const perDay = new Map<string, number>();
   for (const ride of accountRides) perDay.set(ride.service_date, (perDay.get(ride.service_date) ?? 0) + 1);
   const wallet = new Set(live(account.wallet).map((item) => item.id));
+  // So with a pass the account wiped: the ride keeps it, the export does not.
+  const wipedPasses = new Set(account.wallet.filter((item) => item.deleted).map((item) => item.id));
   const choices = new Map(keepFile.map((choice) => [choice.ride_id, choice.version]));
   const chosen = new Set<string>();
 
@@ -356,11 +361,24 @@ export function planImport({
     // The same ride: every value the same, and the same route by what it is.
     // A route that did not land, unclear or without the ride's stops, says
     // nothing either way, and neither does a note the file could not open
-    // (noteAfterImport): a note alone makes no other ride.
+    // (noteAfterImport): a note alone makes no other ride. A route or a pass
+    // that the account wiped is one the export leaves out of the ride: the
+    // account's ride that still carries it is the same ride as the file's
+    // ride without it, and for a route also as the file's ride on a route of
+    // that line and those stops, from an export of before the wipe. Compared
+    // with the wiped row itself, a file that came back by way of another
+    // account brought the ride in twice, or asked which ride to keep.
     const fileRoute = ride.route_id === null ? "" : onRoute ? routeMarks.get(routeId)! : null;
+    const routesOf = (mine: Ride) => {
+      if (mine.route_id === null) return [""];
+      const mark = routeMarks.get(mine.route_id) ?? mine.route_id;
+      return wipedRoutes.has(mine.route_id) ? ["", mark] : [mark];
+    };
+    const passOf = (mine: Ride) => (mine.wallet_item_id !== null && wipedPasses.has(mine.wallet_item_id) ? null : mine.wallet_item_id);
     const same = (mine: Ride) =>
-      sameRide(mine, { ...write, route_id: mine.route_id, note: noteAfterImport(ride, mine) }) &&
-      (fileRoute === null || fileRoute === (mine.route_id === null ? "" : (routeMarks.get(mine.route_id) ?? mine.route_id)));
+      sameRide(mine, { ...write, route_id: mine.route_id, wallet_item_id: mine.wallet_item_id, note: noteAfterImport(ride, mine) }) &&
+      productId === passOf(mine) &&
+      (fileRoute === null || routesOf(mine).includes(fileRoute));
     const present = (landing: Landing, id: string | null) => (landing.kind === "present" ? id : null);
     const account = {
       line_id: present(at(lines, ride.line_id), lineId),
@@ -372,10 +390,16 @@ export function planImport({
     const vagueness = (fileRoute === null ? 1 : 0) + (ride.note_unreadable ? 1 : 0);
     return { write, onRoute, productId, same, vagueness, account };
   }
-  const preparedOf = (ride: FileRide) => {
-    if (!prepared.has(ride.id)) prepared.set(ride.id, prepare(ride));
-    return prepared.get(ride.id)!;
+  const preparedOf = (ride: FileRide): ReturnType<typeof prepare> => {
+    let ready = prepared.get(ride.id);
+    if (ready === undefined) {
+      ready = prepare(ride);
+      prepared.set(ride.id, ready);
+    }
+    return ready;
   };
+  // Of a ride whose line and stops are clear: the loose rides below.
+  const readyOf = (ride: FileRide) => preparedOf(ride)!;
   // A ride of the file that takes the place of the account's ride keeps the
   // account's note when the file says nothing of it (noteAfterImport).
   const written = (ride: FileRide, ready: NonNullable<ReturnType<typeof prepare>>, id: string, baseVersion: number, mine?: Ride) => {
@@ -406,10 +430,10 @@ export function planImport({
     const mine = withoutDeparture.get(day) ?? [];
     if (mine.length === 0) continue;
     // A stable sort: within each vagueness, the order of the file.
-    const turns = [...rides].sort((a, b) => preparedOf(a).vagueness - preparedOf(b).vagueness);
+    const turns = [...rides].sort((a, b) => readyOf(a).vagueness - readyOf(b).vagueness);
     const fits = new Map<number, number[]>();
     const fitsOf = (turn: number) => {
-      if (!fits.has(turn)) fits.set(turn, mine.flatMap((ride, at) => (preparedOf(turns[turn]!).same(ride) ? [at] : [])));
+      if (!fits.has(turn)) fits.set(turn, mine.flatMap((ride, at) => (readyOf(turns[turn]!).same(ride) ? [at] : [])));
       return fits.get(turn)!;
     };
     // The turn that holds each ride of the account, or -1.
