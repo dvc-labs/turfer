@@ -202,7 +202,9 @@ export function applied(account: AccountRows, plan: ImportPlan, settings: Import
     if (values.planned_departure !== null && others.some((ride) => ride.planned_departure === values.planned_departure)) refuse("ride_departure_taken");
     if ((!known || known.deleted || known.service_date !== values.service_date) && others.length >= settings.rides_per_day) refuse("ride_day_full");
     const distance_source = values.distance_m === null ? null : "manual";
-    rides = put(rides, (row) => row.id === id, base_version, { id, ...values, distance_source, note_unreadable: false, deleted: false });
+    // A write without a note keeps a note the server cannot open (writeRide).
+    const note_unreadable = values.note === null && known?.note_unreadable === true;
+    rides = put(rides, (row) => row.id === id, base_version, { id, ...values, distance_source, note_unreadable, deleted: false });
   }
   return { lines, stops, routes, segments, line_colors, wallet: account.wallet, rides };
 }

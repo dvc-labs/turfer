@@ -171,6 +171,20 @@ describe("an import", () => {
     expect(document.body.textContent).not.toContain("route van");
   });
 
+  it("shows the account's note on the file's ride when the file could not open its own: that note stays", async () => {
+    await open();
+    await pick(JSON.stringify({ ...theirFile(), rides: [{ ...theirFile().rides[0]!, note: null, note_unreadable: true, vehicle_number: "5555" }] }));
+
+    expect(document.body.textContent).toContain("Uit het bestand: 3Lijn 3 Teststad Station →naar Teststad Markt07:42 tot 07:51 · 9 min · 2,1 km · voertuig 5555 · Mijn rit");
+  });
+
+  it("shows the file's ride without a note when the file says it has none: the account's note goes", async () => {
+    await open();
+    await pick(JSON.stringify({ ...theirFile(), rides: [{ ...theirFile().rides[0]!, note: null, vehicle_number: "5555" }] }));
+
+    expect(document.body.textContent).toContain("Uit het bestand: 3Lijn 3 Teststad Station →naar Teststad Markt07:42 tot 07:51 · 9 min · 2,1 km · voertuig 5555Welke rit behoud je");
+  });
+
   it("shows the line and stops of the account that the file's ride would take, as they are named now", async () => {
     // An older export of this account: the line and the market had other
     // names then.
