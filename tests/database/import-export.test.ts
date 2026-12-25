@@ -435,6 +435,8 @@ describe("a note, from one environment to another", () => {
   // The other environment's key, made up; this one has the key of the test
   // configuration, version 1.
   const otherKey = "invented-production-note-key-0123456789abcdef";
+  // A key that replaced it there too early, made up as well.
+  const lostKey = "invented-replacing-note-key-0123456789abcdefg";
   let production: App;
 
   beforeAll(() => {
@@ -515,6 +517,39 @@ describe("a note, from one environment to another", () => {
 
     expect((await exported(here)).rides.find((ride) => ride.id === made.rides.morning)).toMatchObject({ note: null, note_unreadable: false });
     expect(await stored(made.rides.morning)).toBeNull();
+  });
+
+  it("keeps the note here when the file's ride comes from where its note could not be opened: the note alone is no question", async () => {
+    const here = await world.turfer();
+    const there = await world.turfer();
+    const made = await filled(here, "Ruit stond open in tram");
+    const before = await stored(made.rides.morning);
+    ok<ImportResult>(await via(production, there, "POST", "/v1/import", { file: await exported(here), keep_file: [] }));
+
+    // There the key went, as after a rotation that dropped it too early: the
+    // export gives the ride without its note, and says so.
+    const keyless = world.appWith({ GOOGLE_ALLOWED_SUB: "200000000000000000000", NOTE_KEYS: `3:${lostKey}` });
+    const file = ok<ExportFile>(await via(keyless, there, "GET", "/v1/export"));
+    expect(file.rides.filter((ride) => ride.note_unreadable)).toHaveLength(1);
+
+    // Here that ride is the account's ride at its departure: no question,
+    // and nothing written.
+    const same = ok<ImportResult>(await imported(here, file));
+    expect(same.conflicts).toEqual([]);
+    expect(same.counts.rides).toMatchObject({ added: 0, present: 3, replaced: 0 });
+    expect(await stored(made.rides.morning)).toBe(before);
+
+    // Another difference is a question, and keeping the file's ride keeps
+    // the note here.
+    const changed = { ...file, rides: file.rides.map((ride) => (ride.note_unreadable ? { ...ride, vehicle_number: "5555" } : ride)) };
+    const told = ok<ImportResult>(await preview(here, changed));
+    expect(told.conflicts).toEqual([expect.objectContaining({ ride_id: made.rides.morning })]);
+    ok<ImportResult>(await imported(here, changed, told.conflicts.map(({ ride_id, version }) => ({ ride_id, version }))));
+    expect((await exported(here)).rides.find((ride) => ride.id === made.rides.morning)).toMatchObject({
+      note: "Ruit stond open in tram",
+      note_unreadable: false,
+      vehicle_number: "5555",
+    });
   });
 
   it("keeps a note it cannot open when a file of that environment comes in there, so that the right key still opens it", async () => {

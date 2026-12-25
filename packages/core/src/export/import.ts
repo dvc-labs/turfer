@@ -133,6 +133,16 @@ export type ImportRefusal = Extract<
 
 export type ImportPlanning = { ok: true; plan: ImportPlan } | { ok: false; code: ImportRefusal };
 
+// The note a ride of the file leaves where it comes in. A file made where
+// the key could not open a ride's note (note_unreadable) says nothing of it,
+// also when a hand-edited file puts a note next to that flag: the account's
+// note stays, and a new ride comes in without one. The plan compares and
+// writes with it, and the screen shows the file's ride with it. A note the
+// account cannot open either is null here, and writeRide on the server keeps
+// a sealed note when a write has none.
+export const noteAfterImport = (fileRide: Pick<Ride, "note" | "note_unreadable">, accountRide?: Pick<Ride, "note">): string | null =>
+  fileRide.note_unreadable ? (accountRide?.note ?? null) : fileRide.note;
+
 // Where a row of the file lands: on a row the account has, on a new row, or
 // nowhere, because its name fits more than one row.
 type Landing = { kind: "present"; id: string } | { kind: "added"; id: string } | { kind: "unclear" };
@@ -340,15 +350,16 @@ export function planImport({
       detour: ride.detour,
       vehicle_number: ride.vehicle_number,
       wallet_item_id: productId,
-      note: ride.note,
+      note: noteAfterImport(ride),
       base_version: 0,
     };
     // The same ride: every value the same, and the same route by what it is.
     // A route that did not land, unclear or without the ride's stops, says
-    // nothing either way.
+    // nothing either way, and neither does a note the file could not open
+    // (noteAfterImport): a note alone makes no other ride.
     const fileRoute = ride.route_id === null ? "" : onRoute ? routeMarks.get(routeId)! : null;
     const same = (mine: Ride) =>
-      sameRide(mine, { ...write, route_id: mine.route_id }) &&
+      sameRide(mine, { ...write, route_id: mine.route_id, note: noteAfterImport(ride, mine) }) &&
       (fileRoute === null || fileRoute === (mine.route_id === null ? "" : (routeMarks.get(mine.route_id) ?? mine.route_id)));
     const present = (landing: Landing, id: string | null) => (landing.kind === "present" ? id : null);
     const account = {
@@ -357,30 +368,35 @@ export function planImport({
       to_stop_id: present(at(stops, ride.to_stop_id), toId),
       route_id: onRoute && ride.route_id !== null ? present(at(routes, ride.route_id), routeId) : null,
     };
-    return { write, onRoute, productId, same, routeSaysNothing: fileRoute === null, account };
+    // How much the ride says nothing of: its route, its note.
+    const vagueness = (fileRoute === null ? 1 : 0) + (ride.note_unreadable ? 1 : 0);
+    return { write, onRoute, productId, same, vagueness, account };
   }
   const preparedOf = (ride: FileRide) => {
     if (!prepared.has(ride.id)) prepared.set(ride.id, prepare(ride));
     return prepared.get(ride.id)!;
   };
-  const written = (ride: FileRide, ready: NonNullable<ReturnType<typeof prepare>>, id: string, baseVersion: number) => {
-    rideWrites.push({ id, write: { ...ready.write, base_version: baseVersion } });
+  // A ride of the file that takes the place of the account's ride keeps the
+  // account's note when the file says nothing of it (noteAfterImport).
+  const written = (ride: FileRide, ready: NonNullable<ReturnType<typeof prepare>>, id: string, baseVersion: number, mine?: Ride) => {
+    rideWrites.push({ id, write: { ...ready.write, note: noteAfterImport(ride, mine), base_version: baseVersion } });
     if (ride.route_id !== null && !ready.onRoute) withoutRoute++;
     if (ride.wallet_item_id !== null && ready.productId === null) withoutProduct++;
   };
   const counted = (ride: FileRide) => ride.service_date >= firstRideDay && ride.service_date <= rules.today && !ridesById.has(ride.id);
 
   // Rides without a departure are found as the very same ride, once for each
-  // ride of the account: first those whose route says what it is, then those
-  // whose route says nothing. Otherwise a ride whose route says nothing could
-  // take the account's ride that another ride of the file is exactly.
+  // ride of the account: first those that say everything, then those whose
+  // route or note says nothing, then those of which both say nothing.
+  // Otherwise a ride that says nothing of something could take the account's
+  // ride that another ride of the file is exactly.
   const sorted = [...file.rides].sort(rideOrder);
   const foundAsSame = new Set<string>();
-  for (const vague of [false, true]) {
+  for (const vagueness of [0, 1, 2]) {
     for (const ride of sorted) {
       if (ride.planned_departure !== null || !counted(ride)) continue;
       const ready = preparedOf(ride);
-      if (!ready || ready.routeSaysNothing !== vague) continue;
+      if (!ready || ready.vagueness !== vagueness) continue;
       const sameDay = withoutDeparture.get(ride.service_date) ?? [];
       const found = sameDay.findIndex(ready.same);
       if (found < 0) continue;
@@ -431,7 +447,7 @@ export function planImport({
         } else {
           chosen.add(mine.id);
           rideCounts.replaced++;
-          written(ride, ready, mine.id, mine.version);
+          written(ride, ready, mine.id, mine.version, mine);
         }
         continue;
       }

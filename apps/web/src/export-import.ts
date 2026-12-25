@@ -4,7 +4,7 @@
 // the account has at that departure which of the two to keep, and writes
 // only then, in one transaction on the server. What a client must do is in
 // api/client.md, part 10, in turfer-ops.
-import { type ExportFile, type ImportCounts, type ImportResult, firstRideDay, parseExport } from "@turfer/core";
+import { type ExportFile, type ImportCounts, type ImportResult, firstRideDay, noteAfterImport, parseExport } from "@turfer/core";
 import { type Key, formatDay } from "@turfer/i18n";
 import { type FailureCode, failureOf } from "./api.ts";
 import type { App, Still } from "./app.ts";
@@ -183,9 +183,15 @@ function importCard(app: App, still: Still): HTMLElement {
                 // stay behind, never shown.
                 text(
                   [
-                    // A product comes along only when the account has it, so
-                    // its name is the account's.
-                    ...rideFacts(app, theirs, conflict.without_product || theirs.wallet_item_id === null ? undefined : client.product(theirs.wallet_item_id)?.name),
+                    ...rideFacts(
+                      app,
+                      // A note the file could not open says nothing: the
+                      // account's note stays.
+                      { ...theirs, note: noteAfterImport(theirs, mine) },
+                      // A product comes along only when the account has it,
+                      // so its name is the account's.
+                      conflict.without_product || theirs.wallet_item_id === null ? undefined : client.product(theirs.wallet_item_id)?.name,
+                    ),
                     ...(conflict.without_route
                       ? [t("export.conflict.withoutRoute")]
                       : conflict.account.route_id !== null

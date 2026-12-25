@@ -911,6 +911,35 @@ describe("the export and the import", () => {
       },
     },
     {
+      name: "a ride of a file that could not open its note: the account's note stays, and the note alone is no question",
+      given: (id) => [...network(id), put(`/v1/rides/${id("ride")}`, ride(id, { planned_departure: "07:42", note: "Mijn rit" }))],
+      steps: (id, seen) => {
+        const silent = (changes: Record<string, unknown> = {}) =>
+          theirs(id, [{ ...fileRideOn(id, "f-ride", { planned_departure: "07:42", ...changes }), note: null, note_unreadable: true }]);
+        return [
+          previewing(silent()),
+          importing(silent()),
+          previewing(silent({ vehicle_number: "5555" })),
+          importing(silent({ vehicle_number: "5555" }), () => [{ ride_id: id("ride"), version: seen("ride") }]),
+          { method: "GET", url: "/v1/changes?since=0" },
+        ];
+      },
+    },
+    {
+      // The one replacement of this scenario is on the version the given
+      // ride has: an import answer names no version to write on after it.
+      name: "a ride of a file that could not open its note, where the account cannot open its own either: the sealed note stays",
+      given: (id) => [...network(id), put(`/v1/rides/${id("ride")}`, ride(id, { planned_departure: "07:42", note: "Mijn rit" }))],
+      steps: (id, seen) => {
+        const silent = theirs(id, [{ ...fileRideOn(id, "f-ride", { planned_departure: "07:42", vehicle_number: "6666" }), note: null, note_unreadable: true }]);
+        return [
+          { ...previewing(silent), otherNoteKeys: true },
+          importing(silent, () => [{ ride_id: id("ride"), version: seen("ride") }], { otherNoteKeys: true }),
+          { method: "GET", url: "/v1/changes?since=0" },
+        ];
+      },
+    },
+    {
       name: "a file that is no export of Turfer, a damaged one, one of a newer Turfer, and a choice that is no choice",
       given: (id) => network(id),
       steps: (id) => {

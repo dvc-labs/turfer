@@ -381,6 +381,18 @@ describe("what the account has already", () => {
   });
 });
 
+// A file made where the key could not open a ride's note says nothing of
+// it, also when a hand-edited file puts a note next to that flag.
+describe("a new ride whose note the file could not open", () => {
+  it("comes in without a note", () => {
+    const file = frozenFile();
+    const flagged = { ...file, rides: file.rides.map((ride) => (ride.id === fileId(42) ? { ...ride, note: "Toch iets", note_unreadable: true } : ride)) };
+    const result = planned(flagged, emptyAccount());
+
+    expect(result.rides.find((ride) => ride.write.planned_departure === "07:42")!.write.note).toBeNull();
+  });
+});
+
 describe("a ride at a departure that the account has already", () => {
   const once = applied(emptyAccount(), planned(frozenFile(), emptyAccount()));
   const mine = once.rides.find((ride) => ride.planned_departure === "07:42")!;
@@ -454,6 +466,87 @@ describe("a ride at a departure that the account has already", () => {
 
     expect(result.rides[0]!.write).toMatchObject({ note: null, base_version: 50 });
     expect(applied(other, result).rides.find((ride) => ride.id === mine.id)!.note).toBeNull();
+  });
+
+  // A file made where the key could not open a ride's note says nothing of
+  // that note: the ride is null with note_unreadable. The account's note
+  // stays, and a note alone is no question.
+  describe("whose note the file could not open", () => {
+    const silent = (changes: Partial<ExportFile["rides"][number]> = {}, id = fileId(42)) => {
+      const file = frozenFile();
+      return { ...file, rides: file.rides.map((ride) => (ride.id === id ? { ...ride, note: null, note_unreadable: true, ...changes } : ride)) };
+    };
+
+    it("is the same ride when nothing but the note differs", () => {
+      const result = planned(silent(), other);
+
+      expect(result.conflicts).toEqual([]);
+      expect(result.rides).toEqual([]);
+      expect(result.counts.rides).toMatchObject({ present: 3, kept: 0 });
+    });
+
+    it("keeps the account's note when the Turfer keeps the file's ride for another difference", () => {
+      const file = silent({ vehicle_number: "5555" });
+      expect(planned(file, other).conflicts).toHaveLength(1);
+      const result = planned(file, other, { keepFile: [{ ride_id: mine.id, version: 50 }] });
+
+      expect(result.rides[0]!.write).toMatchObject({ note: "Mijn rit", vehicle_number: "5555" });
+      expect(applied(other, result).rides.find((ride) => ride.id === mine.id)).toMatchObject({ note: "Mijn rit", vehicle_number: "5555" });
+    });
+
+    it("keeps a note the account cannot open either: the write leaves it out", () => {
+      const unopened = { ...once, rides: once.rides.map((ride) => (ride.id === mine.id ? { ...ride, note: null, note_unreadable: true, version: 50 } : ride)) };
+      expect(planned(silent(), unopened).conflicts).toEqual([]);
+      const result = planned(silent({ vehicle_number: "5555" }), unopened, { keepFile: [{ ride_id: mine.id, version: 50 }] });
+
+      expect(result.rides[0]!.write).toMatchObject({ note: null, vehicle_number: "5555" });
+      expect(applied(unopened, result).rides.find((ride) => ride.id === mine.id)).toMatchObject({ note: null, note_unreadable: true });
+    });
+
+    it("is the same ride without a departure too, when nothing but the note differs", () => {
+      const loose = once.rides.find((ride) => ride.planned_departure === null)!;
+      const noted = { ...once, rides: once.rides.map((ride) => (ride.id === loose.id ? { ...ride, note: "Mijn losse rit" } : ride)) };
+      const result = planned(silent({}, fileId(43)), noted);
+
+      expect(result.rides).toEqual([]);
+      expect(result.counts.rides).toMatchObject({ added: 0, present: 3 });
+    });
+
+    // Two rides without a departure that differ only in their note: the
+    // file's exact copy of one must find that one, whichever ride of the
+    // file comes first, or the account gets that ride twice.
+    it("never takes the account's ride that another ride of the file is exactly", () => {
+      const loose = once.rides.find((ride) => ride.planned_departure === null)!;
+      const twins = {
+        ...once,
+        rides: [...once.rides.map((ride) => (ride.id === loose.id ? { ...ride, note: "Eerste" } : ride)), { ...loose, id: accountId(90), note: "Tweede", version: 90 }],
+      };
+      const file = frozenFile();
+      const fileLoose = file.rides.find((ride) => ride.id === fileId(43))!;
+      for (const [exact, silentId] of [
+        [fileId(61), fileId(60)],
+        [fileId(60), fileId(61)],
+      ] as const) {
+        const rides = [
+          ...file.rides.filter((ride) => ride.id !== fileId(43)),
+          { ...fileLoose, id: exact, note: "Eerste" },
+          { ...fileLoose, id: silentId, note: null, note_unreadable: true },
+        ];
+        const result = planned({ ...file, rides }, twins);
+
+        expect(result.rides, `the exact ride ${exact}`).toEqual([]);
+        expect(result.counts.rides).toMatchObject({ added: 0, present: 4 });
+      }
+    });
+
+    it("keeps the file's readable note over a note the account cannot open: only the file's flag counts", () => {
+      const unopened = { ...once, rides: once.rides.map((ride) => (ride.id === mine.id ? { ...ride, note: null, note_unreadable: true, version: 50 } : ride)) };
+      expect(planned(frozenFile(), unopened).conflicts).toHaveLength(1);
+      const result = planned(frozenFile(), unopened, { keepFile: [{ ride_id: mine.id, version: 50 }] });
+
+      expect(result.rides[0]!.write).toMatchObject({ note: "Vol" });
+      expect(applied(unopened, result).rides.find((ride) => ride.id === mine.id)).toMatchObject({ note: "Vol", note_unreadable: false });
+    });
   });
 
   it("takes the place of the account's ride on a full day: it takes no room of its own", () => {
