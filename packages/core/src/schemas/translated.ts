@@ -4,6 +4,9 @@
 // own. The words of the screens themselves stay in the translation files.
 // The database holds the same rule as a check on each such column.
 import { z } from "zod";
+// Bare, so that it runs: common.ts sets zod to jitless before this module
+// makes a schema. The import of the type below is gone once the code runs.
+import "./common.ts";
 import type { Locale } from "./common.ts";
 
 const words = z.string().min(1).max(2000);
