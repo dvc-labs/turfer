@@ -181,6 +181,15 @@ describe("the rules for settings, line colours and the wallet", () => {
   });
 });
 
+// Whether a module runs common.ts when it loads: it imports it bare, or takes
+// at least one value from it. An import of types only is erased.
+function runsCommon(source: string): boolean {
+  return [...source.matchAll(/^import (type )?(?:\{([^}]*)\} from )?"([^"]+)";/gm)].some(([, typeOnly, names, path]) => {
+    if (!path?.endsWith("/common.ts") || typeOnly) return false;
+    return names === undefined || names.split(",").some((name) => name.trim() !== "" && !name.trim().startsWith("type "));
+  });
+}
+
 describe("zod", () => {
   // Otherwise zod tries new Function to speed up parsing, which the Content
   // Security Policy forbids; Firefox reports every attempt as an error.
@@ -200,10 +209,23 @@ describe("zod", () => {
     const late = files.filter((file) => {
       const source = readFileSync(new URL(file, root), "utf8");
       if (!/from "zod"/.test(source) || file.endsWith("common.ts")) return false;
-      const imports = [...source.matchAll(/^import (?:[^;]*? from )?"([^"]+)";/gm)].map((match) => match[1] ?? "");
-      return !imports.some((path) => path.endsWith("/common.ts"));
+      return !runsCommon(source);
     });
     expect(late).toEqual([]);
+  });
+
+  // An import of types alone is gone once the code runs, and common.ts with
+  // it: such a module made its schemas before jitless was set whenever it
+  // was the first to load.
+  it("counts only an import of common.ts that runs: a bare one, or one that takes a value", () => {
+    expect(runsCommon('import "./common.ts";')).toBe(true);
+    expect(runsCommon('import { Uuid } from "./common.ts";')).toBe(true);
+    expect(runsCommon('import { type Locale, Uuid } from "../schemas/common.ts";')).toBe(true);
+    expect(runsCommon('import {\n  type Locale,\n  Uuid,\n} from "./common.ts";')).toBe(true);
+    expect(runsCommon('import type { Locale } from "./common.ts";')).toBe(false);
+    expect(runsCommon('import { type Locale } from "./common.ts";')).toBe(false);
+    expect(runsCommon('import { type Locale, type Theme } from "./common.ts";')).toBe(false);
+    expect(runsCommon('import { Uuid } from "./uncommon.ts";')).toBe(false);
   });
 });
 

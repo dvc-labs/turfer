@@ -166,7 +166,7 @@ describe("GET /v1/tariffs", () => {
         valid_from: "2026-01-01",
         valid_until: "2027-01-01",
       });
-      // Where Dave found a price and when he checked it is for the admin.
+      // Where a price was found and when it was checked is for the admin.
       expect(response.body).not.toContain("made up");
     } finally {
       await env.owner.query("delete from app.tariff");

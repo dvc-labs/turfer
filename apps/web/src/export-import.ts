@@ -4,7 +4,7 @@
 // the account has at that departure which of the two to keep, and writes
 // only then, in one transaction on the server. What a client must do is in
 // api/client.md, part 10, in turfer-ops.
-import { type ExportFile, type ImportCounts, type ImportResult, firstRideDay, noteAfterImport, parseExport } from "@turfer/core";
+import { type ExportFile, type ImportCounts, type ImportPreview, type ImportResult, firstRideDay, noteAfterImport, parseExport } from "@turfer/core";
 import { type Key, formatDay } from "@turfer/i18n";
 import { type FailureCode, failureOf } from "./api.ts";
 import type { App, Still } from "./app.ts";
@@ -86,6 +86,7 @@ const refusals: Partial<Record<FailureCode, Key>> = {
   route_limit_reached: "export.import.limit.routes",
   segment_limit_reached: "export.import.limit.segments",
   route_too_long: "export.import.routeTooLong",
+  payload_too_large: "export.import.tooLarge",
 };
 
 function importCard(app: App, still: Still): HTMLElement {
@@ -101,7 +102,7 @@ function importCard(app: App, still: Still): HTMLElement {
   // again after it: the rides shown are at least as new as the versions the
   // preview names, so a choice never replaces a ride the Turfer did not see.
   async function previewOf(file: unknown, pick: number, said?: Key) {
-    let result: ImportResult;
+    let result: ImportPreview;
     try {
       result = await client.previewImport(file, []);
       if (!current(pick)) return;
@@ -114,7 +115,11 @@ function importCard(app: App, still: Still): HTMLElement {
         return;
       }
       preview.show([]);
-      fail(refusals[code] ?? "export.import.unreachable");
+      // After an import without an answer the file may be in. A preview
+      // that cannot come either says nothing about that: the screen still
+      // says what it does not know.
+      const refused = refusals[code];
+      fail(refused ?? (said === "export.import.unknown" ? "export.import.unknownUnreachable" : "export.import.unreachable"));
       return;
     }
     if (!current(pick)) return;
@@ -122,19 +127,24 @@ function importCard(app: App, still: Still): HTMLElement {
     if (said) fail(said);
   }
 
-  function drawPreview(file: unknown, pick: number, result: ImportResult) {
+  function drawPreview(file: unknown, pick: number, result: ImportPreview) {
     const read = file as ExportFile;
     const fileRides = new Map(read.rides.map((ride) => [ride.id, ride]));
     const book = client.book();
     const lineOfBook = (id: string) => book.lines.find((line) => line.id === id)?.public_number ?? t("rides.unknown");
     const stopOfBook = (id: string) => book.stops.find((stop) => stop.id === id)?.name ?? t("rides.unknown");
     const lineOfFile = (id: string) => read.lines.find((line) => line.id === id);
-    // The route of a ride, by its first and last stop and its length: two
-    // rides that differ only in their route must not look alike.
-    const routeText = (stopIds: readonly string[] | undefined, stopName: (id: string) => string) =>
-      stopIds && stopIds.length > 0
-        ? [t("export.conflict.route", { from: stopName(stopIds[0]!), to: stopName(stopIds.at(-1)!), stops: counted(t, "routes.stops", stopIds.length) })]
-        : [];
+    // The route of a ride, by its first and last stop and its length. Two
+    // rides that differ only in their route must not look alike: where the
+    // ends and the length of two routes are the same and their stops are
+    // not, every stop is named (inFull).
+    const stopNames = (stopIds: readonly string[] | undefined, stopName: (id: string) => string) => (stopIds ?? []).map(stopName);
+    const routeText = (names: readonly string[], inFull = false) =>
+      names.length === 0
+        ? []
+        : inFull
+          ? [t("export.conflict.routeAlong", { stops: names.join(", ") })]
+          : [t("export.conflict.route", { from: names[0]!, to: names.at(-1)!, stops: counted(t, "routes.stops", names.length) })];
     const bookRoute = (id: string | null) => (id === null ? undefined : client.book().routes.find((route) => route.id === id)?.stop_ids);
     const fileRoute = (id: string | null) => (id === null ? undefined : read.routes.find((route) => route.id === id)?.stop_ids);
     const stopOfFile = (id: string) => read.stops.find((stop) => stop.id === id)?.name ?? t("rides.unknown");
@@ -148,6 +158,15 @@ function importCard(app: App, still: Still): HTMLElement {
       const mine = client.ride(conflict.ride_id);
       const theirs = fileRides.get(conflict.file_ride_id);
       const when = theirs ?? mine;
+      // The stops of the route of each ride, as the import would leave them.
+      const mineRoute = mine ? stopNames(bookRoute(mine.route_id), stopOfBook) : [];
+      const theirRoute =
+        !theirs || conflict.without_route
+          ? []
+          : conflict.account.route_id !== null
+            ? stopNames(bookRoute(conflict.account.route_id), stopOfBook)
+            : stopNames(fileRoute(theirs.route_id), stopOfFile);
+      const inFull = routeText(mineRoute).join() === routeText(theirRoute).join() && mineRoute.join("\n") !== theirRoute.join("\n");
       const at = when ? { day: formatDay(when.service_date, app.locale), time: when.planned_departure ?? "" } : { day: "", time: "" };
       return card({
         children: [
@@ -158,7 +177,7 @@ function importCard(app: App, still: Still): HTMLElement {
                 text(
                   [
                     ...rideFacts(app, mine, mine.wallet_item_id === null ? undefined : client.product(mine.wallet_item_id)?.name),
-                    ...routeText(bookRoute(mine.route_id), stopOfBook),
+                    ...routeText(mineRoute, inFull),
                   ].join(" · "),
                   { soft: true },
                 ),
@@ -192,11 +211,7 @@ function importCard(app: App, still: Still): HTMLElement {
                       // so its name is the account's.
                       conflict.without_product || theirs.wallet_item_id === null ? undefined : client.product(theirs.wallet_item_id)?.name,
                     ),
-                    ...(conflict.without_route
-                      ? [t("export.conflict.withoutRoute")]
-                      : conflict.account.route_id !== null
-                        ? routeText(bookRoute(conflict.account.route_id), stopOfBook)
-                        : routeText(fileRoute(theirs.route_id), stopOfFile)),
+                    ...(conflict.without_route ? [t("export.conflict.withoutRoute")] : routeText(theirRoute, inFull)),
                     ...(conflict.without_product ? [t("export.conflict.withoutProduct")] : []),
                   ].join(" · "),
                   { soft: true },
@@ -234,7 +249,9 @@ function importCard(app: App, still: Still): HTMLElement {
           const choices = [...keep].map(([ride_id, version]) => ({ ride_id, version }));
           let done: ImportResult;
           try {
-            done = await client.importFile(file, choices);
+            // On the account the preview looked at: what is written is what
+            // is on show here, or nothing.
+            done = await client.importFile(file, choices, result.cursor);
           } catch (error) {
             if (!still()) return;
             setFileBusy(picker, false);

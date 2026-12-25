@@ -1,6 +1,6 @@
 // A ride, as the API returns it and as a device writes it.
 import { z } from "zod";
-import { ClockTime, Day, Uuid } from "./common.ts";
+import { BaseVersion, ClockTime, Day, Uuid, withoutNul } from "./common.ts";
 import { rule } from "./errors.ts";
 
 // Turfer counts rides from 1 December 2026 (Brussels). A fixed line, not a
@@ -20,7 +20,7 @@ const delay = z.int().min(-delayLimitMin).max(delayLimitMin);
 export const RideNote = z.string().min(1).max(30);
 
 // The number on the bus or tram, for those who note it.
-export const VehicleNumber = z.string().min(1).max(20);
+export const VehicleNumber = z.string().min(1).max(20).refine(withoutNul);
 
 export const Ride = z.object({
   id: Uuid,
@@ -57,7 +57,11 @@ export type Ride = z.infer<typeof Ride>;
 export const RideWrite = Ride.omit({ id: true, version: true, deleted: true, distance_source: true, note_unreadable: true })
   .extend({
     service_date: Day.refine((day) => day >= firstRideDay, rule("ride_before_first_day")),
-    base_version: z.int().min(0),
+    // A note is sealed, so the database would keep a NUL in it; the export
+    // could not hold it. Refused where it is written: a ride that is read
+    // stays readable, whatever its note holds.
+    note: RideNote.refine(withoutNul).nullable(),
+    base_version: BaseVersion,
   })
   .refine((ride) => ride.from_stop_id !== ride.to_stop_id, { path: ["to_stop_id"] });
 export type RideWrite = z.infer<typeof RideWrite>;

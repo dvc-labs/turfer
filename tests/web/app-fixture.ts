@@ -21,7 +21,7 @@ export function appAround(api: PlayedApi, { search = "", now = "08:15", day = to
   const app: App = {
     t,
     locale: "nl",
-    session: createSession(t, { fetch, navigate: vi.fn(), path: () => "/app/rides", search: () => "", setSearch: vi.fn(), storage: () => sessionStorage }),
+    session: createSession(t, { fetch, navigate: vi.fn(), path: () => "/app/rides", search: () => "", setSearch: vi.fn(), storage: () => sessionStorage, signingIn: vi.fn() }),
     client: createClient(fetch),
     go: (address) => void went.push(address),
     search: () => search,
