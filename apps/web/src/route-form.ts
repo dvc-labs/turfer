@@ -603,6 +603,19 @@ function draw(app: App, still: Still, editing: { route: Route; line: Line } | un
           if (arrived) seenOfPair.set(unknown.pair, { version: known.version, live: !wiped, distance_m: unknown.distance_m, duration_s: unknown.duration_s });
         }
         unknown = null;
+        // A route whose stops stay as they were is not written again below,
+        // so the server never gets to say that another device changed or
+        // wiped it. What this try just read says it instead: where the route
+        // the server has is no longer the one this screen holds, the try
+        // stops here as a write on an old version would, and sends nothing.
+        // Otherwise the screen went on to say that the route is kept, of a
+        // route that was wiped or has other stops by now. A read that failed
+        // left the book as it was, and the route in it as this screen holds
+        // it.
+        if (routeHeld !== null) {
+          const now = book().routes.find((route) => route.id === routeId);
+          if (!now || !sameRoute(now, routeHeld)) throw new ApiFailure("version_conflict");
+        }
       }
       // A number that one kind of line carried needs no question; once both a
       // bus and a tram carry it, the visitor says which (eighth review of
