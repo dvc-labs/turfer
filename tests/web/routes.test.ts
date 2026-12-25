@@ -139,6 +139,40 @@ describe("wiping a route", () => {
     await vi.waitFor(() => expect(toast()?.textContent).toContain("De route is niet teruggezet: je hebt het hoogste aantal routes bereikt."));
   });
 
+  // No screen shows wiped routes: an undo that failed can be tried again
+  // from the message that says so, which stays until it is closed.
+  it("offers to try an undo again when it got no answer, and brings the same route back then", async () => {
+    const { api } = await open();
+    named("Wis", rows()[0]).click();
+    await vi.waitFor(() => expect(toast()?.textContent).toContain("Route gewist"));
+    api.hooks.before = (request) => (request.method === "PUT" ? "offline" : undefined);
+    named("Ongedaan maken").click();
+
+    await vi.waitFor(() => expect(toast()?.getAttribute("role")).toBe("alert"));
+    expect(toast()?.querySelector(".toast__text")?.textContent).toBe("Het is niet zeker of de route teruggezet is: er kwam geen antwoord. Probeer het opnieuw.");
+    expect(rows()).toHaveLength(1);
+
+    delete api.hooks.before;
+    named("Opnieuw proberen").click();
+    await vi.waitFor(() => expect(toast()?.textContent).toContain("Route teruggezet"));
+    expect(rows()).toHaveLength(2);
+    expect(api.state.routes.filter((route) => !route.deleted)).toHaveLength(2);
+  });
+
+  // Room may come back: the same undo is offered again.
+  it("offers to try again when the account was full, and brings the route back once there is room", async () => {
+    const { api } = await open({ settings: { own_routes: 2 } });
+    named("Wis", rows()[0]).click();
+    await vi.waitFor(() => expect(toast()?.textContent).toContain("Route gewist"));
+    api.state.routes.push(routeOf(9, lines.three.id, [stops.church.id]));
+    named("Ongedaan maken").click();
+    await vi.waitFor(() => expect(toast()?.textContent).toContain("je hebt het hoogste aantal routes bereikt"));
+
+    api.state.routes.pop();
+    named("Opnieuw proberen").click();
+    await vi.waitFor(() => expect(toast()?.textContent).toContain("Route teruggezet"));
+  });
+
   it("shows the sign-in when the session is gone", async () => {
     const { api } = await open();
     api.state.signedIn = false;

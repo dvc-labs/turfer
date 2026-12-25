@@ -462,6 +462,110 @@ describe("wiping a ride", () => {
     expect(named("Wis", rows()[1]).hasAttribute("disabled")).toBe(false);
   });
 
+  // No screen shows wiped rides: an undo that failed and could not be tried
+  // again left the ride to be typed over. The message of the failure stays
+  // until it is closed, and offers the same undo once more.
+  it("offers to try an undo again when it got no answer, and brings the same ride back then", async () => {
+    const { api } = await open();
+    named("Wis", rows()[1]).click();
+    await vi.waitFor(() => expect(rows()).toHaveLength(2));
+    const tombstone = api.state.rides.find((ride) => ride.id === rides[1]?.id);
+    api.hooks.before = (request) => (request.method === "PUT" ? "offline" : undefined);
+    named("Ongedaan maken", toast() ?? document).click();
+
+    await vi.waitFor(() => expect(toast()?.getAttribute("role")).toBe("alert"));
+    // No answer says nothing: the ride may be back.
+    expect(toast()?.querySelector(".toast__text")?.textContent).toBe(t("rides.undoUnknown"));
+    expect(toast()?.querySelector(".toast__text")?.textContent).toContain("Het is niet zeker of de rit teruggezet is");
+    expect(rows()).toHaveLength(2);
+
+    // Still no answer: the offer is there again.
+    named("Opnieuw proberen", toast() ?? document).click();
+    await vi.waitFor(() => expect(api.calls.filter((call) => call.method === "PUT")).toHaveLength(2));
+    await vi.waitFor(() => expect(toast()?.getAttribute("role")).toBe("alert"));
+
+    delete api.hooks.before;
+    named("Opnieuw proberen", toast() ?? document).click();
+    await vi.waitFor(() => expect(rows()).toHaveLength(3));
+    expect(api.calls.filter((call) => call.method === "PUT").map((call) => [call.url, (call.body as { base_version: number }).base_version])).toEqual(
+      Array.from({ length: 3 }, () => [`/v1/rides/${rides[1]?.id ?? ""}`, tombstone?.version]),
+    );
+    expect(api.state.rides).toHaveLength(3);
+    expect(toast()?.querySelector(".toast__text")?.textContent).toBe("Rit teruggezet");
+  });
+
+  // The server brought the ride back and its answer got lost. The same undo
+  // again gets the same answer: the ride is there once.
+  it("brings the ride back once when the answer to an undo got lost and it is tried again", async () => {
+    const { api } = await open();
+    named("Wis", rows()[1]).click();
+    await vi.waitFor(() => expect(rows()).toHaveLength(2));
+    api.hooks.after = (request) => (request.method === "PUT" ? "offline" : undefined);
+    named("Ongedaan maken", toast() ?? document).click();
+    await vi.waitFor(() => expect(toast()?.getAttribute("role")).toBe("alert"));
+    expect(api.state.rides.find((ride) => ride.id === rides[1]?.id)?.deleted).toBe(false);
+
+    delete api.hooks.after;
+    named("Opnieuw proberen", toast() ?? document).click();
+    await vi.waitFor(() => expect(rows()).toHaveLength(3));
+    expect(api.state.rides.filter((ride) => !ride.deleted)).toHaveLength(3);
+  });
+
+  it("offers to try again too when the server refuses an undo for a reason of its own", async () => {
+    const { api } = await open();
+    named("Wis", rows()[1]).click();
+    await vi.waitFor(() => expect(rows()).toHaveLength(2));
+    api.hooks.before = (request) => (request.method === "PUT" ? { status: 400, body: { code: "reference_not_found" } } : undefined);
+    named("Ongedaan maken", toast() ?? document).click();
+
+    await vi.waitFor(() => expect(toast()?.querySelector(".toast__text")?.textContent).toBe(t("rides.undoFailed")));
+    expect(named("Opnieuw proberen", toast() ?? document)).toBeTruthy();
+  });
+
+  // Another device brought the ride back, and changed it: the undo on the
+  // version of the tombstone stays refused, however often it is tried. The
+  // list loads again and shows the ride as it is.
+  it("loads the list again when another device changed the wiped ride, and says so", async () => {
+    const { api } = await open();
+    named("Wis", rows()[1]).click();
+    await vi.waitFor(() => expect(rows()).toHaveLength(2));
+    const back = api.state.rides.find((ride) => ride.id === rides[1]?.id);
+    if (back) Object.assign(back, { deleted: false, note: "Elders teruggezet", version: 900 });
+    named("Ongedaan maken", toast() ?? document).click();
+
+    await vi.waitFor(() => expect(toast()?.querySelector(".toast__text")?.textContent).toBe(t("rides.undoConflict")));
+    expect(rows()).toHaveLength(3);
+    expect(document.querySelector("main")?.textContent).toContain("Elders teruggezet");
+    expect(toast()?.querySelectorAll("button")).toHaveLength(1);
+  });
+
+  it("offers to sign in, and says nothing more, when the session is gone by the time the list loads again after such an undo", async () => {
+    const { api } = await open();
+    named("Wis", rows()[1]).click();
+    await vi.waitFor(() => expect(rows()).toHaveLength(2));
+    const back = api.state.rides.find((ride) => ride.id === rides[1]?.id);
+    if (back) Object.assign(back, { deleted: false, note: "Elders teruggezet", version: 900 });
+    api.hooks.before = (request) => (request.url.startsWith("/v1/changes") ? { status: 401, body: { code: "unauthenticated" } } : undefined);
+    named("Ongedaan maken", toast() ?? document).click();
+
+    await vi.waitFor(() => expect(named("Aanmelden met Google")).toBeTruthy());
+    await new Promise((settle) => setTimeout(settle, 20));
+    expect(toast()).toBeNull();
+  });
+
+  it("says that the rides could not be loaded again after such an undo when they could not", async () => {
+    const { api } = await open();
+    named("Wis", rows()[1]).click();
+    await vi.waitFor(() => expect(rows()).toHaveLength(2));
+    const back = api.state.rides.find((ride) => ride.id === rides[1]?.id);
+    if (back) Object.assign(back, { deleted: false, note: "Elders teruggezet", version: 900 });
+    api.hooks.before = (request) => (request.url.startsWith("/v1/changes") ? "offline" : undefined);
+    named("Ongedaan maken", toast() ?? document).click();
+
+    await vi.waitFor(() => expect(toast()?.querySelector(".toast__text")?.textContent).toBe(t("rides.undoConflictNotLoaded")));
+    expect(rows()).toHaveLength(2);
+  });
+
   it("explains in a window when a ride cannot come back because its day is full", async () => {
     const { api } = await open({ settings: { rides_per_day: 2 } });
     named("Wis", rows()[1]).click();

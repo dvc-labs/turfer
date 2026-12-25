@@ -51,8 +51,11 @@ export async function showRoutes(app: App, still: Still): Promise<void> {
 
 function draw(app: App, still: Still, show: (content: Node[]) => void): void {
   const { t, locale, client } = app;
-  const failed = (key: "routes.wipeFailed" | "routes.wipeConflict" | "routes.wipeConflictNotLoaded" | "routes.undoFailed" | "routes.undoFull") =>
-    showToast({ kind: "error", text: t(key), close: t("message.close") });
+  const failed = (key: "routes.wipeFailed" | "routes.wipeConflict" | "routes.wipeConflictNotLoaded") => showToast({ kind: "error", text: t(key), close: t("message.close") });
+  // An undo that failed. No screen shows wiped routes, so the message that
+  // says so offers the same undo once more, and stays until it is closed.
+  const notBack = (tombstone: Route, key: "routes.undoFailed" | "routes.undoUnknown" | "routes.undoFull") =>
+    showToast({ kind: "error", text: t(key), action: { label: t("message.again"), onClick: () => void bringBack(tombstone) }, close: t("message.close") });
 
   const redraw = () => show([routeList()]);
 
@@ -84,7 +87,9 @@ function draw(app: App, still: Still, show: (content: Node[]) => void): void {
       if (!still()) return;
       const code = failureOf(error);
       if (code === "unauthenticated") app.session.expired();
-      else failed(code === "route_limit_reached" ? "routes.undoFull" : "routes.undoFailed");
+      // No answer says nothing: the route may be back, and the same undo
+      // again gets the same answer from the server.
+      else notBack(tombstone, code === "route_limit_reached" ? "routes.undoFull" : code === "unreachable" || code === "internal_error" ? "routes.undoUnknown" : "routes.undoFailed");
     }
   }
 
