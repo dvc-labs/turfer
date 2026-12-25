@@ -186,16 +186,20 @@ function draw(app: App, still: Still, heading: string, start: Start): HTMLElemen
     line: lineOf(editing?.line_id ?? from?.line_id),
     from: stopOf(editing?.from_stop_id ?? from?.to_stop_id),
     to: stopOf(editing?.to_stop_id ?? from?.from_stop_id),
-    product: editing?.wallet_item_id ?? from?.wallet_item_id ?? "",
+    // A ride that is changed keeps its product, also one that was wiped
+    // since. A return is a new ride: it starts on the pass of the way there
+    // only while that pass is there.
+    product: editing?.wallet_item_id ?? (book().wallet.some((item) => item.id === from?.wallet_item_id) ? (from?.wallet_item_id ?? "") : ""),
   };
 
   const date = dateField({
     label: t("rideForm.date"),
     name: "service_date",
     value: editing?.service_date ?? today,
-    today,
+    // Asked each time the calendar opens: the day may have turned.
+    today: () => app.today(),
     min: firstRideDay,
-    max: today,
+    max: () => app.today(),
     locale,
     labels: { open: t("date.open"), previousMonth: t("date.previousMonth"), nextMonth: t("date.nextMonth") },
     placeholder: t("date.placeholder"),
@@ -563,9 +567,9 @@ function draw(app: App, still: Still, heading: string, start: Start): HTMLElemen
   // A write whose answer never came may have come through: the colour or
   // the ride that was on its way when a try failed without an answer of the
   // API. The next try reads first, and takes the version the server then has
-  // only when that row is the form's own write. Otherwise the write never
-  // arrived, and what another device wrote meanwhile stays a conflict. A
-  // refusal wrote nothing, so a version conflict stays one.
+  // only when that row holds what was sent. Otherwise the write never
+  // arrived, or another device changed the row since, and that stays a
+  // conflict. A refusal wrote nothing, so a version conflict stays one.
   type Sent = { colour: { lineId: string; color: string } } | { ride: Omit<RideWrite, "base_version"> };
   let onItsWay: Sent | null = null;
   let unknown: Sent | null = null;
@@ -585,8 +589,13 @@ function draw(app: App, still: Still, heading: string, start: Start): HTMLElemen
         // The form stays, with the ride in it. The next screen hears the
         // same from the API when it loads, and shows sign-in.
         return t("rideForm.error.signedOut");
-      default:
+      case "unreachable":
+      case "internal_error":
         return t("rideForm.error.notSaved");
+      default:
+        // The server answered, and refused: the connection is not what
+        // failed.
+        return t("rideForm.error.refused");
     }
   };
 
@@ -707,10 +716,9 @@ function draw(app: App, still: Still, heading: string, start: Start): HTMLElemen
       }
       if (unknown && "ride" in unknown && rideId !== undefined) {
         const known = client.ride(rideId);
-        // No other device knows the id of a ride that is new, so a ride of
-        // that id is this form's own write. A ride that existed is, only when
-        // it holds what was sent.
-        if (known && !known.deleted && (editing === undefined || holds(known, unknown.ride))) rideVersion = known.version;
+        // Also for a ride that was new: once its write came through, another
+        // device reads it and may change it before this try.
+        if (known && !known.deleted && holds(known, unknown.ride)) rideVersion = known.version;
       }
       unknown = null;
 
@@ -793,7 +801,10 @@ function draw(app: App, still: Still, heading: string, start: Start): HTMLElemen
           () => true,
           () => false,
         );
-        if (loaded && still()) {
+        // The fields stayed open while it read: a line or a colour chosen
+        // meanwhile is newer than what was read, and stays.
+        const asAtTheClick = line.input.value.trim() === at.number && colour === at.colour;
+        if (loaded && still() && asAtTheClick) {
           colourSeen.set(lineId, client.colour(lineId)?.version ?? 0);
           colour = book().colours.get(lineId) ?? null;
           colourPicked = false;
