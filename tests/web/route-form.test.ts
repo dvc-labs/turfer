@@ -604,6 +604,90 @@ describe("keeping a route", () => {
     });
   });
 
+  // A route whose stops stay as they were is not written again, so the
+  // server never gets to say that another device changed or wiped it. A try
+  // after a failure reads first: what it reads then is what the screen knows.
+  // Where the route the server has is no longer the one this screen holds,
+  // the try stops as the server would have stopped it, with the words of a
+  // conflict, and sends nothing. It said "the route is kept" before, of a
+  // route that was wiped or had other stops (review of the pull request).
+  describe("a route that another device changed between two tries", () => {
+    const failing = (api: Awaited<ReturnType<typeof openEdit>>["api"]) => {
+      api.hooks.before = (request) => (request.url.startsWith("/v1/segments") ? { status: 500, body: { code: "internal_error" } } : undefined);
+    };
+    const conflict = "De route is niet bewaard: ze, een van haar stukjes of de kleur van de lijn is intussen op een ander toestel gewijzigd. Ga terug naar je routes en open ze opnieuw.";
+    // The first try keeps nothing of the segment, and says that the route is
+    // kept: it is, as far as the screen knows.
+    async function failedOnce() {
+      const opened = await openEdit();
+      failing(opened.api);
+      type(distanceOf("Teststad Station", "Teststad Markt"), "0,9");
+      save();
+      await vi.waitFor(() => expect(formError()).toContain("De route is bewaard, maar het is niet zeker of al haar stukjes bewaard zijn"));
+      document.querySelector(".form__error")?.replaceChildren();
+      return opened;
+    }
+
+    it.each([
+      ["wiped the route", { deleted: true, version: 990 }],
+      ["gave the route other stops", { stop_ids: [stops.station.id, stops.market.id], version: 990 }],
+    ])("says so, and sends nothing, when it %s and the segment fails again", async (_name, change) => {
+      const { api, went } = await failedOnce();
+      Object.assign(api.state.routes[0]!, change);
+      const written = api.writes().length;
+      save();
+
+      await vi.waitFor(() => expect(formError()).toBe(conflict));
+      expect(api.writes()).toHaveLength(written);
+      expect(went).toEqual([]);
+      expect((named("Route opslaan") as HTMLButtonElement).disabled).toBe(false);
+    });
+
+    // Also when the segment would be kept this time: "route kept", and then
+    // a list without the route, or with other stops, is no better.
+    it.each([
+      ["wiped the route", { deleted: true, version: 990 }],
+      ["gave the route other stops", { stop_ids: [stops.station.id, stops.market.id], version: 990 }],
+    ])("says so, and sends nothing, when it %s and the segment would be kept now", async (_name, change) => {
+      const { api, went } = await failedOnce();
+      delete api.hooks.before;
+      Object.assign(api.state.routes[0]!, change);
+      const written = api.writes().length;
+      save();
+
+      await vi.waitFor(() => expect(formError()).toBe(conflict));
+      expect(api.writes()).toHaveLength(written);
+      expect(went).toEqual([]);
+      expect(toast()).toBeNull();
+    });
+
+    // The same stops on a newer version are the route this screen holds:
+    // nothing of it was changed, so the try goes on and writes no route.
+    it("goes on when the other device wrote the same stops again", async () => {
+      const { api, went } = await failedOnce();
+      delete api.hooks.before;
+      Object.assign(api.state.routes[0]!, { version: 990 });
+      save();
+
+      await vi.waitFor(() => expect(went).toEqual(["/app/routes"]));
+      expect(api.writes().filter((write) => write.startsWith("PUT /v1/routes"))).toEqual([]);
+      expect(api.state.segments[0]?.distance_m).toBe(900);
+    });
+
+    // A try that cannot read knows nothing new: it goes on with what it had.
+    it("goes on with what it knew when it cannot read", async () => {
+      const { api } = await failedOnce();
+      Object.assign(api.state.routes[0]!, { deleted: true, version: 990 });
+      api.hooks.before = (request) => (request.url.startsWith("/v1/changes") ? "offline" : request.url.startsWith("/v1/segments") ? { status: 409, body: { code: "segment_limit_reached" } } : undefined);
+      save();
+
+      await vi.waitFor(() => expect(formError()).not.toBe(""));
+      // The first try's segment got no answer, so without a read this one
+      // sends nothing and still does not know.
+      expect(formError()).toBe(t("routeForm.error.keptUnknown"));
+    });
+  });
+
   // A write without an answer that never came through is no reason to take
   // what another device wrote meanwhile: only a row that holds what this
   // screen sent is its own (fifth review of Codex on turfer#58).
