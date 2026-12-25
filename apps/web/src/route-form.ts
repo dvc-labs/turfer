@@ -449,6 +449,12 @@ function draw(app: App, still: Still, editing: { route: Route; line: Line } | un
   let routeHeld: { line_id: string; stop_ids: string[] } | null = editing ? { line_id: editing.route.line_id, stop_ids: editing.route.stop_ids } : null;
   const sameRoute = (a: { line_id: string; stop_ids: string[] } | null, b: { line_id: string; stop_ids: string[] }) =>
     a !== null && a.line_id === b.line_id && a.stop_ids.join() === b.stop_ids.join();
+  // The line and the stops on show at the try that last kept the route. A
+  // try that sends nothing may say "the route is kept" only of that route:
+  // once the visitor changed a stop since, the route on show is not the one
+  // the server has.
+  const shown = (number: string, kind: Mode, stops: readonly Entry[]) => [number, kind, ...stops.map((entry) => entry.key)].join(" ");
+  let keptAsShown: string | null = null;
   // A write whose answer never came may have come through. Only the write
   // that was on its way when a try failed without an answer of the API: the
   // next try reads first, and takes the version the server then has only
@@ -647,6 +653,7 @@ function draw(app: App, still: Still, editing: { route: Route; line: Line } | un
         routeVersion = (await client.putRoute(routeId, { ...asked, base_version: routeVersion })).version;
         routeHeld = asked;
       }
+      keptAsShown = shown(at.number, at.mode, at.entries);
       // Only what the visitor changed, on the version this screen saw or
       // last wrote.
       for (const { from, to, typed } of at.pairs) {
@@ -686,7 +693,10 @@ function draw(app: App, still: Still, editing: { route: Route; line: Line } | un
       const about = noAnswer ? unknown : onItsWay;
       onItsWay = null;
       if (!still()) return;
-      stops.setError(about && "pair" in about ? keptWithout(code) : about && "route" in about && noAnswer ? t("routeForm.error.unknown") : notSaved(code));
+      // "Kept" is said of the route on show: after a change of its stops
+      // that no try has sent yet, the route that is kept is another one.
+      const routeKept = about !== null && "pair" in about && keptAsShown === shown(at.number, at.mode, at.entries);
+      stops.setError(routeKept ? keptWithout(code) : about && "route" in about && noAnswer ? t("routeForm.error.unknown") : notSaved(code));
     }
   }
 

@@ -465,6 +465,35 @@ describe("keeping a route", () => {
     expect(api.state.segments[0]?.distance_m).toBe(800);
   });
 
+  // The same, after the stops were changed since: the route that is kept is
+  // the one of the try before, not the one on show. A try that cannot read
+  // sends nothing, so it must not say that the route is kept (review of the
+  // pull request): someone who leaves on those words loses the change.
+  it("does not say that the route is kept when its stops changed since and it cannot read", async () => {
+    const { api, went } = await openEdit();
+    const stationMarket = `/v1/segments/${stops.station.id}/${stops.market.id}`;
+    api.hooks.after = (request) => (request.url === stationMarket ? "offline" : undefined);
+    type(distanceOf("Teststad Station", "Teststad Markt"), "0,9");
+    save();
+    await vi.waitFor(() => expect(formError()).toContain("De route is bewaard, maar het is niet zeker of al haar stukjes bewaard zijn"));
+    delete api.hooks.after;
+    const written = api.writes().length;
+
+    named("Voorbeeldgem Kerk omhoog").click();
+    api.hooks.before = (request) => (request.url.startsWith("/v1/changes") ? "offline" : undefined);
+    document.querySelector(".form__error")?.replaceChildren();
+    save();
+    await vi.waitFor(() => expect(formError()).toBe(t("routeForm.error.notSaved")));
+    expect(formError()).not.toContain("De route is bewaard");
+    expect(api.writes()).toHaveLength(written);
+    delete api.hooks.before;
+
+    // Once it can read, the route as it is on show is kept.
+    save();
+    await vi.waitFor(() => expect(went).toEqual(["/app/routes"]));
+    expect(api.state.routes[0]?.stop_ids).toEqual([stops.station.id, stops.church.id, stops.market.id]);
+  });
+
   // A write without an answer that never came through is no reason to take
   // what another device wrote meanwhile: only a row that holds what this
   // screen sent is its own (fifth review of Codex on turfer#58).
