@@ -4,11 +4,11 @@
 // client must not see cannot slip out. The OpenAPI description is built from
 // the same specs, and the IDOR coverage test reads them.
 import { type FieldIssue, type RuleCode, ruleOf } from "@turfer/core";
-import type { FastifyBaseLogger, FastifyInstance, FastifyReply, FastifyRequest, RawServerDefault, RequestPayload } from "fastify";
+import type { FastifyBaseLogger, FastifyInstance, FastifyReply, FastifyRequest, RawServerDefault } from "fastify";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { Transform } from "node:stream";
 import { z } from "zod";
 import { ApiError } from "./errors.ts";
+import { type BodyLimit, routeBodyLimit } from "./limits.ts";
 
 // A Fastify app, whichever logger it was made with.
 export type AnyApp<L extends FastifyBaseLogger = FastifyBaseLogger> = FastifyInstance<
@@ -35,9 +35,10 @@ export interface RouteSpec {
   query?: z.ZodObject;
   body?: z.ZodType;
   response: z.ZodType;
-  // The most bytes a body may have, for a route that takes more than the
-  // server's default of 1 MiB, such as an import.
-  bodyLimit?: number;
+  // What a body may hold, for a route that takes more than an ordinary
+  // write, such as an import (http/limits.ts). Only one such body is read at
+  // a time.
+  bodyLimit?: BodyLimit;
 }
 
 type Output<T> = T extends z.ZodType ? z.output<T> : undefined;
@@ -182,41 +183,6 @@ export function checkedInput<S extends RouteSpec>(spec: S, raw: RawInput): Pick<
   return { params, query, body } as Pick<RouteInput<S>, "params" | "query" | "body">;
 }
 
-// A large body nests at most this deep. An export of Turfer nests five
-// levels (the body, the file, a list, a row, its stops); JSON.parse of 5 MiB
-// of nested arrays took some 160 MB of memory, and two at once stopped the
-// server (review of step 3.8). So a route that takes a large body counts the
-// brackets as the body comes in, outside texts, and refuses a deeper one
-// before it is parsed: 400 bad_request.
-export const mostBodyDepth = 16;
-
-function refusingDeep(payload: RequestPayload): RequestPayload {
-  let depth = 0;
-  let inText = false;
-  let escaped = false;
-  const counted: RequestPayload = new Transform({
-    transform(chunk: Buffer, _encoding, next) {
-      for (const byte of chunk) {
-        if (inText) {
-          if (escaped) escaped = false;
-          else if (byte === 0x5c) escaped = true;
-          else if (byte === 0x22) inText = false;
-        } else if (byte === 0x22) inText = true;
-        else if (byte === 0x5b || byte === 0x7b) depth++;
-        else if (byte === 0x5d || byte === 0x7d) depth--;
-        if (depth > mostBodyDepth) {
-          next(Object.assign(new Error("The body nests deeper than any request of Turfer"), { statusCode: 400 }));
-          return;
-        }
-      }
-      // Fastify compares what came in with Content-Length.
-      if (payload.receivedEncodedLength !== undefined) counted.receivedEncodedLength = payload.receivedEncodedLength;
-      next(null, chunk);
-    },
-  });
-  return payload.pipe(counted as Transform);
-}
-
 export function addRoute<S extends RouteSpec, L extends FastifyBaseLogger>(app: AnyApp<L>, spec: S, handler: Handler<S>): void {
   if (!/^\/v1\/[\w{}/-]+$/.test(spec.path)) {
     throw new Error(`Every route lives under /v1: ${spec.path}`);
@@ -228,8 +194,8 @@ export function addRoute<S extends RouteSpec, L extends FastifyBaseLogger>(app: 
   app.route({
     method: spec.method.toUpperCase(),
     url: fastifyUrl(spec.path),
-    config: { [viaAddRoute]: true },
-    ...(spec.bodyLimit === undefined ? {} : { bodyLimit: spec.bodyLimit, preParsing: (_request, _reply, payload, done) => done(null, refusingDeep(payload)) }),
+    config: { [viaAddRoute]: true, ...(spec.bodyLimit === undefined ? {} : { [routeBodyLimit]: spec.bodyLimit }) },
+    ...(spec.bodyLimit === undefined ? {} : { bodyLimit: spec.bodyLimit.bytes }),
     handler: async (request, reply) => {
       const input = checkedInput(spec, { params: request.params, query: request.query, body: request.body });
       const answer = await handler({ ...input, request, reply });

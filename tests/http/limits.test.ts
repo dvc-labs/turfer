@@ -1,0 +1,288 @@
+// What a request may make the server hold. JSON.parse makes some 40 bytes of
+// memory of every value, so a body of 5 MiB full of {} took over 100 MB, and
+// four of them at once, with a made-up session cookie, stopped the server
+// before the session was even looked at (security review of phase 3, H1).
+// Every body is therefore read with a count of its values and its depth, and
+// refused before it is parsed when it holds more than its route allows; an
+// ordinary body is at most 64 KiB; and only one large body (an import) is
+// read at a time. The server also gives up on a request that does not
+// arrive in time (M3).
+import { randomUUID } from "node:crypto";
+import { type AddressInfo, connect } from "node:net";
+import { Readable } from "node:stream";
+import { exportFormat, readExport } from "@turfer/core";
+import { fastify } from "fastify";
+import { afterEach, describe, expect, it } from "vitest";
+import { z } from "zod";
+import { importBodyLimit } from "../../apps/server/src/api/openapi.ts";
+import { type App, buildApp } from "../../apps/server/src/app.ts";
+import { useErrorFormat } from "../../apps/server/src/http/errors.ts";
+import { type BodyLimit, countedBody, defaultBodyLimit, limitBodies, mostBodyDepth, serverLimits } from "../../apps/server/src/http/limits.ts";
+import { addRoute } from "../../apps/server/src/http/routes.ts";
+import { createLogger } from "../../apps/server/src/logger.ts";
+import { testConfig } from "../config-fixture.ts";
+
+const quiet = () => createLogger({ write: () => undefined });
+const origin = new URL(testConfig().APP_URL).origin;
+// A made-up session cookie of the right shape: the server checks its
+// signature asynchronously, which kept every parsed body alive meanwhile.
+const madeUpCookie = `__Host-turfer.session_token=x.${"A".repeat(43)}=`;
+
+let opened: { close(): Promise<unknown> }[] = [];
+afterEach(async () => {
+  for (const app of opened) await app.close();
+  opened = [];
+});
+
+function realApp(): App {
+  const app = buildApp({ logger: quiet(), config: testConfig() });
+  opened.push(app);
+  return app;
+}
+
+// "ok", or how the counted body was refused.
+async function read(text: string, limit: BodyLimit): Promise<string> {
+  try {
+    for await (const chunk of countedBody(Readable.from([Buffer.from(text)]), limit)) void chunk;
+    return "ok";
+  } catch (error) {
+    const { statusCode, message } = error as { statusCode?: number; message: string };
+    return `${String(statusCode)} ${message}`;
+  }
+}
+
+// N empty objects in a list: the costliest body per byte.
+const emptyObjects = (count: number) => `[${Array.from({ length: count }, () => "{}").join(",")}]`;
+
+describe("counting a body as it comes in", () => {
+  it("counts every list, every object and every comma, outside texts only", async () => {
+    const limit = { bytes: 1024, values: 4 };
+
+    expect(await read(`{"a":[1,2],"b":"x"}`, limit)).toBe("ok");
+    expect(await read(`{"a":[1,2,3],"b":"x"}`, limit)).toMatch(/^400 /);
+    // Brackets and commas in a text are no values, also after an escaped quote.
+    expect(await read(`{"a":"[{,,,,}]\\"[,,,,]"}`, limit)).toBe("ok");
+  });
+
+  it("refuses a body that nests deeper than any request of Turfer", async () => {
+    const limit = { bytes: 1024, values: 1_000 };
+
+    expect(await read(`${"[".repeat(mostBodyDepth)}${"]".repeat(mostBodyDepth)}`, limit)).toBe("ok");
+    expect(await read(`${"[".repeat(mostBodyDepth + 1)}${"]".repeat(mostBodyDepth + 1)}`, limit)).toMatch(/^400 /);
+  });
+
+  // The densest file Turfer writes is a list of lines: one value per 15 bytes.
+  // The import must take every such file that fits in its bytes, so that the
+  // import itself says what is wrong with it, such as line_limit_reached.
+  it("takes the densest export that fits in the import's bytes", async () => {
+    const line = () => ({ id: randomUUID(), public_number: "1", mode: "bus", color: null });
+    const file = { format: exportFormat, version: 1, lines: [] as object[], stops: [], routes: [], segments: [], wallet: [], rides: [] };
+    const body = () => JSON.stringify({ file, keep_file: [] });
+    const room = importBodyLimit.bytes - body().length;
+    const one = JSON.stringify(line()).length + 1;
+    for (let at = 0; at < Math.floor(room / one); at++) file.lines.push(line());
+    const text = body();
+
+    expect(text.length).toBeLessThanOrEqual(importBodyLimit.bytes);
+    expect(text.length).toBeGreaterThan(importBodyLimit.bytes - one);
+    expect(readExport(file).ok).toBe(true);
+    expect(await read(text, importBodyLimit)).toBe("ok");
+  });
+
+  it("refuses an import body that only fills its bytes with empty objects", async () => {
+    const text = `{"keep_file":[],"file":${emptyObjects(Math.floor((importBodyLimit.bytes - 30) / 3))}}`;
+
+    expect(text.length).toBeLessThanOrEqual(importBodyLimit.bytes);
+    expect(await read(text, importBodyLimit)).toMatch(/^400 /);
+  });
+
+  // The largest ordinary write is a route with 200 stops: some 210 values.
+  it("gives an ordinary body room for the largest write of the web app", () => {
+    expect(defaultBodyLimit.values).toBeGreaterThanOrEqual(1_000);
+    expect(defaultBodyLimit.bytes).toBe(64 * 1024);
+  });
+});
+
+describe("the bodies of the real app", () => {
+  // A body within the limits reaches the session, which needs a database:
+  // tests/database/heavy-bodies.test.ts shows those answers.
+  const put = (payload: string, type = "application/json") =>
+    realApp().inject({ method: "PUT", url: "/v1/me", headers: { origin, "content-type": type, cookie: madeUpCookie }, payload });
+
+  it("refuses an ordinary body larger than 64 KiB with payload_too_large", async () => {
+    const response = await put(JSON.stringify({ theme: "dark", base_version: 0, pad: "x".repeat(64 * 1024) }));
+
+    expect(response.statusCode).toBe(413);
+    expect(response.json()).toEqual({ code: "payload_too_large" });
+  });
+
+  it("refuses an ordinary body with more values than any write, before the session", async () => {
+    const response = await put(`{"theme":"dark","base_version":0,"junk":${emptyObjects(defaultBodyLimit.values)}}`);
+
+    expect(response.statusCode).toBe(400);
+    expect(response.json()).toEqual({ code: "bad_request" });
+  });
+
+  it.each([
+    ["the start of a sign-in", "/v1/auth/sign-in/social"],
+    ["an address that has nothing", "/v1/nothing-here"],
+  ])("counts the body of %s too", async (_name, url) => {
+    const response = await realApp().inject({
+      method: "POST",
+      url,
+      headers: { origin, "content-type": "application/json" },
+      payload: `{"return_to":"/app","junk":${emptyObjects(defaultBodyLimit.values)}}`,
+    });
+
+    expect(response.statusCode).toBe(400);
+    expect(response.json()).toEqual({ code: "bad_request" });
+  });
+
+  // Fastify does not read a body of a type it does not parse, but the body
+  // still flows through the count. Its refusal there must not become an
+  // error that nothing handles: that would stop the server.
+  it("answers a body of a type it does not read, however many values it holds", async () => {
+    const errors: unknown[] = [];
+    const record = (error: unknown) => void errors.push(error);
+    process.on("uncaughtException", record);
+    try {
+      const response = await put(`<a>${"[{},".repeat(defaultBodyLimit.values)}</a>`, "application/xml");
+      await new Promise((resolve) => setTimeout(resolve, 50));
+
+      expect(response.statusCode).toBe(415);
+      expect(response.json()).toEqual({ code: "unsupported_media_type" });
+      expect(errors).toEqual([]);
+    } finally {
+      process.off("uncaughtException", record);
+    }
+  });
+
+  it("refuses an import body that fills its bytes with empty objects, before the session", async () => {
+    const response = await realApp().inject({
+      method: "POST",
+      url: "/v1/import/preview",
+      headers: { origin, "content-type": "application/json", cookie: madeUpCookie },
+      payload: `{"keep_file":[],"file":${emptyObjects(Math.floor((importBodyLimit.bytes - 30) / 3))}}`,
+    });
+
+    expect(response.statusCode).toBe(400);
+    expect(response.json()).toEqual({ code: "bad_request" });
+  });
+});
+
+describe("a large body", () => {
+  // A route with a large body that waits until the test lets it answer, and
+  // the order in which bodies were parsed and answered.
+  function waitingApp() {
+    const app = fastify({ loggerInstance: quiet() });
+    opened.push(app);
+    useErrorFormat(app);
+    limitBodies(app);
+    const events: string[] = [];
+    const answers = new Map<string, () => void>();
+    app.addHook("preValidation", (request, _reply, done) => {
+      events.push(`parsed ${String((request.body as { name?: unknown }).name)}`);
+      done();
+    });
+    addRoute(
+      app,
+      {
+        method: "post",
+        path: "/v1/large",
+        operationId: "postLarge",
+        access: "public",
+        body: z.object({ name: z.string() }),
+        response: z.object({ name: z.string() }),
+        bodyLimit: { bytes: 1024 * 1024, values: 10_000 },
+      },
+      ({ body }) =>
+        new Promise((resolve) =>
+          answers.set(body.name, () => {
+            events.push(`answered ${body.name}`);
+            resolve({ name: body.name });
+          }),
+        ),
+    );
+    const post = (name: string) => app.inject({ method: "POST", url: "/v1/large", payload: { name } });
+    const until = async (check: () => boolean) => {
+      while (!check()) await new Promise((resolve) => setTimeout(resolve, 5));
+    };
+    return { app, post, events, answers, until };
+  }
+
+  it("is read only once the large body before it has its answer", async () => {
+    const { post, events, answers, until } = waitingApp();
+
+    const first = post("first");
+    await until(() => answers.has("first"));
+    const second = post("second");
+    await new Promise((resolve) => setTimeout(resolve, 50));
+
+    expect(events).toEqual(["parsed first"]);
+    answers.get("first")?.();
+    await first;
+    await until(() => answers.has("second"));
+    answers.get("second")?.();
+    await second;
+
+    expect(events).toEqual(["parsed first", "answered first", "parsed second", "answered second"]);
+  });
+
+  it("frees its turn when it is refused", async () => {
+    const { app, post, events, answers, until } = waitingApp();
+
+    const refused = await app.inject({ method: "POST", url: "/v1/large", headers: { "content-type": "application/json" }, payload: emptyObjects(20_000) });
+    expect(refused.statusCode).toBe(400);
+
+    const next = post("next");
+    await until(() => answers.has("next"));
+    answers.get("next")?.();
+
+    expect((await next).statusCode).toBe(200);
+    expect(events).toEqual(["parsed next", "answered next"]);
+  });
+});
+
+describe("the server's time limits", () => {
+  it("are set on the real server", async () => {
+    const app = realApp();
+    await app.ready();
+
+    expect(app.server.requestTimeout).toBe(serverLimits.requestTimeout);
+    expect(app.server.timeout).toBe(serverLimits.connectionTimeout);
+    expect(app.server.keepAliveTimeout).toBe(serverLimits.keepAliveTimeout);
+    // Node checks a body against requestTimeout only once headersTimeout has
+    // passed too, so the one for the headers may not be the longer one.
+    expect(app.server.headersTimeout).toBe(serverLimits.http.headersTimeout);
+    expect(app.server.headersTimeout).toBeLessThanOrEqual(app.server.requestTimeout);
+    // A request must arrive whole within a minute: a 5 MiB import then needs
+    // some 0.7 Mbit/s. Without a limit, a body sent one byte at a time held
+    // its connection, and what it had sent, for as long as the sender liked.
+    expect(serverLimits.requestTimeout).toBe(60_000);
+    expect(serverLimits.connectionTimeout).toBeGreaterThan(serverLimits.requestTimeout);
+  });
+
+  it("answer a body that does not arrive in time with 408 and a code, on the socket", async () => {
+    const app = realApp();
+    await app.listen({ port: 0, host: "127.0.0.1" });
+    // Shorter than in the server, so that the test does not wait a minute.
+    app.server.headersTimeout = 200;
+    app.server.requestTimeout = 200;
+    const { port } = app.server.address() as AddressInfo;
+
+    const answer = await new Promise<string>((resolve, reject) => {
+      const socket = connect(port, "127.0.0.1", () =>
+        socket.write(`PUT /v1/me HTTP/1.1\r\nHost: x\r\nOrigin: ${origin}\r\nContent-Type: application/json\r\nContent-Length: 100\r\n\r\n{"th`),
+      );
+      let received = "";
+      socket.on("data", (chunk) => (received += chunk.toString()));
+      socket.on("close", () => resolve(received));
+      socket.on("error", reject);
+    });
+    const [head = "", body = ""] = answer.split("\r\n\r\n");
+
+    expect(head).toMatch(/^HTTP\/1\.1 408 /);
+    expect(JSON.parse(body)).toEqual({ code: "bad_request" });
+    expect(head.toLowerCase()).toContain("cache-control: no-store");
+  }, 20_000);
+});

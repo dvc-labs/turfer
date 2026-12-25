@@ -33,11 +33,18 @@ function refuseOnSocket(error: NodeJS.ErrnoException, socket: Socket) {
     socket.destroy();
     return;
   }
-  const tooLarge = error.code === "HPE_HEADER_OVERFLOW";
+  // Headers that are too large, a request that did not arrive within its
+  // time (http/limits.ts), or anything else Node cannot read.
+  const status =
+    error.code === "HPE_HEADER_OVERFLOW"
+      ? "431 Request Header Fields Too Large"
+      : error.code === "ERR_HTTP_REQUEST_TIMEOUT"
+        ? "408 Request Timeout"
+        : "400 Bad Request";
   const body = JSON.stringify({ code: "bad_request" });
   socket.end(
     [
-      tooLarge ? "HTTP/1.1 431 Request Header Fields Too Large" : "HTTP/1.1 400 Bad Request",
+      `HTTP/1.1 ${status}`,
       "content-type: application/json; charset=utf-8",
       `content-length: ${String(Buffer.byteLength(body))}`,
       "cache-control: no-store",

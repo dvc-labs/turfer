@@ -1,0 +1,127 @@
+// The real server, started as in the container with the heap of the
+// Dockerfile, under the bodies that stopped it in the security review of
+// phase 3 (H1): a few requests of 5 MiB full of {}, sent with a made-up
+// session cookie by someone without an account, took more memory than the
+// server has, and the process died. Now every such request is refused or
+// answered, one large body is read at a time, and the server keeps
+// answering.
+import { type ChildProcess, spawn } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { afterEach, describe, expect, it } from "vitest";
+import { importBodyLimit } from "../../apps/server/src/api/openapi.ts";
+import { defaultBodyLimit } from "../../apps/server/src/http/limits.ts";
+import { type Env, freshDatabase } from "./harness.ts";
+
+const root = fileURLToPath(new URL("../..", import.meta.url));
+const appUrl = "http://127.0.0.1:8080";
+
+// Made-up settings, apart from the database. Nothing here reaches a real service.
+const settings = {
+  APP_URL: appUrl,
+  ADMIN_URL: "http://127.0.0.1:8081",
+  SMTP_HOST: "127.0.0.1",
+  SMTP_PORT: "1025",
+  MAIL_FROM: "noreply@example.com",
+  GOOGLE_CLIENT_ID: "invented-client-id",
+  GOOGLE_CLIENT_SECRET: "invented-client-secret",
+  GOOGLE_ALLOWED_SUB: "100000000000000000001",
+  AUTH_SERVER_SECRET: "invented-server-secret-0123456789abcdefghijklmnop",
+  AUTH_HMAC_KEY: "invented-hmac-key-0123456789abcdefghijklmnopqrstu",
+  NOTE_KEYS: "1:invented-note-key-0123456789abcdefghijklmnopq",
+};
+
+// The heap the container gives the server, read from the Dockerfile.
+const heapFlag = /--max-old-space-size=\d+/.exec(readFileSync(new URL("../../Dockerfile", import.meta.url), "utf8"))?.[0];
+
+// A session cookie of the right shape that no server signed.
+const madeUpCookie = `__Host-turfer.session_token=x.${"A".repeat(43)}=`;
+const headers = { origin: appUrl, "content-type": "application/json", cookie: madeUpCookie };
+
+let env: Env | undefined;
+let server: ChildProcess | undefined;
+// A process that a signal stopped, as after running out of memory, has no
+// exit code but a signal.
+const running = (child: ChildProcess) => child.exitCode === null && child.signalCode === null;
+
+afterEach(async () => {
+  if (server && running(server)) {
+    const exited = new Promise((resolve) => server?.once("exit", resolve));
+    server.kill("SIGKILL");
+    await exited;
+  }
+  server = undefined;
+  await env?.drop();
+  env = undefined;
+});
+
+async function start(database: Env) {
+  const child = spawn(process.execPath, [heapFlag ?? "", "apps/server/src/index.ts"], {
+    cwd: root,
+    env: { ...settings, DATABASE_URL: database.url("turfer_app"), AUTH_DATABASE_URL: database.url("turfer_auth") },
+  });
+  server = child;
+  let output = "";
+  child.stdout.on("data", (chunk: Buffer) => (output += chunk.toString()));
+  child.stderr.on("data", (chunk: Buffer) => (output += chunk.toString()));
+  for (let waited = 0; !output.includes("Server listening at"); waited += 50) {
+    if (!running(child) || waited > 30_000) throw new Error(`The server did not start:\n${output}`);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  return { child, output: () => output };
+}
+
+// The status of each answer, or the error of a request that got none.
+async function send(count: number, method: string, path: string, body: string): Promise<string[]> {
+  return Promise.all(
+    Array.from({ length: count }, () =>
+      fetch(`${appUrl}${path}`, { method, headers, body }).then(
+        async (response) => {
+          await response.arrayBuffer();
+          return String(response.status);
+        },
+        (error: unknown) => `failed: ${String((error as { cause?: { code?: string } }).cause?.code ?? error)}`,
+      ),
+    ),
+  );
+}
+
+// Each {} counts twice: as an object and for its comma.
+const emptyObjects = (count: number) => Array.from({ length: count }, () => "{}").join(",");
+// A body of the given size: its own text, padded with a long text field.
+const padded = (start: string, end: string, bytes: number) => `${start}"pad":"${"x".repeat(bytes - start.length - end.length - 9)}",${end}`;
+
+describe("the real server under heavy bodies", () => {
+  it("keeps answering, and answers every request", async () => {
+    expect(heapFlag).toBeDefined();
+    env = await freshDatabase();
+    const s = await start(env);
+    const alive = async () => {
+      expect(running(s.child), s.output()).toBe(true);
+      expect((await fetch(`${appUrl}/healthz`)).status).toBe(200);
+    };
+
+    const fullOfObjects = `{"keep_file":[],"file":[${emptyObjects(Math.floor((importBodyLimit.bytes - 30) / 3))}]}`;
+    const oneLongText = `{"keep_file":[],"file":"${"x".repeat(importBodyLimit.bytes - 40)}"}`;
+    const asManyObjectsAsAllowed = padded(`{"keep_file":[],"file":[${emptyObjects(Math.floor(importBodyLimit.values / 2) - 10)}],`, `"x":0}`, importBodyLimit.bytes - 10);
+    const ordinaryAtItsLimits = padded(`{"theme":"dark","base_version":0,"junk":[${emptyObjects(Math.floor(defaultBodyLimit.values / 2) - 10)}],`, `"x":0}`, defaultBodyLimit.bytes - 10);
+
+    // Each kind refused before it is parsed, or parsed one large body at a
+    // time and then refused for its session.
+    expect(new Set(await send(6, "POST", "/v1/import/preview", fullOfObjects))).toEqual(new Set(["400"]));
+    await alive();
+    expect(new Set(await send(6, "POST", "/v1/import/preview", oneLongText))).toEqual(new Set(["401"]));
+    await alive();
+    expect(new Set(await send(6, "POST", "/v1/import", asManyObjectsAsAllowed))).toEqual(new Set(["401"]));
+    await alive();
+    // Refused from its Content-Length alone, without being read: the server
+    // answers and closes while the sender may still be sending.
+    const tooLarge = await send(16, "PUT", "/v1/me", `{"junk":[${emptyObjects(349_500)}]}`);
+    expect(tooLarge.filter((outcome) => !["413", "failed: EPIPE", "failed: ECONNRESET"].includes(outcome))).toEqual([]);
+    expect(tooLarge).toContain("413");
+    await alive();
+    // As many at once as a Mac lets wait for a connection (128).
+    expect(new Set(await send(100, "PUT", "/v1/me", ordinaryAtItsLimits))).toEqual(new Set(["401"]));
+    await alive();
+  }, 120_000);
+});
