@@ -561,7 +561,9 @@
         "routes": "Er is niets ingelezen: met dit bestand kom je boven het hoogste aantal eigen routes.",
         "segments": "Er is niets ingelezen: met dit bestand kom je boven het hoogste aantal eigen stukjes."
       },
-      "unknown": "Turfer weet niet of het bestand is ingelezen. Kijk opnieuw na wat er gebeurt."
+      "unknown": "Turfer weet niet of het bestand is ingelezen. Kijk opnieuw na wat er gebeurt.",
+      "unknownUnreachable": "Turfer weet niet of het bestand is ingelezen, en kan het nu niet nakijken. Kijk je ritten na zodra je weer verbinding hebt. Lees het bestand daarna gerust opnieuw in: wat je al hebt, komt er niet dubbel bij.",
+      "tooLarge": "Dit bestand is te groot om in te lezen: Turfer neemt hoogstens 5 MB. Er is niets ingelezen."
     },
     "preview": {
       "title": "Wat er gebeurt",
@@ -641,6 +643,7 @@
       "mine": "Jouw rit:",
       "file": "Uit het bestand:",
       "route": "route van {{from}} tot {{to}}, {{stops}}",
+      "routeAlong": "route langs {{stops}}",
       "withoutRoute": "zonder route: die past hier niet",
       "withoutProduct": "zonder product: Turfer leest de wallet nog niet in",
       "keepMine": "Jouw rit",

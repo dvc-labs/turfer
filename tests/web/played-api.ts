@@ -13,6 +13,7 @@ import {
   type ErrorCode,
   ExportImpossible,
   type ImportPlan,
+  type ImportPreviewRequest,
   type ImportRequest,
   type ImportRules,
   type Line,
@@ -486,10 +487,12 @@ export function playedApi({ today, settings = {}, ...seed }: PlayedOptions) {
   }
 
   // As planned() in apps/server/src/api/import-export.ts: the file first,
-  // then the plan on what the account has now.
-  function planned({ file, keep_file }: ImportRequest): ImportPlan {
+  // then the cursor of an import that names one, then the plan on what the
+  // account has now.
+  function planned({ file, keep_file, base_cursor }: ImportPreviewRequest & Pick<ImportRequest, "base_cursor">): ImportPlan {
     const reading = readExport(file);
     if (!reading.ok) throw refusal(400, reading.reason === "newer" ? "import_version_unsupported" : "import_file_invalid");
+    if (base_cursor !== undefined && base_cursor !== clock) throw refusal(409, "version_conflict");
     const rules: ImportRules = {
       today,
       rides_per_day: setting("rides_per_day"),
@@ -563,11 +566,22 @@ export function playedApi({ today, settings = {}, ...seed }: PlayedOptions) {
       state.rewards
         .filter((reward) => Reward.safeParse(reward).success)
         .sort((a, b) => a.sort_order - b.sort_order || a.code.localeCompare(b.code)),
-    getTariffs: () => state.tariffs,
+    // In the order of the server: age groups by their place and code,
+    // products by code, prices by product, age group and first day.
+    getTariffs: () => {
+      const byText = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+      return {
+        age_groups: [...state.tariffs.age_groups].sort((a, b) => a.sort_order - b.sort_order || byText(a.code, b.code)),
+        products: [...state.tariffs.products].sort((a, b) => byText(a.code, b.code)),
+        tariffs: [...state.tariffs.tariffs].sort(
+          (a, b) => byText(a.product_code, b.product_code) || byText(a.age_group_code, b.age_group_code) || byText(a.valid_from, b.valid_from),
+        ),
+      };
+    },
     getExport: () => exported(),
     previewImport: ({ body }) => {
-      const { counts, conflicts } = planned(body as ImportRequest);
-      return { counts, conflicts };
+      const { counts, conflicts } = planned(body as ImportPreviewRequest);
+      return { counts, conflicts, cursor: clock };
     },
     postImport: ({ body }) => postImport(body as ImportRequest),
   };
