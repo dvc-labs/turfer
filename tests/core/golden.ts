@@ -2,7 +2,7 @@
 // that one comparison checks them in Node and in every browser. No test
 // framework here: e2e/core.spec.ts runs this file in the browsers.
 import { inPass, milestoneBetween, payback, paybackMilestone, punctuality, rideStatistics, type PassTerms } from "@turfer/core";
-import { daysSeenOn, daysWithRides, lineId, passes, rides, rows, stopId, today } from "./fixture.ts";
+import { daysSeenOn, daysWithRides, lineId, passes, passesAtOnce, rides, rows, stopId, today } from "./fixture.ts";
 
 const round2 = (value: number) => Math.round(value * 100) / 100;
 const km = (meters: number) => round2(meters / 1000);
@@ -131,6 +131,9 @@ export function goldenFigures() {
     payback: Object.fromEntries(Object.entries(passes).map(([key, terms]) => [key, paybackScreen(terms)])),
     milestones: Object.fromEntries(Object.entries(passes).map(([key, terms]) => [key, milestones(terms)])),
     milestonesInTheApp: Object.fromEntries(Object.entries(passes).map(([key, terms]) => [key, milestonesInTheApp(terms)])),
+    // One ride that reaches two goals: which one is cheered.
+    milestonesAtOnce: Object.fromEntries(Object.entries(passesAtOnce).map(([key, terms]) => [key, milestones(terms)])),
+    milestonesAtOnceInTheApp: Object.fromEntries(Object.entries(passesAtOnce).map(([key, terms]) => [key, milestonesInTheApp(terms)])),
     days: days(),
   };
 }
