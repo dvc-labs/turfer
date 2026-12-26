@@ -30,7 +30,13 @@ type TabStorage = () => Pick<Storage, "getItem" | "setItem" | "removeItem">;
 const tabStorage: TabStorage = () => window.sessionStorage;
 
 export interface AppPageDeps {
+  // For who is signed in, and for signing in and out.
   fetch: typeof fetch;
+  // For the data of the account this page loaded for, as every client of
+  // /v1 gets it: once another tab signed in, it sends nothing and answers
+  // unauthenticated (guarded in other-tabs.ts). A theme picked in an old tab
+  // then never reaches whoever is signed in now.
+  accountFetch: typeof fetch;
   // Loads another page: Google, or the home page after signing out.
   navigate: (url: string) => void;
   // The address on show: its path, and its query, where sign-in puts its
@@ -45,9 +51,10 @@ export interface AppPageDeps {
   signingIn: () => void;
 }
 
-export const browserDeps = (tabs: Pick<OtherTabs, "signingIn">): AppPageDeps => ({
+export const browserDeps = (tabs: Pick<OtherTabs, "signingIn" | "guarded">): AppPageDeps => ({
   signingIn: tabs.signingIn,
   fetch: (input, init) => window.fetch(input, init),
+  accountFetch: tabs.guarded((input, init) => window.fetch(input, init)),
   navigate: (url) => {
     window.location.assign(url);
   },
@@ -137,7 +144,7 @@ const json = { accept: "application/json" };
 // then keeps the theme of this browser.
 async function account(deps: AppPageDeps): Promise<Me | null> {
   try {
-    const response = await deps.fetch("/v1/me", { headers: json });
+    const response = await deps.accountFetch("/v1/me", { headers: json });
     return response.ok ? Me.parse(await response.json()) : null;
   } catch {
     return null;
@@ -158,7 +165,7 @@ function keepInAccount(t: T, deps: AppPageDeps, me: Promise<Me | null>, ended: (
     version = settings?.version ?? null;
   });
   const put = (theme: ThemeChoice, base: number) =>
-    deps.fetch("/v1/me", {
+    deps.accountFetch("/v1/me", {
       method: "PUT",
       headers: { ...json, "content-type": "application/json" },
       body: JSON.stringify({ theme, base_version: base }),
@@ -170,7 +177,7 @@ function keepInAccount(t: T, deps: AppPageDeps, me: Promise<Me | null>, ended: (
       // Another device changed the account after this page loaded. The
       // choice made here is newer still, so it goes on the account's version.
       if (response.status === 409) {
-        const latest = await deps.fetch("/v1/me", { headers: json });
+        const latest = await deps.accountFetch("/v1/me", { headers: json });
         if (latest.ok) {
           version = Me.parse(await latest.json()).version;
           response = await put(theme, version);
@@ -325,7 +332,11 @@ export function createSession(t: T, deps: AppPageDeps): Session {
   const frameOf = (me: Promise<Me | null>, chosenBefore: ThemeChoice | null): Frame => {
     let chosen = false;
     const picksBefore = visitorPicks();
-    const keep = keepInAccount(t, deps, me, ranOut);
+    // Only while the screen of this pick is on show: once sign-in or
+    // another session took its place, there is nothing to say over it.
+    const keep = keepInAccount(t, deps, me, () => {
+      if (frame === built) ranOut();
+    });
     const choose = (theme: ThemeChoice) => {
       chosen = true;
       keep(theme);
