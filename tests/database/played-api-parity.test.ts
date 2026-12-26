@@ -757,6 +757,73 @@ describe("routes and segments", () => {
       ],
     },
     {
+      // What the list of routes wipes since step 3.9: a line or a stop that
+      // no live route and no live ride uses. A stop takes its live segments
+      // along, and its undo writes them back on their tombstones.
+      name: "a line and a stop wiped once nothing uses them, refused while something does, and brought back",
+      given: (id, seen) => [
+        ...network(id),
+        put(`/v1/stops/${id("kerk")}`, stop("Teststad Kerk")),
+        put(`/v1/stops/${id("markt")}`, stop("Teststad Markt")),
+        // The route uses the line, kerk and markt; the ride the line, brug
+        // (where it starts) and park (where it ends).
+        put(`/v1/routes/${id("route")}`, routeBody(id, ["kerk", "markt"])),
+        put(`/v1/rides/${id("ride")}`, ride(id)),
+        put(segmentUrl(id, "brug", "kerk"), segment(500, 60)),
+        put(segmentUrl(id, "markt", "park"), segment(700, 90)),
+        wipe(segmentUrl(id, "markt", "park"), () => seen.segment("markt", "park")),
+      ],
+      steps: (id, seen) => [
+        wipe(`/v1/lines/${id("line")}`, () => seen("line")),
+        wipe(`/v1/stops/${id("kerk")}`, () => seen("kerk")),
+        wipe(`/v1/stops/${id("brug")}`, () => seen("brug")),
+        wipe(`/v1/stops/${id("park")}`, () => seen("park")),
+        // A wiped route uses nothing; the ride still holds the line.
+        wipe(`/v1/routes/${id("route")}`, () => seen("route")),
+        wipe(`/v1/lines/${id("line")}`, () => seen("line")),
+        // Kerk takes its one live segment along, first. Undo: the stop on its
+        // tombstone, then its segment on the tombstone the wipe gave it, the
+        // version just before the stop's (the stop came back one after it).
+        wipe(`/v1/stops/${id("kerk")}`, () => seen("kerk")),
+        put(`/v1/stops/${id("kerk")}`, () => stop("Teststad Kerk", null, seen("kerk"))),
+        put(segmentUrl(id, "kerk", "brug"), () => segment(500, 60, seen("kerk") - 2)),
+        // Markt's segment was wiped already: nothing goes along.
+        wipe(`/v1/stops/${id("markt")}`, () => seen("markt")),
+        // Once the ride is gone too, nothing holds the line, brug or park.
+        wipe(`/v1/rides/${id("ride")}`, () => seen("ride")),
+        wipe(`/v1/lines/${id("line")}`, () => seen("line") - 1),
+        wipe(`/v1/lines/${id("line")}`, () => seen("line")),
+        wipe(`/v1/lines/${id("line")}`, () => seen("line")),
+        wipe(`/v1/stops/${id("park")}`, () => seen("park")),
+        // Brug takes the segment that came back.
+        wipe(`/v1/stops/${id("brug")}`, () => seen("brug")),
+        // A segment whose other stop is gone cannot come back.
+        put(segmentUrl(id, "brug", "kerk"), () => segment(500, 60, seen("brug") - 1)),
+        wipe(`/v1/stops/${id("nothing")}`, 1),
+        wipe(`/v1/lines/${id("nothing")}`, 1),
+        put(`/v1/lines/${id("line")}`, () => line("70a", "bus", seen("line"))),
+        // A stop of that name made meanwhile keeps a wiped one from coming back.
+        put(`/v1/stops/${id("other")}`, stop("teststad markt")),
+        put(`/v1/stops/${id("markt")}`, () => stop("Teststad Markt", null, seen("markt"))),
+      ],
+    },
+    {
+      name: "a line or a stop wiped comes back only where there is room",
+      settings: { own_lines: 1, own_stops: 1 },
+      given: (id, seen) => [
+        put(`/v1/lines/${id("line")}`, line()),
+        put(`/v1/stops/${id("brug")}`, stop("Teststad Brug")),
+        wipe(`/v1/lines/${id("line")}`, () => seen("line")),
+        wipe(`/v1/stops/${id("brug")}`, () => seen("brug")),
+      ],
+      steps: (id, seen) => [
+        put(`/v1/lines/${id("other")}`, line("71")),
+        put(`/v1/stops/${id("park")}`, stop("Teststad Park")),
+        put(`/v1/lines/${id("line")}`, () => line("70a", "bus", seen("line"))),
+        put(`/v1/stops/${id("brug")}`, () => stop("Teststad Brug", null, seen("brug"))),
+      ],
+    },
+    {
       name: "a segment made, sent again, changed, wiped and brought back",
       steps: (id, seen) => [
         ...network(id),

@@ -57,6 +57,18 @@ export const failureOf = (error: unknown): FailureCode => (error instanceof ApiF
 
 // The name of a pass, also a wiped one that a ride still names; a pass that
 // is only a tombstone has none.
+// The ids a form chose for a line or a stop it makes, by what it makes
+// ("line ..." or "stop ..."), lose those that are wiped since, as under the
+// routes: the next try makes a new row, with an id of its own. The old id
+// would meet its tombstone, a conflict on every try. An id whose row is only
+// not seen stays: its write may still come through (rule 1 of the client).
+export function forgetWiped(client: Pick<Client, "line" | "stop">, made: Map<string, string>): void {
+  for (const [what, id] of made) {
+    const row = what.startsWith("line ") ? client.line(id) : what.startsWith("stop ") ? client.stop(id) : undefined;
+    if (row?.deleted) made.delete(what);
+  }
+}
+
 export const passName = (item: WalletItem | Tombstone | undefined): string | undefined => (item && "name" in item ? item.name : undefined);
 
 // Everything of the account that still exists.
@@ -96,6 +108,9 @@ export interface Client {
   // except a pass that a ride still names, which comes whole.
   ride: (id: string) => Ride | Tombstone | undefined;
   product: (id: string) => WalletItem | Tombstone | undefined;
+  // A line or a stop by its id, also one that was wiped.
+  line: (id: string) => Line | Tombstone | undefined;
+  stop: (id: string) => Stop | Tombstone | undefined;
   // The segment of two stops, in either order, also one that was wiped: a
   // pair keeps its one row, so a new write builds on the version of its
   // tombstone.
@@ -109,7 +124,12 @@ export interface Client {
   putRide: (id: string, write: RideWrite) => Promise<Ride | Tombstone>;
   wipeRide: (ride: Ride) => Promise<Tombstone>;
   putLine: (id: string, write: LineWrite) => Promise<Line | Tombstone>;
+  // A line or a stop that no live route or ride uses (in_use otherwise). The
+  // server wipes the segments of a stop with it; the book hears of them at
+  // the next read.
+  wipeLine: (line: Line) => Promise<Tombstone>;
   putStop: (id: string, write: StopWrite) => Promise<Stop | Tombstone>;
+  wipeStop: (stop: Stop) => Promise<Tombstone>;
   putRoute: (id: string, write: RouteWrite) => Promise<Route | Tombstone>;
   wipeRoute: (route: Route) => Promise<Tombstone>;
   putSegment: (stopId: string, otherStopId: string, write: SegmentWrite) => Promise<Segment | SegmentTombstone>;
@@ -298,11 +318,15 @@ export function createClient(fetch: typeof window.fetch, outdated: () => boolean
     },
     ride: (id) => rides.get(id),
     product: (id) => wallet.get(id),
+    line: (id) => lines.get(id),
+    stop: (id) => stops.get(id),
     segment: (stopId, otherStopId) => segments.get(pairKey(stopId, otherStopId)),
     putRide: async (id, write) => keep(rides, id, await call("PUT", `/v1/rides/${id}`, Ride, write)),
     wipeRide: async (ride) => kept(rides, ride.id, await call("DELETE", `/v1/rides/${ride.id}?base_version=${String(ride.version)}`, Tombstone)),
     putLine: async (id, write) => keep(lines, id, await call("PUT", `/v1/lines/${id}`, Line, write)),
+    wipeLine: async (line) => kept(lines, line.id, await call("DELETE", `/v1/lines/${line.id}?base_version=${String(line.version)}`, Tombstone)),
     putStop: async (id, write) => keep(stops, id, await call("PUT", `/v1/stops/${id}`, Stop, write)),
+    wipeStop: async (stop) => kept(stops, stop.id, await call("DELETE", `/v1/stops/${stop.id}?base_version=${String(stop.version)}`, Tombstone)),
     putRoute: async (id, write) => keep(routes, id, await call("PUT", `/v1/routes/${id}`, Route, write)),
     wipeRoute: async (route) => kept(routes, route.id, await call("DELETE", `/v1/routes/${route.id}?base_version=${String(route.version)}`, Tombstone)),
     putSegment: async (stopId, otherStopId, write) =>

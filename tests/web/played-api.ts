@@ -125,7 +125,9 @@ export const playedOperations: ReadonlySet<string> = new Set([
   "putRide",
   "deleteRide",
   "putLine",
+  "deleteLine",
   "putStop",
+  "deleteStop",
   "putRoute",
   "deleteRoute",
   "putSegment",
@@ -371,6 +373,16 @@ export function playedApi({ today, settings = {}, ...seed }: PlayedOptions) {
     );
   }
 
+  // As lines.ts: a line that a live route or a live ride uses stays.
+  function wipeLine(id: string, baseVersion: number): Line {
+    const stored = state.lines.find((line) => line.id === id);
+    return wipe(stored, baseVersion, () => {
+      const used = state.routes.some((route) => !route.deleted && route.line_id === id) || state.rides.some((ride) => !ride.deleted && ride.line_id === id);
+      if (used) throw refusal(409, "in_use");
+      return replace(state.lines, (line) => line.id === id, { ...stored!, version: ++clock, deleted: true });
+    });
+  }
+
   function putStop(id: string, { base_version, ...values }: StopWrite): Stop {
     // As requireFreeName: no other stop of the account is the same stop.
     const freeName = () => {
@@ -392,6 +404,22 @@ export function playedApi({ today, settings = {}, ...seed }: PlayedOptions) {
         return write();
       },
     );
+  }
+
+  // As stops.ts: a stop that a live route or a live ride uses stays. Its
+  // live segments go with it, first, as the server wipes them first.
+  function wipeStop(id: string, baseVersion: number): Stop {
+    const stored = state.stops.find((stop) => stop.id === id);
+    return wipe(stored, baseVersion, () => {
+      const used =
+        state.routes.some((route) => !route.deleted && route.stop_ids.includes(id)) ||
+        state.rides.some((ride) => !ride.deleted && (ride.from_stop_id === id || ride.to_stop_id === id));
+      if (used) throw refusal(409, "in_use");
+      for (const segment of state.segments.filter((row) => !row.deleted && (row.stop_a_id === id || row.stop_b_id === id))) {
+        replace(state.segments, (row) => row === segment, { ...segment, version: ++clock, deleted: true });
+      }
+      return replace(state.stops, (stop) => stop.id === id, { ...stored!, version: ++clock, deleted: true });
+    });
   }
 
   // As line-routes.ts: a route no longer than the setting, on a line and
@@ -582,7 +610,9 @@ export function playedApi({ today, settings = {}, ...seed }: PlayedOptions) {
     putRide: ({ params, body }) => putRide(params["id"]!, body as RideWrite),
     deleteRide: ({ params, query }) => wipeRide(params["id"]!, query["base_version"] as number),
     putLine: ({ params, body }) => putLine(params["id"]!, body as LineWrite),
+    deleteLine: ({ params, query }) => wipeLine(params["id"]!, query["base_version"] as number),
     putStop: ({ params, body }) => putStop(params["id"]!, body as StopWrite),
+    deleteStop: ({ params, query }) => wipeStop(params["id"]!, query["base_version"] as number),
     putRoute: ({ params, body }) => putRoute(params["id"]!, body as RouteWrite),
     deleteRoute: ({ params, query }) => wipeRoute(params["id"]!, query["base_version"] as number),
     putSegment: ({ params, body }) => putSegment(params["stop_id"]!, params["other_stop_id"]!, body as SegmentWrite),

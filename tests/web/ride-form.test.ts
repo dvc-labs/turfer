@@ -1152,6 +1152,36 @@ describe("what the form fills in by itself", () => {
   });
 });
 
+// A line or a stop this form made on a try that failed, wiped since under
+// the routes (step 3.9): the next try makes new ones, each with an id of its
+// own. The old ids would meet their tombstones, a conflict on every try.
+describe("a line or a stop that an earlier try made and that is wiped since", () => {
+  it("is made again with a new id on the next try", async () => {
+    const { api, went } = await open();
+    type(fieldOf("Lijn"), "44");
+    type(fieldOf("Van (halte)"), "Teststad Station");
+    type(fieldOf("Naar (halte)"), "Teststad Nieuwbouw");
+    type(fieldOf("Gepland vertrek"), "742");
+    api.hooks.before = (request) => (request.url.startsWith("/v1/rides/") ? { status: 400, body: { code: "validation_failed" } } : undefined);
+    submit();
+    await vi.waitFor(() => expect(formError()).toBe("De rit is niet bewaard: Turfer nam ze niet aan. Wat je invulde, blijft staan."));
+    delete api.hooks.before;
+    const line = api.state.lines.find((each) => each.public_number === "44")!;
+    const stop = api.state.stops.find((each) => each.name === "Teststad Nieuwbouw")!;
+    Object.assign(line, { deleted: true, version: 950 });
+    Object.assign(stop, { deleted: true, version: 951 });
+
+    submit();
+
+    await vi.waitFor(() => expect(went).toEqual(["/app/rides"]));
+    const writes = api.writes();
+    expect(new Set(writes.filter((write) => write.startsWith("PUT /v1/lines/")))).toHaveProperty("size", 2);
+    expect(new Set(writes.filter((write) => write.startsWith("PUT /v1/stops/")))).toHaveProperty("size", 2);
+    const sent = rideWrites(api).at(-1)?.body as { line_id: string; to_stop_id: string };
+    expect([sent.line_id === line.id, sent.to_stop_id === stop.id]).toEqual([false, false]);
+  });
+});
+
 describe("a ride that cannot be kept", () => {
   it("is not sent while a field is missing or wrong, and each field says what", async () => {
     const { api } = await open();
