@@ -9,6 +9,8 @@
 // step and bearer tokens come with their own steps in phase 4.
 import { createHmac, randomUUID } from "node:crypto";
 import { betterAuth, type BetterAuthOptions } from "better-auth";
+import { createAuthMiddleware, getOAuthState } from "better-auth/api";
+import { setSessionCookie } from "better-auth/cookies";
 import { PostgresDialect } from "kysely";
 import type { Pool } from "pg";
 import type { Logger } from "pino";
@@ -36,7 +38,24 @@ export interface AuthSetup {
   // Connects as turfer_auth, the only role that reads the auth tables.
   pool: Pool;
   logger: Logger;
+  // The Google accounts that may get in: those of the configuration
+  // (admittedSubs). Only tests with many made-up accounts pass their own.
+  admitted?: ReadonlySet<string>;
 }
+
+// Only the subs that are set: an absent second account is no sub at all,
+// so a profile without a sub can never match it.
+export const admittedSubs = (config: Pick<AuthConfig, "GOOGLE_ALLOWED_SUB" | "GOOGLE_ALLOWED_SUB_TWO">): ReadonlySet<string> =>
+  new Set([config.GOOGLE_ALLOWED_SUB, config.GOOGLE_ALLOWED_SUB_TWO].filter((sub) => sub !== undefined));
+
+const day = 24 * 60 * 60;
+
+// How long a session lasts, in seconds (finding M1 of the D2 review of step
+// 3.8b). Unused for a week it ends; in use it moves on, at most once a day.
+// Whatever the use, it ends a fixed time after signing in: 30 days when the
+// switch Stay signed in was on, one day when it was off. The library knows
+// only the first two; sessions.ts holds the last.
+export const sessionLimits = { unused: 7 * day, movesOnAfter: day, staying: 30 * day, notStaying: day } as const;
 
 // A keyed hash: whoever reads the database cannot try every short code
 // without the key, which lives in the configuration only. node:crypto does
@@ -60,12 +79,19 @@ const levels = { debug: "debug", info: "info", success: "info", warn: "warn", er
 const detail = (value: unknown) =>
   value instanceof Error ? { name: value.name, message: value.message, stack: value.stack } : value;
 
-export function authOptions({ config, pool, logger }: AuthSetup) {
+// Whether the sign-in on its way asked to stay signed in. Turfer put the
+// answer in the state of the sign-in itself (routes.ts), which the library
+// keeps encrypted in a cookie while the browser is at Google: nobody can
+// change it on the way.
+async function staysSignedIn(): Promise<boolean> {
+  const state: unknown = await getOAuthState();
+  return typeof state === "object" && state !== null && "staySignedIn" in state && state.staySignedIn === true;
+}
+
+export function authOptions({ config, pool, logger, admitted }: AuthSetup) {
   const origin = new URL(config.APP_URL).origin;
   const log = logger.child({ module: "auth" });
-  // Only the subs that are set: an absent second account is no sub at all,
-  // so a profile without a sub can never match it.
-  const allowedSubs = new Set([config.GOOGLE_ALLOWED_SUB, config.GOOGLE_ALLOWED_SUB_TWO].filter((sub) => sub !== undefined));
+  const allowedSubs = admitted ?? admittedSubs(config);
 
   return {
     appName: "Turfer",
@@ -88,6 +114,13 @@ export function authOptions({ config, pool, logger }: AuthSetup) {
     // Turfer's own limits live in Postgres (step 4.3). The library's limiter
     // would need the visitor's address, which Turfer does not give it.
     rateLimit: { enabled: false },
+    session: {
+      expiresIn: sessionLimits.unused,
+      updateAge: sessionLimits.movesOnAfter,
+      // Written when the session is made, from the switch on the sign-in
+      // screen (migration 0016). Never from a request to the library.
+      additionalFields: { staySignedIn: { type: "boolean", required: true, input: false, defaultValue: false } },
+    },
     user: {
       additionalFields: {
         // The random bridge to the app schema: rides never carry the user id.
@@ -123,6 +156,22 @@ export function authOptions({ config, pool, logger }: AuthSetup) {
       storeIdentifier: { hash: (identifier: string) => Promise.resolve(keyedHash(config.AUTH_HMAC_KEY, "identifier", identifier)) },
     },
     databaseHooks: {
+      // A session that does not stay signed in expires after a day in the
+      // database too, and the library does not move it on (below).
+      session: {
+        create: {
+          before: async (session) => {
+            const stay = await staysSignedIn();
+            return {
+              data: {
+                ...session,
+                staySignedIn: stay,
+                ...(stay ? {} : { expiresAt: new Date(Date.now() + sessionLimits.notStaying * 1000) }),
+              },
+            };
+          },
+        },
+      },
       account: {
         create: { before: (account) => Promise.resolve({ data: { ...account, ...noTokens } }) },
         update: {
@@ -142,6 +191,20 @@ export function authOptions({ config, pool, logger }: AuthSetup) {
       defaultCookieAttributes: { secure: true, httpOnly: true, sameSite: "lax", path: "/" },
       // No address of the visitor with a session.
       ipAddress: { disableIpTracking: true },
+    },
+    // Back from Google, the cookie follows the switch. Off: a cookie without
+    // an expiry, which a browser forgets when it closes, and the library's
+    // own mark that the session does not move on. On: a cookie for the week,
+    // and any such mark of an earlier session goes. The limit itself is on
+    // the server (sessions.ts): a browser that restores its tabs brings a
+    // cookie without an expiry back too.
+    hooks: {
+      after: createAuthMiddleware(async (context) => {
+        const made = context.context.newSession;
+        if (context.path !== "/callback/:id" || !made) return;
+        const stay = (made.session as { staySignedIn?: unknown }).staySignedIn === true;
+        await setSessionCookie(context, made, !stay);
+      }),
     },
     // Every failure on the way back from Google lands on the page of the app,
     // with a code in the address. The library's own error page is not served.

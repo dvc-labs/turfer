@@ -30,10 +30,14 @@ export async function startTurfers(clock: Clock) {
   const { line, stops } = await env.catalogue();
   const apps: App[] = [];
   const logLines: string[] = [];
+  // The configuration names two Google accounts at most, and a session ends
+  // once its account is not among them (sessions.ts). These apps let in
+  // every Turfer made here, and nobody else.
+  const admitted = new Set<string>();
 
   function build(overrides: Record<string, string> = {}) {
     const config = testConfig({ DATABASE_URL: env.url("turfer_app"), AUTH_DATABASE_URL: env.url("turfer_auth"), ...overrides });
-    return buildApp({ logger: createLogger({ write: (text) => void logLines.push(text) }), config, clock });
+    return buildApp({ logger: createLogger({ write: (text) => void logLines.push(text) }), config, clock, admitted });
   }
 
   // An app on the same database and sessions, closed at the end.
@@ -46,18 +50,17 @@ export async function startTurfers(clock: Clock) {
   // The app every Turfer talks to after signing in.
   let shared: App | undefined;
 
-  // Registration is closed: an app lets one Google account in. Each Turfer
-  // signs in through an app of its own, on the one database, and closes it
-  // again; the shared app accepts every session.
+  // Registration is closed: only the accounts in admitted get in. Each
+  // Turfer is added there and signs in through the shared app.
   let turfers = 0;
   async function turfer(): Promise<Turfer> {
     turfers++;
     const sub = `2000000000000000${String(turfers).padStart(5, "0")}`;
     const email = `turfer${String(turfers)}@example.test`;
-    const door = build({ GOOGLE_ALLOWED_SUB: sub });
-    const { browser } = await signIn(door, google, { sub, email, name: "Invented Turfer" }).finally(() => door.close());
-    shared ??= appWith({ GOOGLE_ALLOWED_SUB: "200000000000000000000" });
+    admitted.add(sub);
+    shared ??= appWith();
     const app = shared;
+    const { browser } = await signIn(app, google, { sub, email, name: "Invented Turfer" });
     const headers = () => browser.headers({ origin });
     const call = (method: Method, url: string, payload?: object) =>
       app.inject({ method, url, headers: headers(), ...(payload === undefined ? {} : { payload }) });

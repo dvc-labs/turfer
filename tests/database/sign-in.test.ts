@@ -387,7 +387,8 @@ describe("sessions", () => {
 
   // Two users, each in a browser of their own. Only one Google account may
   // sign in at a time, so the second user signs in through an app that allows
-  // the other account, on the same database.
+  // the other account, on the same database, and goes on there: a session
+  // ends where its account may not get in (finding M1 of the D2 review).
   it("end with signing out, for that browser only, and another user's stays", async () => {
     const other = appFor(stranger.sub);
     const mine = (await signIn(app, google, owner)).browser;
@@ -399,7 +400,7 @@ describe("sessions", () => {
 
     expect(out.statusCode).toBe(200);
     expect(await signedIn(app, mine)).toBe(false);
-    expect(await signedIn(app, theirs)).toBe(true);
+    expect(await signedIn(other, theirs)).toBe(true);
     expect(await everything()).toContain(theirToken);
   });
 
@@ -494,6 +495,166 @@ describe("the route list", () => {
     expect(sessions.length).toBeGreaterThan(0);
     expect(sessions.every((session) => typeof session.token === "string")).toBe(true);
     expect((await app.inject({ method: "GET", url: `${authBasePath}/list-sessions`, headers: browser.headers() })).statusCode).toBe(404);
+  });
+});
+
+// Finding M1 of the D2 review of step 3.8b: a session lasts a fixed time
+// from signing in, whatever the use, and ends once its Google account may
+// not get in any more. The switch Stay signed in on the sign-in screen picks
+// the limit: 30 days on, one day off. The server holds the limit, so a
+// browser that keeps or restores its cookie changes nothing.
+describe("how long a session lasts", () => {
+  const dontRemember = "__Host-turfer.dont_remember";
+  const day = 24 * 60 * 60 * 1000;
+  const staying = { return_to: "/app", stay_signed_in: true };
+  const notStaying = { return_to: "/app", stay_signed_in: false };
+
+  const rowOf = async (browser: Browser) =>
+    (
+      await env.owner.query<{ staySignedIn: boolean; createdAt: Date; expiresAt: Date }>(
+        `select "staySignedIn", "createdAt", "expiresAt" from auth.session where token = $1`,
+        [sessionToken(browser)],
+      )
+    ).rows[0];
+  // As if the browser signed in that long ago.
+  const signedInAgo = (browser: Browser, ms: number) =>
+    env.owner.query(`update auth.session set "createdAt" = now() - make_interval(secs => $2) where token = $1`, [
+      sessionToken(browser),
+      ms / 1000,
+    ]);
+  const cookie = (response: { cookies: { name: string }[] }, name: string) =>
+    response.cookies.find((one) => one.name === name) as
+      | { value: string; maxAge?: number; expires?: Date; secure?: boolean; httpOnly?: boolean; sameSite?: string; path?: string; domain?: string }
+      | undefined;
+  const setCookies = (response: { headers: Record<string, unknown> }) => [response.headers["set-cookie"] ?? []].flat() as string[];
+
+  it("lasts a day from signing in when the switch is off, in a cookie that the browser forgets", async () => {
+    const { back, browser } = await signIn(app, google, owner, new Browser(), {}, notStaying);
+    const row = await rowOf(browser);
+    const session = cookie(back, sessionCookie);
+
+    expect(row?.staySignedIn).toBe(false);
+    expect(Math.abs((row?.expiresAt.getTime() ?? 0) - (row?.createdAt.getTime() ?? 0) - day)).toBeLessThan(60_000);
+    expect(session?.maxAge).toBeUndefined();
+    expect(session?.expires).toBeUndefined();
+    expect(cookie(back, dontRemember)).toMatchObject({ secure: true, httpOnly: true, sameSite: "Lax", path: "/" });
+    expect(cookie(back, dontRemember)?.domain).toBeUndefined();
+    expect(setCookies(back).filter((line) => line.startsWith(`${sessionCookie}=`))).toHaveLength(1);
+    expect(await signedIn(app, browser)).toBe(true);
+  });
+
+  it("is short when the page says nothing, or anything but a plain true", async () => {
+    for (const body of [undefined, { return_to: "/app" }, { return_to: "/app", stay_signed_in: "true" }, { return_to: "/app", stay_signed_in: 1 }]) {
+      const { browser } = await signIn(app, google, owner, new Browser(), {}, body);
+      expect((await rowOf(browser))?.staySignedIn, JSON.stringify(body)).toBe(false);
+    }
+  });
+
+  it("lasts at most 30 days when the switch is on, in a cookie for the week", async () => {
+    const { back, browser } = await signIn(app, google, owner, new Browser(), {}, staying);
+
+    expect((await rowOf(browser))?.staySignedIn).toBe(true);
+    expect(cookie(back, sessionCookie)).toMatchObject({ maxAge: 7 * 24 * 60 * 60, secure: true, httpOnly: true, sameSite: "Lax", path: "/" });
+    expect(cookie(back, dontRemember)).toBeUndefined();
+    expect(setCookies(back).filter((line) => line.startsWith(`${sessionCookie}=`))).toHaveLength(1);
+  });
+
+  it("stays signed in after a short session in the same browser, and the mark of that one goes", async () => {
+    const browser = (await signIn(app, google, owner, new Browser(), {}, notStaying)).browser;
+    expect(browser.jar.has(dontRemember)).toBe(true);
+
+    const { back } = await signIn(app, google, owner, browser, {}, staying);
+
+    expect((await rowOf(browser))?.staySignedIn).toBe(true);
+    expect(cookie(back, sessionCookie)?.maxAge).toBe(7 * 24 * 60 * 60);
+    expect(cookie(back, dontRemember)?.maxAge).toBe(0);
+    expect(browser.jar.has(dontRemember)).toBe(false);
+  });
+
+  it("ends a day after signing in when it does not stay, also when the browser drops the mark and keeps the cookie", async () => {
+    const { browser } = await signIn(app, google, owner, new Browser(), {}, notStaying);
+    // A browser that restores its tabs brings the cookie back; this one also
+    // lost the mark, so the library moves the session on as if it stayed.
+    browser.jar.delete(dontRemember);
+    await env.owner.query(`update auth.session set "expiresAt" = now() + interval '1 hour' where token = $1`, [sessionToken(browser)]);
+    await signedInAgo(browser, day - 60_000);
+    expect(await signedIn(app, browser)).toBe(true);
+
+    await signedInAgo(browser, day + 60_000);
+    const answer = await app.inject({ method: "GET", url: "/v1/session", headers: browser.headers() });
+
+    expect(answer.json<unknown>()).toEqual({ signed_in: false });
+    expect(cookie(answer, sessionCookie)?.maxAge).toBe(0);
+    expect(await rowOf(browser)).toBeUndefined();
+  });
+
+  it("ends 30 days after signing in when it stays, however often it is used", async () => {
+    const { browser } = await signIn(app, google, owner, new Browser(), {}, staying);
+    const kept = new Browser();
+    kept.jar.set(sessionCookie, browser.jar.get(sessionCookie) ?? "");
+    await signedInAgo(browser, 30 * day - 60_000);
+    expect(await signedIn(app, browser)).toBe(true);
+
+    await signedInAgo(browser, 30 * day + 60_000);
+    const me = await app.inject({ method: "GET", url: "/v1/me", headers: browser.headers() });
+
+    expect(me.statusCode).toBe(401);
+    expect(cookie(me, sessionCookie)?.maxAge).toBe(0);
+    expect(await rowOf(browser)).toBeUndefined();
+    expect(await signedIn(app, kept)).toBe(false);
+  });
+
+  it("moves on with use at most once a day, unused for a week it ends, and a short one never moves on", async () => {
+    const context = await createAuth({
+      config: testConfig({ AUTH_DATABASE_URL: env.url("turfer_auth") }),
+      pool: env.pool("turfer_auth"),
+      logger: createLogger({ write: () => undefined }),
+    }).$context;
+    expect(context.sessionConfig).toMatchObject({ expiresIn: 7 * 24 * 60 * 60, updateAge: 24 * 60 * 60 });
+    // Set by Turfer itself, not left to what the library does by default.
+    expect(context.options.session).toMatchObject({ expiresIn: 7 * 24 * 60 * 60, updateAge: 24 * 60 * 60 });
+
+    const short = (await signIn(app, google, owner, new Browser(), {}, notStaying)).browser;
+    await env.owner.query(`update auth.session set "expiresAt" = now() + interval '1 hour' where token = $1`, [sessionToken(short)]);
+    const before = (await rowOf(short))?.expiresAt.getTime();
+    expect(await signedIn(app, short)).toBe(true);
+
+    expect((await rowOf(short))?.expiresAt.getTime()).toBe(before);
+  });
+});
+
+// Finding M1 of the D2 review of step 3.8b: the list of Google accounts that
+// may get in is asked at every request with a session, not only when an
+// account signs in. A sub taken out of the configuration ends its sessions
+// at their next request, for good.
+describe("a session whose Google account may not get in any more", () => {
+  it("ends at its next request, and stays ended where the account is allowed again", async () => {
+    const { browser } = await signIn(app, google, owner, new Browser(), {}, { return_to: "/app", stay_signed_in: true });
+    const token = sessionToken(browser);
+    const later = appFor(stranger.sub);
+    const before = lines.length;
+
+    const me = await later.inject({ method: "GET", url: "/v1/me", headers: browser.headers() });
+    browser.take(me);
+
+    expect(me.statusCode).toBe(401);
+    expect(me.json<unknown>()).toEqual({ code: "unauthenticated" });
+    expect(await everything()).not.toContain(token);
+    expect(browser.jar.has(sessionCookie)).toBe(false);
+    const ended = lines.slice(before).map((line) => JSON.parse(line) as Record<string, unknown>).find((line) => line["msg"] === "A session ended");
+    expect(ended).toMatchObject({ reason: "account" });
+    expect(lines.slice(before).join("")).not.toContain(token);
+
+    const kept = new Browser();
+    kept.jar.set(sessionCookie, encodeURIComponent(token));
+    expect(await signedIn(app, kept)).toBe(false);
+  });
+
+  it("ends on the question whether anyone is signed in, too", async () => {
+    const { browser } = await signIn(app, google, owner);
+
+    expect(await signedIn(appFor(stranger.sub), browser)).toBe(false);
+    expect(await signedIn(app, browser)).toBe(false);
   });
 });
 
@@ -770,6 +931,16 @@ describe("a second allowed account, in GOOGLE_ALLOWED_SUB_TWO", () => {
 
     expect(back.headers.location).toBe("/app");
     expect(await signedIn(door, browser)).toBe(true);
+  });
+
+  // keys.md: emptying the variable closes the second account. Since the
+  // repair of M1 of the D2 review its sessions end at their next request.
+  it("ends the sessions of the second account once the variable is empty again", async () => {
+    const { browser } = await signIn(door, google, second, new Browser(), {}, { return_to: "/app", stay_signed_in: true });
+    expect(await signedIn(door, browser)).toBe(true);
+
+    expect(await signedIn(app, browser)).toBe(false);
+    expect(await signedIn(door, browser)).toBe(false);
   });
 
   it("still refuses any third account neatly, and leaves no trace", async () => {

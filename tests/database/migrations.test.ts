@@ -209,4 +209,31 @@ describe("migrations", () => {
       await fresh.drop();
     }
   });
+  // A session from before 0016 was never asked whether it stays signed in,
+  // so it counts as not: at most one day from signing in.
+  it("count a session from before 0016 as one that does not stay signed in", async () => {
+    const names = Object.keys(await sqlFileProvider.getMigrations()).sort();
+    const fresh = await freshDatabase();
+    try {
+      for (let i = names.indexOf("0016_session_stays_signed_in"); i < names.length; i++) await migrateDownOne(fresh.db("turfer_migrate"));
+      const user = randomUUID();
+      await fresh.owner.query(
+        `insert into auth."user" (id, name, email, "emailVerified", "updatedAt", "profileId", locale)
+          values ($1, 'Invented', 'before@example.test', true, now(), $2, 'nl')`,
+        [user, randomUUID()],
+      );
+      await fresh.owner.query(
+        `insert into auth.session (id, "expiresAt", token, "updatedAt", "userId") values ($1, now() + interval '7 days', $2, now(), $3)`,
+        [randomUUID(), randomUUID(), user],
+      );
+
+      await migrateUp(fresh.db("turfer_migrate"));
+      const { rows } = await fresh.owner.query<{ staySignedIn: boolean }>(`select "staySignedIn" from auth.session`);
+
+      expect(names).toContain("0016_session_stays_signed_in");
+      expect(rows).toEqual([{ staySignedIn: false }]);
+    } finally {
+      await fresh.drop();
+    }
+  });
 });

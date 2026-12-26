@@ -2,7 +2,7 @@
 // every other address under /v1/auth is answered by Fastify with 404, however
 // it is spelled. A list of allowed routes misses nothing a plugin adds later,
 // where a list of closed ones would.
-import { type ErrorCode, returnAddress } from "@turfer/core";
+import { type ErrorCode, returnAddress, staysSignedIn } from "@turfer/core";
 import type { FastifyBaseLogger, FastifyReply, FastifyRequest } from "fastify";
 import type { AnyApp } from "../http/routes.ts";
 import { type Auth, authBasePath } from "./auth.ts";
@@ -20,10 +20,18 @@ export const authRoutes = [
 // What Turfer asks of the library, whatever the browser sent. Of that, only
 // the address to come back to is used, and only as the path of a screen:
 // anything else becomes /app (returnAddress in packages/core). A refusal
-// comes back to the same screen, where sign-in stands, with a code.
+// comes back to the same screen, where sign-in stands, with a code. And
+// whether the session stays signed in, which only a plain true turns on: the
+// library keeps it in the encrypted state of the sign-in, and auth.ts reads
+// it back when the session is made.
 function signIn(sent: unknown): string {
   const address = returnAddress(sent);
-  return JSON.stringify({ provider: "google", callbackURL: address, errorCallbackURL: address });
+  return JSON.stringify({
+    provider: "google",
+    callbackURL: address,
+    errorCallbackURL: address,
+    additionalData: { staySignedIn: staysSignedIn(sent) },
+  });
 }
 
 // Headers that describe the connection, not the request, and the address of
@@ -46,10 +54,14 @@ const codes: Partial<Record<number, ErrorCode>> = {
   404: "not_found",
 };
 
-// Copies the cookies the library set onto Fastify's answer.
+// Copies the cookies the library set onto Fastify's answer. A cookie it set
+// twice, as when the cookie of a new session follows the switch Stay signed
+// in (auth.ts), goes once, as it was set last: a browser would keep that one
+// anyway, and the first must not travel along.
 export function copyCookies(from: Headers, reply: FastifyReply): void {
-  const cookies = from.getSetCookie();
-  if (cookies.length > 0) reply.header("set-cookie", cookies);
+  const last = new Map<string, string>();
+  for (const cookie of from.getSetCookie()) last.set(cookie.slice(0, cookie.indexOf("=")), cookie);
+  if (last.size > 0) reply.header("set-cookie", [...last.values()]);
 }
 
 // The library's answer, in Turfer's format: its redirects and cookies as they
@@ -96,12 +108,4 @@ export function addAuthRoutes<L extends FastifyBaseLogger>(app: AnyApp<L>, auth:
       },
     });
   }
-}
-
-// The session of the request, or null. The library may renew it: then the
-// cookie with the new expiry goes along with the answer.
-export async function sessionOf(auth: Auth, request: FastifyRequest, reply: FastifyReply) {
-  const { headers, response } = await auth.api.getSession({ headers: webHeaders(request), returnHeaders: true });
-  copyCookies(headers, reply);
-  return response;
 }

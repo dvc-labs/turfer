@@ -23,8 +23,9 @@ export const longestScreenAddress = 200;
 export const isScreenAddress = (path: string): boolean => path.length <= longestScreenAddress && screenAddress.test(path);
 
 // What a page sends with the start of a sign-in: the path of the screen to
-// come back to, and nothing else. No query, no other site.
-export const SignInRequest = z.object({ return_to: z.string().refine(isScreenAddress) });
+// come back to, and whether the session stays signed in (the switch on the
+// sign-in screen). Nothing else: no query, no other site.
+export const SignInRequest = z.object({ return_to: z.string().refine(isScreenAddress), stay_signed_in: z.boolean().optional() });
 export type SignInRequest = z.infer<typeof SignInRequest>;
 
 // Where a browser comes back after signing in: the screen the page named,
@@ -32,9 +33,14 @@ export type SignInRequest = z.infer<typeof SignInRequest>;
 // not the address of a screen is not refused but replaced: a link can then
 // never lead someone who signs in to another site.
 export function returnAddress(request: unknown): string {
-  const named = SignInRequest.safeParse(request);
+  const named = z.object({ return_to: SignInRequest.shape.return_to }).safeParse(request);
   return named.success ? named.data.return_to : appBase;
 }
+
+// Whether a session stays signed in: only when the page says so in as many
+// words. Anything else, a page of an older build included, gets the short
+// session.
+export const staysSignedIn = (request: unknown): boolean => z.object({ stay_signed_in: z.literal(true) }).safeParse(request).success;
 
 // The answer to the start of a sign-in: the address at Google to go to. Only
 // https: the server names the address, and the page checks it.
