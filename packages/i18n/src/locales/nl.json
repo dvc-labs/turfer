@@ -563,7 +563,7 @@
       },
       "unknown": "Turfer weet niet of het bestand is ingelezen. Kijk opnieuw na wat er gebeurt.",
       "unknownUnreachable": "Turfer weet niet of het bestand is ingelezen, en kan het nu niet nakijken. Kijk je ritten na zodra je weer verbinding hebt. Lees het bestand daarna gerust opnieuw in: wat je al hebt, komt er niet dubbel bij.",
-      "tooLarge": "Dit bestand is te groot om in te lezen: Turfer neemt hoogstens 5 MB. Er is niets ingelezen."
+      "tooLarge": "Dit bestand is te groot om in te lezen: Turfer neemt hoogstens 15 MB. Er is niets ingelezen."
     },
     "preview": {
       "title": "Wat er gebeurt",

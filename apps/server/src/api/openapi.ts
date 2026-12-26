@@ -309,11 +309,19 @@ export const getExportRoute = {
 } as const satisfies RouteSpec;
 
 // An export of a few years of rides is larger than an ordinary write: about
-// 480 bytes a ride, so 5 MiB holds some 10,000 rides. The densest file Turfer
-// writes, a list of lines, has one value per 15 bytes; one per 12 leaves room
-// for every file that fits, and keeps a body of 5 MiB full of {} out
-// (http/limits.ts).
-const importBytes = 5 * 1024 * 1024;
+// 500 bytes a ride, so 15 MiB holds some 30,000 rides, eight years of the
+// most an account may log. The densest file Turfer writes, a list of lines,
+// has one value per 15 bytes; one per 12 leaves room for every file that
+// fits, and keeps a body full of {} out (http/limits.ts).
+//
+// Not more: the server holds a file whole while it reads, checks and plans
+// it. With the heap of the Dockerfile that took 115 MB for 5 MiB, 206 MB for
+// 15 MiB, 277 MB for 25 MiB and 431 MB for 49 MiB, measured on made-up files
+// full of rides, before the server's own memory and before anything is
+// written. The container has 384 MB (compose.yaml), and a server that runs
+// out is stopped. A higher limit needs more memory there first, or an import
+// that reads its file in parts.
+const importBytes = 15 * 1024 * 1024;
 export const importBodyLimit = { bytes: importBytes, values: Math.floor(importBytes / 12) };
 
 export const previewImportRoute = {
