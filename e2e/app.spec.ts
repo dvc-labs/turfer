@@ -34,7 +34,7 @@ test("offers to sign in with Google and sends the browser there", async ({ page,
   await page.goto("/app");
 
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Turfer");
-  await expect(page.getByText("Meld je aan om je ritten te turven.")).toBeVisible();
+  await expect(page.getByRole("switch", { name: "Aangemeld blijven" })).toBeVisible();
   await page.getByRole("button", { name: "Aanmelden met Google" }).click();
   await page.waitForURL((url) => url.origin !== own);
 

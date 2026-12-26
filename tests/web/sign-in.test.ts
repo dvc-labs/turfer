@@ -106,8 +106,12 @@ beforeEach(() => {
 });
 
 describe("the page of the app, signed out", () => {
-  it("offers to sign in with Google, as the one primary button", async () => {
+  // The button says what to do: no line above the switch, so that the page
+  // fits a phone turned sideways (e2e/layout.spec.ts).
+  it("offers to sign in with Google, as the one primary button, under the switch alone", async () => {
     await open({ "GET /v1/session": signedOut });
+
+    expect([...(document.querySelector(".page-content")?.children ?? [])].map((child) => child.className)).toEqual(["toggle"]);
 
     const buttons = [...document.querySelectorAll("main button")];
     expect(buttons.map((button) => [button.textContent, button.className])).toEqual([
@@ -265,7 +269,7 @@ describe("the page of the app, signed out", () => {
     await settle();
 
     expect(document.querySelector("[role=alert]")?.className).toBe("toast toast--error toast--stays toast--shown");
-    expect(document.querySelector("main")?.textContent).toContain("Meld je aan om je ritten te turven.");
+    expect(document.querySelector("main")?.textContent).toContain("Aangemeld blijven");
     expect(document.querySelector("main button")).toBe(start);
     expect(start?.disabled).toBe(false);
 
@@ -279,8 +283,8 @@ describe("the page of the app, signed out", () => {
     expect(document.querySelector("[role=alert]")?.textContent).toBe(
       "Dit Google-account heeft geen toegang tot Turfer.",
     );
-    // The page itself still explains what to do and offers the button.
-    expect(document.querySelector("main")?.textContent).toContain("Meld je aan om je ritten te turven.");
+    // The page itself still offers the switch and the button.
+    expect(document.querySelector("main")?.textContent).toContain("Aangemeld blijven");
     expect(document.querySelectorAll("main button")).toHaveLength(1);
     expect(address.search).toBe("");
   });

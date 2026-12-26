@@ -198,11 +198,13 @@ async function sessionState(deps: AppPageDeps) {
 // Whoever signs in chooses how long the session lasts: on, at most 30 days;
 // off, at most a day. Off until switched on, so that a shared computer gets
 // the short one unless someone chooses otherwise. The server holds the limit,
-// whatever this browser keeps (apps/server/src/auth/sessions.ts).
+// whatever this browser keeps (apps/server/src/auth/sessions.ts). The button
+// says what to do, so no line stands above the switch: with one, the page no
+// longer fits a phone turned sideways.
 function showSignedOut(t: T, deps: AppPageDeps) {
   document.title = t("signIn.title");
   const stay = toggle({ label: t("signIn.stay"), name: "stay-signed-in", hint: t("signIn.stayHint") });
-  render(t, [text(t("signIn.intro")), stay.root], {
+  render(t, [stay.root], {
     mainAction: {
       label: t("signIn.google"),
       onClick: (start) => {
