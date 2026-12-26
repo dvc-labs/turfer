@@ -112,6 +112,19 @@ export const passes = {
   },
 } satisfies Record<string, PassTerms>;
 
+// Passes where one ride reaches two goals, so that the cheer has to choose.
+// Each pays for itself at 11 rides. "paidBackWithMinimum" has its minimum
+// there too; "minimumWithCheaper" has it at 9, where the pass also gets
+// cheaper than single tickets; "allAtOnce" has its minimum at 11 and single
+// tickets at the price of a ride of the ride card, so every goal falls on one
+// ride. Only their cheers are recorded: the payback screen has its three.
+const reachedAtOnce = { first_day: "2026-12-05", last_day: "2027-01-03", price_cents: 2000, ride_card_cents: 2000, ride_card_rides: 10 };
+export const passesAtOnce = {
+  paidBackWithMinimum: { ...reachedAtOnce, single_cents: 250, minimum_rides: 11 },
+  minimumWithCheaper: { ...reachedAtOnce, single_cents: 250, minimum_rides: 9 },
+  allAtOnce: { ...reachedAtOnce, single_cents: 200, minimum_rides: 11 },
+} satisfies Record<string, PassTerms>;
+
 // The days of the pass, seen on different days.
 export const daysSeenOn = ["2026-12-01", "2026-12-05", "2026-12-20", "2027-01-03", "2027-01-04"];
 export const daysWithRides = [0, 4, 12, 20];
