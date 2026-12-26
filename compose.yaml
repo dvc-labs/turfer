@@ -55,6 +55,8 @@ services:
       - ALL
     security_opt:
       - no-new-privileges:true
-    mem_limit: 384m
-    cpus: 1.0
+    mem_limit: 512m
+    # One for the thread that answers requests, one for the threads beside it
+    # (garbage collection, hashing, files).
+    cpus: 2.0
     pids_limit: 128

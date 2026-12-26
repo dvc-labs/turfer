@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { parse } from "yaml";
+import { importBodyLimit } from "../apps/server/src/api/openapi.ts";
 
 interface Service {
   build?: unknown;
@@ -85,6 +86,32 @@ describe("compose.yaml for Coolify", () => {
     expect(app()?.mem_limit).toBeDefined();
     expect(app()?.cpus).toBeDefined();
     expect(app()?.pids_limit).toBeDefined();
+  });
+
+  // Docker stops a container that takes more than its limit, and the heap
+  // of the Dockerfile is only what Node keeps of its own. Outside it the
+  // limit also carries /tmp (a tmpfs counts against it), the one large body
+  // the server reads at a time, and Node itself: its young generation, its
+  // code and its stacks. A heap raised without the limit would let the
+  // kernel stop the server before Node collects garbage.
+  it("gives the server more memory than its heap, /tmp and one large body", () => {
+    const megabytes = (value = "") => Number(/^(\d+)m$/.exec(value)?.[1]);
+    const heap = Number(/--max-old-space-size=(\d+)/.exec(read("Dockerfile"))?.[1]);
+    const tmp = megabytes(app()?.tmpfs?.[0]?.split("=")[1]);
+    const largestBody = Math.ceil(importBodyLimit.bytes / 1024 / 1024);
+    const nodeItself = 64;
+
+    expect(heap).toBeGreaterThan(0);
+    expect(megabytes(app()?.mem_limit)).toBeGreaterThanOrEqual(heap + tmp + largestBody + nodeItself);
+  });
+
+  // Node answers requests on one thread, and collects garbage, hashes and
+  // reads files on others. With one CPU for the whole container those other
+  // threads take their time from the one that answers: under large bodies
+  // the kernel held the server back for up to a second (cpu.stat of its
+  // cgroup). A second CPU carries them.
+  it("gives the server a CPU beside the one that answers requests", () => {
+    expect(app()?.cpus).toBeGreaterThanOrEqual(2);
   });
 
   it("takes every key and address from the environment, without a default", () => {
