@@ -927,6 +927,25 @@ describe("the theme of a signed-in Turfer", () => {
     expect(document.querySelector("[role=status]")?.textContent).toBe("Je thema is niet in je account bewaard.");
   });
 
+  // api/client.md, part 6: unauthenticated shows sign-in, never a failure.
+  // A session ends at its limit (a day without Stay signed in), so a theme
+  // chosen after that is often the first to hear of it.
+  it("offers to sign in again when the session ended before the choice could be kept", async () => {
+    await open({
+      "GET /v1/session": signedInAnswer,
+      "GET /v1/me": account("dark"),
+      "PUT /v1/me": () => Response.json({ code: "unauthenticated" }, { status: 401 }),
+    });
+
+    document.querySelector<HTMLInputElement>("header input[value=light]")?.click();
+    await settle();
+    await settle();
+
+    expect([...document.querySelectorAll("main button")].map((button) => button.textContent)).toEqual(["Aanmelden met Google"]);
+    expect(document.querySelector("[role=status]")).toBeNull();
+    expect(localStorage.getItem("turfer.theme")).toBe("light");
+  });
+
   it("is only the browser's for someone who is not signed in", async () => {
     const { calls } = await open({ "GET /v1/session": signedOut });
 

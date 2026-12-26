@@ -623,6 +623,40 @@ describe("how long a session lasts", () => {
   });
 });
 
+// A session whose browser forgot its cookie is never read again, and the
+// library removes an expired session only when it reads it. So each new
+// session takes the ended ones of its own account away, in one statement.
+describe("ended sessions", () => {
+  it("go when the same account signs in again, and those of another account stay", async () => {
+    const first = (await signIn(app, google, owner, new Browser(), {}, { return_to: "/app" })).browser;
+    const theirs = (await signIn(appFor(stranger.sub), google, stranger, new Browser(), {}, { return_to: "/app" })).browser;
+    const userOf = async (email: string) =>
+      (await env.owner.query<{ id: string }>(`select id from auth."user" where email = $1`, [email])).rows[0]?.id;
+    const add = async (email: string, stay: boolean, created: string, expires: string) => {
+      const id = randomUUID();
+      await env.owner.query(
+        `insert into auth.session (id, "expiresAt", token, "createdAt", "updatedAt", "userId", "staySignedIn")
+          values ($1, now() + $2::interval, $3, now() - $4::interval, now(), $5, $6)`,
+        [id, expires, randomUUID(), created, await userOf(email), stay],
+      );
+      return id;
+    };
+    const expired = await add(owner.email, true, "8 days", "-1 day");
+    const pastADay = await add(owner.email, false, "25 hours", "1 hour");
+    const pastAMonth = await add(owner.email, true, "31 days", "3 days");
+    const live = await add(owner.email, true, "29 days", "3 days");
+    const othersExpired = await add(stranger.email, true, "8 days", "-1 day");
+    const exists = async (id: string) => (await env.owner.query(`select 1 from auth.session where id = $1`, [id])).rows.length === 1;
+
+    await signIn(app, google, owner, new Browser(), {}, { return_to: "/app" });
+
+    expect([await exists(expired), await exists(pastADay), await exists(pastAMonth)]).toEqual([false, false, false]);
+    expect([await exists(live), await exists(othersExpired)]).toEqual([true, true]);
+    expect(await signedIn(app, first)).toBe(true);
+    expect((await env.owner.query(`select 1 from auth.session where token = $1`, [sessionToken(theirs)])).rows).toHaveLength(1);
+  });
+});
+
 // Finding M1 of the D2 review of step 3.8b: the list of Google accounts that
 // may get in is asked at every request with a session, not only when an
 // account signs in. A sub taken out of the configuration ends its sessions

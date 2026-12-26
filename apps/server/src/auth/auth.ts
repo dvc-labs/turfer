@@ -160,6 +160,18 @@ export function authOptions({ config, pool, logger, admitted }: AuthSetup) {
       // database too, and the library does not move it on (below).
       session: {
         create: {
+          // The sessions of the same account that ended, by their expiry or
+          // their limit (sessions.ts), go when a new one is made: the
+          // library removes an expired session only when it reads it, and a
+          // browser that forgot its cookie never asks again. One statement,
+          // and only rows of this account.
+          after: async (session) => {
+            await pool.query(
+              `delete from auth.session where "userId" = $1 and id <> $2 and ("expiresAt" < now()
+                or "createdAt" < now() - make_interval(secs => case when "staySignedIn" then $3::int else $4::int end))`,
+              [session.userId, session.id, sessionLimits.staying, sessionLimits.notStaying],
+            );
+          },
           before: async (session) => {
             const stay = await staysSignedIn();
             return {

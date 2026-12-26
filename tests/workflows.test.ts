@@ -119,9 +119,11 @@ describe("GitHub workflows", () => {
     expect(text).not.toContain("|| true");
   });
 
+  // And the two addresses of the weekly look for releases, which must stay
+  // out of its public log (tests/releases.test.ts).
   it("uses secrets in the deployment to staging only", () => {
     for (const [id, job] of jobs()) {
-      const text = JSON.stringify(id === "deploy-staging" ? { ...job, steps: [] } : job);
+      const text = JSON.stringify(id === "deploy-staging" || id === "releases" ? { ...job, steps: [] } : job);
 
       expect(text, id).not.toContain("secrets.");
     }

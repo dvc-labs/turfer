@@ -148,8 +148,9 @@ async function account(deps: AppPageDeps): Promise<Me | null> {
 // builds on. One change at a time, so that each builds on the one before.
 // The account may still be on its way: the first change waits for it. When
 // it cannot be read there is no version to build on, and a choice stays in
-// this browser.
-function keepInAccount(t: T, deps: AppPageDeps, me: Promise<Me | null>) {
+// this browser. A session that ended in the meantime, as at its limit,
+// shows sign-in (api/client.md, part 6), not a failure.
+function keepInAccount(t: T, deps: AppPageDeps, me: Promise<Me | null>, ended: () => void) {
   let version: number | null = null;
   let queue = me.then((settings) => {
     version = settings?.version ?? null;
@@ -172,6 +173,10 @@ function keepInAccount(t: T, deps: AppPageDeps, me: Promise<Me | null>) {
           version = latest.version;
           response = await put(theme, version);
         }
+      }
+      if (response.status === 401) {
+        ended();
+        return;
       }
       if (!response.ok) throw new Error(`theme ${String(response.status)}`);
       version = Me.parse(await response.json()).version;
@@ -262,6 +267,13 @@ export function createSession(t: T, deps: AppPageDeps): Session {
   // stays in this browser, as on sign-in.
   let chosenWhileWaiting: ThemeChoice | null = null;
 
+  const expired = () => {
+    frame = undefined;
+    // A message of the screen, such as the undo of a wipe, goes with it.
+    clearToast();
+    showSignedOut(t, deps);
+  };
+
   const signOut = (out: HTMLButtonElement) => {
     setBusy(out, true);
     void (async () => {
@@ -292,7 +304,7 @@ export function createSession(t: T, deps: AppPageDeps): Session {
   const frameOf = (me: Promise<Me | null>, chosenBefore: ThemeChoice | null): Frame => {
     let chosen = false;
     const picksBefore = visitorPicks();
-    const keep = keepInAccount(t, deps, me);
+    const keep = keepInAccount(t, deps, me, expired);
     const choose = (theme: ThemeChoice) => {
       chosen = true;
       keep(theme);
@@ -308,12 +320,7 @@ export function createSession(t: T, deps: AppPageDeps): Session {
   };
 
   return {
-    expired() {
-      frame = undefined;
-      // A message of the screen, such as the undo of a wipe, goes with it.
-      clearToast();
-      showSignedOut(t, deps);
-    },
+    expired,
     async open(still, screen) {
       if (frame) return screen(frame);
 

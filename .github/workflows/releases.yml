@@ -28,10 +28,11 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ steps.node.outputs.version }}
-      # The addresses of the release lists are variables of the repository:
-      # no address of an external service is written into the code.
+      # The addresses of the release lists are secrets of the repository: no
+      # address of an external service is written into the code, and GitHub
+      # masks a secret in the public log, where it shows a variable.
       - name: Look for security releases the images lack
         env:
-          NODE_RELEASES_URL: ${{ vars.NODE_RELEASES_URL }}
-          POSTGRES_RELEASES_URL: ${{ vars.POSTGRES_RELEASES_URL }}
+          NODE_RELEASES_URL: ${{ secrets.NODE_RELEASES_URL }}
+          POSTGRES_RELEASES_URL: ${{ secrets.POSTGRES_RELEASES_URL }}
         run: node .github/releases.ts

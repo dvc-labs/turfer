@@ -102,15 +102,19 @@ describe("the workflow releases", () => {
     expect(workflow.jobs["releases"]?.["timeout-minutes"]).toBeLessThanOrEqual(10);
   });
 
-  // CLAUDE.md: no address of an external service in the repository.
-  it("takes the addresses of the lists from variables of the repository, and no secret", () => {
+  // CLAUDE.md: no address of an external service in the repository, nor in
+  // a log. GitHub shows a variable of the repository in the public log of a
+  // run, and masks only a secret.
+  it("takes the addresses of the lists from secrets of the repository, and nothing else", () => {
     const check = steps.find((step) => step.run?.includes(".github/releases.ts"));
+    const text = read(".github/workflows/releases.yml");
 
     expect(check?.env).toEqual({
-      NODE_RELEASES_URL: "${{ vars.NODE_RELEASES_URL }}",
-      POSTGRES_RELEASES_URL: "${{ vars.POSTGRES_RELEASES_URL }}",
+      NODE_RELEASES_URL: "${{ secrets.NODE_RELEASES_URL }}",
+      POSTGRES_RELEASES_URL: "${{ secrets.POSTGRES_RELEASES_URL }}",
     });
-    expect(read(".github/workflows/releases.yml")).not.toContain("secrets.");
+    expect(text.match(/secrets\./g)).toHaveLength(2);
+    expect(text).not.toContain("vars.");
   });
 });
 

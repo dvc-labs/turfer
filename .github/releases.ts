@@ -4,8 +4,9 @@
 // before it proposes a new image. This fails the run, which mails the owner
 // of the repository, as soon as a fix is out that the images lack.
 //
-// The addresses of the two release lists come from variables of the
-// repository: no address of an external service is written into the code.
+// The addresses of the two release lists come from secrets of the
+// repository: no address of an external service is written into the code,
+// and none shows in the public log of a run.
 import { readFileSync } from "node:fs";
 
 type Read = (file: string) => string;
@@ -82,7 +83,7 @@ export function newerPostgresReleases(list: unknown, current: string): string[] 
 
 async function listAt(variable: string): Promise<unknown> {
   const address = process.env[variable];
-  if (!address) throw new Error(`${variable} is not set: add it under the variables of the repository.`);
+  if (!address) throw new Error(`${variable} is not set: add it under the secrets of the repository.`);
   const response = await fetch(address, { headers: { "user-agent": "turferdvc", accept: "application/json" }, signal: AbortSignal.timeout(30_000) });
   if (!response.ok) throw new Error(`${variable} answered ${String(response.status)}.`);
   return response.json();
