@@ -71,11 +71,15 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       # With the rules of the repository, by name, and no line may allow
-      # itself (tests/secret-hook.test.ts).
+      # itself. gitleaks reads a .gitleaksignore in the folder whatever its
+      # flags say, so there may be none; git reads attributes from an empty
+      # tree, so that no .gitattributes hides a file (tests/secret-hook.test.ts).
       - name: Scan the whole history
         run: |
+          test ! -e .gitleaksignore || { echo "::error::Remove .gitleaksignore: the scan allows no exceptions by fingerprint."; exit 1; }
           image=$(awk '$4 == "gitleaks" { print $2 }' .github/tools.Dockerfile)
-          docker run --rm --user "$(id -u):$(id -g)" --volume "$PWD:/repo:ro" "$image" \
+          docker run --rm --user "$(id -u):$(id -g)" --volume "$PWD:/repo:ro" \
+            --env GIT_CONFIG_COUNT=1 --env GIT_CONFIG_KEY_0=attr.tree --env GIT_CONFIG_VALUE_0=4b825dc642cb6eb9a060e54bf8d69288fbee4904 "$image" \
             git --redact --no-banner --config /repo/.gitleaks.toml --ignore-gitleaks-allow /repo
 
   image:

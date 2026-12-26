@@ -133,7 +133,8 @@ const contexts: [string, string, (name: string, value: string) => string][] = [
   ["a settings line", "values.txt", (name, value) => `${name}=${value}\n`],
   ["code", "fixture.ts", (_name, value) => `export const value = ${JSON.stringify(value)};\n`],
   ["a sentence in Markdown", "notes.md", (name, value) => `Set \`${name}\` to \`${value}\` in Coolify.\n`],
-  ["a row of a Markdown table", "table.md", (name, value) => `| Name | Value |\n| --- | --- |\n| ${name} | ${value} |\n`],
+  // A bar inside a cell is written \| in Markdown, as in a token of Coolify.
+  ["a row of a Markdown table", "table.md", (name, value) => `| Name | Value |\n| --- | --- |\n| ${name} | ${value.replaceAll("|", "\\|")} |\n`],
   ["a command", "run.sh", (name, value) => `export ${name}='${value}'\n`],
   ["JSON", "data.json", (_name, value) => `${JSON.stringify({ value })}\n`],
 ];
@@ -153,22 +154,41 @@ const namedContexts: [string, string, (name: string, value: string) => string][]
   ["JSON", "data.json", (name, value) => `${JSON.stringify({ [name]: value })}\n`],
 ];
 
+const caseOf = (shape: string, name: string, make: () => string, [context, file, write]: (typeof contexts)[number]) => {
+  const value = make();
+  return [shape, context, file, write(name, value), value] as const;
+};
 const cases = [
-  ...shapes.flatMap(([shape, name, make]) => contexts.map(([context, file, write]) => [shape, context, file, write(name, make()), name] as const)),
-  ...named.flatMap(([shape, name, make]) => namedContexts.map(([context, file, write]) => [shape, context, file, write(name, make()), name] as const)),
+  ...shapes.flatMap(([shape, name, make]) => contexts.map((context) => caseOf(shape, name, make, context))),
+  ...named.flatMap(([shape, name, make]) => namedContexts.map((context) => caseOf(shape, name, make, context))),
 ];
 
+// A piece from the middle of a value, long enough to be no accident.
+const pieceOf = (value: string) => value.slice(Math.floor(value.length / 3), Math.floor(value.length / 3) + 12);
+
+// Attributes in the tree could mark a file as binary or without a diff, and
+// git would then show gitleaks no text of it. The hook and the job secrets
+// give git an empty tree to read attributes from instead.
+const emptyTree = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
+const withoutTreeAttributes = { GIT_CONFIG_COUNT: "1", GIT_CONFIG_KEY_0: "attr.tree", GIT_CONFIG_VALUE_0: emptyTree };
+
 describe("the rules of .gitleaks.toml", () => {
-  it.each(cases)("refuse %s in %s", (_shape, _context, file, content) => {
+  // The hook names the rule, the file and the line, and prints no part of
+  // the key: what a hook prints ends up in a terminal, a log or a chat.
+  it.each(cases)("refuse %s in %s, and print no part of it", (_shape, _context, file, content, value) => {
     const { status, output } = commit(file, content);
 
     expect(status).not.toBe(0);
     expect(output).toContain("leaks found");
+    expect(output).toContain(file);
+    expect(output).not.toContain(pieceOf(value));
     expect(commitCount()).toBe("0");
   });
 
-  // The same files in a history, read the way the job secrets reads it.
+  // The same files in a history, read the way the job secrets reads it,
+  // also when the tree marks every file as one without a diff.
   it("find each of them in the history too", () => {
+    writeFileSync(join(repo, ".gitattributes"), "* -diff\n*.md binary\n");
     for (const [index, [, , file, content]] of cases.entries()) writeFileSync(join(repo, `${String(index)}-${file}`), content);
     git("add", "--all");
     execFileSync("git", ["-c", "core.hooksPath=/dev/null", "commit", "--quiet", "-m", "history"], { cwd: repo, env });
@@ -176,7 +196,7 @@ describe("the rules of .gitleaks.toml", () => {
     const result = spawnSync(
       "gitleaks",
       ["git", "--redact", "--no-banner", "--config", join(repo, ".gitleaks.toml"), "--ignore-gitleaks-allow", "--report-path", report, repo],
-      { env, encoding: "utf8" },
+      { env: { ...env, ...withoutTreeAttributes }, encoding: "utf8" },
     );
     const found = new Set((JSON.parse(readFileSync(report, "utf8")) as { File: string }[]).map((leak) => leak.File));
     rmSync(report, { force: true });
@@ -193,6 +213,7 @@ describe("the rules of .gitleaks.toml", () => {
     ["a key right after the = of a setting with a plain name", `VALUE=${base64(48)}\n`],
     ["a value beside the word checksum", `const backup = "${hex(32)}"; // checksum of nothing\n`],
     ["a value on the line of a digest", `sha256:${"0".repeat(64)} backup ${hex(32)}\n`],
+    ["a value after a plain colon", `backup:${hex(32)}\n`],
     ["a password with a placeholder after it", joined("postgres", "://turfer_app:", pick(alphanumeric, 24), "${suffix}@db.example.test/turfer")],
   ])("refuse %s", (_name, content) => {
     const { status } = commit("values.txt", content);
@@ -214,13 +235,13 @@ describe("the rules of .gitleaks.toml", () => {
     expect(commit("values.txt", `${content}\n`).status).toBe(0);
   });
 
-  it("print none of them", () => {
-    const [, , file, content, name] = cases[0] ?? [];
-    const value = content?.slice(`${name ?? ""}=`.length).trim() ?? "";
-    const { output } = commit(file ?? "values.txt", content ?? "");
+  // About 1 in 4,600 random hex keys has an entropy under 3.5; none of a
+  // million fell under 3.0. The rule must not miss such a key.
+  it("refuse a hex key of low entropy", () => {
+    // Ten digits evenly: an entropy of about 3.3.
+    const value = `${"0123456789".repeat(6)}0123`;
 
-    expect(value.length).toBeGreaterThan(20);
-    expect(output).not.toContain(value);
+    expect(commit("values.txt", `const backup = "${value}";\n`).status).not.toBe(0);
   });
 });
 
@@ -239,6 +260,30 @@ describe("ways around the scan", () => {
     expect(commitCount()).toBe("0");
   });
 
+  it("scans a file that the tree marks as binary or without a diff", () => {
+    writeFileSync(join(repo, ".gitattributes"), "*.txt -diff\n*.md binary\n");
+    git("add", ".gitattributes");
+    execFileSync("git", ["-c", "core.hooksPath=/dev/null", "commit", "--quiet", "-m", "attributes"], { cwd: repo, env });
+
+    for (const file of ["values.txt", "notes.md"]) {
+      const { status } = commit(file, `AGE_IDENTITY=${joined("AGE-SECRET-KEY-", "PQ-1", pick(bech32, 58))}\n`);
+      expect(status, file).not.toBe(0);
+      git("reset", "--quiet");
+    }
+    expect(commitCount()).toBe("1");
+  });
+
+  // gitleaks reads a .gitleaksignore in the folder it scans whatever its
+  // flags say, so the hook refuses while there is one, staged or not.
+  it("refuses to commit while a .gitleaksignore exists", () => {
+    writeFileSync(join(repo, ".gitleaksignore"), "anything:values.txt:generic-api-key:1\n");
+    const { status, output } = commit("notes.txt", "A bus ride from here to there.\n");
+
+    expect(status).not.toBe(0);
+    expect(output).toContain(".gitleaksignore");
+    expect(commitCount()).toBe("0");
+  });
+
   it("refuses to commit without the config", () => {
     rmSync(join(repo, ".gitleaks.toml"));
 
@@ -251,6 +296,9 @@ describe("ways around the scan", () => {
     const marked = spawnSync("git", ["grep", "--ignore-case", "--files-with-matches", "--fixed-strings", allowMarker], { cwd: root, encoding: "utf8" });
 
     expect(tracked.filter((path) => path.split("/").pop() === ".gitleaksignore")).toEqual([]);
+    // No attributes either: one could hide a file from the scan where git
+    // does not use the empty tree that the hook and the job give it.
+    expect(tracked.filter((path) => path.split("/").pop() === ".gitattributes")).toEqual([]);
     expect(tracked.filter((path) => /(^|\/)\.?gitleaks\.toml$/.test(path))).toEqual([".gitleaks.toml"]);
     expect(marked.stdout).toBe("");
   });
@@ -261,14 +309,22 @@ describe("ways around the scan", () => {
 
     expect(lines).toContain("[extend]");
     expect(lines).toContain("useDefault = true");
-    expect(config).not.toMatch(/disabledRules|^\s*paths\s*=|^\s*\[\[?allowlists?\]\]?\s*$/m);
+    // In any spelling TOML allows: a table, an array of tables or an inline
+    // key, with or without spaces and quotes.
+    expect(config).not.toMatch(/disabledRules|^\s*["']?paths["']?\s*=|^\s*\[\s*\[?\s*["']?allowlists?["']?\s*\]?\s*\]|^\s*["']?allowlists?["']?\s*=/m);
+    expect(config.match(/^\s*\[\s*\[\s*rules\s*\.\s*allowlists\s*\]\s*\]/gm)).toHaveLength(3);
   });
 
-  it("is run with the config of the repository and without allow lines, in the hook and in CI", () => {
+  it("is run with the config of the repository, without allow lines and attributes, in the hook and in CI", () => {
     const hook = readFileSync(join(root, ".githooks", "pre-commit"), "utf8");
     const ci = readFileSync(join(root, ".github", "workflows", "ci.yml"), "utf8");
+    const attributes = Object.entries(withoutTreeAttributes);
 
-    expect(hook).toMatch(/gitleaks git --pre-commit .*--config "\$\(git rev-parse --show-toplevel\)\/\.gitleaks\.toml" --ignore-gitleaks-allow/);
+    expect(hook).toMatch(/gitleaks git --pre-commit .*--config "\$top\/\.gitleaks\.toml" --ignore-gitleaks-allow/);
+    for (const [name, value] of attributes) expect(hook).toContain(`${name}=${value}`);
+    expect(hook).toContain(".gitleaksignore");
     expect(ci).toMatch(/git --redact --no-banner --config \/repo\/\.gitleaks\.toml --ignore-gitleaks-allow \/repo/);
+    for (const [name, value] of attributes) expect(ci).toContain(`--env ${name}=${value}`);
+    expect(ci).toContain("test ! -e .gitleaksignore");
   });
 });

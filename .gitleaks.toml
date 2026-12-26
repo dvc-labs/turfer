@@ -49,15 +49,20 @@ entropy = 4.5
 
 # BACKUP_S3_SECRET_ACCESS_KEY and every value made with `openssl rand -hex 32`:
 # 64 hex digits. A digest of an image or a file has the same shape, and is
-# written right after its algorithm and a colon (sha256:…): only that value
-# is left alone, not another on the same line. And a line that computes a
-# digest itself, as a test that pins a file does.
+# written right after its algorithm and a colon (sha256:…): the match then
+# starts with that name, and only that value is left alone, not another on
+# the same line and not one after any other colon. And a line that computes
+# a digest itself, as a test that pins a file does. Entropy 3.0: about 1 in
+# 4,600 random keys of this shape stays under 3.5, none of a million under 3.0.
 [[rules]]
 id = "turfer-hex-key"
 description = "A key of 32 random bytes in hex"
-regex = '''(?:^|[^0-9A-Fa-f:])([0-9a-f]{64})(?:[^0-9A-Fa-f]|$)'''
-secretGroup = 1
-entropy = 3.5
+regex = '''(?:(sha(?:256|384|512):)|^|[^0-9A-Fa-f])([0-9a-f]{64})(?:[^0-9A-Fa-f]|$)'''
+secretGroup = 2
+entropy = 3.0
+[[rules.allowlists]]
+regexTarget = "match"
+regexes = ['''^sha(?:256|384|512):''']
 [[rules.allowlists]]
 regexTarget = "line"
 regexes = ['''createHash\("sha(?:256|512)"\)''']
@@ -70,11 +75,12 @@ regex = '''(?i)AGE-SECRET-KEY-PQ-1[QPZRY9X8GF2TVDW0S3JN54KHCE6MUA7L]{58}'''
 keywords = ["age-secret-key-pq-1"]
 
 # COOLIFY_TOKEN: an API token of Coolify, its number, a bar and 40 letters
-# and digits, with a checksum of 8 more in newer versions.
+# and digits, with a checksum of 8 more in newer versions. In a Markdown table
+# the bar is written \|.
 [[rules]]
 id = "turfer-coolify-token"
 description = "An API token of Coolify"
-regex = '''\b(\d{1,6}\|[A-Za-z0-9]{40,48})\b'''
+regex = '''\b(\d{1,6}\\?\|[A-Za-z0-9]{40,48})\b'''
 secretGroup = 1
 entropy = 3.5
 keywords = ["|"]

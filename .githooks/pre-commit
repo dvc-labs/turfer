@@ -7,6 +7,20 @@ if ! command -v gitleaks >/dev/null 2>&1; then
   exit 1
 fi
 
+top=$(git rev-parse --show-toplevel)
+
+# gitleaks reads a .gitleaksignore in the folder it scans, whatever its flags
+# say, and skips what it names. None may exist, staged or not.
+if [ -e "$top/.gitleaksignore" ] || [ -n "$(git ls-files --cached -- ':(top,glob)**/.gitleaksignore')" ]; then
+  echo "pre-commit: remove .gitleaksignore; the scan allows no exceptions by fingerprint." >&2
+  exit 1
+fi
+
 # The rules of the repository, by name, and no line may allow itself: a
-# config or an allow marker elsewhere in the tree changes nothing.
-exec gitleaks git --pre-commit --staged --redact --verbose --no-banner --config "$(git rev-parse --show-toplevel)/.gitleaks.toml" --ignore-gitleaks-allow
+# config or an allow marker elsewhere in the tree changes nothing. Git reads
+# attributes from an empty tree, so that no .gitattributes can mark a file
+# as binary and hide its text. The report names the rule, the file and the
+# line, and no part of the key.
+GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=attr.tree GIT_CONFIG_VALUE_0=4b825dc642cb6eb9a060e54bf8d69288fbee4904 \
+  exec gitleaks git --pre-commit --staged --redact --no-banner --config "$top/.gitleaks.toml" --ignore-gitleaks-allow \
+  --report-format template --report-template "$top/.githooks/leaks.tmpl" --report-path -
