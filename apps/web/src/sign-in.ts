@@ -158,7 +158,11 @@ async function account(deps: AppPageDeps): Promise<Me | null> {
 // this browser. A session that ended in the meantime, as at its limit, is
 // said as such (api/client.md, part 6), never as a choice not kept, and
 // every pick after it stays in this browser.
-function keepInAccount(t: T, deps: AppPageDeps, me: Promise<Me | null>, ended: () => void) {
+// A message about the choice shows only while the screen of the pick is on
+// show (shown), never over sign-in. Without an answer, or with an error of
+// the server, the account may have kept it all the same: that is "not sure"
+// (api/client.md, part 7); "not kept" only after a clear refusal.
+function keepInAccount(t: T, deps: AppPageDeps, me: Promise<Me | null>, { ended, shown }: { ended: () => void; shown: () => boolean }) {
   let version: number | null = null;
   let gone = false;
   let queue = me.then((settings) => {
@@ -172,6 +176,7 @@ function keepInAccount(t: T, deps: AppPageDeps, me: Promise<Me | null>, ended: (
     });
   const save = async (theme: ThemeChoice) => {
     if (version === null || gone) return;
+    let outcome: "refused" | "unsure";
     try {
       let response = await put(theme, version);
       // Another device changed the account after this page loaded. The
@@ -190,11 +195,16 @@ function keepInAccount(t: T, deps: AppPageDeps, me: Promise<Me | null>, ended: (
         ended();
         return;
       }
-      if (!response.ok) throw new Error(`theme ${String(response.status)}`);
-      version = Me.parse(await response.json()).version;
+      if (response.ok) {
+        version = Me.parse(await response.json()).version;
+        return;
+      }
+      outcome = response.status < 500 ? "refused" : "unsure";
     } catch {
-      showToast({ kind: "warning", text: t("theme.notSaved"), close: t("message.close") });
+      outcome = "unsure";
     }
+    if (!shown()) return;
+    showToast({ kind: "warning", text: t(outcome === "refused" ? "theme.notSaved" : "theme.notSure"), close: t("message.close") });
   };
   return (theme: ThemeChoice) => {
     queue = queue.then(() => save(theme));
@@ -334,8 +344,11 @@ export function createSession(t: T, deps: AppPageDeps): Session {
     const picksBefore = visitorPicks();
     // Only while the screen of this pick is on show: once sign-in or
     // another session took its place, there is nothing to say over it.
-    const keep = keepInAccount(t, deps, me, () => {
-      if (frame === built) ranOut();
+    const keep = keepInAccount(t, deps, me, {
+      ended: () => {
+        if (frame === built) ranOut();
+      },
+      shown: () => frame === built,
     });
     const choose = (theme: ThemeChoice) => {
       chosen = true;
