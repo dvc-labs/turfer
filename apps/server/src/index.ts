@@ -28,7 +28,7 @@ try {
 
 // Listen only on a database with exactly the migrations of this version.
 const own = await ownMigrations();
-const db = startupDatabase(config.DATABASE_URL);
+const db = startupDatabase(config.DATABASE_URL, logger);
 let refused: StartupError | undefined;
 try {
   await waitForDatabase({

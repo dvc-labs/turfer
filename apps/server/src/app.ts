@@ -20,7 +20,7 @@ import { appPath, createAuth } from "./auth/auth.ts";
 import { addAuthRoutes, sessionOf } from "./auth/routes.ts";
 import { type Clock, systemClock } from "./clock.ts";
 import type { Config } from "./config.ts";
-import { createAppPool, createPool } from "./db/postgres.ts";
+import { createAppPool, createAuthPool } from "./db/postgres.ts";
 import { earlyErrors, useErrorFormat } from "./http/errors.ts";
 import { limitBodies, serverLimits } from "./http/limits.ts";
 import { requireOwnOrigin } from "./http/origin.ts";
@@ -67,13 +67,13 @@ export function buildApp({ logger, config, clock = systemClock }: { logger: Logg
   requireOwnOrigin(app, config.APP_URL);
 
   // Better Auth connects as turfer_auth, and only it.
-  const authPool = createPool(config.AUTH_DATABASE_URL, 5);
+  const authPool = createAuthPool(config.AUTH_DATABASE_URL, logger);
   const auth = createAuth({ config, pool: authPool, logger });
   app.addHook("onClose", () => authPool.end());
 
   // The rest of the API connects as turfer_app, whose row security shows each
   // profile only its own rows.
-  const db = new Kysely<unknown>({ dialect: new PostgresDialect({ pool: createAppPool(config.DATABASE_URL) }) });
+  const db = new Kysely<unknown>({ dialect: new PostgresDialect({ pool: createAppPool(config.DATABASE_URL, logger) }) });
   app.addHook("onClose", () => db.destroy());
   const api: Api = { auth, db, clock, notes: noteCipher(config.NOTE_KEYS), log: logger };
   // Before the first route: the session comes before the input of a route.

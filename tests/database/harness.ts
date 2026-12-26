@@ -6,8 +6,12 @@ import { readFile } from "node:fs/promises";
 import { Kysely, PostgresDialect, sql } from "kysely";
 import pg from "pg";
 import { migrateUp } from "../../apps/server/src/db/migrate.ts";
-import { asProfile, createPool } from "../../apps/server/src/db/postgres.ts";
+import { type PoolLog, asProfile, createPool } from "../../apps/server/src/db/postgres.ts";
 import { localTestUrl } from "./local-url.ts";
+
+// A pool in a test says nothing about a connection that ends: the tests that
+// end one on purpose (dropped-connection.test.ts) listen themselves.
+export const quietLog: PoolLog = { warn: () => undefined };
 
 export const roles = ["turfer_migrate", "turfer_app", "turfer_auth", "turfer_backup"] as const;
 export type Role = (typeof roles)[number];
@@ -74,7 +78,7 @@ export async function freshDatabase(options: { migrate?: boolean } = {}) {
   await asSuperuser(`create database ${name}`);
 
   // The superuser in the new database, to set things up and to look around.
-  const owner = createPool(urlFor(name), 2);
+  const owner = createPool(urlFor(name), quietLog, 2);
   const bootstrap = new URL("../../apps/server/src/db/bootstrap.sql", import.meta.url);
   await owner.query(await readFile(bootstrap, "utf8"));
   for (const role of roles) await owner.query(`alter role ${role} password '${rolePassword}'`);
@@ -84,7 +88,7 @@ export async function freshDatabase(options: { migrate?: boolean } = {}) {
     const key = `${role}/${max}`;
     let p = pools.get(key);
     if (!p) {
-      p = createPool(urlFor(name, role), max);
+      p = createPool(urlFor(name, role), quietLog, max);
       pools.set(key, p);
     }
     return p;

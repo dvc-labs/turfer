@@ -52,7 +52,7 @@ try {
 // that does not answer, or a table that stays locked, stops the rollout
 // instead of holding it up.
 const db = new Kysely<unknown>({
-  dialect: new PostgresDialect({ pool: createPool(address, 1, migrationLimits) }),
+  dialect: new PostgresDialect({ pool: createPool(address, logger, 1, migrationLimits) }),
 });
 try {
   const applied = await migrateUp(db);

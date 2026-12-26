@@ -1,6 +1,7 @@
 // Connections to Postgres, and the one way the app works for a profile.
 import { type Kysely, type Transaction, sql } from "kysely";
 import pg from "pg";
+import type { Logger } from "pino";
 
 // node-postgres turns a date column into a JavaScript Date at local midnight.
 // On a machine in Brussels that is the evening before in UTC, so a day could
@@ -17,8 +18,29 @@ type Limits = Pick<
   "connectionTimeoutMillis" | "statement_timeout" | "lock_timeout" | "idle_in_transaction_session_timeout" | "query_timeout"
 >;
 
-export function createPool(connectionString: string, max = 10, options: Limits = {}) {
-  return new pg.Pool({ connectionString, max, types, ...options });
+// Where a pool says that Postgres ended one of its connections.
+export type PoolLog = Pick<Logger, "warn">;
+
+// Only the code: the message of a network error may name the address.
+const codeOf = (error: Error) => ("code" in error && typeof error.code === "string" ? error.code : "unknown");
+
+// Postgres can end a connection at any time: a restart, a failover, or its
+// own idle_in_transaction_session_timeout. node-postgres then emits 'error',
+// on the connection and, for an idle one, on the pool. An emitter without a
+// listener throws where nothing can catch it, and the server stops. With a
+// listener on both only the request that used the connection fails, and the
+// pool makes a new one. The pool takes away its own listener while a
+// connection is in use, so each connection gets one of its own that stays.
+export function createPool(connectionString: string, log: PoolLog, max = 10, options: Limits = {}) {
+  const pool = new pg.Pool({ connectionString, max, types, ...options });
+  pool.on("connect", (client) => {
+    client.on("error", (error) => {
+      log.warn({ code: codeOf(error) }, "Postgres ended a connection");
+    });
+  });
+  // The connection's own listener has logged it already.
+  pool.on("error", () => undefined);
+  return pool;
 }
 
 // Without limits one hanging query or one lock holds a connection for ever,
@@ -36,7 +58,11 @@ export const appLimits = {
 } as const satisfies Limits;
 
 // The pool of the app, as turfer_app.
-export const createAppPool = (connectionString: string) => createPool(connectionString, 10, appLimits);
+export const createAppPool = (connectionString: string, log: PoolLog) => createPool(connectionString, log, 10, appLimits);
+
+// The pool of Better Auth, as turfer_auth, with the same limits: a hanging
+// query of sign-in would otherwise hold one of its five connections for ever.
+export const createAuthPool = (connectionString: string, log: PoolLog) => createPool(connectionString, log, 5, appLimits);
 
 // The migration job waits at most 10 seconds for a lock that the running app
 // holds, and then stops without changing anything: the queries of the app
