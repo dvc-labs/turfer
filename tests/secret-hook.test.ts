@@ -111,7 +111,9 @@ const shapes: [string, string, () => string][] = [
   ["a database address with a password", "DATABASE_URL", () => joined("postgres", "://turfer_app:", pick(alphanumeric, 32), "@db.example.test:5432/turfer")],
   ["a key of the sign-in", "AUTH_SERVER_SECRET", () => base64(48)],
   ["one key for notes", "NOTE_KEYS", () => joined("1:", base64(48))],
-  ["three shorter keys for notes", "NOTE_KEYS", () => joined("3:", base64(32), ",2:", base64(32), ",1:", base64(32))],
+  // config.ts takes a key from 32 characters on: one of 32 bytes, alone, so
+  // that the case fails whenever that key is missed.
+  ["one shorter key for notes", "NOTE_KEYS", () => joined("1:", base64(32))],
   ["a secret of R2", "BACKUP_S3_SECRET_ACCESS_KEY", () => hex(32)],
   ["the private key of age", "AGE_IDENTITY", () => joined("AGE-SECRET-KEY-", "PQ-1", pick(bech32, 58))],
   ["a token of Coolify", "COOLIFY_TOKEN", () => joined(String(randomInt(1, 999)), "|", pick(alphanumeric, 40))],
@@ -225,6 +227,10 @@ describe("the rules of .gitleaks.toml", () => {
     ["a value right after a digest and a comma", `sha256:${hex(32)},${hex(32)}\n`],
     ["a value right after a digest and a space", `sha256:${hex(32)} ${hex(32)}\n`],
     ["a value on the line after a digest", `digest: sha256:${hex(32)}\n${hex(32)}\n`],
+    ["a key of the sign-in right after a digest and a space", `sha256:${hex(32)} ${base64(48)}\n`],
+    ["a key of the sign-in right after a digest and a comma", `sha256:${hex(32)}, ${base64(48)}\n`],
+    ["a key of the sign-in on the line after a digest", `sha256:${hex(32)}\n${base64(48)}\n`],
+    ["a second value on a line that computes a digest", `expect(createHash("sha256").update(text).digest("hex")).toBe("${hex(32)}"); const backup = "${hex(32)}";`],
     ["a password with a placeholder after it", joined("postgres", "://turfer_app:", pick(alphanumeric, 24), "${suffix}@db.example.test/turfer")],
   ])("refuse %s", (_name, content) => {
     const { status } = commit("values.txt", content);
@@ -244,6 +250,14 @@ describe("the rules of .gitleaks.toml", () => {
     ["a digest named as such", `checksum sha256:${hex(32)}`],
   ])("let %s through", (_name, content) => {
     expect(commit("values.txt", `${content}\n`).status).toBe(0);
+  });
+
+  // About 1 in 700 random keys of 32 bytes has an entropy under 4.5; the
+  // lowest of many fell near 4.2. This one has about 4.06.
+  it("refuse a key for notes of low entropy", () => {
+    const value = `${"ABCDEFGHIJKLMNOPQ".repeat(2)}ABCDEFGHI=`;
+
+    expect(commit("values.txt", `export const value = "1:${value}";\n`).status).not.toBe(0);
   });
 
   // About 1 in 4,600 random hex keys has an entropy under 3.5; none of a
@@ -345,7 +359,9 @@ describe("ways around the scan", () => {
     expect(marked.stdout).toBe("");
   });
 
-  it("keeps the default rules and allows nothing by path", () => {
+  // The default rules come with gitleaks' own list of paths it skips
+  // (keys.md); this config adds no exception of its own by path.
+  it("keeps the default rules and adds no exception of its own by path", () => {
     const config = readFileSync(join(root, ".gitleaks.toml"), "utf8");
     const lines = config.split("\n").map((line) => line.trim());
 

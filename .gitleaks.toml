@@ -2,7 +2,9 @@
 # of CI. Both name this file with --config and ignore allow markers on a line
 # (--ignore-gitleaks-allow), so nothing else in the tree can switch the scan
 # off. tests/secret-hook.test.ts tries every rule with made-up keys, keeps the
-# default rules on and refuses any allowlist by path.
+# default rules on, and refuses any exception of this file's own by path. The
+# default rules bring gitleaks' own list of paths and values it skips, such
+# as lock files and images; keys.md names them.
 #
 # The default rules of gitleaks know few of the keys Turfer uses: not the
 # private key of age that opens every backup, nor a database address, the
@@ -35,7 +37,9 @@ id = "turfer-note-keys"
 description = "A key for notes, after its version"
 regex = '''(?:^|[^\w+/])\d{1,3}:([A-Za-z0-9+/]{43,}={0,2})'''
 secretGroup = 1
-entropy = 4.5
+# A key of 32 bytes, the least config.ts takes, falls under 4.5 about once
+# in 700; the lowest of many fell near 4.2.
+entropy = 4.0
 
 # AUTH_SERVER_SECRET, AUTH_HMAC_KEY and every other key made with
 # `openssl rand -base64 48`: 64 characters of base64, also right after the
@@ -47,12 +51,24 @@ regex = '''(?:^|[^A-Za-z0-9+/])([A-Za-z0-9+/]{64})(?:[^A-Za-z0-9+/=]|$)'''
 secretGroup = 1
 entropy = 4.5
 
+# The same key right after another value of 64 characters and a separator
+# (a space, a comma, a new line). The rule above takes that separator along
+# with the value before it, such as a digest, whose hex digits fit base64
+# too; the key then has no start of its own there.
+[[rules]]
+id = "turfer-base64-key-after-a-value"
+description = "A key of 48 random bytes in base64, right after another value"
+regex = '''[A-Za-z0-9+/]{64}[\s,;]{1,3}([A-Za-z0-9+/]{64})(?:[^A-Za-z0-9+/=]|$)'''
+secretGroup = 1
+entropy = 4.5
+
 # BACKUP_S3_SECRET_ACCESS_KEY and every value made with `openssl rand -hex 32`:
 # 64 hex digits. A digest of an image or a file has the same shape, and is
 # written right after its algorithm and a colon (sha256:…): the match then
 # starts with that name, and only that value is left alone, not another on
-# the same line and not one after any other colon. And a line that computes
-# a digest itself, as a test that pins a file does. The end takes no
+# the same line and not one after any other colon. And the one line that
+# pins a file in a test (export-format.test.ts): it computes a digest and
+# compares it with one value, nothing else. The end takes no
 # character, so that a key right after a digest and one separator still has
 # its own start. Entropy 3.0: about 1 in
 # 4,600 random keys of this shape stays under 3.5, none of a million under 3.0.
@@ -67,7 +83,7 @@ regexTarget = "match"
 regexes = ['''^sha(?:256|384|512):''']
 [[rules.allowlists]]
 regexTarget = "line"
-regexes = ['''createHash\("sha(?:256|512)"\)''']
+regexes = ['''^\s*expect\(createHash\("sha(?:256|512)"\)\.update\([\w.()]*\)\.digest\("hex"\)\)\.toBe\("[0-9a-f]{64,128}"\);\s*$''']
 
 # The private key of age: the one key that opens every backup.
 [[rules]]
