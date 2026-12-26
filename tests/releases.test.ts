@@ -11,6 +11,7 @@ import {
   newerPostgresReleases,
   newerReleases,
   pinnedNode,
+  report,
   pinnedPostgres,
   versionsInRepository,
 } from "../.github/releases.ts";
@@ -100,6 +101,51 @@ describe("a newer release", () => {
     for (const latestMinor of ["unknown", "", "8a", " 8"]) {
       expect(() => newerPostgresReleases([{ major: "18", latestMinor }], "18.7"), latestMinor).toThrow(/release list/);
     }
+  });
+});
+
+// Node and Postgres are looked at apart: a list that fails stops neither
+// the other look nor what it found from reaching the log.
+describe("the report of a run", () => {
+  const versions = { node: "26.15.1", postgres: ["18.7"] };
+  const postgresList = [{ major: "18", latestMinor: "8" }];
+
+  it("still names a newer Postgres when the list of Node cannot be read", async () => {
+    const { lines, failed } = await report(versions, (variable) =>
+      variable === "NODE_RELEASES_URL" ? Promise.reject(new Error("NODE_RELEASES_URL could not be read.")) : Promise.resolve(postgresList),
+    );
+
+    expect(failed).toBe(true);
+    expect(lines).toContain("NODE_RELEASES_URL could not be read.");
+    expect(lines.some((line) => line.includes("Newer releases: 18.8"))).toBe(true);
+  });
+
+  it("still names a security release of Node when the list of Postgres cannot be read", async () => {
+    const { lines, failed } = await report(versions, (variable) =>
+      variable === "POSTGRES_RELEASES_URL" ? Promise.reject(new Error("POSTGRES_RELEASES_URL could not be read.")) : Promise.resolve(nodeReleases),
+    );
+
+    expect(failed).toBe(true);
+    expect(lines).toContain("POSTGRES_RELEASES_URL could not be read.");
+    expect(lines.some((line) => line.startsWith("Update the images"))).toBe(true);
+    expect(lines.some((line) => line.includes("Newer security releases: 26.16.0"))).toBe(true);
+  });
+
+  it("fails without advice to update when a list only could not be read", async () => {
+    const { lines, failed } = await report({ node: "26.16.1", postgres: ["18.8"] }, (variable) =>
+      variable === "NODE_RELEASES_URL" ? Promise.reject(new Error("NODE_RELEASES_URL could not be read.")) : Promise.resolve(postgresList),
+    );
+
+    expect(failed).toBe(true);
+    expect(lines.some((line) => line.startsWith("Update the images"))).toBe(false);
+  });
+
+  it("passes when both lists are read and nothing is newer", async () => {
+    const { failed } = await report({ node: "26.16.1", postgres: ["18.8"] }, (variable) =>
+      Promise.resolve(variable === "NODE_RELEASES_URL" ? nodeReleases : postgresList),
+    );
+
+    expect(failed).toBe(false);
   });
 });
 

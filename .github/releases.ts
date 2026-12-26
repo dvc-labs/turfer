@@ -120,20 +120,42 @@ export async function listAt(variable: string, environment: Record<string, strin
   }
 }
 
-async function main() {
-  const versions = versionsInRepository((file) => readFileSync(file, "utf8"));
-  const { node, postgres } = versions;
-  const newer = newerReleases(versions, { node: await listAt("NODE_RELEASES_URL"), postgres: await listAt("POSTGRES_RELEASES_URL") });
-  const [newerNode, newerPostgres] = [newer.node, newer.postgres];
+// Node and Postgres apart: a list that fails stops neither the other look
+// nor what it found from reaching the log. Each failure names its secret
+// only. The run fails when anything is newer, or a list could not be read.
+export async function report(versions: { node: string; postgres: readonly string[] }, read: (variable: string) => Promise<unknown>) {
+  const lines: string[] = [];
+  let failed = false;
+  let newerFound = false;
+  const look = async (variable: string, describe: (list: unknown) => { line: string; newer: boolean }) => {
+    try {
+      const { line, newer } = describe(await read(variable));
+      lines.push(line);
+      if (newer) newerFound = failed = true;
+    } catch (error) {
+      lines.push(error instanceof Error ? error.message : `${variable} could not be read.`);
+      failed = true;
+    }
+  };
+  await look("NODE_RELEASES_URL", (list) => {
+    const { node } = newerReleases({ node: versions.node, postgres: [] }, { node: list, postgres: [] });
+    return { line: `Node in the images: ${versions.node}. Newer security releases: ${node.join(", ") || "none"}.`, newer: node.length > 0 };
+  });
+  await look("POSTGRES_RELEASES_URL", (list) => {
+    const { postgres } = newerReleases({ node: "0.0.0", postgres: versions.postgres }, { node: [{ version: "v0.0.0", security: false }], postgres: list });
+    return {
+      line: `Postgres in the images: ${versions.postgres.join(", ")}. Newer releases: ${postgres.join(", ") || "none"}.`,
+      newer: postgres.length > 0,
+    };
+  });
+  if (newerFound) lines.push("Update the images (Dependabot may have a pull request open already) and roll out; for Postgres also the databases in Coolify.");
+  return { lines, failed };
+}
 
-  console.log(`Node in the images: ${node}. Newer security releases: ${newerNode.join(", ") || "none"}.`);
-  console.log(`Postgres in the images: ${postgres.join(", ")}. Newer releases: ${newerPostgres.join(", ") || "none"}.`);
-  if (newerNode.length > 0 || newerPostgres.length > 0) {
-    console.log(
-      "Update the images (Dependabot may have a pull request open already) and roll out; for Postgres also the databases in Coolify.",
-    );
-    process.exitCode = 1;
-  }
+async function main() {
+  const { lines, failed } = await report(versionsInRepository((file) => readFileSync(file, "utf8")), (variable) => listAt(variable));
+  for (const line of lines) console.log(line);
+  if (failed) process.exitCode = 1;
 }
 
 // Only the message: an error of fetch carries the host in its cause.
