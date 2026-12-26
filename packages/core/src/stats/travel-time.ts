@@ -15,7 +15,8 @@ export type TimedRide = Pick<
 
 // Minutes from departure to arrival. With both delays known, from the real
 // departure to the real arrival; otherwise from the planned times. A planned
-// arrival earlier on the clock than the planned departure is on the next day.
+// arrival earlier on the clock than the planned departure is on the next day,
+// but for the hour that comes twice (secondTime below).
 // A delay keeps the day it adds: Turfer takes delays up to a whole day. The
 // two nights a year the clocks change count real minutes, where the artefact
 // counted the minutes on the wall.
@@ -54,14 +55,32 @@ function between(ride: TimedRide) {
   const plannedDeparture = Temporal.PlainDate.from(ride.service_date).toPlainDateTime(
     Temporal.PlainTime.from(ride.planned_departure),
   );
-  let plannedArrival = plannedDeparture.toPlainDate().toPlainDateTime(Temporal.PlainTime.from(ride.planned_arrival));
-  if (Temporal.PlainDateTime.compare(plannedArrival, plannedDeparture) < 0) {
-    plannedArrival = plannedArrival.add({ days: 1 });
-  }
+  const sameDay = plannedDeparture.toPlainDate().toPlainDateTime(Temporal.PlainTime.from(ride.planned_arrival));
+  const left = plannedDeparture.toZonedDateTime(timeZone);
+  const arrived =
+    Temporal.PlainDateTime.compare(sameDay, plannedDeparture) < 0
+      ? (secondTime(sameDay, left) ?? sameDay.add({ days: 1 }).toZonedDateTime(timeZone))
+      : sameDay.toZonedDateTime(timeZone);
   const delay = (minutes: number | null) => ({ minutes: real ? (minutes ?? 0) : 0 });
-  const departure = plannedDeparture.toZonedDateTime(timeZone).add(delay(ride.departure_delay_min));
-  const arrival = plannedArrival.toZonedDateTime(timeZone).add(delay(ride.arrival_delay_min));
+  const departure = left.add(delay(ride.departure_delay_min));
+  const arrival = arrived.add(delay(ride.arrival_delay_min));
   return { real, minutes: departure.until(arrival).total("minutes") };
+}
+
+// The night the clocks go back, the hour from 02:00 to 03:00 comes twice. An
+// arrival in it that is earlier on the clock than the departure is the second
+// time the clock shows it, when that is after the departure: left at 02:50
+// and arrived at 02:10 is a ride of 20 minutes. Read as the next day it was
+// one of 24 hours and 20 minutes, which no ride is. Null for any other time:
+// one the clock shows once, one it never shows (the night the clocks go
+// forward, where Temporal moves the time on), and a second time that is not
+// after the departure.
+function secondTime(onTheClock: Temporal.PlainDateTime, left: Temporal.ZonedDateTime): Temporal.ZonedDateTime | null {
+  // The later of the times the clock shows it. A time it shows once is
+  // before the departure, as on the clock; one it never shows is moved on.
+  const second = onTheClock.toZonedDateTime(timeZone, { disambiguation: "later" });
+  const shown = second.toPlainDateTime().equals(onTheClock);
+  return shown && Temporal.ZonedDateTime.compare(second, left) > 0 ? second : null;
 }
 
 // The delay of a ride for the statistics: the one at arrival, which has
