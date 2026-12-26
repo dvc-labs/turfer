@@ -931,10 +931,12 @@ describe("the theme of a signed-in Turfer", () => {
     expect(document.querySelector("[role=status]")?.textContent).toBe("Je thema is niet in je account bewaard.");
   });
 
-  // api/client.md, part 6: unauthenticated shows sign-in, never a failure.
   // A session ends at its limit (a day without Stay signed in), so a theme
-  // chosen after that is often the first to hear of it.
-  it("offers to sign in again when the session ended before the choice could be kept", async () => {
+  // chosen after that is often the first to hear of it. The screen stays,
+  // so that what is typed in a form can still be copied: a message that
+  // stays says so and offers to sign in again, and the next screen shows
+  // sign-in (api/client.md, part 6: never "not saved" for unauthenticated).
+  it("keeps the screen when the session ended before the choice could be kept, and offers to sign in again", async () => {
     await open({
       "GET /v1/session": signedInAnswer,
       "GET /v1/me": account("dark"),
@@ -945,9 +947,71 @@ describe("the theme of a signed-in Turfer", () => {
     await settle();
     await settle();
 
-    expect([...document.querySelectorAll("main button")].map((button) => button.textContent)).toEqual(["Aanmelden met Google"]);
-    expect(document.querySelector("[role=status]")).toBeNull();
+    expect(document.querySelector("h1")?.textContent).toBe("Een scherm");
+    const message = document.querySelector("[role=alert]");
+    expect(message?.textContent).toContain("Je sessie is afgelopen.");
     expect(localStorage.getItem("turfer.theme")).toBe("light");
+
+    [...(message?.querySelectorAll("button") ?? [])].find((button) => button.textContent === "Opnieuw aanmelden")?.click();
+    expect([...document.querySelectorAll("main button")].map((button) => button.textContent)).toEqual(["Aanmelden met Google"]);
+  });
+
+  it("shows sign-in on the next screen once the session ended", async () => {
+    let signedInNow = true;
+    const { session } = await open({
+      "GET /v1/session": () => Response.json({ signed_in: signedInNow }),
+      "GET /v1/me": account("dark"),
+      "PUT /v1/me": () => {
+        signedInNow = false;
+        return Response.json({ code: "unauthenticated" }, { status: 401 });
+      },
+    });
+    document.querySelector<HTMLInputElement>("header input[value=light]")?.click();
+    await settle();
+    await settle();
+
+    await show(session);
+    await settle();
+
+    expect([...document.querySelectorAll("main button")].map((button) => button.textContent)).toEqual(["Aanmelden met Google"]);
+  });
+
+  // Every pick after that stays in this browser: one message, not one per
+  // pick, and no other request that can only fail.
+  it("says it once, and sends no more picks to an account it cannot reach", async () => {
+    const { sent } = await open({
+      "GET /v1/session": signedInAnswer,
+      "GET /v1/me": account("dark"),
+      "PUT /v1/me": () => Response.json({ code: "unauthenticated" }, { status: 401 }),
+    });
+
+    for (const theme of ["light", "system", "oled"]) {
+      document.querySelector<HTMLInputElement>(`header input[value=${theme}]`)?.click();
+      await settle();
+    }
+    await settle();
+
+    expect(sent.filter((call) => call.key === "PUT /v1/me")).toHaveLength(1);
+    expect(document.querySelectorAll("[role=alert]")).toHaveLength(1);
+    expect(localStorage.getItem("turfer.theme")).toBe("oled");
+  });
+
+  // The session can end between a conflict and the read of the account's
+  // newer version, too.
+  it("says the session ended when it ends between a conflict and the read that follows it", async () => {
+    let reads = 0;
+    await open({
+      "GET /v1/session": signedInAnswer,
+      "GET /v1/me": () => (reads++ === 0 ? account("dark")() : Response.json({ code: "unauthenticated" }, { status: 401 })),
+      "PUT /v1/me": () => Response.json({ code: "version_conflict" }, { status: 409 }),
+    });
+
+    document.querySelector<HTMLInputElement>("header input[value=light]")?.click();
+    await settle();
+    await settle();
+
+    expect(document.querySelector("[role=alert]")?.textContent).toContain("Je sessie is afgelopen.");
+    expect(document.querySelector("[role=status]")).toBeNull();
   });
 
   it("is only the browser's for someone who is not signed in", async () => {

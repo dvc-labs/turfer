@@ -148,10 +148,12 @@ async function account(deps: AppPageDeps): Promise<Me | null> {
 // builds on. One change at a time, so that each builds on the one before.
 // The account may still be on its way: the first change waits for it. When
 // it cannot be read there is no version to build on, and a choice stays in
-// this browser. A session that ended in the meantime, as at its limit,
-// shows sign-in (api/client.md, part 6), not a failure.
+// this browser. A session that ended in the meantime, as at its limit, is
+// said as such (api/client.md, part 6), never as a choice not kept, and
+// every pick after it stays in this browser.
 function keepInAccount(t: T, deps: AppPageDeps, me: Promise<Me | null>, ended: () => void) {
   let version: number | null = null;
+  let gone = false;
   let queue = me.then((settings) => {
     version = settings?.version ?? null;
   });
@@ -162,19 +164,22 @@ function keepInAccount(t: T, deps: AppPageDeps, me: Promise<Me | null>, ended: (
       body: JSON.stringify({ theme, base_version: base }),
     });
   const save = async (theme: ThemeChoice) => {
-    if (version === null) return;
+    if (version === null || gone) return;
     try {
       let response = await put(theme, version);
       // Another device changed the account after this page loaded. The
       // choice made here is newer still, so it goes on the account's version.
       if (response.status === 409) {
-        const latest = await account(deps);
-        if (latest) {
-          version = latest.version;
+        const latest = await deps.fetch("/v1/me", { headers: json });
+        if (latest.ok) {
+          version = Me.parse(await latest.json()).version;
           response = await put(theme, version);
+        } else if (latest.status === 401) {
+          response = latest;
         }
       }
       if (response.status === 401) {
+        gone = true;
         ended();
         return;
       }
@@ -269,6 +274,20 @@ export function createSession(t: T, deps: AppPageDeps): Session {
   // stays in this browser, as on sign-in.
   let chosenWhileWaiting: ThemeChoice | null = null;
 
+  // The session ended while a screen was on show, and only the choice of a
+  // theme heard of it. The screen stays, so that what is typed in a form can
+  // still be copied; the next screen asks again who is signed in, and shows
+  // sign-in. A message that stays says so and offers to sign in at once.
+  const ranOut = () => {
+    frame = undefined;
+    showToast({
+      kind: "error",
+      text: t("signIn.sessionEnded"),
+      action: { label: t("signIn.again"), onClick: () => expired() },
+      close: t("message.close"),
+    });
+  };
+
   const expired = () => {
     frame = undefined;
     // A message of the screen, such as the undo of a wipe, goes with it.
@@ -306,7 +325,7 @@ export function createSession(t: T, deps: AppPageDeps): Session {
   const frameOf = (me: Promise<Me | null>, chosenBefore: ThemeChoice | null): Frame => {
     let chosen = false;
     const picksBefore = visitorPicks();
-    const keep = keepInAccount(t, deps, me, expired);
+    const keep = keepInAccount(t, deps, me, ranOut);
     const choose = (theme: ThemeChoice) => {
       chosen = true;
       keep(theme);

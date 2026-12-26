@@ -40,7 +40,9 @@
     "failed": "Aanmelden is niet gelukt. Probeer het opnieuw.",
     "unreachable": "Turfer is nu niet bereikbaar. Probeer het later.",
     "signOut": "Afmelden",
-    "signedOut": "Je bent afgemeld."
+    "signedOut": "Je bent afgemeld.",
+    "sessionEnded": "Je sessie is afgelopen. Je keuze blijft in deze browser.",
+    "again": "Opnieuw aanmelden"
   },
   "notFound": {
     "title": "Turfer · niet gevonden",
