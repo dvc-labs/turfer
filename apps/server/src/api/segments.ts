@@ -10,6 +10,7 @@ import { type AnyApp, addRoute } from "../http/routes.ts";
 import { deleteSegmentRoute, listSegmentsRoute, putSegmentRoute } from "./openapi.ts";
 import { enterOwn, requireLive } from "./own.ts";
 import { type Api, type Trx, type Turfer, forProfile, forWrite, one, putVersioned, wipeVersioned } from "./profile.ts";
+import { segmentTombstoneOf } from "./tombstones.ts";
 
 export const segmentColumns = sql`stop_a_id, stop_b_id, distance_m, duration_s, version, deleted_at is not null as deleted`;
 
@@ -67,15 +68,17 @@ export function addSegmentRoutes<L extends FastifyBaseLogger>(app: AnyApp<L>, ap
   addRoute(app, deleteSegmentRoute, ({ params, query, request, reply }) =>
     forWrite(api, request, reply, async (trx, turfer) => {
       const pair = stopPair(params.stop_id, params.other_stop_id);
-      return wipeVersioned({
-        current: await find(trx, turfer, pair),
-        baseVersion: query.base_version,
-        wipe: async () =>
-          (await one(
-            sql<Segment>`update app.segment set deleted_at = now() where ${ofPair(turfer, pair)} returning ${segmentColumns}`,
-            trx,
-          ))!,
-      });
+      return segmentTombstoneOf(
+        await wipeVersioned({
+          current: await find(trx, turfer, pair),
+          baseVersion: query.base_version,
+          wipe: async () =>
+            (await one(
+              sql<Segment>`update app.segment set deleted_at = now() where ${ofPair(turfer, pair)} returning ${segmentColumns}`,
+              trx,
+            ))!,
+        }),
+      );
     }),
   );
 }

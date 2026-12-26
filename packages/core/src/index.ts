@@ -2,6 +2,7 @@
 // stops and segments, the statistics and the payback screen, and the export
 // and import. The browser checks a form with the same schemas as the server
 // checks a request.
+export * from "./build.ts";
 export * from "./export/export.ts";
 export * from "./export/format.ts";
 export * from "./export/import.ts";

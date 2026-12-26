@@ -59,6 +59,8 @@ const registry = new WeakMap<object, RouteSpec[]>();
 
 // addRoute puts this mark on its routes. Nothing else can: it is not exported.
 const viaAddRoute = Symbol("addRoute");
+// And the access of the route, for askSessionFirst.
+const routeAccess = Symbol("access");
 
 interface SeenRoute {
   // As "GET /v1/rides/:id", with its constraints behind it if it has any.
@@ -169,8 +171,9 @@ export interface RawInput {
 }
 
 // The input of a request, checked against its route: the path, the query
-// and the body together, before anything else, also before the session. The
-// played API of the web tests checks with this same function, so that it
+// and the body together, after the limits on its body and the session
+// (askSessionFirst), before the work of the route. The played API of the web
+// tests checks with this same function, in the same order, so that it
 // refuses exactly what the server refuses.
 export function checkedInput<S extends RouteSpec>(spec: S, raw: RawInput): Pick<RouteInput<S>, "params" | "query" | "body"> {
   const issues: Issues = { fields: [], rules: [], plain: 0 };
@@ -194,12 +197,28 @@ export function addRoute<S extends RouteSpec, L extends FastifyBaseLogger>(app: 
   app.route({
     method: spec.method.toUpperCase(),
     url: fastifyUrl(spec.path),
-    config: { [viaAddRoute]: true, ...(spec.bodyLimit === undefined ? {} : { [routeBodyLimit]: spec.bodyLimit }) },
+    config: { [viaAddRoute]: true, [routeAccess]: spec.access, ...(spec.bodyLimit === undefined ? {} : { [routeBodyLimit]: spec.bodyLimit }) },
     ...(spec.bodyLimit === undefined ? {} : { bodyLimit: spec.bodyLimit.bytes }),
     handler: async (request, reply) => {
       const input = checkedInput(spec, { params: request.params, query: request.query, body: request.body });
       const answer = await handler({ ...input, request, reply });
       return spec.response.parse(answer);
     },
+  });
+}
+
+// A route that needs a session asks for it before its input is checked: a
+// visitor without a session gets 401 unauthenticated, never which fields a
+// route takes (review of phase 3; the input used to come first). The limits
+// on a body (limits.ts) still come before it: they need no database, so a
+// body that is too large, too deep or too slow is refused without a question
+// to it. Call this before the first route is added.
+export function askSessionFirst<L extends FastifyBaseLogger>(
+  app: AnyApp<L>,
+  signedIn: (request: FastifyRequest, reply: FastifyReply) => Promise<unknown>,
+): void {
+  app.addHook("preValidation", async (request, reply) => {
+    const config: object = request.routeOptions.config ?? {};
+    if (routeAccess in config && config[routeAccess] !== "public") await signedIn(request, reply);
   });
 }

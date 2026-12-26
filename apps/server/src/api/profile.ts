@@ -29,10 +29,19 @@ export interface Turfer {
   locale: Locale;
 }
 
+// One question to the library per request: the check before the input
+// (askSessionFirst) and the work of the route share its answer.
+const sessions = new WeakMap<FastifyRequest, ReturnType<typeof sessionOf>>();
+
 // The session of the request, or unauthenticated. Every route but a public
 // one starts here, also one that reads no profile's data.
 export async function signedIn(api: Api, request: FastifyRequest, reply: FastifyReply) {
-  const session = await sessionOf(api.auth, request, reply);
+  let asked = sessions.get(request);
+  if (!asked) {
+    asked = sessionOf(api.auth, request, reply);
+    sessions.set(request, asked);
+  }
+  const session = await asked;
   if (!session) throw new ApiError(401, "unauthenticated");
   return session;
 }

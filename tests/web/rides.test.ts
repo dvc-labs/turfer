@@ -3,9 +3,10 @@
 // ride and bringing it back. The server is the played API; e2e/rides.spec.ts
 // drives the same screen in real browsers.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createClient } from "../../apps/web/src/api.ts";
 import { showRides } from "../../apps/web/src/rides.ts";
 import { appAround, dialog, lines, named, network, rideOf, still, stops, t, texts, toast, today } from "./app-fixture.ts";
-import { type PlayedOptions, playedApi } from "./played-api.ts";
+import { type PlayedOptions, playedApi, playedFetch } from "./played-api.ts";
 
 beforeEach(() => {
   document.body.replaceChildren();
@@ -559,6 +560,46 @@ describe("wiping a ride", () => {
     expect(rows()).toHaveLength(3);
     expect(document.querySelector("main")?.textContent).toContain("Elders teruggezet");
     expect(toast()?.querySelectorAll("button")).toHaveLength(1);
+  });
+
+  // Codex on #77: a read that overtook the answer to the wipe brought the
+  // ride back, as another device restored and changed it. The undo writes
+  // on the version of its own wipe, so the server refuses it and the other
+  // device's change stays: it is never written over with this list's copy.
+  it("keeps its undo on the version of its own wipe when a newer ride came in before the answer", async () => {
+    const { api, app } = await open();
+    let release = () => {};
+    api.hooks.answered = (request) => (request.method === "DELETE" ? new Promise<void>((resolve) => (release = resolve)) : undefined);
+    named("Wis", rows()[1]).click();
+    await vi.waitFor(() => expect(api.state.rides.find((ride) => ride.id === rides[1]?.id)?.deleted).toBe(true));
+    const back = api.state.rides.find((ride) => ride.id === rides[1]?.id)!;
+    const wipedAt = back.version;
+    Object.assign(back, { deleted: false, note: "Elders teruggezet", version: 900 });
+    await app.client.load();
+    delete api.hooks.answered;
+    release();
+    await vi.waitFor(() => expect(toast()?.querySelector(".toast__text")?.textContent).toBe("Rit gewist"));
+
+    named("Ongedaan maken", toast() ?? document).click();
+
+    await vi.waitFor(() => expect(toast()?.querySelector(".toast__text")?.textContent).toBe(t("rides.undoConflict")));
+    expect(api.calls.filter((call) => call.method === "PUT").at(-1)?.body).toMatchObject({ base_version: wipedAt });
+    expect(api.state.rides.find((ride) => ride.id === rides[1]?.id)).toMatchObject({ note: "Elders teruggezet", version: 900, deleted: false });
+  });
+
+  // build.ts: the server runs a newer build and answered the wipe in a shape
+  // this page cannot read. The ride is wiped: the list says to load the page
+  // anew, never that the ride was not wiped.
+  it("never says a ride was not wiped when the server answered in a shape the page cannot read", async () => {
+    const api = playedApi({ today, ...network, rides: structuredClone(rides) });
+    const { app } = appAround(api);
+    await showRides({ ...app, client: createClient(playedFetch(api), () => true) }, still);
+    api.hooks.after = (request) => (request.method === "DELETE" ? { status: 200, body: { shape: "of a newer build" } } : undefined);
+
+    named("Wis", rows()[1]).click();
+
+    await vi.waitFor(() => expect(toast()?.querySelector(".toast__text")?.textContent).toBe(t("app.outdated")));
+    expect(api.state.rides.find((ride) => ride.id === rides[1]?.id)?.deleted).toBe(true);
   });
 
   it("offers to sign in, and says nothing more, when the session is gone by the time the list loads again after such an undo", async () => {

@@ -1,6 +1,6 @@
 // A ride, as the API returns it and as a device writes it.
 import { z } from "zod";
-import { BaseVersion, ClockTime, Day, Uuid, withoutNul } from "./common.ts";
+import { BaseVersion, ClockTime, Day, Uuid, plainText, withoutNul } from "./common.ts";
 import { rule } from "./errors.ts";
 
 // Turfer counts rides from 1 December 2026 (Brussels). A fixed line, not a
@@ -58,9 +58,11 @@ export const RideWrite = Ride.omit({ id: true, version: true, deleted: true, dis
   .extend({
     service_date: Day.refine((day) => day >= firstRideDay, rule("ride_before_first_day")),
     // A note is sealed, so the database would keep a NUL in it; the export
-    // could not hold it. Refused where it is written: a ride that is read
-    // stays readable, whatever its note holds.
-    note: RideNote.refine(withoutNul).nullable(),
+    // could not hold it. Refused where it is written, with every other
+    // control character and mark that turns text (plainText): a ride that is
+    // read stays readable, whatever its note holds.
+    note: RideNote.refine(plainText).nullable(),
+    vehicle_number: VehicleNumber.refine(plainText).nullable(),
     base_version: BaseVersion,
   })
   .refine((ride) => ride.from_stop_id !== ride.to_stop_id, { path: ["to_stop_id"] });

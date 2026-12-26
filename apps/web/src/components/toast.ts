@@ -16,24 +16,44 @@ export interface ToastOptions {
   action?: { label: string; onClick: () => void };
   // The name of the cross: "Sluiten".
   close: string;
+  // About the whole page, not about what just happened on a screen, such as
+  // a page that runs an older build than the server (build.ts): it stays
+  // until it is closed. A message about what just happened, such as an undo
+  // or an error, still shows, one at a time as always: the message about the
+  // page steps aside for it and comes back once it is gone, also after going
+  // to another screen. Swallowed instead, the undo of a wipe was lost, and
+  // with it the note the wipe took (review of #77).
+  lasting?: boolean;
 }
 
 const shownMs = 2_600;
 const withActionMs = 6_000;
 
 let timer: ReturnType<typeof setTimeout> | undefined;
+// The message on show, and the message about the whole page until it is
+// closed, on show or waiting for its turn.
+let current: HTMLElement | null = null;
+let lastingOne: ToastOptions | null = null;
 
-export function showToast({ text, kind = "info", action, close }: ToastOptions): HTMLElement {
+export function showToast(options: ToastOptions): HTMLElement {
+  const { text, kind = "info", action, close, lasting = false } = options;
+  if (lasting) lastingOne = options;
   clearTimeout(timer);
   document.querySelector(".toast")?.remove();
 
-  const stays = kind === "warning" || kind === "error";
+  const stays = lasting || kind === "warning" || kind === "error";
   const hide = () => {
     clearTimeout(timer);
     toast.classList.remove("toast--shown");
     // A message that stays takes room at the end of the page: closed, it
     // gives that room back.
     if (stays) toast.remove();
+    if (current !== toast) return;
+    current = null;
+    // The message about the page, closed or used, is gone for good; another
+    // message that leaves gives it its place back.
+    if (lasting) lastingOne = null;
+    else if (lastingOne) showToast(lastingOne);
   };
   const undo = action
     ? button({
@@ -65,6 +85,7 @@ export function showToast({ text, kind = "info", action, close }: ToastOptions):
   );
   document.body.append(toast);
   toast.classList.add("toast--shown");
+  current = toast;
 
   if (!stays) {
     // Time to read it, or to reach its button with the keyboard: it waits
@@ -99,7 +120,10 @@ export function showToast({ text, kind = "info", action, close }: ToastOptions):
 }
 
 // Takes the message on show away, as when the visitor goes to another screen.
+// A message about the whole page stays, or comes back.
 export function clearToast(): void {
   clearTimeout(timer);
   document.querySelector(".toast")?.remove();
+  current = null;
+  if (lastingOne) showToast(lastingOne);
 }

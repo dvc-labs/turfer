@@ -51,9 +51,89 @@ describe("the client of the API", () => {
     const tombstone = await client.wipeRide(ride);
 
     expect(asked(api).at(-1)).toBe(`DELETE /v1/rides/${ride.id}?base_version=101`);
-    expect(tombstone.deleted).toBe(true);
+    // Only which ride, its version and that it is wiped: nothing it held.
+    expect(tombstone).toEqual({ id: ride.id, version: tombstone.version, deleted: true });
+    expect(tombstone.version).toBeGreaterThan(ride.version);
     expect(client.book().rides).toEqual([]);
     expect(client.ride(ride.id)?.version).toBe(tombstone.version);
+  });
+
+  // build.ts: an answer that does not fit, from a server that runs another
+  // build, is "outdated", never a failure of the write: the server answered.
+  it("calls an answer it cannot read outdated once the server runs another build", async () => {
+    let outdated = false;
+    const api = playedApi({ today, ...network });
+    const client = createClient(playedFetch(api), () => outdated);
+    api.hooks.before = (request) => (request.method === "PUT" ? { status: 200, body: { shape: "of a newer build" } } : undefined);
+    const write = () => client.putLine(playedId(902), { public_number: "44", mode: "bus", base_version: 0 });
+
+    expect(await codeOf(write())).toBe("internal_error");
+    outdated = true;
+    expect(await codeOf(write())).toBe("outdated");
+  });
+
+  // build.ts: a new load of the page waits until no write is on its way, also
+  // between two writes of one save, so that a save is never cut in half.
+  it("is settled only once the last write of a save has its answer", async () => {
+    const { api, client } = start();
+    await client.load();
+    let release: (() => void) | undefined;
+    api.hooks.wait = (request) => (request.url.startsWith("/v1/stops/") ? new Promise<void>((resolve) => (release = resolve)) : undefined);
+    let settled = false;
+    const save = (async () => {
+      await client.putLine(playedId(902), { public_number: "44", mode: "bus", base_version: 0 });
+      await client.putStop(playedId(903), { name: "Teststad Hoek", municipality: null, base_version: 0 });
+    })();
+
+    expect(client.writing()).toBe(true);
+    void client.settled().then(() => (settled = true));
+    // The line has its answer, and the stop is on its way.
+    await vi.waitFor(() => expect(release).toBeDefined());
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(settled).toBe(false);
+    release?.();
+    await save;
+    await vi.waitFor(() => expect(settled).toBe(true));
+    expect(client.writing()).toBe(false);
+  });
+
+  // During a rollout the old server may still answer the new page: a wiped
+  // row came whole then. The new page reads that as its tombstone.
+  it("reads the answers of a server from before the tombstones", async () => {
+    const { api, client } = start();
+    await client.load();
+    const ride = client.book().rides[0]!;
+    const whole = { ...ride, note: "Oud", version: 300, deleted: true };
+    api.hooks.before = (request) =>
+      request.method === "DELETE"
+        ? { status: 200, body: whole }
+        : request.url.startsWith("/v1/changes")
+          ? { status: 200, body: { cursor: 300, me: null, rides: [whole], line_colors: [], wallet: [], lines: [], stops: [], routes: [], segments: [], age_groups: [] } }
+          : undefined;
+
+    expect(await client.wipeRide(ride)).toEqual({ id: ride.id, version: 300, deleted: true });
+    await client.load();
+    expect(client.ride(ride.id)).toEqual({ id: ride.id, version: 300, deleted: true });
+    expect(client.book().rides).toEqual([]);
+  });
+
+  // Review of phase 3: a stop named with U+202E showed backwards in the list.
+  // The server refuses such characters in a write since; an older row may
+  // still hold them, and a screen shows none of them, also in a sentence
+  // with other text. A write of such a row holds what the screen showed.
+  it("shows text without control characters and marks that turn it", async () => {
+    const turned = { ...network, stops: network.stops.map((stop, n) => (n === 0 ? { ...stop, name: `${stop.name}\u202e`, municipality: "Teststad\u2066" } : stop)) };
+    const { client } = start({
+      ...turned,
+      lines: network.lines.map((line, n) => (n === 0 ? { ...line, public_number: `\u202e${line.public_number}` } : line)),
+      rides: [rideOf(1, { note: "B\u001b[31mtest", vehicle_number: "40\u202e21" })],
+    });
+
+    const book = await client.load();
+
+    expect(book.stops[0]).toMatchObject({ name: network.stops[0]!.name, municipality: "Teststad" });
+    expect(book.lines[0]?.public_number).toBe(network.lines[0]!.public_number);
+    expect(book.rides[0]).toMatchObject({ note: "B[31mtest", vehicle_number: "4021" });
   });
 
   // The tariff of a ride follows the age group of its day, so the client
@@ -229,12 +309,14 @@ describe("the client of the API", () => {
     const made = await client.putRoute(id, { line_id: lines.three.id, stop_ids: [stops.station.id, stops.market.id], base_version: 0 });
     const order = [stops.station.id, stops.church.id, stops.market.id];
     const changed = await client.putRoute(id, { line_id: lines.three.id, stop_ids: order, base_version: made.version });
+    if (changed.deleted) throw new Error("The route was wiped");
     expect(client.book().routes).toEqual([changed]);
     const tombstone = await client.wipeRoute(changed);
 
     expect(asked(api).slice(-3)).toEqual([`PUT /v1/routes/${id}`, `PUT /v1/routes/${id}`, `DELETE /v1/routes/${id}?base_version=${String(changed.version)}`]);
     expect(changed.stop_ids).toEqual(order);
-    expect(tombstone).toMatchObject({ id, deleted: true });
+    // Only which route, its version and that it is wiped: nothing it held.
+    expect(tombstone).toEqual({ id, version: changed.version + 1, deleted: true });
     expect(client.book().routes).toEqual([]);
   });
 
@@ -245,6 +327,7 @@ describe("the client of the API", () => {
     await client.load();
 
     const made = await client.putSegment(stops.market.id, stops.station.id, { distance_m: 600, duration_s: 0, base_version: 0 });
+    if (made.deleted) throw new Error("The segment was wiped");
     expect(client.book().segments).toEqual([made]);
     expect(client.segment(stops.station.id, stops.market.id)).toEqual(made);
     const tombstone = await client.wipeSegment(made);
@@ -254,6 +337,7 @@ describe("the client of the API", () => {
       `DELETE /v1/segments/${made.stop_a_id}/${made.stop_b_id}?base_version=${String(made.version)}`,
     ]);
     expect(client.book().segments).toEqual([]);
+    expect(tombstone).toEqual({ stop_a_id: made.stop_a_id, stop_b_id: made.stop_b_id, version: made.version + 1, deleted: true });
     expect(client.segment(stops.market.id, stops.station.id)).toEqual(tombstone);
     const back = await client.putSegment(stops.station.id, stops.market.id, { distance_m: 700, duration_s: 60, base_version: tombstone.version });
     expect(client.book().segments).toEqual([back]);

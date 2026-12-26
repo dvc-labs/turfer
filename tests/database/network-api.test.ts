@@ -495,6 +495,44 @@ describe("changes since a cursor", () => {
     expect(wiped.deleted).toBe(true);
   });
 
+  // Review of phase 3: a wiped row came back whole with every full sync, its
+  // name and all. The answer to a wipe and the list of changes give only
+  // which row, its version and that it is wiped.
+  it("give a wiped line, stop, route, segment and colour only as its tombstone", async () => {
+    const t = await turfer();
+    const ownLine = (await putLine(t, { public_number: "B-test" })).row;
+    const [from, to] = await ownStops(t, "B-halte 1", "B-halte 2");
+    const route = (await putRoute(t, { line_id: ownLine.id, stop_ids: [from!.id, to!.id] })).row;
+    const segment = (await putSegment(t, from!.id, to!.id)).row;
+    const colour = (await put(t, `/v1/line-colors/${ownLine.id}`, { color: "#E40521" })).row;
+
+    // In an order the rules allow: nothing that is in use is wiped.
+    const answers = [
+      await wipe(t, `/v1/line-colors/${ownLine.id}`, colour.version),
+      await wipe(t, segmentUrl(from!.id, to!.id), segment.version),
+      await wipe(t, `/v1/routes/${route.id}`, route.version),
+      await wipe(t, `/v1/stops/${from!.id}`, from!.version),
+      await wipe(t, `/v1/stops/${to!.id}`, to!.version),
+      await wipe(t, `/v1/lines/${ownLine.id}`, ownLine.version),
+    ].map((response) => response.json<Row>());
+    const [colourGone, segmentGone, routeGone, fromGone, toGone, lineGone] = answers;
+
+    expect(colourGone).toEqual({ line_id: ownLine.id, version: colourGone!.version, deleted: true });
+    expect(segmentGone).toEqual({ stop_a_id: segment["stop_a_id"], stop_b_id: segment["stop_b_id"], version: segmentGone!.version, deleted: true });
+    expect(routeGone).toEqual({ id: route.id, version: routeGone!.version, deleted: true });
+    expect(fromGone).toEqual({ id: from!.id, version: fromGone!.version, deleted: true });
+    expect(lineGone).toEqual({ id: ownLine.id, version: lineGone!.version, deleted: true });
+    const all = (await t.call("GET", "/v1/changes?since=0")).json<Record<string, unknown>>();
+    expect(all).toMatchObject({
+      line_colors: [colourGone],
+      segments: [segmentGone],
+      routes: [routeGone],
+      stops: [fromGone, toGone],
+      lines: [lineGone],
+    });
+    expect(JSON.stringify(all)).not.toMatch(/B-halte|B-test|E40521/);
+  });
+
   // Moving a stop changes only the rows of route_stop; the route has the version.
   it("bring a route whose stops changed order", async () => {
     const t = await turfer();

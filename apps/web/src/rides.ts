@@ -4,7 +4,7 @@
 import { type Ride, firstRideDay } from "@turfer/core";
 import { formatDay } from "@turfer/i18n";
 import { exportAddress, paybackAddress, routesAddress, statsAddress } from "./addresses.ts";
-import { failureOf } from "./api.ts";
+import { failureOf, passName } from "./api.ts";
 import type { App, Still } from "./app.ts";
 import { button, buttonLink, setBusy } from "./components/button.ts";
 import { card } from "./components/card.ts";
@@ -50,7 +50,7 @@ export async function showRides(app: App, still: Still): Promise<void> {
       // Nobody is signed in any more: sign-in, not a screen that cannot load.
       if (failureOf(error) === "unauthenticated") app.session.expired();
       // Not something that just happened but what this screen is.
-      else page([text(t("rides.unreachable"))], false);
+      else page([text(t(failureOf(error) === "outdated" ? "app.outdated" : "rides.unreachable"))], false);
       return;
     }
     if (still()) draw(app, frame, still);
@@ -75,7 +75,7 @@ function draw(app: App, frame: Frame, still: Still): void {
   const lead = (day: string) =>
     [weekday.format(atNoon(day)).replace(".", ""), (day.slice(0, 4) === today.slice(0, 4) ? date : dated).format(atNoon(day))] as const;
 
-  const failed = (key: "rides.wipeFailed" | "rides.wipeConflict" | "rides.wipeConflictNotLoaded" | "rides.undoConflict" | "rides.undoConflictNotLoaded") =>
+  const failed = (key: "rides.wipeFailed" | "rides.wipeConflict" | "rides.wipeConflictNotLoaded" | "rides.undoConflict" | "rides.undoConflictNotLoaded" | "app.outdated") =>
     showToast({ kind: "error", text: t(key), close: t("message.close") });
   // An undo that failed. No screen shows wiped rides, so the message that
   // says so offers the same undo once more, and stays until it is closed.
@@ -147,6 +147,9 @@ function draw(app: App, frame: Frame, still: Still): void {
       }
       // No answer says nothing: the ride may be back. The same undo again
       // gets the same answer from the server, and never a second ride.
+      // The server runs a newer build and answered: the ride is back, and
+      // this page cannot read it (build.ts).
+      else if (code === "outdated") failed("app.outdated");
       else notBack(tombstone, code === "unreachable" || code === "internal_error" ? "rides.undoUnknown" : "rides.undoFailed");
     }
   }
@@ -154,7 +157,10 @@ function draw(app: App, frame: Frame, still: Still): void {
   async function wipe(ride: Ride, control: HTMLButtonElement) {
     setBusy(control, true);
     try {
-      const tombstone = await client.wipeRide(ride);
+      const gone = await client.wipeRide(ride);
+      // The answer holds nothing of the ride, not even its note: an undo
+      // writes it as this list had it, on the version of its tombstone.
+      const tombstone: Ride = { ...ride, version: gone.version, deleted: true };
       // The ride is wiped. Its message and its undo belong to this list:
       // someone who went to another screen meanwhile sees nothing of it.
       if (!still()) return;
@@ -178,7 +184,11 @@ function draw(app: App, frame: Frame, still: Still): void {
       else if (code === "version_conflict" || code === "not_found") {
         const loaded = await reload();
         if (loaded !== null) failed(loaded ? "rides.wipeConflict" : "rides.wipeConflictNotLoaded");
-      } else failed("rides.wipeFailed");
+      }
+      // The server runs a newer build and answered: the ride is wiped, and
+      // this page cannot read it (build.ts). Never "not wiped".
+      else if (code === "outdated") failed("app.outdated");
+      else failed("rides.wipeFailed");
     }
   }
 
@@ -187,7 +197,7 @@ function draw(app: App, frame: Frame, still: Still): void {
     const stop = (id: string) => book.stops.find((candidate) => candidate.id === id)?.name ?? t("rides.unknown");
     const number = line?.public_number ?? t("rides.unknown");
     // A ride keeps the product it was logged with, also once that is wiped.
-    const product = ride.wallet_item_id === null ? undefined : client.product(ride.wallet_item_id)?.name;
+    const product = ride.wallet_item_id === null ? undefined : passName(client.product(ride.wallet_item_id));
     const meta = rideFacts(app, ride, product);
     const wipeButton = button({ label: t("rides.wipe"), kind: "text", size: "compact", onClick: () => void wipe(ride, wipeButton) });
     const [back, edit] = [

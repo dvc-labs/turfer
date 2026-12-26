@@ -280,6 +280,24 @@ describe("the address to come back to", () => {
     expect(await counts()).toEqual(before);
   });
 
+  // Review of phase 3: each of these gave 200, which is meant. Whatever is
+  // not the address of a screen becomes /app as the request comes in
+  // (returnAddress), before the library sees it, so neither the state of the
+  // sign-in nor the way back ever holds it.
+  it.each([
+    ["two slashes", "//elsewhere.example/x"],
+    ["another site", "https://elsewhere.example/x"],
+    ["a backslash", "/\\elsewhere.example"],
+    ["a script", "javascript:alert(1)"],
+    ["3000 characters", `/app/${"a".repeat(2995)}`],
+  ])("is /app for an address with %s", async (_what, address) => {
+    const { back, browser } = await signIn(app, google, owner, new Browser(), {}, { return_to: address });
+
+    expect(back.statusCode).toBe(302);
+    expect(back.headers.location).toBe("/app");
+    expect(await signedIn(app, browser)).toBe(true);
+  });
+
   it("is /app for a refused account that named another site", async () => {
     const { back } = await signIn(app, google, stranger, new Browser(), {}, { return_to: "//elsewhere.example" });
     const location = new URL(back.headers.location ?? "", origin);
@@ -385,6 +403,28 @@ describe("sessions", () => {
     expect(await everything()).toContain(theirToken);
   });
 
+  // Review of phase 3: a copy of the cookie, kept from before signing out,
+  // opens nothing afterwards: the session is gone on the server too.
+  it("cannot be used again after signing out, by a copy of its cookie", async () => {
+    const mine = (await signIn(app, google, owner)).browser;
+    const kept = mine.jar.get(sessionCookie)!;
+    const copy = () => {
+      const browser = new Browser();
+      browser.jar.set(sessionCookie, kept);
+      return browser;
+    };
+    expect(await signedIn(app, copy())).toBe(true);
+
+    const out = await app.inject({ method: "POST", url: "/v1/auth/sign-out", headers: mine.headers({ origin }) });
+    expect(out.statusCode).toBe(200);
+
+    expect(await signedIn(app, copy())).toBe(false);
+    const me = await app.inject({ method: "GET", url: "/v1/me", headers: copy().headers() });
+    expect([me.statusCode, me.json()]).toEqual([401, { code: "unauthenticated" }]);
+    expect(sessionToken(copy())).not.toBe("");
+    expect(await everything()).not.toContain(sessionToken(copy()));
+  });
+
   it("cannot be ended from another browser by sending a token without its signature", async () => {
     const mine = (await signIn(app, google, owner)).browser;
     const attacker = new Browser();
@@ -467,6 +507,21 @@ describe("a write from another site", () => {
       expect(out.json<unknown>()).toEqual({ code: "origin_not_allowed" });
       expect(out.headers["content-security-policy"]).toBeDefined();
     }
+    expect(await signedIn(app, browser)).toBe(true);
+  });
+
+  // Review of phase 3, which could not tell whether the Origin or the type of
+  // the body stopped a sign-out from another site: a body of JSON, with the
+  // session's cookie, is refused just the same, and so is a write of the API.
+  it("is refused with a body of JSON and the session's cookie as well", async () => {
+    const { browser } = await signIn(app, google, owner);
+    const foreign = browser.headers({ origin: "https://evil.example", "content-type": "application/json" });
+
+    const out = await app.inject({ method: "POST", url: "/v1/auth/sign-out", headers: foreign, payload: {} });
+    const write = await app.inject({ method: "PUT", url: "/v1/me", headers: foreign, payload: { theme: "dark", base_version: 1 } });
+
+    expect([out.statusCode, out.json()]).toEqual([403, { code: "origin_not_allowed" }]);
+    expect([write.statusCode, write.json()]).toEqual([403, { code: "origin_not_allowed" }]);
     expect(await signedIn(app, browser)).toBe(true);
   });
 

@@ -10,6 +10,7 @@ import { type AnyApp, addRoute } from "../http/routes.ts";
 import { deleteStopRoute, listStopsRoute, putStopRoute } from "./openapi.ts";
 import { enterOwn } from "./own.ts";
 import { type Api, type Trx, type Turfer, forProfile, forWrite, one, putVersioned, wipeVersioned } from "./profile.ts";
+import { tombstoneOf } from "./tombstones.ts";
 
 export const stopColumns = sql`id, name, municipality, version, deleted_at is not null as deleted`;
 
@@ -84,22 +85,24 @@ export function addStopRoutes<L extends FastifyBaseLogger>(app: AnyApp<L>, api: 
 
   addRoute(app, deleteStopRoute, ({ params, query, request, reply }) =>
     forWrite(api, request, reply, async (trx, turfer) =>
-      wipeVersioned({
-        current: await find(trx, turfer, params.id),
-        baseVersion: query.base_version,
-        wipe: async () => {
-          await requireUnused(trx, turfer, params.id);
-          // No route can show a segment of a stop that is gone, so it goes too.
-          await sql`update app.segment set deleted_at = now()
-            where profile_id = ${turfer.profileId} and deleted_at is null
-              and (stop_a_id = ${params.id} or stop_b_id = ${params.id})`.execute(trx);
-          return (await one(
-            sql<Stop>`update app.stop set deleted_at = now()
-              where id = ${params.id} and profile_id = ${turfer.profileId} returning ${stopColumns}`,
-            trx,
-          ))!;
-        },
-      }),
+      tombstoneOf(
+        await wipeVersioned({
+          current: await find(trx, turfer, params.id),
+          baseVersion: query.base_version,
+          wipe: async () => {
+            await requireUnused(trx, turfer, params.id);
+            // No route can show a segment of a stop that is gone, so it goes too.
+            await sql`update app.segment set deleted_at = now()
+              where profile_id = ${turfer.profileId} and deleted_at is null
+                and (stop_a_id = ${params.id} or stop_b_id = ${params.id})`.execute(trx);
+            return (await one(
+              sql<Stop>`update app.stop set deleted_at = now()
+                where id = ${params.id} and profile_id = ${turfer.profileId} returning ${stopColumns}`,
+              trx,
+            ))!;
+          },
+        }),
+      ),
     ),
   );
 }

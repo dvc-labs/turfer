@@ -2,9 +2,10 @@
 // device saw last, wiped rows as tombstones. Each write of a profile takes
 // the next number from its one clock, in the order of the commits, so a
 // device that asks for everything above its number misses nothing.
-import type { Changes, Line, LineColor, ProfileAgeGroup, Route, Segment, Stop, WalletItem } from "@turfer/core";
+import type { Changes, Line, LineColor, Me, ProfileAgeGroup, Ride, Route, Segment, Stop, WalletItem } from "@turfer/core";
 import type { FastifyBaseLogger } from "fastify";
 import { sql } from "kysely";
+import type { z } from "zod";
 import { type AnyApp, addRoute } from "../http/routes.ts";
 import { routeColumns } from "./line-routes.ts";
 import { lineColumns } from "./lines.ts";
@@ -14,11 +15,27 @@ import { type Api, type Trx, type Turfer, forProfile, one } from "./profile.ts";
 import { type RideRow, rideColumns, rideOf } from "./rides.ts";
 import { segmentColumns } from "./segments.ts";
 import { stopColumns } from "./stops.ts";
+import { colourTombstoneOf, namedPasses, passAsSent, segmentTombstoneOf, tombstoneOf } from "./tombstones.ts";
 import { walletColumns } from "./wallet.ts";
 
-// Everything of the profile after the number `since`, wiped rows as
-// tombstones: /v1/changes, and from 0 what the export and the import read.
-export async function changesOf(api: Api, trx: Trx, turfer: Turfer, since: number): Promise<Changes> {
+// Everything of the profile after the number `since`, wiped rows whole:
+// from 0 what the export and the import read, which compare a ride by the
+// route it took, also a wiped one. /v1/changes sends it as sentChanges makes
+// it, without what a wiped row held.
+export interface ChangedRows {
+  cursor: number;
+  me: Me | null;
+  rides: Ride[];
+  line_colors: LineColor[];
+  wallet: WalletItem[];
+  lines: Line[];
+  stops: Stop[];
+  routes: Route[];
+  segments: Segment[];
+  age_groups: ProfileAgeGroup[];
+}
+
+export async function changesOf(api: Api, trx: Trx, turfer: Turfer, since: number): Promise<ChangedRows> {
   // The clock first, and then only rows up to it: a write that commits in
   // between comes the next time, never not at all.
   const clock = await one(sql<{ last_version: number }>`select last_version from app.sync_clock`, trx);
@@ -60,8 +77,28 @@ export async function changesOf(api: Api, trx: Trx, turfer: Turfer, since: numbe
   };
 }
 
+const asLive = <R extends { deleted: boolean }>(row: R) => ({ ...row, deleted: false as const });
+const sent = <R extends { id: string; version: number; deleted: boolean }>(row: R) => (row.deleted ? tombstoneOf(row) : asLive(row));
+
+// What /v1/changes sends of the rows: each wiped row as its tombstone.
+export const sentChanges = (rows: ChangedRows, named: ReadonlySet<string>): z.input<typeof Changes> => ({
+  cursor: rows.cursor,
+  me: rows.me,
+  rides: rows.rides.map(sent),
+  line_colors: rows.line_colors.map((row) => (row.deleted ? colourTombstoneOf(row) : asLive(row))),
+  wallet: rows.wallet.map((item) => passAsSent(item, named)),
+  lines: rows.lines.map(sent),
+  stops: rows.stops.map(sent),
+  routes: rows.routes.map(sent),
+  segments: rows.segments.map((row) => (row.deleted ? segmentTombstoneOf(row) : asLive(row))),
+  age_groups: rows.age_groups.map(sent),
+});
+
 export function addChangesRoutes<L extends FastifyBaseLogger>(app: AnyApp<L>, api: Api): void {
   addRoute(app, listChangesRoute, ({ query, request, reply }) =>
-    forProfile(api, request, reply, (trx, turfer) => changesOf(api, trx, turfer, query.since)),
+    forProfile(api, request, reply, async (trx, turfer) => {
+      const rows = await changesOf(api, trx, turfer, query.since);
+      return sentChanges(rows, await namedPasses(trx, rows.wallet));
+    }),
   );
 }

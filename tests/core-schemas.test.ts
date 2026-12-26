@@ -3,6 +3,7 @@
 import { describe, expect, it } from "vitest";
 import {
   ApiErrorBody,
+  Changes,
   ClockTime,
   Day,
   errorCodes,
@@ -12,17 +13,22 @@ import {
   locales,
   Me,
   MeWrite,
+  nameKey,
+  nameWithoutControls,
+  plainText,
   Ride,
   RideWrite,
   RouteWrite,
   rideWriteFields,
   ruleOf,
   SegmentWrite,
+  Stop,
   StopWrite,
   themeChoices,
   themes,
   Uuid,
   WalletItemWrite,
+  withoutControls,
 } from "@turfer/core";
 import { readdirSync, readFileSync } from "node:fs";
 import { z } from "zod";
@@ -178,6 +184,69 @@ describe("the rules for settings, line colours and the wallet", () => {
     ]) {
       expect(WalletItemWrite.safeParse({ ...pass, ...wrong }).success, JSON.stringify(wrong)).toBe(false);
     }
+  });
+});
+
+// Review of phase 3: a wiped row came back whole with every full sync. The
+// list of changes never lets one pass as a live row, so what it held never
+// reaches a device, also when a route forgets to make its tombstone.
+describe("the list of changes", () => {
+  it("keeps of a wiped row only which row it is, its version and that it is wiped", () => {
+    const wipedRide = { ...ride, id: "0190c8a0-0000-7000-8000-000000000004", note: "B-test", distance_source: "manual", note_unreadable: false, version: 7, deleted: true };
+    const wipedStop = { id: "0190c8a0-0000-7000-8000-000000000002", name: "B-halte 1", municipality: null, version: 8, deleted: true };
+    const parsed = Changes.parse({ cursor: 9, me: null, rides: [wipedRide], line_colors: [], wallet: [], lines: [], stops: [wipedStop], routes: [], segments: [], age_groups: [] });
+
+    expect(parsed.rides).toEqual([{ id: wipedRide.id, version: 7, deleted: true }]);
+    expect(parsed.stops).toEqual([{ id: wipedStop.id, version: 8, deleted: true }]);
+  });
+});
+
+// Review of phase 3: a stop name with U+202E showed backwards in the list of
+// rides, and an escape sequence can colour a terminal that shows an export
+// or a log. A write holds no control character but a tab and a new line,
+// and none of the marks that turn the direction of text. A row that is read
+// stays readable, whatever it holds: only a write is refused.
+describe("free text in a write", () => {
+  const refused = ["x\u0007y", "x\u001b[31my", "x\u202ey", "x\u202ay", "x\u2066y", "x\u2069y", "x\u0000y", "x\ry", "x\u001fy", "x\u007fy", "x\u009b31my", "x\u0085y", "x\u0080y"];
+  const stop = { name: "Teststad Markt", municipality: "Teststad", base_version: 0 };
+  const writes: Record<string, (text: string) => boolean> = {
+    "the note of a ride": (text) => RideWrite.safeParse({ ...ride, note: text }).success,
+    "the number of a vehicle": (text) => RideWrite.safeParse({ ...ride, vehicle_number: text }).success,
+    "the name of a stop": (text) => StopWrite.safeParse({ ...stop, name: `Markt ${text}` }).success,
+    "the municipality of a stop": (text) => StopWrite.safeParse({ ...stop, municipality: `Teststad ${text}` }).success,
+    "the number of a line": (text) => LineWrite.safeParse({ public_number: text, mode: "bus", base_version: 0 }).success,
+    "the name of a pass": (text) => WalletItemWrite.safeParse({ name: `Pas ${text}`, price_cents: 3100, first_day: "2026-12-06", last_day: "2027-01-05", minimum_rides: 10, base_version: 0 }).success,
+  };
+
+  it.each(Object.keys(writes))("refuses control characters and marks that turn text in %s", (what) => {
+    expect(writes[what]!("xy"), "without").toBe(true);
+    for (const text of refused) expect(writes[what]!(text), JSON.stringify(text)).toBe(false);
+  });
+
+  it("keeps a tab and a new line, every letter of every script, and the marks that only lean a character", () => {
+    for (const text of ["a\tb", "a\nb", "שלום", "مرحبا", "Zürich ✓", "a\u200eb", "a\u200fb", "a\u061cb", "\u00a0x"]) expect(plainText(text), JSON.stringify(text)).toBe(true);
+  });
+
+  it("still reads a row that holds them", () => {
+    expect(Stop.safeParse({ id: "0190c8a0-0000-7000-8000-000000000002", name: "Markt\u202e", municipality: null, version: 1, deleted: false }).success).toBe(true);
+    expect(Ride.safeParse({ ...ride, id: "0190c8a0-0000-7000-8000-000000000004", note: "x\u001by", vehicle_number: "\u202e12", distance_source: "manual", note_unreadable: false, version: 1, deleted: false }).success).toBe(true);
+  });
+
+  // Codex on #77: removed outright, a mark between two words joined them
+  // ("SintJan"), and the stop had another key than the server knows it by.
+  it("makes each run of them a space in a name, so that the name keeps its key", () => {
+    expect(nameWithoutControls("Sint\u202eJan")).toBe("Sint Jan");
+    expect(nameWithoutControls("\u2068Gent\u2069 \u0007\u202eSint-Pieters\u202c")).toBe("Gent Sint-Pieters");
+    expect(nameWithoutControls("Kerk\u202eplein")).toBe("Kerk plein");
+    expect(nameWithoutControls("Markt")).toBe("Markt");
+    for (const name of ["Sint\u202eJan", "a\u0000b\u009bc", "Zuid\u2066\u2069station", "\u202aÉglise\u202c", "x \u202e y", "Straße\u0085Ost"]) {
+      expect(nameKey(nameWithoutControls(name)), JSON.stringify(name)).toBe(nameKey(name));
+    }
+  });
+
+  it("takes them out of a text for the import, and nothing else", () => {
+    expect(withoutControls("Ma\u202erkt\u0007\t1\n\u2066z\u2069")).toBe("Markt\t1\nz");
+    expect(withoutControls("שלום ✓")).toBe("שלום ✓");
   });
 });
 

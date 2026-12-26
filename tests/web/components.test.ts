@@ -141,6 +141,43 @@ describe("message", () => {
     expect(toasts()).toEqual([]);
   });
 
+  // A page that runs an older build than the server says so once (build.ts),
+  // in a message about the whole page that stays until it is closed. A
+  // message about what just happened still shows, one at a time: the undo of
+  // a wipe is the only way back to the note it took (review of #77). The
+  // message about the page steps aside for it and comes back after.
+  it("lets a message about the whole page step aside for another, and brings it back until it is closed", () => {
+    const reload = vi.fn();
+    const texts = () => toasts().map((toast) => toast.querySelector(".toast__text")?.textContent);
+    showToast({ kind: "warning", lasting: true, text: "Turfer is bijgewerkt.", action: { label: "Herlaad", onClick: reload }, close: "Sluiten" });
+
+    const undo = vi.fn();
+    showToast({ text: "Rit gewist", action: { label: "Ongedaan maken", onClick: undo }, close: "Sluiten" });
+    expect(texts()).toEqual(["Rit gewist"]);
+    toasts()[0]?.querySelector<HTMLButtonElement>(".button--text")?.click();
+    expect(undo).toHaveBeenCalledTimes(1);
+    expect(texts()).toEqual(["Turfer is bijgewerkt."]);
+
+    showToast({ kind: "error", text: "Dat lukte niet.", close: "Sluiten" });
+    vi.advanceTimersByTime(60_000);
+    expect(texts()).toEqual(["Dat lukte niet."]);
+    cross()?.click();
+    expect(texts()).toEqual(["Turfer is bijgewerkt."]);
+
+    showToast({ text: "Rit bewaard", close: "Sluiten" });
+    vi.advanceTimersByTime(3_000);
+    expect(shown().map((toast) => toast.querySelector(".toast__text")?.textContent)).toEqual(["Turfer is bijgewerkt."]);
+    clearToast();
+    expect(texts()).toEqual(["Turfer is bijgewerkt."]);
+
+    cross()?.click();
+    expect(toasts()).toEqual([]);
+    showToast({ text: "Rit bewaard", close: "Sluiten" });
+    vi.advanceTimersByTime(3_000);
+    expect(shown()).toEqual([]);
+    expect(reload).not.toHaveBeenCalled();
+  });
+
   it("says its text politely, and goes away after a few seconds", () => {
     showToast({ text: "Je bent afgemeld.", close: "Sluiten" });
 

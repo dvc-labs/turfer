@@ -10,6 +10,7 @@ import { createSettings } from "../settings.ts";
 import { deleteRouteRoute, listRoutesRoute, putRouteRoute } from "./openapi.ts";
 import { enterOwn, requireLive } from "./own.ts";
 import { type Api, type Trx, type Turfer, forProfile, forWrite, one, putVersioned, translated, wipeVersioned } from "./profile.ts";
+import { tombstoneOf } from "./tombstones.ts";
 
 export const routeColumns = sql`id, line_id,
   array(select s.stop_id from app.route_stop s where s.route_id = route.id order by s.position) as stop_ids,
@@ -110,16 +111,18 @@ export function addLineRouteRoutes<L extends FastifyBaseLogger>(app: AnyApp<L>, 
   // Rides keep the route they took: they point at their own stops as well.
   addRoute(app, deleteRouteRoute, ({ params, query, request, reply }) =>
     forWrite(api, request, reply, async (trx, turfer) =>
-      wipeVersioned({
-        current: await find(trx, turfer, params.id),
-        baseVersion: query.base_version,
-        wipe: async () =>
-          (await one(
-            sql<Route>`update app.route set deleted_at = now()
-              where id = ${params.id} and profile_id = ${turfer.profileId} returning ${routeColumns}`,
-            trx,
-          ))!,
-      }),
+      tombstoneOf(
+        await wipeVersioned({
+          current: await find(trx, turfer, params.id),
+          baseVersion: query.base_version,
+          wipe: async () =>
+            (await one(
+              sql<Route>`update app.route set deleted_at = now()
+                where id = ${params.id} and profile_id = ${turfer.profileId} returning ${routeColumns}`,
+              trx,
+            ))!,
+        }),
+      ),
     ),
   );
 }

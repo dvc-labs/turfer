@@ -19,15 +19,17 @@ import {
   linePalette,
   modes,
   nameKey,
+  nameWithoutControls,
   routeFor,
   routeStretch,
   ruleOf,
   segmentsOnRoute,
   stretchAlong,
   travelMinutes,
+  withoutControls,
 } from "@turfer/core";
 import { formatDistance } from "@turfer/i18n";
-import { ApiFailure, type FailureCode, type Shared, failureOf } from "./api.ts";
+import { ApiFailure, type FailureCode, type Shared, failureOf, passName } from "./api.ts";
 import type { App, Still } from "./app.ts";
 import { button, buttonLink, setBusy } from "./components/button.ts";
 import { celebrate } from "./components/confetti.ts";
@@ -76,7 +78,7 @@ async function open(app: App, still: Still, editing: boolean): Promise<void> {
       // Nobody is signed in any more: sign-in, not a screen that cannot load.
       if (failureOf(error) === "unauthenticated") app.session.expired();
       // Not something that just happened but what this screen is.
-      else page(text(t("rides.unreachable")));
+      else page(text(t(failureOf(error) === "outdated" ? "app.outdated" : "rides.unreachable")));
       return;
     }
     if (!still()) return;
@@ -163,7 +165,7 @@ function draw(app: App, still: Still, heading: string, start: Start): HTMLElemen
     if (picked !== null) return stops.find((stop) => stop.id === picked) ?? null;
     const key = nameKey(typed);
     if (key === "") return undefined;
-    const exact = stops.filter((stop) => stop.name === typed.trim());
+    const exact = stops.filter((stop) => stop.name === nameWithoutControls(typed));
     const alike = exact.length > 0 ? exact : stops.filter((stop) => nameKey(stop.name) === key);
     if (alike.length > 1) return alike.find((stop) => stop.id === opened) ?? null;
     return alike[0];
@@ -218,6 +220,12 @@ function draw(app: App, still: Still, heading: string, start: Start): HTMLElemen
     value: first.line?.public_number ?? "",
     onChange: () => lineChanged(),
   });
+  // The number of the line as typed, without the control characters and
+  // marks that turn text, which the server refuses and nobody sees: some apps
+  // put them around a copied name. A stop's name loses them the same way,
+  // each run as a space (nameWithoutControls), and so do the note and the
+  // number of the vehicle: what is sent is what the field shows.
+  const lineTyped = () => withoutControls(line.input.value).trim();
   const quick =
     knownLines.length === 0
       ? null
@@ -389,7 +397,7 @@ function draw(app: App, still: Still, heading: string, start: Start): HTMLElemen
       ...passes.map((item) => ({ value: item.id, label: item.name })),
       // A ride keeps a product that was wiped since, until another is picked.
       ...(first.product !== "" && !passes.some((item) => item.id === first.product)
-        ? [{ value: first.product, label: t("rideForm.productWiped", { name: client.product(first.product)?.name ?? t("rides.unknown") }) }]
+        ? [{ value: first.product, label: t("rideForm.productWiped", { name: passName(client.product(first.product)) ?? t("rides.unknown") }) }]
         : []),
     ],
     value: first.product,
@@ -506,7 +514,7 @@ function draw(app: App, still: Still, heading: string, start: Start): HTMLElemen
   const overview = region();
   function showOverview() {
     if (!wide) return overview.show([]);
-    const number = line.input.value.trim();
+    const number = lineTyped();
     const known = number === "" ? undefined : (meant ?? undefined);
     const ofLine = known ? book().routes.filter((route) => route.line_id === known.id) : [];
     const from = stopNamed(fromStop.input.value, fromStop.picked());
@@ -541,8 +549,8 @@ function draw(app: App, still: Still, heading: string, start: Start): HTMLElemen
     // First whether this number asks bus or tram: the line that is meant
     // depends on it, and the answer to an earlier number says nothing here.
     // The overview follows through tripChanged.
-    askMode(modeNeed(line.input.value));
-    meant = lineNamed(line.input.value);
+    askMode(modeNeed(lineTyped()));
+    meant = lineNamed(lineTyped());
     if (quick) setChoice(quick, meant?.public_number ?? null);
     colour = colourOf(meant);
     seeColour(meant);
@@ -592,6 +600,10 @@ function draw(app: App, still: Still, heading: string, start: Start): HTMLElemen
       case "unreachable":
       case "internal_error":
         return t("rideForm.error.notSaved");
+      // The server answered in a shape this page does not know: it runs a
+      // newer build (build.ts). A write it answered went through.
+      case "outdated":
+        return t("app.outdated");
       default:
         // The server answered, and refused: the connection is not what
         // failed.
@@ -613,20 +625,20 @@ function draw(app: App, still: Still, heading: string, start: Start): HTMLElemen
     // on its way is no part of it.
     const at = {
       day: date.value(),
-      number: line.input.value.trim(),
+      number: lineTyped(),
       line: meant,
       mode,
-      from: { name: fromStop.input.value.trim(), picked: fromStop.picked() },
-      to: { name: toStop.input.value.trim(), picked: toStop.picked() },
+      from: { name: nameWithoutControls(fromStop.input.value), picked: fromStop.picked() },
+      to: { name: nameWithoutControls(toStop.input.value), picked: toStop.picked() },
       departure: departure.input.value.trim(),
       arrival: arrival.input.value.trim(),
       late: departureDelay.input.value,
       lateIn: arrivalDelay.input.value,
       distance: distance.input.value,
       detour: detour.input.checked,
-      vehicle: vehicle.input.value.trim() || null,
+      vehicle: withoutControls(vehicle.input.value).trim() || null,
       product: product.value() || null,
-      note: note.input.value.trim() || null,
+      note: withoutControls(note.input.value).trim() || null,
       colour: colourPicked ? colour : null,
     };
     // Whether this try read what the server has. Reading may fail as the try
@@ -738,7 +750,13 @@ function draw(app: App, still: Still, heading: string, start: Start): HTMLElemen
         ride.setError(t("rideForm.error.check"));
         return;
       }
-      const known: Line = at.line ?? mine ?? fits[0] ?? (await client.putLine(idFor(newLine), { public_number: number, mode: at.mode, base_version: 0 }));
+      const madeLine = async () => {
+        const made = await client.putLine(idFor(newLine), { public_number: number, mode: at.mode, base_version: 0 });
+        // A newer answer wiped it meanwhile: the line is gone, as if never made.
+        if (made.deleted) throw new ApiFailure("not_found");
+        return made;
+      };
+      const known: Line = at.line ?? mine ?? fits[0] ?? (await madeLine());
       // Looked up again: a stop the first try made may be in the book by now.
       const stop = async ({ name, picked }: { name: string; picked: string | null }, was: string | undefined) =>
         stopNamed(name, picked, was) ?? (await client.putStop(idFor(`stop ${nameKey(name)}`), { name, municipality: null, base_version: 0 }));
@@ -790,7 +808,7 @@ function draw(app: App, still: Still, heading: string, start: Start): HTMLElemen
       onItsWay = null;
       // No answer of the API says nothing about the write that was on its
       // way: the server may have kept it.
-      if (code === "unreachable" || code === "internal_error") unknown = way ?? unknown;
+      if (code === "unreachable" || code === "internal_error" || code === "outdated") unknown = way ?? unknown;
       // A colour another device chose meanwhile stays. The form reads it and
       // shows it, so that the next try keeps the ride and writes no colour,
       // unless the visitor picks one again, now knowing the other.
@@ -803,7 +821,7 @@ function draw(app: App, still: Still, heading: string, start: Start): HTMLElemen
         );
         // The fields stayed open while it read: a line or a colour chosen
         // meanwhile is newer than what was read, and stays.
-        const asAtTheClick = line.input.value.trim() === at.number && colour === at.colour;
+        const asAtTheClick = lineTyped() === at.number && colour === at.colour;
         if (loaded && still() && asAtTheClick) {
           colourSeen.set(lineId, client.colour(lineId)?.version ?? 0);
           colour = book().colours.get(lineId) ?? null;
@@ -817,6 +835,9 @@ function draw(app: App, still: Still, heading: string, start: Start): HTMLElemen
       const rule = rideRuleOf(code);
       if (rule) await explainRule(app, rule);
       else if (shown !== null) ride.setError(shown);
+      // The server runs a newer build: this page cannot read what it kept,
+      // and a new load of the page can (build.ts).
+      else if (code === "outdated") ride.setError(t("app.outdated"));
       // The ride itself got no answer: whether it is kept is not known.
       else if (unknown && "ride" in unknown) ride.setError(t("rideForm.error.unknown"));
       else ride.setError(way && "colour" in way && code === "version_conflict" ? t("rideForm.error.notSaved") : notSaved(code));
@@ -854,7 +875,7 @@ function draw(app: App, still: Still, heading: string, start: Start): HTMLElemen
 
   // A return starts with the distance of the way there.
   if (!editing) tripChanged();
-  askMode(modeNeed(line.input.value));
+  askMode(modeNeed(lineTyped()));
   showTravelTime();
   return columns([ride.root, overview.root], {
     onColumns: (count) => {

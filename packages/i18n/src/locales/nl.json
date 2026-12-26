@@ -2,7 +2,9 @@
   "app": {
     "name": "Turfer",
     "skipToContent": "Naar de inhoud",
-    "loading": "Laden…"
+    "loading": "Laden…",
+    "outdated": "Turfer is intussen bijgewerkt. Herlaad de pagina om verder te gaan.",
+    "reload": "Herlaad"
   },
   "nav": {
     "back": "Terug"

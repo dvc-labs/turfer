@@ -1,4 +1,5 @@
 // Done when: the migrations run up and back down on an empty database.
+import { randomUUID } from "node:crypto";
 import { readdir } from "node:fs/promises";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { migrateDownAll, migrateDownOne, migrateUp, sqlFileProvider } from "../../apps/server/src/db/migrate.ts";
@@ -153,7 +154,7 @@ describe("migrations", () => {
       // changed, and every reward that was there before comes back as it
       // was, with its id, rule and Turfs.
       await fresh.owner.query(`update app.reward set name = '{"nl": "Eerste rit"}' where code = 'first_stop'`);
-      await migrateDownOne(fresh.db("turfer_migrate"));
+      for (let i = names.indexOf("0014_reward_texts"); i < names.length; i++) await migrateDownOne(fresh.db("turfer_migrate"));
       const back = await fresh.owner.query<{ id: string; code: string; turfs: number; rule: unknown; active: boolean }>(
         "select id, code, turfs, rule, active from app.reward order by code",
       );
@@ -163,6 +164,47 @@ describe("migrations", () => {
         { id: before.rows[1]?.id, code: "transfer", turfs: 2, rule: { type: "transfer", within_minutes: 30 }, active: true },
         { id: before.rows[2]?.id, code: "untyped", turfs: 1, rule: {}, active: true },
       ]);
+    } finally {
+      await fresh.drop();
+    }
+  });
+
+  // A ride wiped before 0015 loses its note and the number of its vehicle,
+  // as a ride wiped since does; a ride that lives keeps both. The version of
+  // the wiped ride moves on, so every device hears of its tombstone again.
+  it("clear the note and the vehicle number of a ride that was wiped before 0015", async () => {
+    const names = Object.keys(await sqlFileProvider.getMigrations()).sort();
+    const fresh = await freshDatabase();
+    try {
+      for (let i = names.indexOf("0015_wiped_ride_keeps_no_text"); i < names.length; i++) await migrateDownOne(fresh.db("turfer_migrate"));
+      const profile = await fresh.createProfile();
+      const { line, stops } = await fresh.catalogue();
+      const [wiped, kept] = [randomUUID(), randomUUID()];
+      await fresh.as(profile, async (q) => {
+        for (const [id, departure] of [[wiped, "07:42"], [kept, "08:10"]]) {
+          await q(
+            `insert into app.ride (id, profile_id, service_date, line_id, from_stop_id, to_stop_id, planned_departure, note, vehicle_number)
+              values ($1, $2, '2026-12-14', $3, $4, $5, $6, 'sealed note', '4711')`,
+            [id, profile, line, stops[0], stops[1], departure],
+          );
+        }
+        await q("update app.ride set deleted_at = now() where id = $1", [wiped]);
+      });
+      const version = async (id: string) =>
+        (await fresh.owner.query<{ version: number }>("select version from app.ride where id = $1", [id])).rows[0]?.version;
+      const wipedAt = await version(wiped);
+
+      await migrateUp(fresh.db("turfer_migrate"));
+      const { rows } = await fresh.owner.query<{ id: string; note: string | null; vehicle_number: string | null }>(
+        "select id, note, vehicle_number from app.ride order by planned_departure",
+      );
+
+      expect(names).toContain("0015_wiped_ride_keeps_no_text");
+      expect(rows).toEqual([
+        { id: wiped, note: null, vehicle_number: null },
+        { id: kept, note: "sealed note", vehicle_number: "4711" },
+      ]);
+      expect(await version(wiped)).toBeGreaterThan(wipedAt ?? Infinity);
     } finally {
       await fresh.drop();
     }

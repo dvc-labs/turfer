@@ -19,6 +19,7 @@ import {
   SegmentWrite,
   StopWrite,
   exportOf,
+  importedText,
   planImport,
   readExport,
 } from "@turfer/core";
@@ -58,6 +59,108 @@ const withRides = (rides: Partial<ExportFile["rides"][number]>[]): ExportFile =>
     rides: rides.map((values, n) => ({ ...base, route_id: null, wallet_item_id: null, note: null, id: fileId(500 + n), ...values })),
   };
 };
+
+// Review of phase 3: the API refuses control characters and marks that turn
+// text in a write. A file of an older Turfer may hold them: it stays
+// readable, and what comes in holds them no more.
+describe("a file whose text holds control characters", () => {
+  const turned = (): ExportFile => {
+    const file = frozenFile();
+    return {
+      ...file,
+      lines: file.lines.map((line, n) => (n === 0 ? { ...line, public_number: `\u202e${line.public_number}\u0007` } : line)),
+      stops: file.stops.map((stop, n) => (n === 0 ? { ...stop, name: `${stop.name}\u202e`, municipality: "\u2066\u2069" } : stop)),
+      rides: file.rides.map((ride) => ({ ...ride, note: "B\u001b[31mtest", vehicle_number: "40\u202e21" })),
+    };
+  };
+
+  it("comes in without them, so that every write passes the API", () => {
+    const result = planned(importedText(turned())!, emptyAccount());
+    const plain = planned(frozenFile(), emptyAccount());
+
+    expect(result.lines.map(({ write }) => write)).toEqual(plain.lines.map(({ write }) => write));
+    expect(result.stops.map(({ write }) => write)).toEqual(plain.stops.map(({ write }) => write));
+    // A ride whose note the file could not open comes in without one.
+    expect(result.rides.filter(({ write }) => write.note === "B[31mtest").length).toBeGreaterThan(0);
+    for (const { write } of result.rides) {
+      expect([null, "B[31mtest"]).toContain(write.note);
+      expect(write.vehicle_number).toBe("4021");
+    }
+    for (const { write } of result.lines) expect(LineWrite.safeParse(write).success).toBe(true);
+    for (const { write } of result.stops) expect(StopWrite.safeParse(write).success).toBe(true);
+    for (const { write } of result.rides) expect(RideWrite.safeParse(write).success, JSON.stringify(write)).toBe(true);
+  });
+
+  // Codex on #77: "Kerk\u202eplein" and "Kerkplein" are two stops to the
+  // format ("kerk plein" and "kerkplein"). Removed outright, the mark made
+  // them one name, the preview added both, and the import failed on the
+  // second (stop_name_taken). Each run of marks is a space in a name, so
+  // both keep their key.
+  it("keeps two stops apart that only a mark between two words tells apart", () => {
+    const file = frozenFile();
+    const twins: ExportFile = {
+      ...file,
+      stops: [...file.stops, { id: fileId(81), name: "Kerk\u202eplein", municipality: "Voorbeeldgem" }, { id: fileId(82), name: "Kerkplein", municipality: "Voorbeeldgem" }],
+    };
+    expect(readExport(JSON.parse(JSON.stringify(twins))).ok).toBe(true);
+
+    const text = importedText(twins)!;
+    const result = planned(text, emptyAccount());
+
+    expect(text.stops.slice(-2).map((stop) => stop.name)).toEqual(["Kerk plein", "Kerkplein"]);
+    expect(result.counts.stops).toMatchObject({ added: file.stops.length + 2, unclear: 0 });
+    expect(() => applied(emptyAccount(), result)).not.toThrow();
+    // Back into the account it came from, both are found by their id.
+    const own = { ...emptyAccount(), stops: [stopRow(81, "Kerk\u202eplein", "Voorbeeldgem", { id: fileId(81) }), stopRow(82, "Kerkplein", "Voorbeeldgem", { id: fileId(82) })] };
+    expect(planned(text, own).counts.stops).toMatchObject({ present: 2 });
+  });
+
+  // Review of #77: a row kept before the API refused these characters may
+  // still hold them. The plan compares the account's rows cleaned the same
+  // way as the file, so that row is found, never made a second time.
+  it("finds rows of the account that hold such characters from before", () => {
+    const account = applied(emptyAccount(), planned(frozenFile(), emptyAccount()));
+    const before = planned(frozenFile(), account);
+    const marked: AccountRows = {
+      ...account,
+      lines: account.lines.map((line) => ({ ...line, public_number: `${line.public_number}\u0085` })),
+      stops: account.stops.map((stop) => ({ ...stop, name: stop.name.replace(" ", "\u202e") })),
+      rides: account.rides.map((ride) => ({ ...ride, vehicle_number: ride.vehicle_number === null ? null : `\u0007${ride.vehicle_number}` })),
+    };
+
+    const result = planned(frozenFile(), marked);
+
+    expect(result.counts).toEqual(before.counts);
+    expect(result.lines).toEqual([]);
+    expect(result.stops).toEqual([]);
+  });
+
+  // Two stops of a file with one key, which the account has neither of, are
+  // a name that fits more than one stop: unclear, with what needs them,
+  // never both made (the second would be refused, and the import with it).
+  it("makes two stops of a file with one key unclear, and never both", () => {
+    const file = frozenFile();
+    const twins: ExportFile = {
+      ...file,
+      stops: [...file.stops, { id: fileId(81), name: "Hoek", municipality: null }, { id: fileId(82), name: "HOEK", municipality: null }],
+      rides: [...file.rides, { ...file.rides[1]!, id: fileId(583), from_stop_id: fileId(81), to_stop_id: fileId(82), planned_departure: "06:01", route_id: null, wallet_item_id: null }],
+    };
+
+    const result = planned(twins, emptyAccount());
+
+    expect(result.counts.stops).toMatchObject({ added: file.stops.length, unclear: 2 });
+    expect(result.stops.map(({ write }) => write.name)).not.toContain("Hoek");
+    expect(result.counts.rides.unclear).toBeGreaterThan(0);
+    expect(() => applied(emptyAccount(), result)).not.toThrow();
+  });
+
+  it("leaves a note or a number with nothing else empty, and a file whose line has nothing else damaged", () => {
+    const file = frozenFile();
+    const empty = importedText({ ...file, rides: file.rides.map((ride) => ({ ...ride, note: "\u202e", vehicle_number: "\u0007" })) });
+    expect(empty?.rides.map((ride) => [ride.note, ride.vehicle_number])).toEqual(file.rides.map(() => [null, null]));
+    expect(importedText({ ...file, lines: file.lines.map((line, n) => (n === 0 ? { ...line, public_number: " \u0007 " } : line)) })).toBeNull();
+  });
+});
 
 describe("an import into an empty account", () => {
   const result = planned(frozenFile(), emptyAccount());
