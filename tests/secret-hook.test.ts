@@ -111,7 +111,11 @@ const shapes: [string, string, () => string][] = [
   ["a database address with a password", "DATABASE_URL", () => joined("postgres", "://turfer_app:", pick(alphanumeric, 32), "@db.example.test:5432/turfer")],
   ["a key of the sign-in", "AUTH_SERVER_SECRET", () => base64(48)],
   ["one key for notes", "NOTE_KEYS", () => joined("1:", base64(48))],
-  ["three shorter keys for notes", "NOTE_KEYS", () => joined("3:", base64(32), ",2:", base64(32), ",1:", base64(32))],
+  // config.ts takes a key from 32 characters on, also in base64url: each
+  // alone, so that the case fails whenever that key is missed.
+  ["one shorter key for notes", "NOTE_KEYS", () => joined("1:", base64(32))],
+  ["the shortest key for notes", "NOTE_KEYS", () => joined("1:", base64(24))],
+  ["a key for notes in base64url", "NOTE_KEYS", () => joined("1:", randomBytes(32).toString("base64url"))],
   ["a secret of R2", "BACKUP_S3_SECRET_ACCESS_KEY", () => hex(32)],
   ["the private key of age", "AGE_IDENTITY", () => joined("AGE-SECRET-KEY-", "PQ-1", pick(bech32, 58))],
   ["a token of Coolify", "COOLIFY_TOKEN", () => joined(String(randomInt(1, 999)), "|", pick(alphanumeric, 40))],
@@ -225,6 +229,12 @@ describe("the rules of .gitleaks.toml", () => {
     ["a value right after a digest and a comma", `sha256:${hex(32)},${hex(32)}\n`],
     ["a value right after a digest and a space", `sha256:${hex(32)} ${hex(32)}\n`],
     ["a value on the line after a digest", `digest: sha256:${hex(32)}\n${hex(32)}\n`],
+    ["a key of the sign-in right after a digest and a space", `sha256:${hex(32)} ${base64(48)}\n`],
+    ["a key of the sign-in right after a digest and a comma", `sha256:${hex(32)},${base64(48)}\n`],
+    ["a key of the sign-in right after a digest and a semicolon", `sha256:${hex(32)};${base64(48)}\n`],
+    ["a key of the sign-in right after a digest in a compact table", `|sha256:${hex(32)}|${base64(48)}|\n`],
+    ["a key of the sign-in on the line after a digest", `sha256:${hex(32)}\n${base64(48)}\n`],
+    ["a second value on a line that computes a digest", `expect(createHash("sha256").update(text).digest("hex")).toBe("${hex(32)}"); const backup = "${hex(32)}";`],
     ["a password with a placeholder after it", joined("postgres", "://turfer_app:", pick(alphanumeric, 24), "${suffix}@db.example.test/turfer")],
   ])("refuse %s", (_name, content) => {
     const { status } = commit("values.txt", content);
@@ -244,6 +254,14 @@ describe("the rules of .gitleaks.toml", () => {
     ["a digest named as such", `checksum sha256:${hex(32)}`],
   ])("let %s through", (_name, content) => {
     expect(commit("values.txt", `${content}\n`).status).toBe(0);
+  });
+
+  // A random key of 32 characters, the least config.ts takes, can fall to
+  // an entropy near 3.8. This one has about 3.56.
+  it("refuse a key for notes of low entropy", () => {
+    const value = `${"ABCDEFGHIJKL".repeat(2)}ABCDEFGH`;
+
+    expect(commit("values.txt", `export const value = "1:${value}";\n`).status).not.toBe(0);
   });
 
   // About 1 in 4,600 random hex keys has an entropy under 3.5; none of a
@@ -345,7 +363,9 @@ describe("ways around the scan", () => {
     expect(marked.stdout).toBe("");
   });
 
-  it("keeps the default rules and allows nothing by path", () => {
+  // The default rules come with gitleaks' own list of paths it skips
+  // (keys.md); this config adds no exception of its own by path.
+  it("keeps the default rules and adds no exception of its own by path", () => {
     const config = readFileSync(join(root, ".gitleaks.toml"), "utf8");
     const lines = config.split("\n").map((line) => line.trim());
 
@@ -353,14 +373,14 @@ describe("ways around the scan", () => {
     expect(lines).toContain("useDefault = true");
     // Whatever the spelling (a table, an array of tables, a dotted or inline
     // key): outside comments the word allowlist stands only in the headers
-    // of the three narrow exceptions, and nothing skips paths, commits or
+    // of the four narrow exceptions, and nothing skips paths, commits or
     // words.
     const code = config
       .split("\n")
       .filter((line) => !line.trim().startsWith("#"))
       .join("\n");
     const named = code.split("\n").filter((line) => /allowlist/i.test(line));
-    expect(named).toEqual(["[[rules.allowlists]]", "[[rules.allowlists]]", "[[rules.allowlists]]"]);
+    expect(named).toEqual(Array.from({ length: 4 }, () => "[[rules.allowlists]]"));
     expect(code).not.toMatch(/disabledRules|\bpaths\b|\bcommits\b|\bstopwords\b/i);
   });
 

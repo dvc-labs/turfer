@@ -29,7 +29,8 @@
     "short": {
       "oled": "OLED"
     },
-    "notSaved": "Je thema is niet in je account bewaard."
+    "notSaved": "Je thema is niet in je account bewaard.",
+    "notSure": "Het is niet zeker of je thema in je account bewaard is."
   },
   "signIn": {
     "title": "Turfer · aanmelden",

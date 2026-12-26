@@ -10,7 +10,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { buildApp, type App } from "../../apps/server/src/app.ts";
 import { type Auth, authBasePath, authOptions, createAuth, keyedHash } from "../../apps/server/src/auth/auth.ts";
 import { addAuthRoutes } from "../../apps/server/src/auth/routes.ts";
-import { endSessionsNotAdmitted } from "../../apps/server/src/auth/sessions.ts";
+import { endSessionsNotAdmitted, sessionOf } from "../../apps/server/src/auth/sessions.ts";
 import { installOutgoingFetch } from "../../apps/server/src/http/outgoing.ts";
 import { createLogger } from "../../apps/server/src/logger.ts";
 import { inventedEnv, testConfig } from "../config-fixture.ts";
@@ -708,6 +708,55 @@ describe("ended sessions", () => {
     await expect(options.databaseHooks.session.create.after({ id: "invented", userId: "invented" } as never)).resolves.toBeUndefined();
     expect(logged.join("")).toContain('"code":"57P01"');
     expect(logged.join("")).not.toContain("invented.example");
+  });
+});
+
+// Two requests of one browser read the same session, and the first ends it
+// (its limit, or its account) after the library moved it on. The second
+// then finds no row to move on, and the library refuses with a 401 of its
+// own. That is a request without a session: unauthenticated, as every other
+// (api/client.md, part 6), never bad_request.
+describe("a session that ends while another request reads it", () => {
+  it("is a request without a session, and its cookies expire", async () => {
+    const { browser } = await signIn(app, google, owner, new Browser(), {}, { return_to: "/app", stay_signed_in: true });
+    const token = sessionToken(browser);
+    // Due to move on: the library updates the row at the next read.
+    await env.owner.query(`update auth.session set "expiresAt" = now() + interval '5 days' where token = $1`, [token]);
+    // A pool for the library that ends the session right before it is moved on.
+    const pool = env.pool("turfer_auth");
+    const ending = new Proxy(pool, {
+      get(target, property, receiver) {
+        if (property !== "connect") return Reflect.get(target, property, receiver) as unknown;
+        return async () => {
+          const client = await target.connect();
+          const query = client.query.bind(client) as (text: unknown, values?: unknown) => Promise<unknown>;
+          return new Proxy(client, {
+            get(inner, name, innerReceiver) {
+              if (name !== "query") return Reflect.get(inner, name, innerReceiver) as unknown;
+              return async (text: unknown, values?: unknown) => {
+                if (typeof text === "string" && /^update "auth"\."session"/i.test(text)) {
+                  await env.owner.query("delete from auth.session where token = $1", [token]);
+                }
+                return query(text, values);
+              };
+            },
+          });
+        };
+      },
+    });
+    const config = testConfig({ AUTH_DATABASE_URL: env.url("turfer_auth") });
+    const auth = createAuth({ config, pool: ending, logger: createLogger({ write: () => undefined }) });
+    const sessions = { auth, pool, admitted: new Set([owner.sub]), log: createLogger({ write: () => undefined }) };
+    const probe = fastify();
+    probe.get("/probe", async (request, reply) => ({ signed_in: (await sessionOf(sessions, request, reply)) !== null }));
+
+    const answer = await probe.inject({ method: "GET", url: "/probe", headers: browser.headers() });
+    await probe.close();
+
+    expect(answer.statusCode).toBe(200);
+    expect(answer.json<unknown>()).toEqual({ signed_in: false });
+    expectEndedCookies(answer);
+    expect(await everything()).not.toContain(token);
   });
 });
 

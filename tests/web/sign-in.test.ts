@@ -924,6 +924,93 @@ describe("the theme of a signed-in Turfer", () => {
     expect(document.querySelector("[role=status]")).toBeNull();
   });
 
+  // api/client.md, part 7: without an answer, or with an error of the
+  // server, the account may have kept the choice all the same. That is "not
+  // sure", never "not kept", which only a clear refusal earns.
+  it.each([
+    ["no answer at all", () => Promise.reject(new TypeError("Failed to fetch"))],
+    ["an error of the server", () => Response.json({ code: "internal_error" }, { status: 502 })],
+  ])("says it is not sure whether the account kept the choice after %s", async (_name, put) => {
+    await open({ "GET /v1/session": signedInAnswer, "GET /v1/me": account("dark"), "PUT /v1/me": put });
+
+    document.querySelector<HTMLInputElement>("header input[value=light]")?.click();
+    await settle();
+    await settle();
+
+    expect(document.querySelector("[role=status]")?.textContent).toBe("Het is niet zeker of je thema in je account bewaard is.");
+    expect(localStorage.getItem("turfer.theme")).toBe("light");
+  });
+
+  // After a conflict nothing was written. When the read of the account's
+  // newer version then fails, the choice was certainly not kept.
+  it.each([
+    ["no answer", () => Promise.reject(new TypeError("Failed to fetch"))],
+    ["a body it cannot read", () => new Response("<html>", { status: 200, headers: { "content-type": "text/html" } })],
+  ])("says the choice was not kept when the read after a conflict gets %s", async (_name, reread) => {
+    let reads = 0;
+    await open({
+      "GET /v1/session": signedInAnswer,
+      "GET /v1/me": () => (reads++ === 0 ? account("dark")() : reread()),
+      "PUT /v1/me": () => Response.json({ code: "version_conflict" }, { status: 409 }),
+    });
+
+    document.querySelector<HTMLInputElement>("header input[value=light]")?.click();
+    await settle();
+    await settle();
+
+    expect(document.querySelector("[role=status]")?.textContent).toBe("Je thema is niet in je account bewaard.");
+  });
+
+  // The screen of the pick may be gone by the time the answer comes: no
+  // message about it is laid over sign-in.
+  it("lays no message about the choice over sign-in when the screen is gone before the answer", async () => {
+    let answer: (response: Response) => void = () => undefined;
+    const { session } = await open({
+      "GET /v1/session": signedInAnswer,
+      "GET /v1/me": account("dark"),
+      "PUT /v1/me": () => new Promise<Response>((resolve) => (answer = resolve)),
+    });
+    document.querySelector<HTMLInputElement>("header input[value=light]")?.click();
+    await settle();
+
+    session.expired();
+    answer(Response.json({ code: "internal_error" }, { status: 502 }));
+    await settle();
+    await settle();
+
+    expect(document.querySelector(".toast")).toBeNull();
+  });
+
+  // The guard of the other tabs holds for reading the account too: a tab
+  // that opens after another tab signed in asks nothing of the account, and
+  // neither does the read after a conflict once another tab signed in.
+  it("asks nothing of the account when another tab signed in before the page opened", async () => {
+    const { calls } = await open({ "GET /v1/session": signedInAnswer, "GET /v1/me": account("dark") }, { otherTab: { signedIn: true } });
+
+    expect(calls.filter((call) => call.url === "/v1/me")).toEqual([]);
+  });
+
+  it("reads nothing of the account after a conflict once another tab signed in", async () => {
+    const otherTab = { signedIn: false };
+    const { calls } = await open(
+      {
+        "GET /v1/session": signedInAnswer,
+        "GET /v1/me": account("dark"),
+        "PUT /v1/me": () => {
+          otherTab.signedIn = true;
+          return Response.json({ code: "version_conflict" }, { status: 409 });
+        },
+      },
+      { otherTab },
+    );
+
+    document.querySelector<HTMLInputElement>("header input[value=light]")?.click();
+    await settle();
+    await settle();
+
+    expect(calls.filter((call) => call.url === "/v1/me" && call.method === "GET")).toHaveLength(1);
+  });
+
   it("stays as chosen in this browser when the account cannot keep it, and says so", async () => {
     await open({
       "GET /v1/session": signedInAnswer,
