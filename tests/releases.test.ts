@@ -38,11 +38,23 @@ describe("the versions in the repository", () => {
     expect(() => pinnedNode("FROM alpine\n")).toThrow(/one version/);
   });
 
-  it("finds one Node and one Postgres, everywhere the same", () => {
+  it("finds the Node of the image and a Postgres of 18", () => {
     const { node, postgres } = versionsInRepository((file) => read(file));
 
     expect(node).toMatch(/^26\.\d+\.\d+$/);
     expect(postgres).toMatch(/^18\.\d+$/);
+  });
+
+  // Dependabot updates the two in pull requests of their own: neither may
+  // fail on the other, and the oldest Postgres is the one that lacks a fix.
+  it("takes the oldest Postgres when the images name different ones", () => {
+    const files: Record<string, string> = {
+      Dockerfile: "FROM node:26.15.1-alpine@sha256:abc\n",
+      "backup/Dockerfile": "FROM postgres:18.10-alpine3.25@sha256:abc\n",
+      "compose.dev.yml": "    image: postgres:18.9-alpine3.25@sha256:abc\n    image: postgres:18.9-alpine3.25@sha256:abc\n",
+    };
+
+    expect(versionsInRepository((file) => files[file] ?? "")).toEqual({ node: "26.15.1", postgres: "18.9" });
   });
 });
 

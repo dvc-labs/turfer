@@ -24,12 +24,16 @@ export function pinnedPostgres(text: string): string[] {
   return [...text.matchAll(/postgres:(\d+\.\d+)-/g)].flatMap((match) => (match[1] === undefined ? [] : [match[1]]));
 }
 
+// Dependabot updates the backup image and compose.dev.yml in pull requests
+// of their own, so for a while they may name different versions. The oldest
+// one counts: a fix is missing as long as one image lacks it.
 export function versionsInRepository(read: Read) {
   const node = pinnedNode(read("Dockerfile"));
-  const postgres = new Set([...pinnedPostgres(read("backup/Dockerfile")), ...pinnedPostgres(read("compose.dev.yml"))]);
-  const [version] = postgres;
-  if (postgres.size !== 1 || version === undefined) throw new Error("The images must name one version of Postgres.");
-  return { node, postgres: version };
+  const [postgres] = [...pinnedPostgres(read("backup/Dockerfile")), ...pinnedPostgres(read("compose.dev.yml"))].sort((a, b) =>
+    isNewer(a, b) ? 1 : isNewer(b, a) ? -1 : 0,
+  );
+  if (postgres === undefined) throw new Error("The images must name a version of Postgres.");
+  return { node, postgres };
 }
 
 const numbers = (version: string) => version.split(".").map(Number);

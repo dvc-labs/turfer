@@ -1,5 +1,5 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { generateKeyPairSync, randomBytes, randomInt } from "node:crypto";
+import { generateKeyPairSync, randomBytes, randomInt, randomUUID } from "node:crypto";
 import { copyFileSync, cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -138,9 +138,25 @@ const contexts: [string, string, (name: string, value: string) => string][] = [
   ["JSON", "data.json", (_name, value) => `${JSON.stringify({ value })}\n`],
 ];
 
-const cases = shapes.flatMap(([shape, name, make]) =>
-  contexts.map(([context, file, write]) => [shape, context, file, write(name, make()), name] as const),
-);
+// Two keys have the shape of ordinary data: the password of the mail
+// service is a UUID, as every id in Turfer is, and the key id of R2 is 32 hex
+// digits. Only next to their name can a scan tell them apart, so they are
+// tried there, in every kind of file.
+const uuid = () => randomUUID();
+const named: [string, string, () => string][] = [
+  ["the password of the mail service", "SMTP_PASSWORD", uuid],
+  ["the key id of R2", "BACKUP_S3_ACCESS_KEY_ID", () => hex(16)],
+];
+const namedContexts: [string, string, (name: string, value: string) => string][] = [
+  ...contexts.filter(([context]) => !["code", "JSON"].includes(context)),
+  ["code", "fixture.ts", (name, value) => `export const ${name} = ${JSON.stringify(value)};\n`],
+  ["JSON", "data.json", (name, value) => `${JSON.stringify({ [name]: value })}\n`],
+];
+
+const cases = [
+  ...shapes.flatMap(([shape, name, make]) => contexts.map(([context, file, write]) => [shape, context, file, write(name, make()), name] as const)),
+  ...named.flatMap(([shape, name, make]) => namedContexts.map(([context, file, write]) => [shape, context, file, write(name, make()), name] as const)),
+];
 
 describe("the rules of .gitleaks.toml", () => {
   it.each(cases)("refuse %s in %s", (_shape, _context, file, content) => {

@@ -101,3 +101,21 @@ id = "turfer-google-client-secret"
 description = "A client secret of Google"
 regex = '''GOCSPX-[A-Za-z0-9_-]{28}'''
 keywords = ["gocspx-"]
+
+# SMTP_PASSWORD: the secret key of the mail service, a UUID. Every id in
+# Turfer is a UUID too, so only one near the name of the setting counts.
+[[rules]]
+id = "turfer-smtp-password"
+description = "The password of the mail service, next to its name"
+regex = '''(?i)smtp_?password.{0,40}?\b([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\b'''
+secretGroup = 1
+keywords = ["smtp_password", "smtppassword"]
+
+# BACKUP_S3_ACCESS_KEY_ID: the key id of the R2 token, 32 hex digits. Half of
+# the token, and of the same shape as many a hash, so only next to its name.
+[[rules]]
+id = "turfer-r2-access-key-id"
+description = "The key id of an R2 token, next to its name"
+regex = '''(?i)access_?key_?id.{0,40}?\b([0-9a-f]{32})\b'''
+secretGroup = 1
+keywords = ["access_key_id", "accesskeyid"]
