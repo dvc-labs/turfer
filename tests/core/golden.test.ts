@@ -4,7 +4,8 @@
 // Turfer differs on purpose, recorded.ts says so.
 // e2e/core.spec.ts runs the same comparison in every browser.
 import { describe, expect, it } from "vitest";
-import { daysSeenOn, daysWithRides, lineId, passes, rides, rows, stopId } from "./fixture.ts";
+import { payback } from "@turfer/core";
+import { daysSeenOn, daysWithRides, lineId, passes, passesAtOnce, rides, rows, stopId, today } from "./fixture.ts";
 import { goldenFigures } from "./golden.ts";
 import golden from "./golden.json" with { type: "json" };
 import { recordedFigures } from "./recorded.ts";
@@ -63,6 +64,34 @@ describe("Turfer and the artefact", () => {
   it("cheer at the same rides as the app works them out", () => {
     expect(actual.milestonesInTheApp).toEqual(recorded.milestones);
     expect(Object.values(actual.milestonesInTheApp).flat().filter((cheer) => cheer !== null).length).toBeGreaterThanOrEqual(8);
+  });
+
+  // One ride can reach two goals, and then the cheer has to choose. The
+  // three passes above never do that, so the order was held by a test of
+  // Turfer alone, not by what the artefact did (review of phase 3).
+  describe("where one ride reaches two goals", () => {
+    const goals = (key: keyof typeof passesAtOnce) => {
+      const { minimum, breakEven, breakEvenSingle, singleShown } = payback(passesAtOnce[key], [], today);
+      return { minimum, breakEven, breakEvenSingle, singleShown };
+    };
+
+    it("have passes that do so", () => {
+      expect(goals("paidBackWithMinimum")).toEqual({ minimum: 11, breakEven: 11, breakEvenSingle: 9, singleShown: true });
+      expect(goals("minimumWithCheaper")).toEqual({ minimum: 9, breakEven: 11, breakEvenSingle: 9, singleShown: true });
+      expect(goals("allAtOnce")).toEqual({ minimum: 11, breakEven: 11, breakEvenSingle: 11, singleShown: false });
+      expect(Object.keys(recorded.milestonesAtOnce)).toEqual(Object.keys(passesAtOnce));
+    });
+
+    it("cheer the same goal: paid back before the minimum, the minimum before single tickets", () => {
+      expect(actual.milestonesAtOnce).toEqual(recorded.milestonesAtOnce);
+      expect(recorded.milestonesAtOnce.paidBackWithMinimum[10]).toBe("paid_back");
+      expect(recorded.milestonesAtOnce.minimumWithCheaper[8]).toBe("minimum");
+      expect(recorded.milestonesAtOnce.allAtOnce.filter((cheer) => cheer !== null)).toEqual(["paid_back"]);
+    });
+
+    it("cheer the same goal as the app works it out", () => {
+      expect(actual.milestonesAtOnceInTheApp).toEqual(recorded.milestonesAtOnce);
+    });
   });
 
   it("count the same days of the pass", () => {
