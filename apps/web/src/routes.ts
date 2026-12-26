@@ -174,8 +174,10 @@ function draw(app: App, still: Still, show: (content: (Node | null)[]) => void):
   };
 
   // What a segment held when its stop was wiped with it: written back once
-  // the stop is back.
-  type Held = Pick<Segment, "stop_a_id" | "stop_b_id" | "distance_m" | "duration_s">;
+  // the stop is back. Base is the version of its tombstone that the first
+  // write back went on: a next try goes on the same one, so that a change or
+  // a wipe from another device since stays a conflict (Codex on #88).
+  type Held = Pick<Segment, "stop_a_id" | "stop_b_id" | "distance_m" | "duration_s"> & { base?: number };
   const segmentsOf = (stopId: string): Held[] =>
     client
       .book()
@@ -202,11 +204,13 @@ function draw(app: App, still: Still, show: (content: (Node | null)[]) => void):
   // (version_conflict, not_found), stays as it is: it can never come back as
   // it was. One without an answer, or refused for a reason that may pass, is
   // offered again. Null when nothing more is to be said.
-  async function bringSegmentsBack(held: Held[]): Promise<{ lost: number; again: Held[] } | null> {
+  // Lost counts those that could not come back on earlier tries, so that a
+  // next try that brings the others back still says so (Codex on #88).
+  async function bringSegmentsBack(held: Held[], lostBefore = 0): Promise<{ lost: number; again: Held[] } | null> {
     const loaded = await read();
     if (loaded === null) return null;
-    if (!loaded) return { lost: 0, again: held };
-    let lost = 0;
+    if (!loaded) return { lost: lostBefore, again: held };
+    let lost = lostBefore;
     const again: Held[] = [];
     for (const segment of held) {
       const known = client.segment(segment.stop_a_id, segment.stop_b_id);
@@ -217,8 +221,9 @@ function draw(app: App, still: Still, show: (content: (Node | null)[]) => void):
           lost += 1;
           continue;
         }
+        segment.base ??= known.version;
         const { distance_m, duration_s } = segment;
-        await client.putSegment(segment.stop_a_id, segment.stop_b_id, { distance_m, duration_s, base_version: known.version });
+        await client.putSegment(segment.stop_a_id, segment.stop_b_id, { distance_m, duration_s, base_version: segment.base });
         if (!still()) return null;
       } catch (error) {
         if (!still()) return null;
@@ -242,15 +247,15 @@ function draw(app: App, still: Still, show: (content: (Node | null)[]) => void):
       showToast({
         kind: "error",
         text: counted(t, "routes.loose.stop.segmentsUnsure", again.length),
-        action: { label: t("message.again"), onClick: () => void retrySegments(again) },
+        action: { label: t("message.again"), onClick: () => void retrySegments(again, lost) },
         close: t("message.close"),
       });
     } else if (lost > 0) failed(counted(t, "routes.loose.stop.segmentsLost", lost));
     else showToast({ kind: "success", text: t("routes.loose.stop.restored"), close: t("message.close") });
   }
 
-  async function retrySegments(held: Held[]) {
-    const result = await bringSegmentsBack(held);
+  async function retrySegments(held: Held[], lostBefore: number) {
+    const result = await bringSegmentsBack(held, lostBefore);
     if (result) sayStopBack(result);
   }
 

@@ -547,6 +547,61 @@ describe("lines and stops without a route", () => {
     expect(stopRows()[0]?.contains(document.activeElement)).toBe(true);
   });
 
+  // Codex on #88: a segment whose write came through while its answer got
+  // lost, and that another device wiped since, is not brought back over that
+  // wipe by a next try. Every try writes on the version of the first.
+  it("keeps a next try of a segment on the version of its first, so a wipe from another device stays", async () => {
+    const held = segmentOf(bridge.id, stops.church.id, 400, 60, 410);
+    const { api } = await open({ ...loose, segments: [...segments, held] });
+    named("Wis", stopRows()[0]).click();
+    await vi.waitFor(() => expect(toast()?.textContent).toContain("Halte gewist"));
+    const pair = () => api.state.segments.find((segment) => segment.stop_a_id === held.stop_a_id && segment.stop_b_id === held.stop_b_id)!;
+    const firstBase = pair().version;
+    api.hooks.after = (request) => (request.method === "PUT" && request.url.startsWith("/v1/segments/") ? "offline" : undefined);
+    named("Ongedaan maken").click();
+    await vi.waitFor(() => expect(toast()?.querySelector(".toast__text")?.textContent).toContain("niet zeker of haar stukje terug is"));
+    delete api.hooks.after;
+    // Another device wipes the segment the first try brought back.
+    Object.assign(pair(), { deleted: true, version: 960 });
+
+    named("Opnieuw proberen").click();
+
+    await vi.waitFor(() =>
+      expect(toast()?.querySelector(".toast__text")?.textContent).toBe(
+        "De halte is teruggezet, maar 1 van haar stukjes niet: het is intussen op een ander toestel gewijzigd, of zijn andere halte is gewist.",
+      ),
+    );
+    expect(api.calls.filter((call) => call.method === "PUT" && call.url.startsWith("/v1/segments/")).map((call) => (call.body as { base_version: number }).base_version)).toEqual([
+      firstBase,
+      firstBase,
+    ]);
+    expect(pair()).toMatchObject({ deleted: true, version: 960 });
+  });
+
+  // Codex on #88: a segment that can never come back stays counted when a
+  // next try brings the others back.
+  it("still says a segment could not come back once a next try brought the others back", async () => {
+    const [toChurch, toMarket] = [segmentOf(bridge.id, stops.church.id, 400, 60, 410), segmentOf(bridge.id, stops.market.id, 300, 30, 411)];
+    const { api } = await open({ ...loose, segments: [...segments, toChurch, toMarket] });
+    named("Wis", stopRows()[0]).click();
+    await vi.waitFor(() => expect(toast()?.textContent).toContain("Halte gewist"));
+    const pair = (held: typeof toChurch) => api.state.segments.find((segment) => segment.stop_a_id === held.stop_a_id && segment.stop_b_id === held.stop_b_id)!;
+    Object.assign(pair(toChurch), { distance_m: 450, deleted: false, version: 950 });
+    api.hooks.before = (request) => (request.method === "PUT" && request.url === `/v1/segments/${toMarket.stop_a_id}/${toMarket.stop_b_id}` ? "offline" : undefined);
+    named("Ongedaan maken").click();
+    await vi.waitFor(() => expect(toast()?.querySelector(".toast__text")?.textContent).toContain("niet zeker of haar stukje terug is"));
+
+    delete api.hooks.before;
+    named("Opnieuw proberen").click();
+
+    await vi.waitFor(() =>
+      expect(toast()?.querySelector(".toast__text")?.textContent).toBe(
+        "De halte is teruggezet, maar 1 van haar stukjes niet: het is intussen op een ander toestel gewijzigd, of zijn andere halte is gewist.",
+      ),
+    );
+    expect(pair(toMarket)).toMatchObject({ deleted: false, distance_m: 300 });
+  });
+
   it("puts lines by their number and stops by their name, and counts a ride that ends at a stop", async () => {
     const tram = lineOf(5, "12", "tram");
     const market = stopOf(6, "Teststad Haven");
