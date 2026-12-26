@@ -111,9 +111,11 @@ const shapes: [string, string, () => string][] = [
   ["a database address with a password", "DATABASE_URL", () => joined("postgres", "://turfer_app:", pick(alphanumeric, 32), "@db.example.test:5432/turfer")],
   ["a key of the sign-in", "AUTH_SERVER_SECRET", () => base64(48)],
   ["one key for notes", "NOTE_KEYS", () => joined("1:", base64(48))],
-  // config.ts takes a key from 32 characters on: one of 32 bytes, alone, so
-  // that the case fails whenever that key is missed.
+  // config.ts takes a key from 32 characters on, also in base64url: each
+  // alone, so that the case fails whenever that key is missed.
   ["one shorter key for notes", "NOTE_KEYS", () => joined("1:", base64(32))],
+  ["the shortest key for notes", "NOTE_KEYS", () => joined("1:", base64(24))],
+  ["a key for notes in base64url", "NOTE_KEYS", () => joined("1:", randomBytes(32).toString("base64url"))],
   ["a secret of R2", "BACKUP_S3_SECRET_ACCESS_KEY", () => hex(32)],
   ["the private key of age", "AGE_IDENTITY", () => joined("AGE-SECRET-KEY-", "PQ-1", pick(bech32, 58))],
   ["a token of Coolify", "COOLIFY_TOKEN", () => joined(String(randomInt(1, 999)), "|", pick(alphanumeric, 40))],
@@ -228,7 +230,9 @@ describe("the rules of .gitleaks.toml", () => {
     ["a value right after a digest and a space", `sha256:${hex(32)} ${hex(32)}\n`],
     ["a value on the line after a digest", `digest: sha256:${hex(32)}\n${hex(32)}\n`],
     ["a key of the sign-in right after a digest and a space", `sha256:${hex(32)} ${base64(48)}\n`],
-    ["a key of the sign-in right after a digest and a comma", `sha256:${hex(32)}, ${base64(48)}\n`],
+    ["a key of the sign-in right after a digest and a comma", `sha256:${hex(32)},${base64(48)}\n`],
+    ["a key of the sign-in right after a digest and a semicolon", `sha256:${hex(32)};${base64(48)}\n`],
+    ["a key of the sign-in right after a digest in a compact table", `|sha256:${hex(32)}|${base64(48)}|\n`],
     ["a key of the sign-in on the line after a digest", `sha256:${hex(32)}\n${base64(48)}\n`],
     ["a second value on a line that computes a digest", `expect(createHash("sha256").update(text).digest("hex")).toBe("${hex(32)}"); const backup = "${hex(32)}";`],
     ["a password with a placeholder after it", joined("postgres", "://turfer_app:", pick(alphanumeric, 24), "${suffix}@db.example.test/turfer")],
@@ -252,10 +256,10 @@ describe("the rules of .gitleaks.toml", () => {
     expect(commit("values.txt", `${content}\n`).status).toBe(0);
   });
 
-  // About 1 in 700 random keys of 32 bytes has an entropy under 4.5; the
-  // lowest of many fell near 4.2. This one has about 4.06.
+  // A random key of 32 characters, the least config.ts takes, can fall to
+  // an entropy near 3.8. This one has about 3.56.
   it("refuse a key for notes of low entropy", () => {
-    const value = `${"ABCDEFGHIJKLMNOPQ".repeat(2)}ABCDEFGHI=`;
+    const value = `${"ABCDEFGHIJKL".repeat(2)}ABCDEFGH`;
 
     expect(commit("values.txt", `export const value = "1:${value}";\n`).status).not.toBe(0);
   });
@@ -369,14 +373,14 @@ describe("ways around the scan", () => {
     expect(lines).toContain("useDefault = true");
     // Whatever the spelling (a table, an array of tables, a dotted or inline
     // key): outside comments the word allowlist stands only in the headers
-    // of the three narrow exceptions, and nothing skips paths, commits or
+    // of the four narrow exceptions, and nothing skips paths, commits or
     // words.
     const code = config
       .split("\n")
       .filter((line) => !line.trim().startsWith("#"))
       .join("\n");
     const named = code.split("\n").filter((line) => /allowlist/i.test(line));
-    expect(named).toEqual(["[[rules.allowlists]]", "[[rules.allowlists]]", "[[rules.allowlists]]"]);
+    expect(named).toEqual(Array.from({ length: 4 }, () => "[[rules.allowlists]]"));
     expect(code).not.toMatch(/disabledRules|\bpaths\b|\bcommits\b|\bstopwords\b/i);
   });
 
