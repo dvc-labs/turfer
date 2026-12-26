@@ -339,27 +339,35 @@ describe("an import", () => {
     }
   });
 
-  it("takes a file of more than a megabyte, and refuses one of more than five", async () => {
+  // A backup of a few years must go back in: 15 MiB holds some 30,000 rides.
+  // More than that is refused, because reading, checking and planning a file
+  // takes memory the server does not have (see importBodyLimit).
+  it("takes a file of more than five megabytes, and refuses one of more than fifteen", async () => {
     const t = await world.turfer();
     const made = await filled(t);
     const file = await exported(t);
     // Rides of 2025, before the first day of Turfer: read, counted, never written.
-    const old = Array.from({ length: 3000 }, (_, n) => ({
-      ...file.rides[2]!,
-      id: randomUUID(),
-      service_date: `2025-${String(1 + (n % 12)).padStart(2, "0")}-${String(1 + Math.floor(n / 12) % 28).padStart(2, "0")}`,
-      planned_departure: `${String(Math.floor(n / 336) % 24).padStart(2, "0")}:${String(Math.floor(n / 12 / 28) % 60).padStart(2, "0")}`,
-      note: "Een rit uit een oud bestand",
-    }));
-    const big = { ...file, rides: [...file.rides, ...old] };
-    expect(JSON.stringify({ file: big, keep_file: [] }).length).toBeGreaterThan(1024 * 1024);
+    const old = (count: number) =>
+      Array.from({ length: count }, (_, n) => ({
+        ...file.rides[2]!,
+        id: randomUUID(),
+        service_date: `2025-${String(1 + (n % 12)).padStart(2, "0")}-${String(1 + Math.floor(n / 12) % 28).padStart(2, "0")}`,
+        planned_departure: `${String(Math.floor(n / 336) % 24).padStart(2, "0")}:${String(Math.floor(n / 12 / 28) % 60).padStart(2, "0")}`,
+        note: "Een rit uit een oud bestand",
+      }));
+    const sizeOf = (rides: unknown[]) => JSON.stringify({ file: { ...file, rides }, keep_file: [] }).length;
+    const big = { ...file, rides: [...file.rides, ...old(18_000)] };
+    expect(sizeOf(big.rides)).toBeGreaterThan(5 * 1024 * 1024);
+    expect(sizeOf(big.rides)).toBeLessThan(15 * 1024 * 1024);
 
     const result = ok<ImportResult>(await imported(t, big));
-    expect(result.counts.rides).toMatchObject({ present: 3, before_first_day: 3000 });
-    expect(ok<ImportResult>(await preview(t, big)).counts.rides).toMatchObject({ before_first_day: 3000 });
+    expect(result.counts.rides).toMatchObject({ present: 3, before_first_day: 18_000 });
+    expect(ok<ImportResult>(await preview(t, big)).counts.rides).toMatchObject({ before_first_day: 18_000 });
 
-    const huge = { ...file, rides: [...file.rides, ...Array.from({ length: 6 }, () => old).flat()] };
-    expect(JSON.stringify({ file: huge, keep_file: [] }).length).toBeGreaterThan(5 * 1024 * 1024);
+    // Just over the limit: a limit that was raised further would let it in.
+    const huge = { ...file, rides: [...file.rides, ...old(31_500)] };
+    expect(sizeOf(huge.rides)).toBeGreaterThan(15 * 1024 * 1024);
+    expect(sizeOf(huge.rides)).toBeLessThan(17 * 1024 * 1024);
     expect(codeOf(await imported(t, huge))).toEqual([413, "payload_too_large"]);
     expect(codeOf(await preview(t, huge))).toEqual([413, "payload_too_large"]);
     expect(made.rides.morning).toBeTruthy();

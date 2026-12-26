@@ -71,18 +71,52 @@ describe("counting a body as it comes in", () => {
     expect(await read(`${"[".repeat(mostBodyDepth + 1)}${"]".repeat(mostBodyDepth + 1)}`, limit)).toMatch(/^400 /);
   });
 
+  // The limit is a choice: 15 MiB is what the memory of the container holds
+  // with room to spare (api/openapi.ts). A change to it is a new measurement.
+  it("lets an import be 15 MiB, with one value per 12 bytes", () => {
+    expect(importBodyLimit).toEqual({ bytes: 15 * 1024 * 1024, values: 1_310_720 });
+  });
+
   // The densest file Turfer writes is a list of lines: one value per 15 bytes.
   // The import must take every such file that fits in its bytes, so that the
   // import itself says what is wrong with it, such as line_limit_reached.
+  // Version 1 of the format holds at most 100,000 rows of a kind, and that
+  // many lines no longer fill 15 MiB: the densest file that is still an
+  // export is full of lines, and of stops for the rest.
   it("takes the densest export that fits in the import's bytes", async () => {
+    const mostOfAKind = 100_000;
+    const file = {
+      format: exportFormat,
+      version: 1,
+      lines: [] as { id: string }[],
+      stops: [] as { id: string }[],
+      routes: [],
+      segments: [],
+      wallet: [],
+      rides: [],
+    };
     const line = () => ({ id: randomUUID(), public_number: "1", mode: "bus", color: null });
-    const file = { format: exportFormat, version: 1, lines: [] as object[], stops: [], routes: [], segments: [], wallet: [], rides: [] };
+    // Two stops of one name are one stop, which no export holds: each has
+    // a name of its own, all as long.
+    let stops = 0;
+    const stop = () => ({ id: randomUUID(), name: (stops++).toString(36).padStart(4, "0"), municipality: null });
     const body = () => JSON.stringify({ file, keep_file: [] });
-    const room = importBodyLimit.bytes - body().length;
-    const one = JSON.stringify(line()).length + 1;
-    for (let at = 0; at < Math.floor(room / one); at++) file.lines.push(line());
+    let room = importBodyLimit.bytes - body().length;
+    // As many rows of a kind as fit, each with the comma before the next.
+    const fill = <R>(rows: R[], make: () => R) => {
+      const one = JSON.stringify(make()).length + 1;
+      const count = Math.min(mostOfAKind, Math.floor(room / one));
+      for (let at = 0; at < count; at++) rows.push(make());
+      room -= count * one;
+      return one;
+    };
+    fill(file.lines, line);
+    const one = fill(file.stops, stop);
     const text = body();
 
+    expect(file.lines).toHaveLength(mostOfAKind);
+    expect(file.stops.length).toBeGreaterThan(0);
+    expect(file.stops.length).toBeLessThan(mostOfAKind);
     expect(text.length).toBeLessThanOrEqual(importBodyLimit.bytes);
     expect(text.length).toBeGreaterThan(importBodyLimit.bytes - one);
     expect(readExport(file).ok).toBe(true);
@@ -324,8 +358,8 @@ describe("the server's time limits", () => {
     // passed too, so the one for the headers may not be the longer one.
     expect(app.server.headersTimeout).toBe(serverLimits.http.headersTimeout);
     expect(app.server.headersTimeout).toBeLessThanOrEqual(app.server.requestTimeout);
-    // A request must arrive whole within a minute: a 5 MiB import then needs
-    // some 0.7 Mbit/s. Without a limit, a body sent one byte at a time held
+    // A request must arrive whole within a minute: a 15 MiB import then needs
+    // some 2.1 Mbit/s. Without a limit, a body sent one byte at a time held
     // its connection, and what it had sent, for as long as the sender liked.
     expect(serverLimits.requestTimeout).toBe(60_000);
     expect(serverLimits.connectionTimeout).toBeGreaterThan(serverLimits.requestTimeout);

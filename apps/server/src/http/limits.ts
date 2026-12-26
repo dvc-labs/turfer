@@ -37,8 +37,8 @@ export const defaultBodyLimit: BodyLimit = { bytes: 64 * 1024, values: 1_000 };
 // The options of fastify() that bound a request.
 export const serverLimits = {
   bodyLimit: defaultBodyLimit.bytes,
-  // A request must arrive whole within a minute, a 5 MiB import too (some
-  // 0.7 Mbit/s). Fastify's default of 0 switched off the limit of Node, so a
+  // A request must arrive whole within a minute, a 15 MiB import too (some
+  // 2.1 Mbit/s). Fastify's default of 0 switched off the limit of Node, so a
   // body sent one byte at a time held its connection, and what it had sent,
   // for as long as the sender liked (security review of phase 3, M3).
   requestTimeout: 60_000,
