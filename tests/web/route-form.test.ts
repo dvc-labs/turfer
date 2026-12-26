@@ -109,6 +109,23 @@ describe("a new route", () => {
     expect(api.state.segments.at(-1)).toMatchObject({ distance_m: 800, duration_s: 120 });
   });
 
+  // Review of #77: a pasted line or stop may carry marks nobody sees, which
+  // the server refuses. The route maker sends what the field shows.
+  it("makes the line and a new stop without the characters nobody sees", async () => {
+    const { api, went } = await openNew();
+
+    type(inputOf("Lijn"), "\u206871\u2069");
+    addStop("Teststad Station");
+    addStop("\u2068Teststad\u202eBrug\u0007");
+    save();
+
+    await vi.waitFor(() => expect(went).toEqual(["/app/routes"]));
+    expect(api.state.lines.at(-1)).toMatchObject({ public_number: "71", mode: "bus" });
+    expect(api.state.stops.at(-1)).toMatchObject({ name: "Teststad Brug", municipality: null });
+    // The ladder showed the name as it is kept.
+    expect(ladder()).toEqual(["Teststad Station", "Teststad Brug"]);
+  });
+
   it("takes a stop picked from the list by its id, also when another stop has its name", async () => {
     const twin = stopOf(4, "Teststad Station", "Voorbeeldgem");
     const { api } = await openNew({ stops: [...network.stops, twin] });
@@ -1077,6 +1094,17 @@ describe("keeping a route", () => {
 
     await vi.waitFor(() => expect(formError()).toBe(t("routeForm.error.notSaved")));
     expect(api.writes().filter((write) => write.includes("/v1/routes"))).toEqual([]);
+  });
+
+  // Review of #77: a field that holds only characters nobody sees is empty,
+  // to the button that adds a stop and to the one that saves alike.
+  it("takes a field of the next stop that holds only characters nobody sees as empty", async () => {
+    const { went } = await openEdit();
+    type(inputOf("Halte toevoegen"), "\u202e\u2066");
+    save();
+
+    await vi.waitFor(() => expect(went).toEqual(["/app/routes"]));
+    expect(fieldErrors()).toEqual([]);
   });
 
   // A name that stands in the field of the next stop was typed for a

@@ -8,6 +8,7 @@ import { type AnyApp, addRoute } from "../http/routes.ts";
 import { deleteLineRoute, listLinesRoute, putLineRoute } from "./openapi.ts";
 import { enterOwn } from "./own.ts";
 import { type Api, type Trx, type Turfer, forProfile, forWrite, one, putVersioned, wipeVersioned } from "./profile.ts";
+import { tombstoneOf } from "./tombstones.ts";
 
 export const lineColumns = sql`id, public_number, mode, version, deleted_at is not null as deleted`;
 
@@ -70,18 +71,20 @@ export function addLineRoutes<L extends FastifyBaseLogger>(app: AnyApp<L>, api: 
 
   addRoute(app, deleteLineRoute, ({ params, query, request, reply }) =>
     forWrite(api, request, reply, async (trx, turfer) =>
-      wipeVersioned({
-        current: await find(trx, turfer, params.id),
-        baseVersion: query.base_version,
-        wipe: async () => {
-          await requireUnused(trx, turfer, params.id);
-          return (await one(
-            sql<Line>`update app.line set deleted_at = now()
-              where id = ${params.id} and profile_id = ${turfer.profileId} returning ${lineColumns}`,
-            trx,
-          ))!;
-        },
-      }),
+      tombstoneOf(
+        await wipeVersioned({
+          current: await find(trx, turfer, params.id),
+          baseVersion: query.base_version,
+          wipe: async () => {
+            await requireUnused(trx, turfer, params.id);
+            return (await one(
+              sql<Line>`update app.line set deleted_at = now()
+                where id = ${params.id} and profile_id = ${turfer.profileId} returning ${lineColumns}`,
+              trx,
+            ))!;
+          },
+        }),
+      ),
     ),
   );
 }

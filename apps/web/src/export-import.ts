@@ -4,9 +4,9 @@
 // the account has at that departure which of the two to keep, and writes
 // only then, in one transaction on the server. What a client must do is in
 // api/client.md, part 10, in turfer-ops.
-import { type ExportFile, type ImportCounts, type ImportPreview, type ImportResult, firstRideDay, noteAfterImport, parseExport } from "@turfer/core";
+import { type ExportFile, type ImportCounts, type ImportPreview, type ImportResult, firstRideDay, importedText, noteAfterImport, parseExport } from "@turfer/core";
 import { type Key, formatDay } from "@turfer/i18n";
-import { type FailureCode, failureOf } from "./api.ts";
+import { type FailureCode, failureOf, passName } from "./api.ts";
 import type { App, Still } from "./app.ts";
 import { button, buttonRow, setBusy, setKind } from "./components/button.ts";
 import { card } from "./components/card.ts";
@@ -37,7 +37,7 @@ export async function showExportImport(app: App, still: Still): Promise<void> {
     } catch (error) {
       if (!still()) return;
       if (failureOf(error) === "unauthenticated") app.session.expired();
-      else page([text(t("export.unreachable"))]);
+      else page([text(t(failureOf(error) === "outdated" ? "app.outdated" : "export.unreachable"))]);
       return;
     }
     if (!still()) return;
@@ -87,6 +87,10 @@ const refusals: Partial<Record<FailureCode, Key>> = {
   segment_limit_reached: "export.import.limit.segments",
   route_too_long: "export.import.routeTooLong",
   payload_too_large: "export.import.tooLarge",
+  // No refusal: the server runs a newer build and answered, so an import is
+  // in, and this page cannot read what it says (build.ts). It stops here the
+  // same way, and says to load the page anew.
+  outdated: "app.outdated",
 };
 
 function importCard(app: App, still: Still): HTMLElement {
@@ -128,7 +132,10 @@ function importCard(app: App, still: Still): HTMLElement {
   }
 
   function drawPreview(file: unknown, pick: number, result: ImportPreview) {
-    const read = file as ExportFile;
+    // The file as the import writes it, without the control characters and
+    // marks that turn text (importedText): the server plans on that, so the
+    // preview shows what will come in. The server answered, so it is whole.
+    const read = importedText(file as ExportFile) ?? (file as ExportFile);
     const fileRides = new Map(read.rides.map((ride) => [ride.id, ride]));
     const book = client.book();
     const lineOfBook = (id: string) => book.lines.find((line) => line.id === id)?.public_number ?? t("rides.unknown");
@@ -155,7 +162,8 @@ function importCard(app: App, still: Still): HTMLElement {
     const keep = new Map<string, number>();
     const paint = () => setKind(go, keep.size > 0 ? "danger" : "primary");
     const conflicts = result.conflicts.map((conflict) => {
-      const mine = client.ride(conflict.ride_id);
+      const known = client.ride(conflict.ride_id);
+      const mine = known && !known.deleted ? known : undefined;
       const theirs = fileRides.get(conflict.file_ride_id);
       const when = theirs ?? mine;
       // The stops of the route of each ride, as the import would leave them.
@@ -176,7 +184,7 @@ function importCard(app: App, still: Still): HTMLElement {
                 text([t("export.conflict.mine"), " ", ...rideTitle(t, { line: lineOfBook(mine.line_id), colour: book.colours.get(mine.line_id), from: stopOfBook(mine.from_stop_id), to: stopOfBook(mine.to_stop_id) })]),
                 text(
                   [
-                    ...rideFacts(app, mine, mine.wallet_item_id === null ? undefined : client.product(mine.wallet_item_id)?.name),
+                    ...rideFacts(app, mine, mine.wallet_item_id === null ? undefined : passName(client.product(mine.wallet_item_id))),
                     ...routeText(mineRoute, inFull),
                   ].join(" · "),
                   { soft: true },
@@ -209,7 +217,7 @@ function importCard(app: App, still: Still): HTMLElement {
                       { ...theirs, note: noteAfterImport(theirs, mine) },
                       // A product comes along only when the account has it,
                       // so its name is the account's.
-                      conflict.without_product || theirs.wallet_item_id === null ? undefined : client.product(theirs.wallet_item_id)?.name,
+                      conflict.without_product || theirs.wallet_item_id === null ? undefined : passName(client.product(theirs.wallet_item_id)),
                     ),
                     ...(conflict.without_route ? [t("export.conflict.withoutRoute")] : routeText(theirRoute, inFull)),
                     ...(conflict.without_product ? [t("export.conflict.withoutProduct")] : []),

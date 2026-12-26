@@ -80,6 +80,58 @@ function historyStep(address: string) {
   window.dispatchEvent(new PopStateEvent("popstate"));
 }
 
+describe("the router of a page that runs an older build than the server", () => {
+  // build.ts: once the server runs another build, the next screen loads the
+  // page anew, with the new build. The screen that is left is left anyway.
+  function startOutdated(address: string, state: { outdated: boolean; busy: boolean }) {
+    router?.stop();
+    history.replaceState(null, "", address);
+    const made = screens();
+    visits = made.visits;
+    const loads: string[] = [];
+    router = createRouter({
+      ...made.options,
+      outdated: () => state.outdated,
+      busy: () => state.busy,
+      load: (to, replace) => void loads.push(`${replace ? "in place of this: " : ""}${to}`),
+      reload: () => void loads.push("this entry again"),
+    });
+    router.start();
+    return { shown: made.shown, loads };
+  }
+
+  it("loads the page anew for the next screen, by a link, a step of a screen or Back", () => {
+    const state = { outdated: false, busy: false };
+    const { shown, loads } = startOutdated("/app/rides", state);
+    router?.go("/app/rides/new");
+    expect(shown).toEqual(["rides", "new ride"]);
+
+    state.outdated = true;
+    click("/app");
+    // The screen that is left hears so before the page goes.
+    expect(stillOn()).toEqual(["rides: false", "new ride: false"]);
+    router?.go("/app/rides?id=1", { replace: true });
+    historyStep("/app/rides#main");
+
+    expect(loads).toEqual(["/app", "in place of this: /app/rides?id=1", "this entry again"]);
+    expect(shown).toEqual(["rides", "new ride"]);
+  });
+
+  // Review of #77: a save of more than one write, still on its way on the
+  // screen that is left, would be cut in half by a new load.
+  it("stays within the page while a write is on its way, and loads anew at the step after", () => {
+    const state = { outdated: true, busy: true };
+    const { shown, loads } = startOutdated("/app/rides/new", state);
+
+    router?.go("/app/rides");
+    state.busy = false;
+    router?.go("/app/stats-are-not-here");
+
+    expect(shown).toEqual(["new ride", "rides"]);
+    expect(loads).toEqual(["/app/stats-are-not-here"]);
+  });
+});
+
 describe("the router", () => {
   it("shows the screen of the address it starts at, so a reload gives the same screen", () => {
     expect(start("/app/rides")).toEqual(["rides"]);

@@ -1,8 +1,8 @@
 // The API of Turfer, played for the tests of the web app: the answers of /v1
 // for one invented Turfer, kept in memory. It finds the route in the same
 // list as the server (openapi.ts) and checks the input with the same function
-// (checkedInput), in the same order: the address, then the input, then the
-// session. Each route it plays follows the server's rules in the server's
+// (checkedInput), in the same order: the address, then the session, then
+// the input. Each route it plays follows the server's rules in the server's
 // order: a version per row, tombstones, the rules for rides, the limits from
 // the settings, and the notes the server cannot open. A route of the server
 // that it does not play is refused loudly, never answered with a guess.
@@ -35,6 +35,7 @@ import {
   type Tariffs,
   type WalletItem,
   exportOf,
+  importedText,
   planImport,
   readExport,
   returnAddress,
@@ -201,10 +202,13 @@ export function playedApi({ today, settings = {}, ...seed }: PlayedOptions) {
   // such as nothing at all for an answer that got lost on the way.
   // Wait: the request arrives only once the promise is kept, for an answer
   // that comes after the visitor went on.
+  // Answered: the server did the work, and its answer arrives only once the
+  // promise is kept, for another answer that overtakes it.
   const hooks: {
     before?: (request: PlayedRequest) => PlayedAnswer | "offline" | undefined;
     after?: (request: PlayedRequest, answer: PlayedAnswer) => PlayedAnswer | "offline" | undefined;
     wait?: (request: PlayedRequest) => Promise<void> | undefined;
+    answered?: (request: PlayedRequest) => Promise<void> | undefined;
   } = {};
 
   // As createSettings on the server: a setting that breaks its rules gives
@@ -262,6 +266,16 @@ export function playedApi({ today, settings = {}, ...seed }: PlayedOptions) {
     if (rows.filter((row) => !row.deleted).length >= setting(key)) throw refusal(409, code);
   };
 
+  // As touchWipedPasses on the server: a write or wipe of a ride that names
+  // a wiped pass, before or after, gives that pass the next version, after
+  // the ride's own, one pass at a time.
+  const touchWipedPasses = (ids: readonly (string | null | undefined)[]) => {
+    for (const passId of new Set(ids)) {
+      const item = state.wallet.find((each) => each.id === passId && each.deleted);
+      if (item) item.version = ++clock;
+    }
+  };
+
   function putRide(id: string, body: RideWrite): Ride {
     if (body.service_date > today) throw refusal(400, "ride_in_future");
     const stored = state.rides.find((ride) => ride.id === id);
@@ -308,6 +322,7 @@ export function playedApi({ today, settings = {}, ...seed }: PlayedOptions) {
         version: ++clock,
         deleted: false,
       });
+      touchWipedPasses([stored?.wallet_item_id, body.wallet_item_id]);
       return shown(ride);
     };
     return put(
@@ -327,9 +342,16 @@ export function playedApi({ today, settings = {}, ...seed }: PlayedOptions) {
     );
   }
 
+  // As the server: the note and the number of the vehicle go for good. The
+  // answer is the tombstone (the response schema keeps only that).
   function wipeRide(id: string, baseVersion: number): Ride {
     const stored = state.rides.find((ride) => ride.id === id);
-    return wipe(stored && shown(stored), baseVersion, () => shown(replace(state.rides, (ride) => ride.id === id, { ...stored!, version: ++clock, deleted: true })));
+    return wipe(stored && shown(stored), baseVersion, () => {
+      seals.delete(id);
+      const wiped = replace(state.rides, (ride) => ride.id === id, { ...stored!, note: null, note_unreadable: false, vehicle_number: null, version: ++clock, deleted: true });
+      touchWipedPasses([wiped.wallet_item_id]);
+      return wiped;
+    });
   }
 
   function putLine(id: string, { base_version, ...values }: LineWrite): Line {
@@ -492,6 +514,8 @@ export function playedApi({ today, settings = {}, ...seed }: PlayedOptions) {
   function planned({ file, keep_file, base_cursor }: ImportPreviewRequest & Pick<ImportRequest, "base_cursor">): ImportPlan {
     const reading = readExport(file);
     if (!reading.ok) throw refusal(400, reading.reason === "newer" ? "import_version_unsupported" : "import_file_invalid");
+    const text = importedText(reading.file);
+    if (!text) throw refusal(400, "import_file_invalid");
     if (base_cursor !== undefined && base_cursor !== clock) throw refusal(409, "version_conflict");
     const rules: ImportRules = {
       today,
@@ -502,7 +526,7 @@ export function playedApi({ today, settings = {}, ...seed }: PlayedOptions) {
       own_segments: setting("own_segments"),
       stops_per_route: setting("stops_per_route"),
     };
-    const planning = planImport({ file: reading.file, account: accountRows(), rules, keepFile: keep_file, newId: () => crypto.randomUUID() });
+    const planning = planImport({ file: text, account: accountRows(), rules, keepFile: keep_file, newId: () => crypto.randomUUID() });
     if (!planning.ok) throw refusal(409, planning.code);
     return planning.plan;
   }
@@ -536,7 +560,11 @@ export function playedApi({ today, settings = {}, ...seed }: PlayedOptions) {
       me: state.me.version > since ? state.me : null,
       rides: after(state.rides).map(shown),
       line_colors: after(state.lineColors),
-      wallet: after(state.wallet),
+      // A wiped pass that a ride which lives still names comes whole; any
+      // other wiped row as its tombstone (the response schema keeps only that).
+      wallet: after(state.wallet).map((item) =>
+        item.deleted && !state.rides.some((ride) => !ride.deleted && ride.wallet_item_id === item.id) ? { id: item.id, version: item.version, deleted: true } : item,
+      ),
       lines: after(state.lines),
       stops: after(state.stops),
       routes: after(state.routes),
@@ -603,6 +631,7 @@ export function playedApi({ today, settings = {}, ...seed }: PlayedOptions) {
     const { spec, params } = found;
     const play = plays[spec.operationId];
     if (!play) throw new Error(`The played API does not play ${spec.operationId} (${method} ${spec.path}): add it with the rules of the server`);
+    if (spec.access !== "public" && !state.signedIn) throw refusal(401, "unauthenticated");
     let input: Input;
     try {
       input = checkedInput(spec, { params, query: queryOf(searchParams), body }) as Input;
@@ -610,7 +639,6 @@ export function playedApi({ today, settings = {}, ...seed }: PlayedOptions) {
       if (error instanceof ApiError) throw refusal(error.status, error.code);
       throw error;
     }
-    if (spec.access !== "public" && !state.signedIn) throw refusal(401, "unauthenticated");
     // Only the fields of the route's answer, as addRoute gives them.
     return spec.response.parse(play(input));
   }
@@ -649,6 +677,7 @@ export function playedFetch(api: PlayedApi): typeof fetch {
     const played = { method: request.method, url: `${pathname}${search}`, ...(text === "" ? {} : { body: JSON.parse(text) as unknown }) };
     await api.hooks.wait?.(played);
     const answer = api.handle(played);
+    await api.hooks.answered?.(played);
     if (answer === "offline") throw new TypeError("Failed to fetch");
     if (answer.html) return new Response(String(answer.body), { status: answer.status, headers: { "content-type": "text/html" } });
     return Response.json(answer.body, { status: answer.status });

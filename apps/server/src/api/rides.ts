@@ -17,6 +17,7 @@ import { requireOnRoute } from "./line-routes.ts";
 import { deleteRideRoute, listRidesRoute, putRideRoute } from "./openapi.ts";
 import { requireLive } from "./own.ts";
 import { type Api, type Trx, type Turfer, forProfile, forWrite, one, putVersioned, translated, wipeVersioned } from "./profile.ts";
+import { tombstoneOf, touchWipedPasses } from "./tombstones.ts";
 
 export interface RideRow {
   id: string;
@@ -130,17 +131,17 @@ export function writeRide(api: Api, trx: Trx, turfer: Turfer, id: string, body: 
         await checkPlaces(trx, turfer, body);
         await enterDay(api, trx, body.service_date, id);
         // An id that is someone else's meets their row: nothing is made.
-        return saved(
-          await one(
-            sql<RideRow>`insert into app.ride (profile_id, id, service_date, line_id, route_id, from_stop_id,
-              to_stop_id, planned_departure, planned_arrival, departure_delay_min, arrival_delay_min, distance_m,
-              distance_source, detour, vehicle_number, wallet_item_id, note)
-              values (${turfer.profileId}, ${id}, ${values})
-              on conflict (id) do nothing
-              returning ${rideColumns}`,
-            trx,
-          ),
+        const made = await one(
+          sql<RideRow>`insert into app.ride (profile_id, id, service_date, line_id, route_id, from_stop_id,
+            to_stop_id, planned_departure, planned_arrival, departure_delay_min, arrival_delay_min, distance_m,
+            distance_source, detour, vehicle_number, wallet_item_id, note)
+            values (${turfer.profileId}, ${id}, ${values})
+            on conflict (id) do nothing
+            returning ${rideColumns}`,
+          trx,
         );
+        if (made) await touchWipedPasses(trx, [body.wallet_item_id]);
+        return saved(made);
       },
       change: async (ride) => {
         await checkPlaces(trx, turfer, body, ride);
@@ -155,6 +156,7 @@ export function writeRide(api: Api, trx: Trx, turfer: Turfer, id: string, body: 
             returning ${rideColumns}`,
           trx,
         );
+        await touchWipedPasses(trx, [ride.wallet_item_id, body.wallet_item_id]);
         return rideOf(changed!, api);
       },
     });
@@ -175,20 +177,28 @@ export function addRideRoutes<L extends FastifyBaseLogger>(app: AnyApp<L>, api: 
     forWrite(api, request, reply, (trx, turfer) => writeRide(api, trx, turfer, params.id, body)),
   );
 
+  // A wiped ride keeps nothing a Turfer wrote in it: the note and the number
+  // of the vehicle go for good. What the database needs to keep its rules
+  // (the day, the line, the stops, the route a ride took) stays, but no
+  // device gets it again: the answer is the tombstone. Undo writes the ride
+  // from the row the device had.
   addRoute(app, deleteRideRoute, ({ params, query, request, reply }) =>
     forWrite(api, request, reply, async (trx) => {
       const row = await one(sql<RideRow>`select ${rideColumns} from app.ride where id = ${params.id}`, trx);
-      return wipeVersioned({
+      const wiped = await wipeVersioned({
         current: row && (await rideOf(row, api)),
         baseVersion: query.base_version,
         wipe: async () => {
-          const wiped = await one(
-            sql<RideRow>`update app.ride set deleted_at = now() where id = ${params.id} returning ${rideColumns}`,
+          const done = await one(
+            sql<RideRow>`update app.ride set deleted_at = now(), note = null, vehicle_number = null
+              where id = ${params.id} returning ${rideColumns}`,
             trx,
           );
-          return rideOf(wiped!, api);
+          await touchWipedPasses(trx, [done!.wallet_item_id]);
+          return rideOf(done!, api);
         },
       });
+      return tombstoneOf(wiped);
     }),
   );
 }

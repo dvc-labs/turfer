@@ -5,9 +5,10 @@
 // same form in real browsers.
 import { stopPair } from "@turfer/core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createClient } from "../../apps/web/src/api.ts";
 import { showNewRide, showRideEdit } from "../../apps/web/src/ride-form.ts";
 import { appAround, dialog, fieldOf, lines, named, network, rideOf, routeOf, segmentOf, still, stops, submit, t, texts, toast, today, type } from "./app-fixture.ts";
-import { type PlayedOptions, playedApi, playedId } from "./played-api.ts";
+import { type PlayedOptions, playedApi, playedFetch, playedId } from "./played-api.ts";
 
 beforeEach(() => {
   document.body.replaceChildren();
@@ -805,6 +806,39 @@ describe("the stops of a ride", () => {
       base_version: 0,
     });
     expect(rideWrites(api)[0]?.body).toMatchObject({ to_stop_id: playedId(901) });
+  });
+
+  // build.ts: a save that the server answered in a shape this page does not
+  // know went through. The page runs an older build than the server: the
+  // form says so, never that the ride was not kept.
+  it("says that Turfer was updated when the server answers a save in a shape it does not know", async () => {
+    const api = playedApi({ today, ...network });
+    const { app } = appAround(api);
+    await showNewRide({ ...app, client: createClient(playedFetch(api), () => true) }, still);
+    fill();
+    api.hooks.after = (request) => (request.method === "PUT" && request.url.startsWith("/v1/rides/") ? { status: 200, body: { shape: "of a newer build" } } : undefined);
+    submit();
+
+    await vi.waitFor(() => expect(formError()).toBe(t("app.outdated")));
+    expect(api.state.rides).toHaveLength(1);
+  });
+
+  // Review of #77: some apps put marks around a copied name, and a stray
+  // control character can come along. Nobody sees them, and the server
+  // refuses them; the form sends what the field shows (a run of them in a
+  // name as a space, so that the name keeps its key).
+  it("sends a pasted name, number, note and line without the characters nobody sees", async () => {
+    const { api, went } = await open();
+    fill();
+    type(fieldOf("Lijn"), "\u20683\u2069");
+    type(fieldOf("Naar (halte)"), "\u2068Teststad\u202eHoek\u2069");
+    type(fieldOf("Voertuignummer (optioneel)"), "55\u000712");
+    type(fieldOf("Notitie (optioneel)"), "\u2068Lijn 4\u2069 vol\u001b");
+    submit();
+
+    await vi.waitFor(() => expect(went).toEqual(["/app/rides"]));
+    expect(api.calls.find((call) => call.url.startsWith("/v1/stops/"))?.body).toEqual({ name: "Teststad Hoek", municipality: null, base_version: 0 });
+    expect(rideWrites(api)[0]?.body).toMatchObject({ line_id: lines.three.id, vehicle_number: "5512", note: "Lijn 4 vol" });
   });
 
   // As at De Lijn, what stands between brackets is part of the name of a

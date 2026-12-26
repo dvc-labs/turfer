@@ -26,8 +26,10 @@ import {
   linePalette,
   modes,
   nameKey,
+  nameWithoutControls,
   stopPair,
   stretchAlong,
+  withoutControls,
 } from "@turfer/core";
 import { routesAddress } from "./addresses.ts";
 import { ApiFailure, type FailureCode, failureOf } from "./api.ts";
@@ -64,7 +66,7 @@ async function open(app: App, still: Still, editing: boolean): Promise<void> {
     } catch (error) {
       if (!still()) return;
       if (failureOf(error) === "unauthenticated") app.session.expired();
-      else page(waiting, text(t("routes.unreachable")));
+      else page(waiting, text(t(failureOf(error) === "outdated" ? "app.outdated" : "routes.unreachable")));
       return;
     }
     if (!still()) return;
@@ -149,6 +151,9 @@ function draw(app: App, still: Still, editing: { route: Route; line: Line } | un
         value: "",
         onChange: () => lineChanged(),
       });
+  // The number of the line as typed, without the control characters and
+  // marks that turn text, which the server refuses and nobody sees.
+  const lineTyped = () => withoutControls(lineField?.input.value ?? "").trim();
   const modePlace = region();
   const askMode = (asked: ModeNeed) => {
     if (asked === modeAsked) return;
@@ -207,8 +212,8 @@ function draw(app: App, still: Still, editing: { route: Route; line: Line } | un
 
   function lineChanged() {
     if (!lineField) return;
-    askMode(modeNeed(lineField.input.value));
-    const known = lineNamed(lineField.input.value);
+    askMode(modeNeed(lineTyped()));
+    const known = lineNamed(lineTyped());
     colour = colourOf(known);
     seeColour(known);
     colourPicked = false;
@@ -394,13 +399,16 @@ function draw(app: App, still: Still, editing: { route: Route; line: Line } | un
   const stopNamed = (typed: string, picked: string | null): Stop | null | undefined => {
     const stops = book().stops;
     if (picked !== null) return stops.find((stop) => stop.id === picked) ?? null;
-    const exact = stops.filter((stop) => stop.name === typed.trim());
+    const exact = stops.filter((stop) => stop.name === nameWithoutControls(typed));
     const alike = exact.length > 0 ? exact : stops.filter((stop) => nameKey(stop.name) === nameKey(typed));
     return alike.length > 1 ? null : alike[0];
   };
 
   function added() {
-    const typed = stopField.input.value.trim();
+    // Without the control characters and marks that turn text, which the
+    // server refuses and nobody sees, each run as a space: the name keeps its
+    // key. The number of the line loses them too (lineTyped).
+    const typed = nameWithoutControls(stopField.input.value);
     const picked = stopField.picked();
     stopField.setError(null);
     if (typed === "") return stopField.setError(t("routeForm.error.stop"));
@@ -456,7 +464,7 @@ function draw(app: App, still: Still, editing: { route: Route; line: Line } | un
   // since the click, in a later try or in this very one, and that was never
   // sent.
   const shown = (number: string, kind: Mode, stops: readonly Entry[]) => [number, kind, ...stops.map((entry) => entry.key)].join(" ");
-  const onShow = () => shown(lineField?.input.value.trim() ?? "", mode, entries);
+  const onShow = () => shown(lineTyped(), mode, entries);
   let keptAsShown: string | null = null;
   // A write whose answer never came may have come through. Only the write
   // that was on its way when a try failed without an answer of the API: the
@@ -498,6 +506,10 @@ function draw(app: App, still: Still, editing: { route: Route; line: Line } | un
       case "unreachable":
       case "internal_error":
         return t("routeForm.error.notSaved");
+      // The server answered in a shape this page does not know: it runs a
+      // newer build (build.ts). A write it answered went through.
+      case "outdated":
+        return t("app.outdated");
       default:
         // The server answered, and refused: the connection is not what
         // failed.
@@ -527,7 +539,7 @@ function draw(app: App, still: Still, editing: { route: Route; line: Line } | un
     if (save.disabled) return;
     // The route as the screen holds it at the click.
     const at = {
-      number: lineField?.input.value.trim() ?? "",
+      number: lineTyped(),
       mode,
       modeAsked: modeAsked !== null,
       need: modeAsked,
@@ -545,7 +557,7 @@ function draw(app: App, still: Still, editing: { route: Route; line: Line } | un
     let wrong = false;
     // A name in the field of the next stop is not in the route yet. Kept
     // without it, the route would lose a stop without a word.
-    if (stopField.input.value.trim() !== "") {
+    if (nameWithoutControls(stopField.input.value) !== "") {
       stopField.setError(t("routeForm.error.stopNotAdded"));
       wrong = true;
     }
@@ -690,7 +702,12 @@ function draw(app: App, still: Still, editing: { route: Route; line: Line } | un
           continue;
         }
         const kept = await client.putSegment(a, b, { distance_m, duration_s, base_version: seen.version });
-        seenOfPair.set(pair, { version: kept.version, live: true, distance_m: kept.distance_m, duration_s: kept.duration_s });
+        seenOfPair.set(
+          pair,
+          kept.deleted
+            ? { version: kept.version, live: false, distance_m: null, duration_s: null }
+            : { version: kept.version, live: true, distance_m: kept.distance_m, duration_s: kept.duration_s },
+        );
       }
       onItsWay = null;
       // Someone who left the screen meanwhile stays where they are.
@@ -704,7 +721,7 @@ function draw(app: App, still: Still, editing: { route: Route; line: Line } | un
       // No answer of the API says nothing about the write that was on its
       // way, or about the one of an earlier try that no read could look up
       // since: the server may have kept it. A refusal wrote nothing.
-      const noAnswer = code === "unreachable" || code === "internal_error";
+      const noAnswer = code === "unreachable" || code === "internal_error" || code === "outdated";
       if (noAnswer) unknown = onItsWay ?? unknown;
       const about = noAnswer ? unknown : onItsWay;
       onItsWay = null;
@@ -712,7 +729,10 @@ function draw(app: App, still: Still, editing: { route: Route; line: Line } | un
       // "Kept" is said of the route on show now, not of the one at the
       // click: the form may have moved on while the segment was on its way.
       const routeKept = about !== null && "pair" in about && keptAsShown === onShow();
-      stops.setError(routeKept ? keptWithout(code) : about && "route" in about && noAnswer ? t("routeForm.error.unknown") : notSaved(code));
+      // The server runs a newer build: this page cannot read what it kept,
+      // and a new load of the page can (build.ts).
+      if (code === "outdated") stops.setError(t("app.outdated"));
+      else stops.setError(routeKept ? keptWithout(code) : about && "route" in about && noAnswer ? t("routeForm.error.unknown") : notSaved(code));
     }
   }
 

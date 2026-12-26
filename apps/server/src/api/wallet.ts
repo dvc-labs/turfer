@@ -7,6 +7,7 @@ import { sql } from "kysely";
 import { type AnyApp, addRoute } from "../http/routes.ts";
 import { deleteWalletItemRoute, listWalletRoute, putWalletItemRoute } from "./openapi.ts";
 import { type Api, type Trx, forProfile, forWrite, one, putVersioned, translated, wipeVersioned } from "./profile.ts";
+import { namedPasses, passAsSent } from "./tombstones.ts";
 
 export const walletColumns = sql`id, product_kind as kind, name, price_cents, start_date as first_day,
   end_date as last_day, minimum_rides, version, deleted_at is not null as deleted`;
@@ -59,9 +60,11 @@ export function addWalletRoutes<L extends FastifyBaseLogger>(app: AnyApp<L>, api
     ),
   );
 
+  // The answer is the tombstone, as in /v1/changes: whole while a ride that
+  // lives still names the pass, since that ride shows it.
   addRoute(app, deleteWalletItemRoute, ({ params, query, request, reply }) =>
-    forWrite(api, request, reply, async (trx) =>
-      wipeVersioned({
+    forWrite(api, request, reply, async (trx) => {
+      const wiped = await wipeVersioned({
         current: await find(trx, params.id),
         baseVersion: query.base_version,
         wipe: async () =>
@@ -69,7 +72,8 @@ export function addWalletRoutes<L extends FastifyBaseLogger>(app: AnyApp<L>, api
             sql<WalletItem>`update app.wallet_item set deleted_at = now() where id = ${params.id} returning ${walletColumns}`,
             trx,
           ))!,
-      }),
-    ),
+      });
+      return passAsSent(wiped, await namedPasses(trx, [wiped]));
+    }),
   );
 }

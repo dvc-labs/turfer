@@ -88,7 +88,8 @@ function seenOf(id: Ids) {
     if (typeof row.cursor === "number") versions.set("cursor", row.cursor);
     if (typeof row.version !== "number") return;
     if (row.theme !== undefined) versions.set("me", row.version);
-    else if (row.color !== undefined && row.line_id) versions.set(`colour ${row.line_id}`, row.version);
+    // A colour is known by its line, also its tombstone, which has no colour.
+    else if (row.line_id && row.id === undefined) versions.set(`colour ${row.line_id}`, row.version);
     else if (row.stop_a_id && row.stop_b_id) versions.set(`segment ${row.stop_a_id} ${row.stop_b_id}`, row.version);
     else if (row.id) versions.set(row.id, row.version);
   };
@@ -121,7 +122,7 @@ const otherNoteKey = "invented-other-note-key-0123456789abcdefghijk";
 // The rows the server gave for what was given, in the shape of the played
 // state, by the address that wrote them.
 function given(rows: { url: string; body: unknown }[]): Partial<PlayedState> {
-  const state = { lines: [], stops: [], routes: [], segments: [], lineColors: [], rides: [] } as unknown as Record<string, { [key: string]: unknown }[]>;
+  const state = { lines: [], stops: [], routes: [], segments: [], lineColors: [], rides: [], wallet: [] } as unknown as Record<string, { [key: string]: unknown }[]>;
   const into: Record<string, [string, (row: Record<string, unknown>) => string]> = {
     lines: ["lines", (row) => String(row["id"])],
     stops: ["stops", (row) => String(row["id"])],
@@ -129,6 +130,8 @@ function given(rows: { url: string; body: unknown }[]): Partial<PlayedState> {
     segments: ["segments", (row) => `${String(row["stop_a_id"])} ${String(row["stop_b_id"])}`],
     "line-colors": ["lineColors", (row) => String(row["line_id"])],
     rides: ["rides", (row) => String(row["id"])],
+    // The played API does not play the wallet; a pass is only given.
+    wallet: ["wallet", (row) => String(row["id"])],
   };
   let me: unknown;
   for (const { url, body } of rows) {
@@ -142,8 +145,15 @@ function given(rows: { url: string; body: unknown }[]): Partial<PlayedState> {
     const row = body as Record<string, unknown>;
     const list = state[key]!;
     const at = list.findIndex((known) => keyOf(known) === keyOf(row));
+    // A wipe answers with the tombstone only. The database keeps what the row
+    // held, such as the stops of a wiped route that a ride still took, so
+    // the played rows keep it too; a wiped ride keeps no note or number.
+    const wiped = row["deleted"] === true ? { ...(key === "rides" ? { note: null, note_unreadable: false, vehicle_number: null } : {}), ...row } : row;
+    // A tombstone holds nothing of the row: one for a row the played API
+    // never got would leave it without its fields.
+    if (at < 0 && row["deleted"] === true) throw new Error(`A given wipe of a row that was never given: ${url}`);
     if (at < 0) list.push(row);
-    else list[at] = row;
+    else list[at] = row["deleted"] === true ? { ...list[at], ...wiped } : row;
   }
   return { ...(state as unknown as Partial<PlayedState>), ...(me ? { me: me as PlayedState["me"] } : {}) };
 }
@@ -446,6 +456,28 @@ describe("the ten differences of review 3.5b", () => {
         // A new note replaces it, sealed with the key that writes.
         put(`/v1/rides/${id("ride")}`, () => ride(id, { note: "Nieuwe notitie", base_version: seen("ride") }), { otherNoteKeys: true }),
         { ...everything, otherNoteKeys: true },
+      ],
+    },
+    // Codex on #77: a wiped pass comes whole while a ride that lives names
+    // it. A write or wipe of such a ride gives the pass a new version, so
+    // that a device reading only what changed hears of its other form.
+    {
+      name: "a wiped pass that a ride names, as that ride is wiped, brought back and changed",
+      given: (id, seen) => [
+        ...network(id),
+        put(`/v1/wallet/${id("pass")}`, { name: "Winterpas", price_cents: 3100, first_day: "2026-12-01", last_day: "2027-02-28", minimum_rides: 10, base_version: 0 }),
+        put(`/v1/rides/${id("ride")}`, ride(id, { wallet_item_id: id("pass") })),
+        wipe(`/v1/wallet/${id("pass")}`, () => seen("pass")),
+      ],
+      steps: (id, seen) => [
+        everything,
+        wipe(`/v1/rides/${id("ride")}`, () => seen("ride")),
+        { method: "GET", url: () => `/v1/changes?since=${String(seen.cursor())}` },
+        put(`/v1/rides/${id("ride")}`, () => ride(id, { wallet_item_id: id("pass"), base_version: seen("ride") })),
+        { method: "GET", url: () => `/v1/changes?since=${String(seen.cursor())}` },
+        put(`/v1/rides/${id("new")}`, ride(id, { planned_departure: "09:00", wallet_item_id: id("pass") })),
+        put(`/v1/rides/${id("ride")}`, () => ride(id, { base_version: seen("ride") })),
+        { method: "GET", url: () => `/v1/changes?since=${String(seen.cursor())}` },
       ],
     },
     {

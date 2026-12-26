@@ -1,0 +1,3 @@
+-- What 0015 cleared does not come back: a note or a number that was wiped is
+-- gone for good, which is what wiping means. The app of before reads a wiped
+-- ride without them, so there is nothing to undo.

@@ -1,6 +1,7 @@
 // The web app as Vite built it in apps/web/dist: the page, and its files with
 // a hash of their content in the name, so a browser may keep them for a year.
 // Read once at the start; only names that are in the build are served.
+import { buildMeta, buildName } from "@turfer/core";
 import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 
@@ -16,6 +17,9 @@ export interface WebApp {
   // The hashes of the inline scripts in the page, for the Content Security
   // Policy: the script that sets the theme before the page is drawn.
   scriptHashes: string[];
+  // The name of this build, as the page carries it, which every answer
+  // names (buildHeader); none for a page that has none.
+  build: string | null;
 }
 
 const build = new URL("../../../web/dist/", import.meta.url);
@@ -46,5 +50,7 @@ export function loadWebApp(folder: URL = build): WebApp {
     ([, code = ""]) => `'sha256-${createHash("sha256").update(code).digest("base64")}'`,
   );
 
-  return { page, files, scriptHashes };
+  const named = page.match(new RegExp(`<meta name="${buildMeta}" content="([^"]*)"`))?.[1] ?? null;
+
+  return { page, files, scriptHashes, build: named !== null && buildName.test(named) ? named : null };
 }
