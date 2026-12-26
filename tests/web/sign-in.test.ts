@@ -116,6 +116,39 @@ describe("the page of the app, signed out", () => {
     expect(document.querySelector("h1")?.textContent).toBe("Turfer");
   });
 
+  // Finding M1 of the D2 review of step 3.8b: whoever signs in chooses how
+  // long the session lasts. Off, the choice that is made when nobody looks:
+  // at most a day. The server holds the limit (apps/server/src/auth/sessions.ts).
+  it("offers to stay signed in, off until it is switched on, and says how long each lasts", async () => {
+    await open({ "GET /v1/session": signedOut });
+
+    const stay = document.querySelector<HTMLInputElement>("main input[type=checkbox]");
+    const hint = document.getElementById(stay?.getAttribute("aria-describedby") ?? "");
+    expect(stay?.getAttribute("role")).toBe("switch");
+    expect(stay?.checked).toBe(false);
+    expect(document.querySelector(`label[for="${stay?.id ?? ""}"]`)?.textContent).toBe("Aangemeld blijven");
+    expect(hint?.textContent).toBe(t("signIn.stayHint"));
+    expect(hint?.textContent).toMatch(/30 dagen/);
+    expect(hint?.textContent).toMatch(/een dag/);
+  });
+
+  it.each([
+    ["on", true],
+    ["off", false],
+  ])("sends the switch as it stands, %s", async (_, on) => {
+    const { sent } = await open({
+      "GET /v1/session": signedOut,
+      "POST /v1/auth/sign-in/social": () => Response.json({ url: googleUrl, redirect: true }),
+    });
+    const stay = document.querySelector<HTMLInputElement>("main input[type=checkbox]");
+    if (on) stay?.click();
+
+    document.querySelector<HTMLButtonElement>("main button")?.click();
+    await settle();
+
+    expect(sent).toEqual([{ key: "POST /v1/auth/sign-in/social", body: { return_to: "/app/rides", stay_signed_in: on } }]);
+  });
+
   it("asks the server to start the sign-in and follows it to Google", async () => {
     const { calls, navigate } = await open({
       "GET /v1/session": signedOut,
@@ -158,7 +191,7 @@ describe("the page of the app, signed out", () => {
     document.querySelector<HTMLButtonElement>("main button")?.click();
     await settle();
 
-    expect(sent).toEqual([{ key: "POST /v1/auth/sign-in/social", body: { return_to: path } }]);
+    expect(sent).toEqual([{ key: "POST /v1/auth/sign-in/social", body: { return_to: path, stay_signed_in: false } }]);
     expect(sessionStorage.getItem(returnKey)).toBeNull();
   });
 
@@ -173,7 +206,7 @@ describe("the page of the app, signed out", () => {
     document.querySelector<HTMLButtonElement>("main button")?.click();
     await settle();
 
-    expect(sent).toEqual([{ key: "POST /v1/auth/sign-in/social", body: { return_to: "/app/rides/edit" } }]);
+    expect(sent).toEqual([{ key: "POST /v1/auth/sign-in/social", body: { return_to: "/app/rides/edit", stay_signed_in: false } }]);
     expect(sessionStorage.getItem(returnKey)).toBe(`/app/rides/edit?id=${rideId}`);
     expect(navigate).toHaveBeenCalledWith(googleUrl);
   });
@@ -188,7 +221,7 @@ describe("the page of the app, signed out", () => {
     document.querySelector<HTMLButtonElement>("main button")?.click();
     await settle();
 
-    expect(sent).toEqual([{ key: "POST /v1/auth/sign-in/social", body: { return_to: "/app/rides/edit" } }]);
+    expect(sent).toEqual([{ key: "POST /v1/auth/sign-in/social", body: { return_to: "/app/rides/edit", stay_signed_in: false } }]);
     expect(sessionStorage.getItem(returnKey)).toBe(`/app/rides/edit?id=${rideId}`);
   });
 
@@ -201,7 +234,7 @@ describe("the page of the app, signed out", () => {
     document.querySelector<HTMLButtonElement>("main button")?.click();
     await settle();
 
-    expect(sent).toEqual([{ key: "POST /v1/auth/sign-in/social", body: { return_to: "/app/rides/edit" } }]);
+    expect(sent).toEqual([{ key: "POST /v1/auth/sign-in/social", body: { return_to: "/app/rides/edit", stay_signed_in: false } }]);
     expect(navigate).toHaveBeenCalledWith(googleUrl);
     expect(document.querySelector(".toast")).toBeNull();
   });

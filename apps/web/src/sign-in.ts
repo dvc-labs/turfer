@@ -19,6 +19,7 @@ import { type PageOptions, renderPage, showThemeChoice } from "./components/page
 import type { Still } from "./components/router.ts";
 import { text } from "./components/text.ts";
 import { clearToast, showToast } from "./components/toast.ts";
+import { toggle } from "./components/toggle.ts";
 import { chooseTheme, visitorPicks } from "./theme.ts";
 
 type T = Translator["t"];
@@ -123,8 +124,8 @@ function comeBack(deps: AppPageDeps): string | null {
 // The name, one text, and at most one main action: short enough for a phone
 // turned sideways. Sign out has its place in the header. What goes wrong is
 // said by the one system for messages, and stays until it is closed.
-function render(t: T, content: Node, options: Partial<PageOptions> = {}) {
-  renderPage(t, { title: { text: t("app.name"), display: true }, content: [content], centred: true, ...options });
+function render(t: T, content: Node[], options: Partial<PageOptions> = {}) {
+  renderPage(t, { title: { text: t("app.name"), display: true }, content, centred: true, ...options });
 }
 
 const failed = (t: T, key: "signIn.refused" | "signIn.failed" | "signIn.unreachable") =>
@@ -189,9 +190,14 @@ async function sessionState(deps: AppPageDeps) {
   return SessionState.parse(await response.json());
 }
 
+// Whoever signs in chooses how long the session lasts: on, at most 30 days;
+// off, at most a day. Off until switched on, so that a shared computer gets
+// the short one unless someone chooses otherwise. The server holds the limit,
+// whatever this browser keeps (apps/server/src/auth/sessions.ts).
 function showSignedOut(t: T, deps: AppPageDeps) {
   document.title = t("signIn.title");
-  render(t, text(t("signIn.intro")), {
+  const stay = toggle({ label: t("signIn.stay"), name: "stay-signed-in", hint: t("signIn.stayHint") });
+  render(t, [text(t("signIn.intro")), stay.root], {
     mainAction: {
       label: t("signIn.google"),
       onClick: (start) => {
@@ -200,7 +206,7 @@ function showSignedOut(t: T, deps: AppPageDeps) {
           try {
             // The screen to come back to, by its path. The server takes no
             // query, so this tab keeps it until the browser is back.
-            const request: SignInRequest = { return_to: deps.path() };
+            const request: SignInRequest = { return_to: deps.path(), stay_signed_in: stay.input.checked };
             const search = deps.search();
             if (search === "") forget(deps.storage, returnKey);
             else remember(deps.storage, returnKey, `${request.return_to}${search}`);
@@ -329,7 +335,7 @@ export function createSession(t: T, deps: AppPageDeps): Session {
         if (!still()) return;
         // Not something that just happened but what this screen is: it stands
         // in the page.
-        render(t, text(t("signIn.unreachable")));
+        render(t, [text(t("signIn.unreachable"))]);
         return;
       }
       if (!still()) return;

@@ -458,10 +458,14 @@ const screen = new URLSearchParams(window.location.search).get("screen");
 const overview = window.location.pathname;
 
 if (screen === "short") {
-  // As the coming-soon page and sign-in: the name, one line, one action.
+  // As the coming-soon page and sign-in: the name, one line, one action,
+  // and for sign-in the switch Stay signed in above it.
   renderPage(t, {
     title: { text: t("app.name"), label: "Label", display: true },
-    content: [text("Een kort scherm staat in het midden.")],
+    content: [
+      text("Een kort scherm staat in het midden."),
+      toggle({ label: t("signIn.stay"), name: "sample-stay", hint: t("signIn.stayHint") }).root,
+    ],
     mainAction: { label: "Hoofdactie", onClick: nothing },
     centred: true,
   });
