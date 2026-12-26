@@ -1,7 +1,7 @@
 # The server runs straight from its TypeScript sources; only the web app is
 # built, by Vite. No setting enters the build: all of them arrive when the
 # server starts.
-FROM node:26.15.0-alpine@sha256:86e5f875d14818ce8131f24a3e8936c20694140045b8f03b645e60534852424e AS dependencies
+FROM node:26.15.1-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS dependencies
 WORKDIR /app
 COPY package.json package-lock.json ./
 COPY apps/server/package.json apps/server/
@@ -11,7 +11,7 @@ COPY packages/i18n/package.json packages/i18n/
 RUN npm ci --omit=dev --ignore-scripts --no-audit --no-fund --workspace @turfer/server
 
 # The web app, built by Vite into apps/web/dist. Its tools stay in this stage.
-FROM node:26.15.0-alpine@sha256:86e5f875d14818ce8131f24a3e8936c20694140045b8f03b645e60534852424e AS web
+FROM node:26.15.1-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS web
 WORKDIR /app
 COPY package.json package-lock.json ./
 COPY apps/server/package.json apps/server/
@@ -26,7 +26,7 @@ COPY packages/core/src packages/core/src
 COPY packages/i18n/src packages/i18n/src
 RUN npm run build --workspace @turfer/web
 
-FROM node:26.15.0-alpine@sha256:86e5f875d14818ce8131f24a3e8936c20694140045b8f03b645e60534852424e
+FROM node:26.15.1-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33
 ENV NODE_ENV=production
 # Alpine fixed busybox (CVE-2026-124747) before Docker Hub rebuilt the Node
 # image; once a newer digest has the fix, the upgrade changes nothing. A
