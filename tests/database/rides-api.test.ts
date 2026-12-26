@@ -811,8 +811,39 @@ describe("changes since a cursor", () => {
     expect(wiped).toMatchObject({ id: pass, name: "B-pas", deleted: true });
     expect((await t.call("GET", "/v1/changes?since=0")).json()).toMatchObject({ wallet: [wiped] });
     await t.call("DELETE", `/v1/rides/${id}?base_version=${String(ride.version)}`);
-    expect((await t.call("GET", "/v1/changes?since=0")).json()).toMatchObject({ wallet: [{ id: pass, version: wiped.version, deleted: true }] });
+    const bare = (await t.call("GET", "/v1/changes?since=0")).json<{ wallet: RideAnswer[] }>().wallet;
+    expect(bare).toEqual([{ id: pass, version: expect.any(Number) as number, deleted: true }]);
     expect(JSON.stringify((await t.call("GET", "/v1/changes?since=0")).json())).not.toContain("B-pas");
+  });
+
+  // Codex on #77: that form changes with a write of a ride, not of the pass.
+  // A device that reads only what changed hears of it all the same: each
+  // write or wipe of a ride that names a wiped pass gives the pass a new
+  // version, whole while a live ride names it, a tombstone once none does.
+  it("gives a wiped pass a new version when the rides that name it change, so that a device reading only what changed hears of it", async () => {
+    const t = await turfer();
+    const pass = randomUUID();
+    const made = (await t.call("PUT", `/v1/wallet/${pass}`, passBody({ name: "B-pas" }))).json<RideAnswer>();
+    const { id, ride } = await putRide(t, { wallet_item_id: pass });
+    await t.call("DELETE", `/v1/wallet/${pass}?base_version=${String(made.version)}`);
+    const cursorNow = async () => (await t.call("GET", "/v1/changes?since=0")).json<{ cursor: number }>().cursor;
+    const since = async (cursor: number) => (await t.call("GET", `/v1/changes?since=${String(cursor)}`)).json<{ wallet: RideAnswer[] }>().wallet;
+
+    let cursor = await cursorNow();
+    const gone = (await t.call("DELETE", `/v1/rides/${id}?base_version=${String(ride.version)}`)).json<RideAnswer>();
+    const first = await since(cursor);
+    expect(first).toEqual([{ id: pass, version: expect.any(Number) as number, deleted: true }]);
+    expect(first[0]!.version).toBeGreaterThan(gone.version);
+
+    cursor = await cursorNow();
+    const back = (await putRide(t, { wallet_item_id: pass, base_version: gone.version }, id)).ride;
+    const second = await since(cursor);
+    expect(second).toMatchObject([{ id: pass, name: "B-pas", deleted: true }]);
+    expect(second[0]!.version).toBeGreaterThan(back.version);
+
+    cursor = await cursorNow();
+    await putRide(t, { wallet_item_id: null, base_version: back.version }, id);
+    expect(await since(cursor)).toEqual([{ id: pass, version: expect.any(Number) as number, deleted: true }]);
   });
 
   it("brings a changed theme to the other devices", async () => {

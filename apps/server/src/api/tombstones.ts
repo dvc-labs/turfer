@@ -28,3 +28,18 @@ export async function namedPasses(trx: Trx, items: readonly WalletItem[]): Promi
 
 export const passAsSent = (item: WalletItem, named: ReadonlySet<string>): WalletItem | Tombstone =>
   item.deleted && !named.has(item.id) ? tombstoneOf(item) : item;
+
+// Whether a ride that lives names a wiped pass changes with a write of a
+// ride, not of the pass, so the pass would keep its version and a device
+// that had one form would never hear of the other: a ride brought back would
+// show no pass, a pass no ride names would stay whole (Codex on #77). So a
+// write or wipe of a ride that names a wiped pass, before or after, gives
+// that pass the next version: a no-op update fires the stamp. After the
+// ride's own write, one pass at a time in the order given, as the played API
+// does it.
+export async function touchWipedPasses(trx: Trx, ids: readonly (string | null | undefined)[]): Promise<void> {
+  for (const id of new Set(ids)) {
+    if (typeof id !== "string") continue;
+    await sql`update app.wallet_item set deleted_at = deleted_at where id = ${id} and deleted_at is not null`.execute(trx);
+  }
+}

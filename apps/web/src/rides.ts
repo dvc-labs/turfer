@@ -50,7 +50,7 @@ export async function showRides(app: App, still: Still): Promise<void> {
       // Nobody is signed in any more: sign-in, not a screen that cannot load.
       if (failureOf(error) === "unauthenticated") app.session.expired();
       // Not something that just happened but what this screen is.
-      else page([text(t("rides.unreachable"))], false);
+      else page([text(t(failureOf(error) === "outdated" ? "app.outdated" : "rides.unreachable"))], false);
       return;
     }
     if (still()) draw(app, frame, still);
@@ -75,7 +75,7 @@ function draw(app: App, frame: Frame, still: Still): void {
   const lead = (day: string) =>
     [weekday.format(atNoon(day)).replace(".", ""), (day.slice(0, 4) === today.slice(0, 4) ? date : dated).format(atNoon(day))] as const;
 
-  const failed = (key: "rides.wipeFailed" | "rides.wipeConflict" | "rides.wipeConflictNotLoaded" | "rides.undoConflict" | "rides.undoConflictNotLoaded") =>
+  const failed = (key: "rides.wipeFailed" | "rides.wipeConflict" | "rides.wipeConflictNotLoaded" | "rides.undoConflict" | "rides.undoConflictNotLoaded" | "app.outdated") =>
     showToast({ kind: "error", text: t(key), close: t("message.close") });
   // An undo that failed. No screen shows wiped rides, so the message that
   // says so offers the same undo once more, and stays until it is closed.
@@ -147,6 +147,9 @@ function draw(app: App, frame: Frame, still: Still): void {
       }
       // No answer says nothing: the ride may be back. The same undo again
       // gets the same answer from the server, and never a second ride.
+      // The server runs a newer build and answered: the ride is back, and
+      // this page cannot read it (build.ts).
+      else if (code === "outdated") failed("app.outdated");
       else notBack(tombstone, code === "unreachable" || code === "internal_error" ? "rides.undoUnknown" : "rides.undoFailed");
     }
   }
@@ -181,7 +184,11 @@ function draw(app: App, frame: Frame, still: Still): void {
       else if (code === "version_conflict" || code === "not_found") {
         const loaded = await reload();
         if (loaded !== null) failed(loaded ? "rides.wipeConflict" : "rides.wipeConflictNotLoaded");
-      } else failed("rides.wipeFailed");
+      }
+      // The server runs a newer build and answered: the ride is wiped, and
+      // this page cannot read it (build.ts). Never "not wiped".
+      else if (code === "outdated") failed("app.outdated");
+      else failed("rides.wipeFailed");
     }
   }
 

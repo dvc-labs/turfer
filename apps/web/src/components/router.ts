@@ -31,6 +31,19 @@ export interface RouterOptions {
   // gets its own still: once the visitor goes on, it says no for good.
   screens: Record<string, (still: Still) => void>;
   notFound: (still: Still) => void;
+  // Whether the server runs another build than this page (build.ts). Then
+  // going to another screen, also by Back, loads the page anew, with the new
+  // build: the screen that is left is left anyway, and nothing typed is lost
+  // that would not be. Not while a write is on its way (busy): the screen
+  // that is left may still be saving, which a new load would cut in half, so
+  // that step stays within the page, and the next one loads.
+  outdated?: () => boolean;
+  busy?: () => boolean;
+  // Loads the page anew at an address of this site, in a new entry of the
+  // history or in the place of this one; and loads this entry anew. The
+  // browser's own.
+  load?: (address: string, replace: boolean) => void;
+  reload?: () => void;
 }
 
 export interface Router {
@@ -46,7 +59,15 @@ export interface Router {
 
 export const isAppPath = (path: string): boolean => path === appBase || path.startsWith(`${appBase}/`);
 
-export function createRouter({ screens, notFound }: RouterOptions): Router {
+export function createRouter({
+  screens,
+  notFound,
+  outdated = () => false,
+  busy = () => false,
+  load = (address, replace) => (replace ? window.location.replace(address) : window.location.assign(address)),
+  reload = () => window.location.reload(),
+}: RouterOptions): Router {
+  const anew = () => outdated() && !busy();
   for (const address of Object.keys(screens)) {
     if (!isScreenAddress(address)) {
       throw new Error(`${address} is not the address of a screen: /app and lower-case English words with hyphens`);
@@ -79,6 +100,11 @@ export function createRouter({ screens, notFound }: RouterOptions): Router {
       throw new Error(`A screen goes to an address under /app, not ${address}`);
     }
     const target = `${url.pathname}${url.search}${url.hash}`;
+    if (anew()) {
+      // The screen that is left hears that it is left, before the page goes.
+      ++visit;
+      return load(target, replace);
+    }
     if (target !== `${window.location.pathname}${window.location.search}${window.location.hash}`) {
       if (replace) window.history.replaceState(null, "", target);
       else window.history.pushState(null, "", target);
@@ -102,7 +128,12 @@ export function createRouter({ screens, notFound }: RouterOptions): Router {
 
   // Back from a jump within the screen stays on the same screen.
   const onHistory = () => {
-    if (here() !== shown) show(true);
+    if (here() === shown) return;
+    // The browser has set the address of the entry already, with its hash.
+    if (anew()) {
+      ++visit;
+      reload();
+    } else show(true);
   };
 
   return {

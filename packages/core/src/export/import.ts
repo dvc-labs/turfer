@@ -20,7 +20,7 @@ import { z } from "zod";
 import { lineKey } from "../network/lines.ts";
 import { pairKey, stopPair } from "../network/segments.ts";
 import { stopKey } from "../network/stops.ts";
-import { BaseVersion, Uuid, withoutControls } from "../schemas/common.ts";
+import { BaseVersion, Uuid, nameWithoutControls, withoutControls } from "../schemas/common.ts";
 import type { ErrorCode } from "../schemas/errors.ts";
 import type { LineColorWrite } from "../schemas/line-color.ts";
 import type { LineWrite } from "../schemas/line.ts";
@@ -152,26 +152,27 @@ export type ImportRefusal = Extract<
 export type ImportPlanning = { ok: true; plan: ImportPlan } | { ok: false; code: ImportRefusal };
 
 // The text of a file as the import writes it: without control characters and
-// marks that turn text (withoutControls), which the API refuses in a write
-// since the review of phase 3. A file of an older Turfer may hold them and
-// stays readable; what comes in holds them no more. A name is trimmed again,
-// as the format trims it. A note, a number of a vehicle or a municipality
-// with nothing left is empty. A number of a line with nothing left has
-// nothing to be known by: such a file is damaged (null). The wallet is not
-// read until step 5.9.
+// marks that turn text, which the API refuses in a write since the review of
+// phase 3. A file of an older Turfer may hold them and stays readable; what
+// comes in holds them no more. In the name of a stop or a municipality each
+// run of them becomes a space (nameWithoutControls), so that the stop keeps
+// its key and lands where it did before; elsewhere they go. A note or a
+// number of a vehicle with nothing left is empty. A number of a line with
+// nothing left has nothing to be known by: such a file is damaged (null).
+// The wallet is not read until step 5.9.
 export function importedText(file: ExportFile): ExportFile | null {
-  const optional = (text: string | null, trim = false) => {
-    if (text === null) return null;
-    const kept = withoutControls(text);
-    return (trim ? kept.trim() : kept) || null;
-  };
+  const optional = (text: string | null) => (text === null ? null : withoutControls(text) || null);
   const lines = file.lines.map((line) => ({ ...line, public_number: withoutControls(line.public_number).trim() }));
   if (lines.some((line) => line.public_number === "")) return null;
   return {
     ...file,
     lines,
     // A name holds a letter or a digit (the format asks it), so it keeps one.
-    stops: file.stops.map((stop) => ({ ...stop, name: withoutControls(stop.name).trim(), municipality: optional(stop.municipality, true) })),
+    stops: file.stops.map((stop) => ({
+      ...stop,
+      name: nameWithoutControls(stop.name),
+      municipality: stop.municipality === null ? null : nameWithoutControls(stop.municipality) || null,
+    })),
     rides: file.rides.map((ride) => ({ ...ride, vehicle_number: optional(ride.vehicle_number), note: optional(ride.note) })),
   };
 }
@@ -203,13 +204,18 @@ function groupBy<R>(rows: readonly R[], key: (row: R) => string): Map<string, R[
 // Finds each row of the file in the account: by its id, else by its key. A
 // key that fits one row of each side is that row; none in the account is a
 // new row; anything else is unclear. A row of the account that a row of the
-// file found by its id is no longer free for another.
+// file found by its id is no longer free for another. With oneOfAKind, as
+// for stops, whose names the server keeps apart (stop_name_taken), two rows
+// of the file with one key that the account has neither of are unclear too:
+// made both, the second would be refused and the whole import with it.
+// Lines may share a number, so they come in both.
 function land<F extends { id: string }, A extends { id: string }>(
   fileRows: readonly F[],
   accountRows: readonly A[],
   fileKey: (row: F) => string | null,
   accountKey: (row: A) => string,
   newId: () => string,
+  oneOfAKind = false,
 ): Map<string, Landing> {
   const landings = new Map<string, Landing>();
   const byId = new Set(accountRows.map((row) => row.id));
@@ -225,8 +231,10 @@ function land<F extends { id: string }, A extends { id: string }>(
     }
     const candidates = accountByKey.get(key) ?? [];
     const one = candidates.length === 1 && fileByKey.get(key)!.length === 1 && !landings.has(candidates[0]!.id) ? candidates[0]! : null;
-    if (candidates.length === 0) landings.set(row.id, { kind: "added", id: newId() });
-    else landings.set(row.id, one ? { kind: "present", id: one.id } : { kind: "unclear" });
+    if (candidates.length === 0) {
+      const twins = oneOfAKind && fileByKey.get(key)!.length > 1;
+      landings.set(row.id, twins ? { kind: "unclear" } : { kind: "added", id: newId() });
+    } else landings.set(row.id, one ? { kind: "present", id: one.id } : { kind: "unclear" });
   }
   return landings;
 }
@@ -240,9 +248,28 @@ const tally = (landings: Map<string, Landing>) => {
   };
 };
 
+// The rows of the account as the plan compares them: their text cleaned the
+// way importedText cleans the file. A row kept before the API refused these
+// characters may hold them; compared raw, "3\u0085" and the file's "3" were
+// two lines, and the same ride with such a note two rides (review of #77).
+// Only the comparing sees it so: what the plan writes comes from the file.
+function compared(account: AccountRows): AccountRows {
+  const optional = (text: string | null) => (text === null ? null : withoutControls(text) || null);
+  return {
+    ...account,
+    lines: account.lines.map((line) => ({ ...line, public_number: withoutControls(line.public_number).trim() })),
+    stops: account.stops.map((stop) => ({
+      ...stop,
+      name: nameWithoutControls(stop.name),
+      municipality: stop.municipality === null ? null : nameWithoutControls(stop.municipality) || null,
+    })),
+    rides: account.rides.map((ride) => ({ ...ride, note: optional(ride.note), vehicle_number: optional(ride.vehicle_number) })),
+  };
+}
+
 export function planImport({
   file,
-  account,
+  account: kept,
   rules,
   keepFile,
   newId,
@@ -253,9 +280,10 @@ export function planImport({
   keepFile: readonly ImportChoice[];
   newId: () => string;
 }): ImportPlanning {
+  const account = compared(kept);
   const lineMark = (line: { public_number: string; mode: string }) => `${lineKey(line.public_number)}\n${line.mode}`;
   const lines = land(file.lines, live(account.lines), lineMark, lineMark, newId);
-  const stops = land(file.stops, live(account.stops), stopKey, stopKey, newId);
+  const stops = land(file.stops, live(account.stops), stopKey, stopKey, newId, true);
   const at = (landings: Map<string, Landing>, id: string) => landings.get(id)!;
   // The id a row of the file lands on, or null while it is unclear.
   const idOf = (landing: Landing) => (landing.kind === "unclear" ? null : landing.id);

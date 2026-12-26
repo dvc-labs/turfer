@@ -39,7 +39,7 @@ export async function showRoutes(app: App, still: Still): Promise<void> {
     } catch (error) {
       if (!still()) return;
       if (failureOf(error) === "unauthenticated") app.session.expired();
-      else page([text(t("routes.unreachable"))], false);
+      else page([text(t(failureOf(error) === "outdated" ? "app.outdated" : "routes.unreachable"))], false);
       return;
     }
     if (!still()) return;
@@ -51,7 +51,7 @@ export async function showRoutes(app: App, still: Still): Promise<void> {
 
 function draw(app: App, still: Still, show: (content: Node[]) => void): void {
   const { t, locale, client } = app;
-  const failed = (key: "routes.wipeFailed" | "routes.wipeConflict" | "routes.wipeConflictNotLoaded" | "routes.undoConflict" | "routes.undoConflictNotLoaded") =>
+  const failed = (key: "routes.wipeFailed" | "routes.wipeConflict" | "routes.wipeConflictNotLoaded" | "routes.undoConflict" | "routes.undoConflictNotLoaded" | "app.outdated") =>
     showToast({ kind: "error", text: t(key), close: t("message.close") });
   // An undo that failed. No screen shows wiped routes, so the message that
   // says so offers the same undo once more, and stays until it is closed.
@@ -110,6 +110,9 @@ function draw(app: App, still: Still, show: (content: Node[]) => void): void {
       }
       // No answer says nothing: the route may be back, and the same undo
       // again gets the same answer from the server.
+      // The server runs a newer build and answered: the route is back, and
+      // this page cannot read it (build.ts).
+      else if (code === "outdated") failed("app.outdated");
       else notBack(tombstone, code === "route_limit_reached" ? "routes.undoFull" : code === "unreachable" || code === "internal_error" ? "routes.undoUnknown" : "routes.undoFailed");
     }
   }
@@ -135,7 +138,11 @@ function draw(app: App, still: Still, show: (content: Node[]) => void): void {
       else if (code === "version_conflict" || code === "not_found") {
         const loaded = await reload();
         if (loaded !== null) failed(loaded ? "routes.wipeConflict" : "routes.wipeConflictNotLoaded");
-      } else failed("routes.wipeFailed");
+      }
+      // The server runs a newer build and answered: the route is wiped, and
+      // this page cannot read it (build.ts). Never "not wiped".
+      else if (code === "outdated") failed("app.outdated");
+      else failed("routes.wipeFailed");
     }
   }
 

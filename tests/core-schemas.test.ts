@@ -13,6 +13,8 @@ import {
   locales,
   Me,
   MeWrite,
+  nameKey,
+  nameWithoutControls,
   plainText,
   Ride,
   RideWrite,
@@ -205,7 +207,7 @@ describe("the list of changes", () => {
 // and none of the marks that turn the direction of text. A row that is read
 // stays readable, whatever it holds: only a write is refused.
 describe("free text in a write", () => {
-  const refused = ["x\u0007y", "x\u001b[31my", "x\u202ey", "x\u202ay", "x\u2066y", "x\u2069y", "x\u0000y", "x\ry", "x\u001fy"];
+  const refused = ["x\u0007y", "x\u001b[31my", "x\u202ey", "x\u202ay", "x\u2066y", "x\u2069y", "x\u0000y", "x\ry", "x\u001fy", "x\u007fy", "x\u009b31my", "x\u0085y", "x\u0080y"];
   const stop = { name: "Teststad Markt", municipality: "Teststad", base_version: 0 };
   const writes: Record<string, (text: string) => boolean> = {
     "the note of a ride": (text) => RideWrite.safeParse({ ...ride, note: text }).success,
@@ -221,13 +223,25 @@ describe("free text in a write", () => {
     for (const text of refused) expect(writes[what]!(text), JSON.stringify(text)).toBe(false);
   });
 
-  it("keeps a tab and a new line, and every letter of every script", () => {
-    for (const text of ["a\tb", "a\nb", "שלום", "مرحبا", "Zürich ✓"]) expect(plainText(text), JSON.stringify(text)).toBe(true);
+  it("keeps a tab and a new line, every letter of every script, and the marks that only lean a character", () => {
+    for (const text of ["a\tb", "a\nb", "שלום", "مرحبا", "Zürich ✓", "a\u200eb", "a\u200fb", "a\u061cb", "\u00a0x"]) expect(plainText(text), JSON.stringify(text)).toBe(true);
   });
 
   it("still reads a row that holds them", () => {
     expect(Stop.safeParse({ id: "0190c8a0-0000-7000-8000-000000000002", name: "Markt\u202e", municipality: null, version: 1, deleted: false }).success).toBe(true);
     expect(Ride.safeParse({ ...ride, id: "0190c8a0-0000-7000-8000-000000000004", note: "x\u001by", vehicle_number: "\u202e12", distance_source: "manual", note_unreadable: false, version: 1, deleted: false }).success).toBe(true);
+  });
+
+  // Codex on #77: removed outright, a mark between two words joined them
+  // ("SintJan"), and the stop had another key than the server knows it by.
+  it("makes each run of them a space in a name, so that the name keeps its key", () => {
+    expect(nameWithoutControls("Sint\u202eJan")).toBe("Sint Jan");
+    expect(nameWithoutControls("\u2068Gent\u2069 \u0007\u202eSint-Pieters\u202c")).toBe("Gent Sint-Pieters");
+    expect(nameWithoutControls("Kerk\u202eplein")).toBe("Kerk plein");
+    expect(nameWithoutControls("Markt")).toBe("Markt");
+    for (const name of ["Sint\u202eJan", "a\u0000b\u009bc", "Zuid\u2066\u2069station", "\u202aÉglise\u202c", "x \u202e y", "Straße\u0085Ost"]) {
+      expect(nameKey(nameWithoutControls(name)), JSON.stringify(name)).toBe(nameKey(name));
+    }
   });
 
   it("takes them out of a text for the import, and nothing else", () => {

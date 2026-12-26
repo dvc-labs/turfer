@@ -3,6 +3,7 @@
 // that first shows what it will do, asks which ride to keep at a departure
 // the account has, and only then writes. The server is the played API;
 // e2e/export.spec.ts drives the same screen in real browsers.
+import { plainText } from "@turfer/core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { showExportImport } from "../../apps/web/src/export-import.ts";
 import { appAround, lines, named, network, rideOf, routeOf, still, stops, t, texts, today } from "./app-fixture.ts";
@@ -138,6 +139,19 @@ describe("an import", () => {
     expect(document.body.textContent).toContain("07:42 tot 07:51 · 9 min · 2,1 km · Uit het bestand");
     // A screen reader hears which ride each choice is for.
     expect(texts("legend")).toContain("Welke rit behoud je op 21 december 2026 om 07:42?");
+  });
+
+  // Review of #77: the server plans on the file without the control
+  // characters and marks that turn text, so the preview shows it that way:
+  // a note that turned text around would not look like what comes in.
+  it("shows the file as the import writes it, without the characters nobody sees", async () => {
+    await open();
+    const file = theirFile();
+    Object.assign(file.rides[0]!, { note: "Uit het \u202ebestand\u001b" });
+    await pick(JSON.stringify(file));
+
+    expect(document.body.textContent).toContain("07:42 tot 07:51 · 9 min · 2,1 km · Uit het bestand");
+    expect(plainText(document.body.textContent ?? "")).toBe(true);
   });
 
   it("shows every value that can make two rides differ: also the distance and the product", async () => {

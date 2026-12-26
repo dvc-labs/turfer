@@ -202,6 +202,30 @@ describe("wiping a route", () => {
       expect(api.writes().filter((write) => write.startsWith("PUT /v1/routes"))).toHaveLength(1);
     });
 
+    // Codex on #77: a read that overtook the answer to the wipe brought the
+    // route back, as another device restored it with other stops. The undo
+    // writes on the version of its own wipe, so the other device's stops stay.
+    it("keeps its undo on the version of its own wipe when a newer route came in before the answer", async () => {
+      const { api, app } = await open();
+      let release = () => {};
+      api.hooks.answered = (request) => (request.method === "DELETE" ? new Promise<void>((resolve) => (release = resolve)) : undefined);
+      named("Wis", rows()[0]).click();
+      await vi.waitFor(() => expect(api.state.routes.find((route) => route.id === playedId(302))?.deleted).toBe(true));
+      const back = api.state.routes.find((route) => route.id === playedId(302))!;
+      const wipedAt = back.version;
+      Object.assign(back, { deleted: false, stop_ids: [stops.station.id, stops.church.id], version: 950 });
+      await app.client.load();
+      delete api.hooks.answered;
+      release();
+      await vi.waitFor(() => expect(toast()?.textContent).toContain("Route gewist"));
+
+      named("Ongedaan maken").click();
+
+      await vi.waitFor(() => expect(toast()?.querySelector(".toast__text")?.textContent).toBe(t("routes.undoConflict")));
+      expect(api.calls.filter((call) => call.method === "PUT").at(-1)?.body).toMatchObject({ base_version: wipedAt });
+      expect(api.state.routes.find((route) => route.id === playedId(302))).toMatchObject({ stop_ids: [stops.station.id, stops.church.id], version: 950 });
+    });
+
     // A route the server no longer finds at all is the same to the list.
     it("does the same when the server no longer finds the route", async () => {
       const { api } = await open();

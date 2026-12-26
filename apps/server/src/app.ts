@@ -1,4 +1,5 @@
 // The web server: the web app, its files, sign-in, the API and a health check.
+import { buildHeader } from "@turfer/core";
 import { fastify } from "fastify";
 import { Kysely, PostgresDialect } from "kysely";
 import type { Logger } from "pino";
@@ -56,8 +57,11 @@ export function buildApp({ logger, config, clock = systemClock }: { logger: Logg
 
   // Nothing is cached unless a route says otherwise: the app, the API and the
   // admin answer with no-store.
+  // Every answer names the build of the page it belongs to: a tab that loaded
+  // another build runs older code than this server (apps/web/src/build.ts).
+  const named = web.build === null ? {} : { [buildHeader]: web.build };
   app.addHook("onRequest", async (_request, reply) => {
-    reply.headers({ ...headers, "cache-control": "no-store" });
+    reply.headers({ ...headers, ...named, "cache-control": "no-store" });
   });
   // After the headers, so that a refusal carries them too.
   requireOwnOrigin(app, config.APP_URL);

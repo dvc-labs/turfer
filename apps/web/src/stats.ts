@@ -34,7 +34,7 @@ export async function showStats(app: App, still: Still): Promise<void> {
       if (!still()) return;
       // Nobody is signed in any more: sign-in, not a screen that cannot load.
       if (failureOf(error) === "unauthenticated") app.session.expired();
-      else page([text(t("stats.unreachable"))]);
+      else page([text(t(failureOf(error) === "outdated" ? "app.outdated" : "stats.unreachable"))]);
       return;
     }
     if (still()) page(draw(app, client.book(), shared));

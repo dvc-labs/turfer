@@ -202,10 +202,13 @@ export function playedApi({ today, settings = {}, ...seed }: PlayedOptions) {
   // such as nothing at all for an answer that got lost on the way.
   // Wait: the request arrives only once the promise is kept, for an answer
   // that comes after the visitor went on.
+  // Answered: the server did the work, and its answer arrives only once the
+  // promise is kept, for another answer that overtakes it.
   const hooks: {
     before?: (request: PlayedRequest) => PlayedAnswer | "offline" | undefined;
     after?: (request: PlayedRequest, answer: PlayedAnswer) => PlayedAnswer | "offline" | undefined;
     wait?: (request: PlayedRequest) => Promise<void> | undefined;
+    answered?: (request: PlayedRequest) => Promise<void> | undefined;
   } = {};
 
   // As createSettings on the server: a setting that breaks its rules gives
@@ -263,6 +266,16 @@ export function playedApi({ today, settings = {}, ...seed }: PlayedOptions) {
     if (rows.filter((row) => !row.deleted).length >= setting(key)) throw refusal(409, code);
   };
 
+  // As touchWipedPasses on the server: a write or wipe of a ride that names
+  // a wiped pass, before or after, gives that pass the next version, after
+  // the ride's own, one pass at a time.
+  const touchWipedPasses = (ids: readonly (string | null | undefined)[]) => {
+    for (const passId of new Set(ids)) {
+      const item = state.wallet.find((each) => each.id === passId && each.deleted);
+      if (item) item.version = ++clock;
+    }
+  };
+
   function putRide(id: string, body: RideWrite): Ride {
     if (body.service_date > today) throw refusal(400, "ride_in_future");
     const stored = state.rides.find((ride) => ride.id === id);
@@ -309,6 +322,7 @@ export function playedApi({ today, settings = {}, ...seed }: PlayedOptions) {
         version: ++clock,
         deleted: false,
       });
+      touchWipedPasses([stored?.wallet_item_id, body.wallet_item_id]);
       return shown(ride);
     };
     return put(
@@ -334,7 +348,9 @@ export function playedApi({ today, settings = {}, ...seed }: PlayedOptions) {
     const stored = state.rides.find((ride) => ride.id === id);
     return wipe(stored && shown(stored), baseVersion, () => {
       seals.delete(id);
-      return replace(state.rides, (ride) => ride.id === id, { ...stored!, note: null, note_unreadable: false, vehicle_number: null, version: ++clock, deleted: true });
+      const wiped = replace(state.rides, (ride) => ride.id === id, { ...stored!, note: null, note_unreadable: false, vehicle_number: null, version: ++clock, deleted: true });
+      touchWipedPasses([wiped.wallet_item_id]);
+      return wiped;
     });
   }
 
@@ -661,6 +677,7 @@ export function playedFetch(api: PlayedApi): typeof fetch {
     const played = { method: request.method, url: `${pathname}${search}`, ...(text === "" ? {} : { body: JSON.parse(text) as unknown }) };
     await api.hooks.wait?.(played);
     const answer = api.handle(played);
+    await api.hooks.answered?.(played);
     if (answer === "offline") throw new TypeError("Failed to fetch");
     if (answer.html) return new Response(String(answer.body), { status: answer.status, headers: { "content-type": "text/html" } });
     return Response.json(answer.body, { status: answer.status });

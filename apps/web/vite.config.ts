@@ -1,5 +1,6 @@
 // The web app is plain TypeScript, built by Vite. The server serves the
 // build in apps/web/dist; `npm run dev` serves the sources on this machine.
+import { randomUUID } from "node:crypto";
 import { type Plugin, defineConfig } from "vite";
 
 // The entry of the page is small and loads the app after it, once Temporal
@@ -22,8 +23,22 @@ function announceApp(): Plugin {
   };
 }
 
+// Each build gets a name of its own, in the head of the page, as the meta tag
+// that buildMeta in packages/core names. The server reads it there and names
+// it on every answer, and a tab that sees another name runs older code than
+// the server (src/build.ts). Only a build has one: with npm run dev the page
+// has none, and the tab checks nothing.
+function nameBuild(): Plugin {
+  const name = randomUUID();
+  return {
+    name: "turfer-name-build",
+    apply: "build",
+    transformIndexHtml: () => [{ tag: "meta", attrs: { name: "turfer-build", content: name }, injectTo: "head" }],
+  };
+}
+
 export default defineConfig({
-  plugins: [announceApp()],
+  plugins: [announceApp(), nameBuild()],
   build: {
     // Every file stays a file of its own: the Content Security Policy allows
     // fonts and scripts from this site only, not as data: addresses.

@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { type AddressInfo, connect } from "node:net";
 import { readFileSync } from "node:fs";
-import { themes } from "@turfer/core";
+import { buildHeader, buildMeta, buildName, themes } from "@turfer/core";
 import { afterEach, describe, expect, it } from "vitest";
 import { buildApp, type App } from "../apps/server/src/app.ts";
 import { testConfig } from "./config-fixture.ts";
@@ -44,6 +44,26 @@ function directivesOf(policy: string) {
     }),
   );
 }
+
+// The page names its build, and every answer names the same one, so that a
+// tab that loaded another build knows it runs older code (apps/web/src/
+// build.ts). Each build gets a new name.
+describe("the name of the build", () => {
+  it.each(["/", "/app/rides", "/healthz", "/v1/session", "/no-such-page"])("is on every answer, such as %s, the one the page carries", async (url) => {
+    const page = (await get("/")).body;
+    const named = new RegExp(`<meta name="${buildMeta}" content="([^"]+)"`).exec(page)?.[1];
+
+    expect(named).toMatch(buildName);
+    expect((await get(url)).headers[buildHeader]).toBe(named);
+  });
+
+  it("is on a refusal too, such as a write from another site", async () => {
+    const answer = await start().inject({ method: "POST", url: "/v1/auth/sign-out", headers: { origin: "https://elsewhere.example" } });
+
+    expect(answer.statusCode).toBe(403);
+    expect(answer.headers[buildHeader]).toMatch(buildName);
+  });
+});
 
 describe("security headers", () => {
   it.each(["/", "/healthz", "/no-such-page"])("are on every response, such as %s", async (url) => {

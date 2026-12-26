@@ -41,7 +41,7 @@ export async function showPayback(app: App, still: Still): Promise<void> {
       if (!still()) return;
       // Nobody is signed in any more: sign-in, not a screen that cannot load.
       if (failureOf(error) === "unauthenticated") app.session.expired();
-      else page([text(t("payback.unreachable"))]);
+      else page([text(t(failureOf(error) === "outdated" ? "app.outdated" : "payback.unreachable"))]);
       return;
     }
     if (!still()) return;

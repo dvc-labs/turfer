@@ -4,7 +4,7 @@
 // the account has at that departure which of the two to keep, and writes
 // only then, in one transaction on the server. What a client must do is in
 // api/client.md, part 10, in turfer-ops.
-import { type ExportFile, type ImportCounts, type ImportPreview, type ImportResult, firstRideDay, noteAfterImport, parseExport } from "@turfer/core";
+import { type ExportFile, type ImportCounts, type ImportPreview, type ImportResult, firstRideDay, importedText, noteAfterImport, parseExport } from "@turfer/core";
 import { type Key, formatDay } from "@turfer/i18n";
 import { type FailureCode, failureOf, passName } from "./api.ts";
 import type { App, Still } from "./app.ts";
@@ -37,7 +37,7 @@ export async function showExportImport(app: App, still: Still): Promise<void> {
     } catch (error) {
       if (!still()) return;
       if (failureOf(error) === "unauthenticated") app.session.expired();
-      else page([text(t("export.unreachable"))]);
+      else page([text(t(failureOf(error) === "outdated" ? "app.outdated" : "export.unreachable"))]);
       return;
     }
     if (!still()) return;
@@ -87,6 +87,10 @@ const refusals: Partial<Record<FailureCode, Key>> = {
   segment_limit_reached: "export.import.limit.segments",
   route_too_long: "export.import.routeTooLong",
   payload_too_large: "export.import.tooLarge",
+  // No refusal: the server runs a newer build and answered, so an import is
+  // in, and this page cannot read what it says (build.ts). It stops here the
+  // same way, and says to load the page anew.
+  outdated: "app.outdated",
 };
 
 function importCard(app: App, still: Still): HTMLElement {
@@ -128,7 +132,10 @@ function importCard(app: App, still: Still): HTMLElement {
   }
 
   function drawPreview(file: unknown, pick: number, result: ImportPreview) {
-    const read = file as ExportFile;
+    // The file as the import writes it, without the control characters and
+    // marks that turn text (importedText): the server plans on that, so the
+    // preview shows what will come in. The server answered, so it is whole.
+    const read = importedText(file as ExportFile) ?? (file as ExportFile);
     const fileRides = new Map(read.rides.map((ride) => [ride.id, ride]));
     const book = client.book();
     const lineOfBook = (id: string) => book.lines.find((line) => line.id === id)?.public_number ?? t("rides.unknown");

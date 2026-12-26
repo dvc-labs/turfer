@@ -29,6 +29,7 @@ import {
   Tariffs,
   Tombstone,
   type WalletItem,
+  nameWithoutControls,
   pairKey,
   withoutControls,
 } from "@turfer/core";
@@ -36,8 +37,11 @@ import {
 // A code of the API, or "unreachable" when no answer came at all. An answer
 // that is not one of the API, such as the error page of a proxy, or one that
 // does not fit its schema, is "internal_error": an answer came, so the
-// connection is not what failed.
-export type FailureCode = ErrorCode | "unreachable";
+// connection is not what failed. "outdated": the answer does not fit, and
+// the server runs another build than this page (build.ts). It answered, so a
+// write went through; this page cannot read the answer, and a new load of
+// the page can.
+export type FailureCode = ErrorCode | "unreachable" | "outdated";
 
 export class ApiFailure extends Error {
   readonly code: FailureCode;
@@ -98,16 +102,18 @@ export interface Client {
   segment: (stopId: string, otherStopId: string) => Segment | SegmentTombstone | undefined;
   // A write gives the newest version the client knows of the row: the
   // answer, or a newer one that another answer brought, which can be a
-  // tombstone. A wipe answers with the tombstone, which holds nothing of the
-  // row: an undo writes the row as the screen had it.
+  // tombstone. A wipe gives its own answer, the tombstone of this wipe, and
+  // keeps the newest version in the book: an undo writes the row as the
+  // screen had it on the version of this tombstone, so that a change from
+  // another device since is a conflict, never overwritten (Codex on #77).
   putRide: (id: string, write: RideWrite) => Promise<Ride | Tombstone>;
-  wipeRide: (ride: Ride) => Promise<Ride | Tombstone>;
+  wipeRide: (ride: Ride) => Promise<Tombstone>;
   putLine: (id: string, write: LineWrite) => Promise<Line | Tombstone>;
   putStop: (id: string, write: StopWrite) => Promise<Stop | Tombstone>;
   putRoute: (id: string, write: RouteWrite) => Promise<Route | Tombstone>;
-  wipeRoute: (route: Route) => Promise<Route | Tombstone>;
+  wipeRoute: (route: Route) => Promise<Tombstone>;
   putSegment: (stopId: string, otherStopId: string, write: SegmentWrite) => Promise<Segment | SegmentTombstone>;
-  wipeSegment: (segment: Segment) => Promise<Segment | SegmentTombstone>;
+  wipeSegment: (segment: Segment) => Promise<SegmentTombstone>;
   // The colour row of a line, also one that was wiped: one per line.
   colour: (lineId: string) => LineColor | LineColorTombstone | undefined;
   // The colour of a line: one per line, written on the version a screen saw
@@ -125,6 +131,12 @@ export interface Client {
   // again: the account changed.
   previewImport: (file: unknown, keepFile: ImportChoice[]) => Promise<ImportPreview>;
   importFile: (file: unknown, keepFile: ImportChoice[], baseCursor: number) => Promise<ImportResult>;
+  // Whether a write is on its way, and a promise kept once none is. A page
+  // that loads anew for a newer build waits for it (build.ts), so that a save
+  // of more than one write, such as a new line, its stops and then the ride,
+  // is never cut in half.
+  writing: () => boolean;
+  settled: () => Promise<void>;
 }
 
 interface Versioned {
@@ -136,17 +148,22 @@ interface Versioned {
 // marks that turn text (withoutControls). The server refuses them in a write
 // since the review of phase 3, but an older row can hold them. A screen then
 // shows none, also inside a sentence with other text, and a write of such a
-// row holds what the screen showed, which the server accepts.
+// row holds what the screen showed, which the server accepts. In the name of
+// a stop each run of them is a space (nameWithoutControls): the stop keeps
+// the key the server knows it by, so typing its name still finds it.
 const shown = (text: string) => withoutControls(text);
 const shownOrNull = (text: string | null) => (text === null ? null : withoutControls(text) || null);
 const shownRide = (ride: Ride | Tombstone): Ride | Tombstone =>
   ride.deleted ? ride : { ...ride, note: shownOrNull(ride.note), vehicle_number: shownOrNull(ride.vehicle_number) };
 const shownLine = (line: Line | Tombstone): Line | Tombstone => (line.deleted ? line : { ...line, public_number: shown(line.public_number).trim() });
 const shownStop = (stop: Stop | Tombstone): Stop | Tombstone =>
-  stop.deleted ? stop : { ...stop, name: shown(stop.name).trim(), municipality: shownOrNull(stop.municipality)?.trim() || null };
+  stop.deleted
+    ? stop
+    : { ...stop, name: nameWithoutControls(stop.name), municipality: stop.municipality === null ? null : nameWithoutControls(stop.municipality) || null };
 const shownItem = (item: WalletItem | Tombstone): WalletItem | Tombstone => ("name" in item ? { ...item, name: shown(item.name) } : item);
 
-export function createClient(fetch: typeof window.fetch): Client {
+// Whether the server runs another build than this page (build.ts).
+export function createClient(fetch: typeof window.fetch, outdated: () => boolean = () => false): Client {
   let cursor = 0;
   const rides = new Map<string, Ride | Tombstone>();
   const lines = new Map<string, Line | Tombstone>();
@@ -179,12 +196,37 @@ export function createClient(fetch: typeof window.fetch): Client {
     if (known?.version !== row.version) changed();
     return row;
   };
+  // An answer kept in the book, given back as it came: the answer to a wipe.
+  const kept = <R extends Versioned, A extends R>(rows: Map<string, R>, key: string, answer: A): A => {
+    keep(rows, key, answer);
+    return answer;
+  };
   const live = <R extends Versioned>(rows: Map<string, R>) =>
     [...rows.values()].filter((row): row is Exclude<R, { deleted: true }> => !row.deleted);
   // A segment is kept by its pair of stops, in the one order of stopPair
   // (pairKey).
 
+  // The writes on their way. Only once the task that ended the last one is
+  // over is the client settled: the next write of a save starts in that same
+  // task, after the answer before it.
+  let writes = 0;
+  const waiting: (() => void)[] = [];
+  const settle = () =>
+    setTimeout(() => {
+      if (writes === 0) for (const done of waiting.splice(0)) done();
+    }, 0);
+
   async function call<T>(method: string, address: string, schema: { parse: (value: unknown) => T }, body?: unknown): Promise<T> {
+    if (method === "GET") return answerOf(method, address, schema, body);
+    writes++;
+    try {
+      return await answerOf(method, address, schema, body);
+    } finally {
+      if (--writes === 0) settle();
+    }
+  }
+
+  async function answerOf<T>(method: string, address: string, schema: { parse: (value: unknown) => T }, body?: unknown): Promise<T> {
     let response: Response;
     try {
       response = await fetch(address, {
@@ -205,7 +247,11 @@ export function createClient(fetch: typeof window.fetch): Client {
       const refusal = ApiErrorBody.safeParse(answer);
       throw new ApiFailure(refusal.success ? refusal.data.code : "internal_error");
     }
-    return schema.parse(answer);
+    try {
+      return schema.parse(answer);
+    } catch {
+      throw new ApiFailure(outdated() ? "outdated" : "internal_error");
+    }
   }
 
   const book = (): Book => ({
@@ -254,16 +300,22 @@ export function createClient(fetch: typeof window.fetch): Client {
     product: (id) => wallet.get(id),
     segment: (stopId, otherStopId) => segments.get(pairKey(stopId, otherStopId)),
     putRide: async (id, write) => keep(rides, id, await call("PUT", `/v1/rides/${id}`, Ride, write)),
-    wipeRide: async (ride) => keep(rides, ride.id, await call("DELETE", `/v1/rides/${ride.id}?base_version=${String(ride.version)}`, Tombstone)),
+    wipeRide: async (ride) => kept(rides, ride.id, await call("DELETE", `/v1/rides/${ride.id}?base_version=${String(ride.version)}`, Tombstone)),
     putLine: async (id, write) => keep(lines, id, await call("PUT", `/v1/lines/${id}`, Line, write)),
     putStop: async (id, write) => keep(stops, id, await call("PUT", `/v1/stops/${id}`, Stop, write)),
     putRoute: async (id, write) => keep(routes, id, await call("PUT", `/v1/routes/${id}`, Route, write)),
-    wipeRoute: async (route) => keep(routes, route.id, await call("DELETE", `/v1/routes/${route.id}?base_version=${String(route.version)}`, Tombstone)),
+    wipeRoute: async (route) => kept(routes, route.id, await call("DELETE", `/v1/routes/${route.id}?base_version=${String(route.version)}`, Tombstone)),
     putSegment: async (stopId, otherStopId, write) =>
       keep(segments, pairKey(stopId, otherStopId), await call("PUT", `/v1/segments/${stopId}/${otherStopId}`, Segment, write)),
     wipeSegment: async ({ stop_a_id, stop_b_id, version }) =>
-      keep(segments, pairKey(stop_a_id, stop_b_id), await call("DELETE", `/v1/segments/${stop_a_id}/${stop_b_id}?base_version=${String(version)}`, SegmentTombstone)),
+      kept(segments, pairKey(stop_a_id, stop_b_id), await call("DELETE", `/v1/segments/${stop_a_id}/${stop_b_id}?base_version=${String(version)}`, SegmentTombstone)),
     colour: (lineId) => colours.get(lineId),
+    writing: () => writes > 0,
+    settled: () =>
+      new Promise((resolve) => {
+        waiting.push(resolve);
+        if (writes === 0) settle();
+      }),
     exportFile: () => call("GET", "/v1/export", ExportFile),
     previewImport: (file, keepFile) => call("POST", "/v1/import/preview", ImportPreview, { file, keep_file: keepFile }),
     async importFile(file, keepFile, baseCursor) {

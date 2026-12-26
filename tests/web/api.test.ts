@@ -58,6 +58,65 @@ describe("the client of the API", () => {
     expect(client.ride(ride.id)?.version).toBe(tombstone.version);
   });
 
+  // build.ts: an answer that does not fit, from a server that runs another
+  // build, is "outdated", never a failure of the write: the server answered.
+  it("calls an answer it cannot read outdated once the server runs another build", async () => {
+    let outdated = false;
+    const api = playedApi({ today, ...network });
+    const client = createClient(playedFetch(api), () => outdated);
+    api.hooks.before = (request) => (request.method === "PUT" ? { status: 200, body: { shape: "of a newer build" } } : undefined);
+    const write = () => client.putLine(playedId(902), { public_number: "44", mode: "bus", base_version: 0 });
+
+    expect(await codeOf(write())).toBe("internal_error");
+    outdated = true;
+    expect(await codeOf(write())).toBe("outdated");
+  });
+
+  // build.ts: a new load of the page waits until no write is on its way, also
+  // between two writes of one save, so that a save is never cut in half.
+  it("is settled only once the last write of a save has its answer", async () => {
+    const { api, client } = start();
+    await client.load();
+    let release: (() => void) | undefined;
+    api.hooks.wait = (request) => (request.url.startsWith("/v1/stops/") ? new Promise<void>((resolve) => (release = resolve)) : undefined);
+    let settled = false;
+    const save = (async () => {
+      await client.putLine(playedId(902), { public_number: "44", mode: "bus", base_version: 0 });
+      await client.putStop(playedId(903), { name: "Teststad Hoek", municipality: null, base_version: 0 });
+    })();
+
+    expect(client.writing()).toBe(true);
+    void client.settled().then(() => (settled = true));
+    // The line has its answer, and the stop is on its way.
+    await vi.waitFor(() => expect(release).toBeDefined());
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(settled).toBe(false);
+    release?.();
+    await save;
+    await vi.waitFor(() => expect(settled).toBe(true));
+    expect(client.writing()).toBe(false);
+  });
+
+  // During a rollout the old server may still answer the new page: a wiped
+  // row came whole then. The new page reads that as its tombstone.
+  it("reads the answers of a server from before the tombstones", async () => {
+    const { api, client } = start();
+    await client.load();
+    const ride = client.book().rides[0]!;
+    const whole = { ...ride, note: "Oud", version: 300, deleted: true };
+    api.hooks.before = (request) =>
+      request.method === "DELETE"
+        ? { status: 200, body: whole }
+        : request.url.startsWith("/v1/changes")
+          ? { status: 200, body: { cursor: 300, me: null, rides: [whole], line_colors: [], wallet: [], lines: [], stops: [], routes: [], segments: [], age_groups: [] } }
+          : undefined;
+
+    expect(await client.wipeRide(ride)).toEqual({ id: ride.id, version: 300, deleted: true });
+    await client.load();
+    expect(client.ride(ride.id)).toEqual({ id: ride.id, version: 300, deleted: true });
+    expect(client.book().rides).toEqual([]);
+  });
+
   // Review of phase 3: a stop named with U+202E showed backwards in the list.
   // The server refuses such characters in a write since; an older row may
   // still hold them, and a screen shows none of them, also in a sentence
