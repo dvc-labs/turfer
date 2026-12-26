@@ -4,9 +4,9 @@
 // get in only when it signs in. So every request with a session also asks
 // here, before anything else uses the session:
 //
-// - Is its Google account still one that may get in? A sub taken out of the
-//   configuration ends every session of that account at its next request,
-//   also while a container with the old list still runs during a rollout.
+// - Is its Google account still one that may get in? The rule holds at the
+//   request itself, whatever ran before it: the start of the server
+//   (endSessionsNotAdmitted) only clears what the rule would refuse anyway.
 // - Is it within its limit? 30 days after signing in for a session that
 //   stays signed in, one day for one that does not (sessionLimits), however
 //   often it is used and whatever the browser kept.
@@ -55,8 +55,8 @@ async function admitted(sessions: Sessions, userId: string): Promise<boolean> {
 // statement. The server runs it at its start (index.ts): a sub taken out of
 // the configuration then also ends the sessions that are never used again,
 // such as one of a lost phone, so that they cannot come back with the sub.
-// The check at every request (sessionOf) covers a container with an older
-// list during a rollout. The log names only how many.
+// The check at every request (sessionOf) stays the rule; this clears in
+// advance what it would refuse. The log names only how many.
 export async function endSessionsNotAdmitted(pool: Pick<Pool, "query">, admitted: ReadonlySet<string>, log: Pick<Logger, "info">): Promise<number> {
   const { rowCount } = await pool.query(
     `delete from auth.session s where not exists (

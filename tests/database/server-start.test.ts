@@ -121,10 +121,27 @@ describe("starting the server", () => {
     expect(await s.seen("Server listening at"), s.output()).toBe(true);
     const { rows } = await env.owner.query<{ id: string }>("select id from auth.session");
     expect(rows.map((row) => row.id)).toEqual([admitted]);
-    expect(s.output()).toContain("Ended 2 sessions of accounts that may not get in");
+    const ended = s.output().indexOf("Ended 2 sessions of accounts that may not get in");
+    expect(ended).toBeGreaterThan(-1);
+    expect(ended).toBeLessThan(s.output().indexOf("Server listening at"));
     for (const id of [removed, withoutGoogle]) expect(s.output()).not.toContain(id);
     s.child.kill("SIGTERM");
     expect(await s.exited).toBe(0);
+  });
+
+  // Without that the list would not hold, so the server does not listen. A
+  // wrong AUTH_DATABASE_URL shows here first, as a role that may not touch
+  // the tables of sign-in does: the log names the variable and the code,
+  // never the address.
+  it("stops with an exit code when it cannot end those sessions, naming the variable and the code only", async () => {
+    env = await freshDatabase();
+    const s = start(env, { AUTH_DATABASE_URL: env.url("turfer_app") });
+
+    expect(await s.exited).toBe(1);
+    expect(s.output()).toContain("AUTH_DATABASE_URL");
+    expect(s.output()).toContain("42501");
+    expect(s.output()).not.toContain("Server listening at");
+    expectNoAddress(env, s.output());
   });
 
   // As when Coolify starts the app before the migration job is done.

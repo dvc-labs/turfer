@@ -62,7 +62,8 @@ try {
   await endSessionsNotAdmitted(authPool, admittedSubs(config), logger);
 } catch (error) {
   const code = error instanceof Error && "code" in error && typeof error.code === "string" ? error.code : "unknown";
-  logger.fatal({ code }, "Could not end the sessions of accounts that may not get in");
+  // The variable by name, for a role or password that is wrong; never its value.
+  logger.fatal({ code }, "Could not end the sessions of accounts that may not get in, as the role of AUTH_DATABASE_URL");
   process.exit(1);
 } finally {
   await Promise.race([authPool.end(), sleep(5_000)]);
