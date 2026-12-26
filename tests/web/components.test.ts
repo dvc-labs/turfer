@@ -217,6 +217,23 @@ describe("message", () => {
     expect(shown().map((toast) => toast.querySelector(".toast__text")?.textContent)).toEqual(["Niet zeker."]);
     cross()?.click();
 
+    // A later message that may wait takes the place of one that waited,
+    // also when it shows at once: closed, it never brings back the older.
+    showToast({ kind: "error", text: "Dat lukte niet.", close: "Sluiten" });
+    showToast({ kind: "warning", text: "Niet bewaard.", close: "Sluiten", waits: { still: () => true } });
+    showToast({ kind: "success", text: "Rit bewaard", close: "Sluiten" });
+    const newer = showToast({ kind: "warning", text: "Niet zeker.", close: "Sluiten", waits: { still: () => true } });
+    expect(texts()).toEqual(["Niet zeker."]);
+    closeToast(newer);
+    expect(toasts()).toEqual([]);
+    // The same with the cross, and with a message about the page on show.
+    showToast({ kind: "error", text: "Dat lukte niet.", close: "Sluiten" });
+    showToast({ kind: "warning", text: "Niet bewaard.", close: "Sluiten", waits: { still: () => true } });
+    showToast({ text: "Je bent afgemeld.", close: "Sluiten" });
+    showToast({ kind: "warning", text: "Niet zeker.", close: "Sluiten", waits: { still: () => true } });
+    cross()?.click();
+    expect(toasts()).toEqual([]);
+
     // A message no longer in the page holds nothing.
     showToast({ kind: "error", text: "Dat lukte niet.", close: "Sluiten" });
     document.body.replaceChildren();

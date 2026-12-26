@@ -119,6 +119,10 @@ const shapes: [string, string, () => string][] = [
   // config.ts takes versions up to six digits, and padding counts in the 32.
   ["a key for notes with a high version", "NOTE_KEYS", () => joined("1000:", base64(32))],
   ["a key for notes of 32 characters with padding", "NOTE_KEYS", () => joined("1:", base64(23))],
+  // The edges config.ts takes: a version of six digits, and 30 characters
+  // with two = of padding.
+  ["a key for notes with a version of six digits", "NOTE_KEYS", () => joined("999999:", base64(32))],
+  ["a key for notes of 30 characters and two = of padding", "NOTE_KEYS", () => joined("1:", base64(22))],
   ["a secret of R2", "BACKUP_S3_SECRET_ACCESS_KEY", () => hex(32)],
   ["the private key of age", "AGE_IDENTITY", () => joined("AGE-SECRET-KEY-", "PQ-1", pick(bech32, 58))],
   ["a token of Coolify", "COOLIFY_TOKEN", () => joined(String(randomInt(1, 999)), "|", pick(alphanumeric, 40))],
@@ -168,6 +172,14 @@ const caseOf = (shape: string, name: string, make: () => string, [context, file,
 // A key of the sign-in that starts with the given character: about 1 key in
 // 32 starts with + and 1 in 32 with /, where no word boundary marks its start.
 const keyStarting = (first: string) => `${first}${base64(48).slice(1)}`;
+// 64 letters and digits, as a long identifier.
+const identifier = () => `x${base64(48).replace(/[+/]/g, "A").slice(1)}`;
+// The entropy of a value, as gitleaks computes it for a secret.
+const entropyOf = (value: string) => {
+  const counts = new Map<string, number>();
+  for (const character of value) counts.set(character, (counts.get(character) ?? 0) + 1);
+  return [...counts.values()].reduce((sum, count) => sum - (count / value.length) * Math.log2(count / value.length), 0);
+};
 const firsts = ["+", "/", "k"];
 const separators: [string, string][] = [
   [" ", "a space"],
@@ -256,6 +268,9 @@ describe("the rules of .gitleaks.toml", () => {
     // 40 hex digits between slashes are a commit only after the word that
     // names one in a link; in a value of their own they are no exception.
     ["a value that holds 40 hex digits between slashes", `${joined("aBcDeFgHiJkLmNoPqRsTuV/", "0123456789abcdef0123456789abcdef01234567", "/")}\n`],
+    // The end of the rule for hex takes an underscore, so that a hex key
+    // right before one is found.
+    ["a hex key right before an underscore", `${hex(32)}_backup\n`],
     ["a second value on a line that computes a digest", `expect(createHash("sha256").update(text).digest("hex")).toBe("${hex(32)}"); const backup = "${hex(32)}";`],
     ["a password with a placeholder after it", joined("postgres", "://turfer_app:", pick(alphanumeric, 24), "${suffix}@db.example.test/turfer")],
   ])("refuse %s", (_name, content) => {
@@ -284,6 +299,11 @@ describe("the rules of .gitleaks.toml", () => {
     ["a link to a commit", `Fixed in ${joined("https", "://git.example.test/acme/turfer/pull/100/commits/0123456789abcdef0123456789abcdef01234567")}.`],
     ["a link to a file at a commit", `See ${joined("https", "://git.example.test/acme/turfer/blob/89abcdef0123456789abcdef0123456789abcdef/README.md")}.`],
     ["a link to a file at a commit after a dash", `See ${joined("https", "://git.example.test/acme/a-/blob/9f3c2a1b7d4e5f60a1b2c3d4e5f60718293a4b5c/sloivrtxamzxqzeqy.ts")}.`],
+    // The rules after an underscore reach a link with one in its path; and
+    // a long path after the commit leaves its 40 hex digits at the start.
+    ["a link to a commit with an underscore in its path", `See ${joined("https", "://git.example.test/acme/my_aBcDeFgHiJkLmNo/commits/0123456789abcdef0123456789abcdef01234567")}`],
+    ["a link to a file deep in a commit", `See ${joined("https", "://git.example.test/acme/turfer/blob/89abcdef0123456789abcdef0123456789abcdef/apps/web/src/signInPage.ts")}.`],
+    ["a link to a file deep in a commit, from the slash before it", `See ${joined("https", "://git.example.test/acme/turfer/blob/89abcdef0123456789abcdef0123456789abcdef/apps/web/src/RideFormX.ts")}.`],
     ["a made-up password that says so", joined("postgres", "://turfer:invented-auth@127.0.0.1:5432/turfer")],
     ["a variable in its place", joined("postgres", "://turfer_app:${POSTGRES_PASSWORD}@db.example.test/turfer")],
     ["a placeholder between brackets", joined("postgres", "://turfer_backup:<WACHTWOORD>@db.example.test/turfer")],
@@ -323,6 +343,7 @@ describe("the rules of .gitleaks.toml", () => {
         [keyStarting(first), keyStarting(first)].join(between),
         [hex(32), keyStarting(first)].join(between),
         [hex(32).toUpperCase(), keyStarting(first), keyStarting(first)].join(between),
+        ["a", hex(32).toUpperCase(), keyStarting(first)].join(between),
       ];
       const leaks = leaksIn(`${rows.join("\n")}\n`);
 
@@ -344,11 +365,75 @@ describe("the rules of .gitleaks.toml", () => {
       ["a key", (key: string) => `${keyStarting("Q")}_${key}`],
       ["a name and a digest", (key: string) => `X=${hex(32)}_${key}`],
       ["two keys", (key: string) => `${keyStarting("Q")}_${keyStarting("Q")}_${key}`],
+      // Here the value before comes after an underscore itself: two rules
+      // take it with the underscores on either side of it.
+      ["a word, an underscore and 64 hex digits in capitals", (key: string) => `a_${hex(32).toUpperCase()}_${key}`],
+      ["a name, an underscore and 64 hex digits in capitals, in the middle of a line", (key: string) => `x A_${hex(32).toUpperCase()}_${key} y`],
+      ["a word, an underscore and an identifier of 64 characters", (key: string) => `x_${identifier()}_${key}`],
+      ["a word, an underscore and a key", (key: string) => `X_${keyStarting("Q")}_${key}`],
     ].flatMap(([name, write]) => firsts.map((first) => [name, first, write] as const)),
   )("find a key after %s and an underscore, starting with %s", (_name, first, write) => {
     const key = keyStarting(first);
 
     expect(secretsIn(`${(write as (key: string) => string)(key)}\n`).has(key)).toBe(true);
+  });
+
+  // A key between two other values joined by underscores: the rule for a key
+  // after an underscore takes the underscore after it too, so the key itself
+  // is what the test looks for.
+  it.each(
+    [
+      ["64 hex digits in capitals", () => hex(32).toUpperCase()],
+      ["keys", () => keyStarting("Q")],
+    ].flatMap(([name, value]) => firsts.map((first) => [name, first, value] as const)),
+  )("find a key between %s, joined by underscores, starting with %s", (_name, first, value) => {
+    const key = keyStarting(first);
+    const other = value as () => string;
+
+    expect(secretsIn(`${other()}_${key}_${other()}\n`).has(key)).toBe(true);
+  });
+
+  // The exception for links holds only for the word of a commit right after
+  // a slash (or at the start of the match), its 40 hex digits and their end,
+  // in each rule that has it: a made-up value that holds a piece of a link
+  // is still found. Each value is fixed, has an entropy above 4.5, and only
+  // the rule named reaches it.
+  const commitHash = "0123456789abcdef0123456789abcdef01234567";
+  it.each([
+    ["the word glued to the letters before it", "turfer-base64-key", (value: string) => `x ${value} y`, `aBcDeFgHiJkLmNoPqRtree/${commitHash}/`],
+    ["the 40 hex digits followed by more letters", "turfer-base64-key", (value: string) => `x ${value} y`, `Gh/tree/${commitHash}IjKlMnOpQrStUvWx`],
+    ["a value that starts with + right after a slash", "turfer-base64-key-starting-with-a-sign", (value: string) => `x /${value} y`, `+BcDeFgHiJkLmNoPqRtree/${commitHash}/`],
+    [
+      "a value between underscores after 64 hex digits",
+      "turfer-base64-key-after-an-underscore",
+      (value: string) => `${hex(32).toUpperCase()}_${value}_x`,
+      `aBcDeFgHiJkLmNoPqRtree/${commitHash}/`,
+    ],
+    [
+      "the last value of a row joined by underscores",
+      "turfer-base64-key-last-in-a-row-of-underscores",
+      (value: string) => `x_${hex(32).toUpperCase()}_${value}`,
+      `aBcDeFgHiJkLmNoPqRtree/${commitHash}/`,
+    ],
+    // The end of the exception, in each rule that has it.
+    ["the 40 hex digits followed by more letters, after a + right after a slash", "turfer-base64-key-starting-with-a-sign", (value: string) => `x /${value} y`, `+B/tree/${commitHash}IjKlMnOpQrStUvWx`],
+    [
+      "the 40 hex digits followed by more letters, between underscores after 64 hex digits",
+      "turfer-base64-key-after-an-underscore",
+      (value: string) => `${hex(32).toUpperCase()}_${value}_x`,
+      `Gh/tree/${commitHash}IjKlMnOpQrStUvWx`,
+    ],
+    [
+      "the 40 hex digits followed by more letters, last in a row joined by underscores",
+      "turfer-base64-key-last-in-a-row-of-underscores",
+      (value: string) => `x_${hex(32).toUpperCase()}_${value}`,
+      `Gh/tree/${commitHash}IjKlMnOpQrStUvWx`,
+    ],
+  ])("refuse a made-up value that holds a piece of a link: %s", (_name, rule, write, value) => {
+    expect(entropyOf(value)).toBeGreaterThan(4.5);
+    const leaks = leaksIn(`${write(value)}\n`);
+
+    expect(leaks.filter((leak) => leak.Secret === value).map((leak) => leak.RuleID)).toEqual([rule]);
   });
 
   // The exception for a link to a commit holds for the link alone: a key on
@@ -358,6 +443,15 @@ describe("the rules of .gitleaks.toml", () => {
       ["on the line of a link to a file at a commit", (key: string) => `See ${joined("https", "://git.example.test/acme/turfer/blob/89abcdef0123456789abcdef0123456789abcdef/README.md")} and ${key}`],
       ["in the query of a link to a file at a commit", (key: string) => joined("https", "://git.example.test/acme/turfer/blob/89abcdef0123456789abcdef0123456789abcdef/README.md?token=", key)],
       ["on the line of a link to a commit", (key: string) => `${joined("https", "://git.example.test/acme/turfer/commit/0123456789abcdef0123456789abcdef01234567")} ${key}`],
+      // The same for the two rules after an underscore.
+      [
+        "between underscores on the line of a link to a file at a commit",
+        (key: string) => `${joined("https", "://git.example.test/acme/turfer/blob/89abcdef0123456789abcdef0123456789abcdef/README.md")} and ${hex(32).toUpperCase()}_${key}_x`,
+      ],
+      [
+        "last in a row of underscores on the line of a link to a file at a commit",
+        (key: string) => `${joined("https", "://git.example.test/acme/turfer/blob/89abcdef0123456789abcdef0123456789abcdef/README.md")} and X_${hex(32).toUpperCase()}_${key}`,
+      ],
     ].flatMap(([name, write]) => firsts.map((first) => [name, first, write] as const)),
   )("find a key %s, starting with %s", (_name, first, write) => {
     const key = keyStarting(first);
@@ -370,12 +464,7 @@ describe("the rules of .gitleaks.toml", () => {
   // and three keys side by side. Every key is found, also one that starts
   // with + or /, where no word boundary marks its start.
   it.each(
-    // Not with an underscore between every value: a key right after a value
-    // of 64 characters that itself comes after an underscore is not found,
-    // as here after the 64 hex digits in capitals (keys.md names that limit).
-    [...separators.filter(([between]) => between !== "_").map(([between]) => between), ", ", "|"].flatMap((between) =>
-      firsts.map((first) => [between, first] as const),
-    ),
+    [...separators.map(([between]) => between), ", ", "|"].flatMap((between) => firsts.map((first) => [between, first] as const)),
   )("find every key among values in a row, with %j between them, the keys starting with %s", (between, first) => {
     const keys = [keyStarting(first), keyStarting(first), keyStarting(first), keyStarting(first)];
     const rows = [[hex(64), hex(32).toUpperCase(), keys[0]].join(between), keys.slice(1).join(between)];
@@ -390,6 +479,7 @@ describe("the rules of .gitleaks.toml", () => {
     ["JSON", (keys: string[]) => JSON.stringify({ content: `# keys\n${keys.join("\n")}\n` })],
     ["a string with a tab", (keys: string[]) => `const row = "AUTH_SERVER_SECRET\\t${keys.join("\\t")}";`],
     ["a string with a return", (keys: string[]) => `const row = "a\\r\\n${keys.join("\\r\\n")}";`],
+    ["a string with a return alone", (keys: string[]) => `const row = "a\\r${keys.join("\\r")}";`],
   ])("find every key after an escape in %s", (_name, write) => {
     const keys = [keyStarting("k"), keyStarting("Q"), keyStarting("7")];
     const found = secretsIn(`${write(keys)}\n`);
@@ -531,15 +621,24 @@ describe("ways around the scan", () => {
     expect(lines).toContain("useDefault = true");
     // Whatever the spelling (a table, an array of tables, a dotted or inline
     // key): outside comments the word allowlist stands only in the headers
-    // of the seven narrow exceptions, and nothing skips paths, commits or
+    // of the eight narrow exceptions, and nothing skips paths, commits or
     // words.
     const code = config
       .split("\n")
       .filter((line) => !line.trim().startsWith("#"))
       .join("\n");
     const named = code.split("\n").filter((line) => /allowlist/i.test(line));
-    expect(named).toEqual(Array.from({ length: 7 }, () => "[[rules.allowlists]]"));
+    expect(named).toEqual(Array.from({ length: 8 }, () => "[[rules.allowlists]]"));
     expect(code).not.toMatch(/disabledRules|\bpaths\b|\bcommits\b|\bstopwords\b/i);
+    // Each exception for links looks at the match alone, never at the whole
+    // line, where a key may stand beside the link.
+    const codeLines = code.split("\n");
+    const forLinks = codeLines.flatMap((line, index) => (line.includes("(?:commit[s]?|blob|tree)") ? [codeLines[index - 1]] : []));
+    expect(forLinks).toEqual(Array.from({ length: 4 }, () => 'regexTarget = "match"'));
+    // A rule of its own with the id of a default rule would replace it.
+    const ids = [...code.matchAll(/^id = "([^"]*)"$/gm)].map(([, id]) => id);
+    expect(ids.length).toBeGreaterThan(10);
+    expect(ids.filter((id) => !id?.startsWith("turfer-"))).toEqual([]);
   });
 
   it("is run with the config of the repository, without allow lines and attributes, in the hook and in CI", () => {

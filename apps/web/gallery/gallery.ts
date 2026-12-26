@@ -390,13 +390,28 @@ function blocks(): Node[] {
             setTimeout(() => closeToast(unsure), 2_000);
           },
         }),
+        // A message about the whole page, such as a page that runs an older
+        // build: it stays until it is closed, steps aside for any other
+        // message and comes back once that one is gone.
+        button({
+          label: "Toon een melding over de hele pagina",
+          kind: "secondary",
+          onClick: () =>
+            void showToast({
+              kind: "warning",
+              lasting: true,
+              text: t("app.outdated"),
+              action: { label: t("app.reload"), onClick: nothing },
+              close,
+            }),
+        }),
         // A message that may wait never pushes away an error with an action:
         // it shows once that one is closed or used.
         button({
           label: "Toon een waarschuwing die op haar beurt wacht",
           kind: "secondary",
           onClick: () => {
-            showToast({ kind: "error", text: "Ongedaan maken lukte niet.", action: { label: "Opnieuw proberen", onClick: nothing }, close });
+            showToast({ kind: "error", text: t("rides.undoFailed"), action: { label: t("message.again"), onClick: nothing }, close });
             showToast({ kind: "warning", text: "Het is niet zeker of je thema in je account bewaard is.", close, waits: { still: () => true } });
           },
         }),

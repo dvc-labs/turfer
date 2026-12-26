@@ -30,7 +30,8 @@ export interface ToastOptions {
   // failed: that one is the only way back to what it is about. It waits
   // until that one is gone, by its cross, its action, its time or another
   // screen, and shows then if it still holds; closed before (closeToast), it
-  // never shows. Once on show it is a message like any other.
+  // never shows. Once on show it is a message like any other. One at a time:
+  // a later message that may wait takes the place of one that waits.
   waits?: { still: () => boolean };
 }
 
@@ -150,8 +151,10 @@ export function showToast(options: ToastOptions): HTMLElement {
     });
     counts.set(toast, wait);
   }
-  // A later message that may wait takes the place of one that waited. A
+  // A later message that may wait takes the place of one that waited, also
+  // when it shows at once: closed, it must not bring back the older one. A
   // message no longer in the page holds nothing.
+  if (waits) waiting = null;
   if (waits && current?.isConnected && holds.has(current)) waiting = { toast, still: waits.still };
   else put(toast);
   return toast;

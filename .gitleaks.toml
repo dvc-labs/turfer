@@ -57,15 +57,24 @@ regexes = ['''^invented-''']
 # still has its own start. Its end takes the next character and refuses a =
 # there, so that a hash with padding never counts. A match holds the key and
 # at most two characters before it and one after, nothing of another value.
-# What it also refuses, without a key: every line of exactly 64 characters
-# of base64, such as the lines of a PEM certificate or an RSA key (not an
-# Ed25519 key in PEM, whose lines are shorter); and, about 1 line in 16, the
-# last 64 characters of a longer line without padding: a value of 1 KiB
-# wrapped at 76 about 2 times in 3, and padding does not help, since only its
-# last line has any. Only lines shorter than 64 characters always pass. A
-# link to a commit, or to a file at a commit, is let through: 40 hex digits
-# right after commit, commits, blob or tree and a slash, never 40 hex digits
-# in a value of their own. keys.md says so.
+# What it also refuses, without a key: every line of exactly 64 characters of
+# base64, such as the lines of a PEM certificate or an RSA key, and the one
+# line of a private Ed25519 key (its public key has 60), and a SHA-384 hash in
+# base64 as Subresource Integrity writes it, 64 characters without padding;
+# and, about 1 line in 16, the last 64 characters of a longer line without
+# padding: a value of 1 KiB wrapped at 76 about 2 times in 3, and padding does
+# not help, since only its last line has any. In base64url (a JWT, which the
+# default rule jwt finds anyway) - and _ give a piece of 64 its own start: a
+# value of 1 KiB on one line about 1 time in 6 or 7, padded or not. Only lines
+# shorter than 64 characters always pass. A link to a commit, or to a file at
+# a commit, is let through: 40 hex digits right after a slash (or the start of
+# the match), commit, commits, blob or tree and a slash, and ending there; or
+# a match that starts with 40 hex digits and a slash, or with a slash before
+# them: the commit of a link with a long path after it. Never 40 hex digits in
+# a value of their own. Without it, about 1 link in 12 was refused. The
+# exception sees only the match, not the start of the link: a value made to
+# hold such a piece (=/blob/<40 hex>/...) goes through, an accepted limit (no
+# key from openssl holds one: the odds are about 2^-108). keys.md says so.
 [[rules]]
 id = "turfer-base64-key"
 description = "A key of 48 random bytes in base64"
@@ -74,7 +83,7 @@ secretGroup = 1
 entropy = 4.5
 [[rules.allowlists]]
 regexTarget = "match"
-regexes = ['''(?:commit[s]?|blob|tree)/[0-9a-f]{40}(?:/|[^A-Za-z0-9+/=]?$)''']
+regexes = ['''(?:^|/)(?:commit[s]?|blob|tree)/[0-9a-f]{40}(?:/|[^A-Za-z0-9+/=]?$)''', '''^/?[0-9a-f]{40}/''']
 
 # The same key when it starts with + or /, about 1 key in 32: no word
 # boundary marks that start, and the character before it may belong to the
@@ -87,15 +96,13 @@ secretGroup = 1
 entropy = 4.5
 [[rules.allowlists]]
 regexTarget = "match"
-regexes = ['''(?:commit[s]?|blob|tree)/[0-9a-f]{40}(?:/|[^A-Za-z0-9+/=]?$)''']
+regexes = ['''(?:^|/)(?:commit[s]?|blob|tree)/[0-9a-f]{40}(?:/|[^A-Za-z0-9+/=]?$)''', '''^/?[0-9a-f]{40}/''']
 
 # The same key right after an underscore, which is a word character: when
 # the match of a value before it took the underscore, no word boundary marks
-# the key's start. A rule of its own matches from the underscore. Not seen:
-# a key right after a value of 64 characters that itself comes after an
-# underscore (a_<64 hex>_<key>), since both rules take that value with the
-# underscores on either side; a rule for the two together would have the
-# value before in its match, and a report would show it.
+# the key's start. A rule of its own matches from the underscore, and takes
+# the underscore after the key too, so that a key between two values
+# (<64 hex in capitals>_<key>_<64 hex in capitals>) is found.
 [[rules]]
 id = "turfer-base64-key-after-an-underscore"
 description = "A key of 48 random bytes in base64, right after an underscore"
@@ -104,7 +111,21 @@ secretGroup = 1
 entropy = 4.5
 [[rules.allowlists]]
 regexTarget = "match"
-regexes = ['''(?:commit[s]?|blob|tree)/[0-9a-f]{40}(?:/|[^A-Za-z0-9+/=]?$)''']
+regexes = ['''(?:^|/)(?:commit[s]?|blob|tree)/[0-9a-f]{40}(?:/|[^A-Za-z0-9+/=]?$)''', '''^/?[0-9a-f]{40}/''']
+
+# The same key as the last of a row joined by underscores: the rule above
+# takes the underscore after a value of 64 characters too, and leaves none
+# for a key after it (a_<64 hex in capitals>_<key>). This rule never takes
+# an underscore at its end, so the next key keeps its own.
+[[rules]]
+id = "turfer-base64-key-last-in-a-row-of-underscores"
+description = "A key of 48 random bytes in base64, after an underscore, with no underscore after it"
+regex = '''_([A-Za-z0-9+/]{64})(?:[^A-Za-z0-9+/=_]|$)'''
+secretGroup = 1
+entropy = 4.5
+[[rules.allowlists]]
+regexTarget = "match"
+regexes = ['''(?:^|/)(?:commit[s]?|blob|tree)/[0-9a-f]{40}(?:/|[^A-Za-z0-9+/=]?$)''', '''^/?[0-9a-f]{40}/''']
 
 # BACKUP_S3_SECRET_ACCESS_KEY and every value made with `openssl rand -hex 32`:
 # 64 hex digits. A digest of an image or a file has the same shape, and is
@@ -112,10 +133,14 @@ regexes = ['''(?:commit[s]?|blob|tree)/[0-9a-f]{40}(?:/|[^A-Za-z0-9+/=]?$)''']
 # starts with that name, and only that value is left alone, not another on
 # the same line and not one after any other colon. And the one line that
 # pins a file in a test (export-format.test.ts): it computes a digest and
-# compares it with one value, nothing else. The end takes no
-# character, so that a key right after a digest and one separator still has
-# its own start. Entropy 3.0: about 1 in
-# 4,600 random keys of this shape stays under 3.5, none of a million under 3.0.
+# compares it with one value, nothing else. Before a separator such as a
+# space, a comma or a colon the end takes no character, so that a key right
+# after a digest and that separator still has its own start; it does take a
+# letter after f or an underscore, so that a hex key right before an
+# underscore is found. A hex key right after any 64 hex digits and an
+# underscore (sha256:<digest>_<key>, or another hex key) is therefore not
+# found, an accepted limit that keys.md names. Entropy 3.0: about 1 in 4,600 random keys of
+# this shape stays under 3.5, none of a million under 3.0.
 [[rules]]
 id = "turfer-hex-key"
 description = "A key of 32 random bytes in hex"

@@ -1047,6 +1047,35 @@ describe("the theme of a signed-in Turfer", () => {
     expect(document.querySelector("[role=status]")?.textContent).toBe("Het is niet zeker of je thema in je account bewaard is.");
   });
 
+  // A later message about the choice takes the place of one that waited,
+  // also when it shows at once; a choice kept after that leaves none.
+  it("leaves no older message about the choice behind once a later one showed and a choice after it is kept", async () => {
+    let puts = 0;
+    await open({
+      "GET /v1/session": signedInAnswer,
+      "GET /v1/me": account("dark"),
+      "PUT /v1/me": (body) =>
+        puts++ < 2
+          ? Response.json({ code: "internal_error" }, { status: 502 })
+          : Response.json({ locale: "nl", theme: (body as { theme: string }).theme, share_dashboard: false, version: 4 }),
+    });
+    showToast({ kind: "error", text: "Ongedaan maken lukte niet.", action: { label: "Opnieuw proberen", onClick: () => undefined }, close: "Sluiten" });
+    document.querySelector<HTMLInputElement>("header input[value=light]")?.click();
+    await settle();
+    await settle();
+    showToast({ kind: "success", text: "Rit bewaard", close: "Sluiten" });
+
+    document.querySelector<HTMLInputElement>("header input[value=oled]")?.click();
+    await settle();
+    await settle();
+    expect(document.querySelector("[role=status]")?.textContent).toBe("Het is niet zeker of je thema in je account bewaard is.");
+
+    document.querySelector<HTMLInputElement>("header input[value=dark]")?.click();
+    await settle();
+    await settle();
+    expect(document.querySelector(".toast")).toBeNull();
+  });
+
   // The message waits only while the same signed-in session is on show:
   // once sign-in took its place, it never comes.
   it("drops a message about the choice that waited once sign-in took the place of the screen", async () => {
