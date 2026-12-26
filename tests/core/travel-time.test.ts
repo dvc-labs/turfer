@@ -129,6 +129,57 @@ describe("travel time", () => {
     expect(travelMinutes(ride("01:40", "03:20", 0, -60, night))).toBe(100);
   });
 
+  // The night the clocks go back, the hour from 02:00 to 03:00 comes twice. A
+  // ride that leaves at 02:50 and arrives at 02:10 arrives the second time
+  // the clock shows 02:10, 20 minutes later. It was read as an arrival on
+  // the next day: 1460 minutes, the longest ride in the statistics (review of
+  // phase 3). A ride of over a day cannot be, so the arrival in the hour
+  // that comes twice is its second time, and no form asks which.
+  describe("in the hour that comes twice", () => {
+    const night = "2027-10-31";
+
+    it("takes an arrival earlier on the clock than the departure as the second time", () => {
+      expect(travelMinutes(ride("02:50", "02:10", null, null, night))).toBe(20);
+      expect(travelMinutes(ride("02:59", "02:00", null, null, night))).toBe(1);
+      expect(travelMinutes(ride("02:01", "02:00", null, null, night))).toBe(59);
+      // Left before the hour that comes twice, in the last minute of summer
+      // time as well: nothing to choose, the first time.
+      expect(travelMinutes(ride("01:50", "02:10", null, null, night))).toBe(20);
+      expect(travelMinutes(ride("02:10", "02:50", null, null, night))).toBe(40);
+      expect(arrivesBeforeDeparture(ride("02:50", "02:10", null, null, night))).toBe(false);
+    });
+
+    it("adds the delays to those two times as minutes that pass", () => {
+      // Left 5 late at 02:55 the first time, arrived 10 late at 02:20 the second.
+      expect(travelMinutes(ride("02:50", "02:10", 5, 10, night))).toBe(25);
+      // Left 30 late: 03:20 on the wall is 02:20 the second time, after the
+      // planned arrival at 02:10 the second time. Such a ride cannot be.
+      expect(travelMinutes(ride("02:50", "02:10", 30, 0, night))).toBeNull();
+      expect(arrivesBeforeDeparture(ride("02:50", "02:10", 30, 0, night))).toBe(true);
+    });
+
+    it("still takes the next day where the second time is no later than the departure", () => {
+      // Left at 03:10, after the clock went back: 02:10 has passed twice.
+      expect(travelMinutes(ride("03:10", "02:10", null, null, night))).toBe(23 * 60);
+      // Left the evening before: 02:10 is on the next day, and its first time.
+      expect(travelMinutes(ride("23:50", "02:10", null, null, "2027-10-30"))).toBe(140);
+      // An arrival outside the hour that comes twice.
+      expect(travelMinutes(ride("02:50", "01:10", null, null, night))).toBe(22 * 60 + 20 + 60);
+    });
+
+    it("changes nothing on any other night", () => {
+      // An ordinary night: the next day.
+      expect(travelMinutes(ride("02:50", "02:10", null, null, "2027-10-30"))).toBe(23 * 60 + 20);
+      // The day after the clocks went back.
+      expect(travelMinutes(ride("02:50", "02:10", null, null, "2027-11-01"))).toBe(23 * 60 + 20);
+      // The night the clocks go forward, where 02:10 does not exist: Temporal
+      // reads the departure as 03:50 and the arrival of the next day as 02:10.
+      expect(travelMinutes(ride("02:50", "02:10", null, null, "2027-03-28"))).toBe(22 * 60 + 20);
+      // And where only the arrival does not exist.
+      expect(travelMinutes(ride("03:10", "02:30", null, null, "2027-03-28"))).toBe(23 * 60 + 20);
+    });
+  });
+
   // Which comes first is a matter of the minutes that pass, not of the wall.
   it("orders the real departure and arrival by the minutes that pass, not by the wall", () => {
     // 02:10 the second time is earlier on the wall than 02:50 the first time,
