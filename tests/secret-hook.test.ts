@@ -274,12 +274,11 @@ describe("the rules of .gitleaks.toml", () => {
     // characters of it count as a key, also when a + stands right before its
     // last 64, where a key may start at a word boundary.
     ["the integrity of a package", `"integrity": "sha512-${((hash) => `${hash.slice(0, 21)}+A${hash.slice(23)}`)(base64(64))}"`],
-    // A link to a commit: its path and the 40 hex digits of the commit can
-    // make 64 characters that start at a slash.
-    ...Array.from({ length: 30 }, (_, index): [string, string] => [
-      `a link to a commit (${String(index + 1)})`,
-      `Fixed in ${joined("https", "://github.com/dvc-labs/turfer/pull/", String(100 + index), "/commits/", hex(20))}.`,
-    ]),
+    // A link to a commit, or to a file at a commit: its path and the 40 hex
+    // digits of the commit can make 64 characters of high entropy. Each hash
+    // is fixed, so that a missing exception always shows.
+    ["a link to a commit", `Fixed in ${joined("https", "://github.com/dvc-labs/turfer/pull/100/commits/0123456789abcdef0123456789abcdef01234567")}.`],
+    ["a link to a file at a commit", `See ${joined("https", "://github.com/dvc-labs/turfer/blob/89abcdef0123456789abcdef0123456789abcdef/README.md")}.`],
     ["a made-up password that says so", joined("postgres", "://turfer:invented-auth@127.0.0.1:5432/turfer")],
     ["a variable in its place", joined("postgres", "://turfer_app:${POSTGRES_PASSWORD}@db.example.test/turfer")],
     ["a placeholder between brackets", joined("postgres", "://turfer_backup:<WACHTWOORD>@db.example.test/turfer")],
@@ -316,6 +315,19 @@ describe("the rules of .gitleaks.toml", () => {
     const keys = [keyStarting(first), keyStarting(first), keyStarting(first), keyStarting(first)];
     const rows = [[hex(64), hex(32).toUpperCase(), keys[0]].join(between), keys.slice(1).join(between)];
     const found = secretsIn(`${rows.join("\n")}\n`);
+
+    expect(keys.filter((key) => !found.has(key))).toEqual([]);
+  });
+
+  // In a string of JSON or code a key on a line of its own comes right after
+  // the letter of an escape (\n, \t, \r), which is a base64 character too.
+  it.each([
+    ["JSON", (keys: string[]) => JSON.stringify({ content: `# keys\n${keys.join("\n")}\n` })],
+    ["a string with a tab", (keys: string[]) => `const row = "AUTH_SERVER_SECRET\\t${keys.join("\\t")}";`],
+    ["a string with a return", (keys: string[]) => `const row = "a\\r\\n${keys.join("\\r\\n")}";`],
+  ])("find every key after an escape in %s", (_name, write) => {
+    const keys = [keyStarting("k"), keyStarting("Q"), keyStarting("7")];
+    const found = secretsIn(`${write(keys)}\n`);
 
     expect(keys.filter((key) => !found.has(key))).toEqual([]);
   });
@@ -454,14 +466,14 @@ describe("ways around the scan", () => {
     expect(lines).toContain("useDefault = true");
     // Whatever the spelling (a table, an array of tables, a dotted or inline
     // key): outside comments the word allowlist stands only in the headers
-    // of the six narrow exceptions, and nothing skips paths, commits or
+    // of the five narrow exceptions, and nothing skips paths, commits or
     // words.
     const code = config
       .split("\n")
       .filter((line) => !line.trim().startsWith("#"))
       .join("\n");
     const named = code.split("\n").filter((line) => /allowlist/i.test(line));
-    expect(named).toEqual(Array.from({ length: 6 }, () => "[[rules.allowlists]]"));
+    expect(named).toEqual(Array.from({ length: 5 }, () => "[[rules.allowlists]]"));
     expect(code).not.toMatch(/disabledRules|\bpaths\b|\bcommits\b|\bstopwords\b/i);
   });
 

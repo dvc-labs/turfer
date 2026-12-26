@@ -50,25 +50,27 @@ regexes = ['''^invented-''']
 
 # AUTH_SERVER_SECRET, AUTH_HMAC_KEY and every other key made with
 # `openssl rand -base64 48`: 64 characters of base64, also right after the
-# = of a setting. A key starts after a character that is no base64, or at a
-# word boundary: the character before it may already belong to the match of
-# a value right before it (a key after a digest, or three values in a row),
-# and the key still has its own start. Its end takes the next character and
-# refuses a = there, so that a hash with padding never counts. A match holds
-# the key and at most one character on each side, nothing of another value.
-# What it can still refuse: 64 characters at the end of a longer base64
-# value without padding, where a + or / stands right before them (about 1
-# value in 20); a link to a commit, where a path and 40 hex digits make such
-# 64 characters, is let through below. keys.md says so.
+# = of a setting. A key starts after a character that is no base64, at a
+# word boundary, or after the letter of an escape (\n, \t, \r in a string):
+# the character before it may already belong to the match of a value right
+# before it (a key after a digest, or three values in a row), and the key
+# still has its own start. Its end takes the next character and refuses a =
+# there, so that a hash with padding never counts. A match holds the key and
+# at most two characters before it and one after, nothing of another value.
+# What it also refuses, without a key: every line of 64 characters of base64
+# (a PEM certificate or public key, the output of `openssl base64`); and,
+# about 1 value in 16, the last 64 characters of a longer base64 value
+# without padding (wrapped at 76, a JWT). A link to a commit, or to a file
+# at a commit, is let through. keys.md says so.
 [[rules]]
 id = "turfer-base64-key"
 description = "A key of 48 random bytes in base64"
-regex = '''(?:^|[^A-Za-z0-9+/]|\b)([A-Za-z0-9+/]{64})(?:[^A-Za-z0-9+/=]|$)'''
+regex = '''(?:^|[^A-Za-z0-9+/]|\b|\b[nrt])([A-Za-z0-9+/]{64})(?:[^A-Za-z0-9+/=]|$)'''
 secretGroup = 1
 entropy = 4.5
 [[rules.allowlists]]
 regexTarget = "match"
-regexes = ['''/[0-9a-f]{40}[^A-Za-z0-9+/=]?$''']
+regexes = ['''(?:^|/)[0-9a-f]{40}(?:/|[^A-Za-z0-9+/=]?$)''']
 
 # The same key when it starts with + or /, about 1 key in 32: no word
 # boundary marks that start, and the character before it may belong to the
@@ -79,9 +81,6 @@ description = "A key of 48 random bytes in base64 that starts with + or /"
 regex = '''\B([+/][A-Za-z0-9+/]{63})(?:[^A-Za-z0-9+/=]|$)'''
 secretGroup = 1
 entropy = 4.5
-[[rules.allowlists]]
-regexTarget = "match"
-regexes = ['''/[0-9a-f]{40}[^A-Za-z0-9+/=]?$''']
 
 # BACKUP_S3_SECRET_ACCESS_KEY and every value made with `openssl rand -hex 32`:
 # 64 hex digits. A digest of an image or a file has the same shape, and is
