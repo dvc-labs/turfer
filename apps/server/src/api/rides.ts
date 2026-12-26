@@ -17,6 +17,7 @@ import { requireOnRoute } from "./line-routes.ts";
 import { deleteRideRoute, listRidesRoute, putRideRoute } from "./openapi.ts";
 import { requireLive } from "./own.ts";
 import { type Api, type Trx, type Turfer, forProfile, forWrite, one, putVersioned, translated, wipeVersioned } from "./profile.ts";
+import { tombstoneOf } from "./tombstones.ts";
 
 export interface RideRow {
   id: string;
@@ -175,20 +176,27 @@ export function addRideRoutes<L extends FastifyBaseLogger>(app: AnyApp<L>, api: 
     forWrite(api, request, reply, (trx, turfer) => writeRide(api, trx, turfer, params.id, body)),
   );
 
+  // A wiped ride keeps nothing a Turfer wrote in it: the note and the number
+  // of the vehicle go for good. What the database needs to keep its rules
+  // (the day, the line, the stops, the route a ride took) stays, but no
+  // device gets it again: the answer is the tombstone. Undo writes the ride
+  // from the row the device had.
   addRoute(app, deleteRideRoute, ({ params, query, request, reply }) =>
     forWrite(api, request, reply, async (trx) => {
       const row = await one(sql<RideRow>`select ${rideColumns} from app.ride where id = ${params.id}`, trx);
-      return wipeVersioned({
+      const wiped = await wipeVersioned({
         current: row && (await rideOf(row, api)),
         baseVersion: query.base_version,
         wipe: async () => {
-          const wiped = await one(
-            sql<RideRow>`update app.ride set deleted_at = now() where id = ${params.id} returning ${rideColumns}`,
+          const done = await one(
+            sql<RideRow>`update app.ride set deleted_at = now(), note = null, vehicle_number = null
+              where id = ${params.id} returning ${rideColumns}`,
             trx,
           );
-          return rideOf(wiped!, api);
+          return rideOf(done!, api);
         },
       });
+      return tombstoneOf(wiped);
     }),
   );
 }

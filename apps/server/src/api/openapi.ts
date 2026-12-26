@@ -8,6 +8,7 @@ import {
   Day,
   Line,
   LineColor,
+  LineColorTombstone,
   LineColorWrite,
   LineWrite,
   Me,
@@ -17,10 +18,12 @@ import {
   Route,
   RouteWrite,
   Segment,
+  SegmentTombstone,
   SegmentWrite,
   SessionState,
   Stop,
   StopWrite,
+  Tombstone,
   Uuid,
   WalletItem,
   WalletItemWrite,
@@ -87,7 +90,7 @@ export const deleteRideRoute = {
   access: "profile",
   params: byId,
   query: wipe,
-  response: Ride,
+  response: Tombstone,
 } as const satisfies RouteSpec;
 
 export const listChangesRoute = {
@@ -127,7 +130,7 @@ export const deleteLineColorRoute = {
   access: "profile",
   params: byLine,
   query: wipe,
-  response: LineColor,
+  response: LineColorTombstone,
 } as const satisfies RouteSpec;
 
 export const listWalletRoute = {
@@ -155,7 +158,7 @@ export const deleteWalletItemRoute = {
   access: "profile",
   params: byId,
   query: wipe,
-  response: WalletItem,
+  response: z.union([WalletItem, Tombstone]),
 } as const satisfies RouteSpec;
 
 // Lines, stops, routes and segments: the Turfer's own. The catalogue follows
@@ -185,7 +188,7 @@ export const deleteLineRoute = {
   access: "profile",
   params: byId,
   query: wipe,
-  response: Line,
+  response: Tombstone,
 } as const satisfies RouteSpec;
 
 export const listStopsRoute = {
@@ -213,7 +216,7 @@ export const deleteStopRoute = {
   access: "profile",
   params: byId,
   query: wipe,
-  response: Stop,
+  response: Tombstone,
 } as const satisfies RouteSpec;
 
 export const listRoutesRoute = {
@@ -241,7 +244,7 @@ export const deleteRouteRoute = {
   access: "profile",
   params: byId,
   query: wipe,
-  response: Route,
+  response: Tombstone,
 } as const satisfies RouteSpec;
 
 // A segment is addressed by its two stops, in either order: one per pair and
@@ -275,7 +278,7 @@ export const deleteSegmentRoute = {
   access: "profile",
   params: byPair,
   query: wipe,
-  response: Segment,
+  response: SegmentTombstone,
 } as const satisfies RouteSpec;
 
 // Shared data, the same for everyone and written only by the admin: it

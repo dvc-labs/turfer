@@ -132,6 +132,31 @@ describe("without a session", () => {
     }
     expect((await env.owner.query<{ n: number }>("select count(*)::int as n from app.profile")).rows).toEqual(profiles.rows);
   });
+
+  // Review of phase 3: the input came first, so a visitor without a session
+  // learnt from validation_failed which fields a route takes. Now the
+  // session comes first: wrong input in every place gets only 401 and a code.
+  it("checks no input of a route before its session, and names no field", async () => {
+    const app = world.appWith();
+    for (const route of routesOf(app).filter((each) => each.access !== "public")) {
+      const response = await app.inject({
+        method: route.method.toUpperCase() as Method,
+        url: `${route.path.replace(/\{\w+\}/g, "abc")}?since=never&base_version=nul&from=x`,
+        headers: { origin },
+        ...(route.method === "get" || route.method === "delete" ? {} : { payload: { file: [], keep_file: {}, theme: 7, note: 1 } }),
+      });
+      expect([route.operationId, response.statusCode, response.json()]).toEqual([route.operationId, 401, { code: "unauthenticated" }]);
+    }
+  });
+
+  // A signed-in Turfer still hears which field is wrong.
+  it("names the wrong fields to a signed-in Turfer", async () => {
+    const t = await turfer();
+    const response = await t.call("DELETE", "/v1/rides/abc");
+
+    expect(response.statusCode).toBe(400);
+    expect(response.json()).toMatchObject({ code: "validation_failed", fields: [{ in: "params", path: "id" }, { in: "query", path: "base_version" }] });
+  });
 });
 
 describe("the profile and its settings", () => {
@@ -688,17 +713,19 @@ describe("a note the server cannot open", () => {
     expect(stored.rows[0]?.note).toMatch(/^\$ba\$2\$/);
   });
 
-  it("still lets the ride be wiped and brought back", async () => {
+  // Wiping takes the note for good, also one this server cannot open: a
+  // ride brought back holds only what its device sends again.
+  it("still lets the ride be wiped and brought back, without the note it could not open", async () => {
     const t = await turfer();
     const { id, ride } = await putRide(t, { note: "Ruit stond open in tram" });
     const other = appWithNoteKeys(`2:${otherKey}`);
 
     const wiped = await via(other, t, "DELETE", `/v1/rides/${id}?base_version=${String(ride.version)}`);
     expect(wiped.statusCode).toBe(200);
-    expect(wiped.json()).toMatchObject({ deleted: true, note: null, note_unreadable: true });
+    expect(wiped.json()).toEqual({ id, version: ride.version + 1, deleted: true });
     const back = await via(other, t, "PUT", `/v1/rides/${id}`, rideBody({ base_version: wiped.json<RideAnswer>().version }));
-    expect(back.json()).toMatchObject({ deleted: false, note_unreadable: true });
-    expect((await listed(t.app, t)).find((r) => r.id === id)).toMatchObject({ note: "Ruit stond open in tram" });
+    expect(back.json()).toMatchObject({ deleted: false, note: null, note_unreadable: false });
+    expect((await listed(t.app, t)).find((r) => r.id === id)).toMatchObject({ note: null });
   });
 });
 
@@ -739,6 +766,53 @@ describe("changes since a cursor", () => {
       segments: [],
       age_groups: [],
     });
+  });
+
+  // Review of phase 3: "wipe" wiped nothing. The note came back with every
+  // full sync, to every device, and stayed in the database.
+  it("gives a wiped ride as its tombstone, and keeps neither its note nor its vehicle number", async () => {
+    const t = await turfer();
+    const { id, ride } = await putRide(t, { note: "B-test", vehicle_number: "4021" });
+
+    const wiped = await t.call("DELETE", `/v1/rides/${id}?base_version=${String(ride.version)}`);
+
+    const tombstone = { id, version: ride.version + 1, deleted: true };
+    expect(wiped.json()).toEqual(tombstone);
+    expect((await t.call("GET", "/v1/changes?since=0")).json()).toMatchObject({ rides: [tombstone] });
+    const stored = await env.owner.query("select note, vehicle_number, deleted_at is not null as wiped from app.ride where id = $1", [id]);
+    expect(stored.rows).toEqual([{ note: null, vehicle_number: null, wiped: true }]);
+    // Wiping again gives the same tombstone.
+    expect((await t.call("DELETE", `/v1/rides/${id}?base_version=${String(ride.version)}`)).json()).toEqual(tombstone);
+  });
+
+  // An undo writes the ride as its device had it, on the version of the
+  // tombstone: the server has nothing left to give back.
+  it("lets a wiped ride come back whole from what its device sends", async () => {
+    const t = await turfer();
+    const { id, ride } = await putRide(t, { note: "B-test", vehicle_number: "4021" });
+    const tombstone = (await t.call("DELETE", `/v1/rides/${id}?base_version=${String(ride.version)}`)).json<RideAnswer>();
+
+    const back = await putRide(t, { note: "B-test", vehicle_number: "4021", base_version: tombstone.version }, id);
+
+    expect(back.ride).toMatchObject({ id, note: "B-test", vehicle_number: "4021", deleted: false });
+  });
+
+  // A ride keeps the pass it was logged with, also once the pass is wiped,
+  // and shows its name: such a pass comes whole. Once no ride that lives
+  // names it, a device that reads everything gets only its tombstone.
+  it("gives a wiped pass whole while a ride that lives names it", async () => {
+    const t = await turfer();
+    const pass = randomUUID();
+    const made = (await t.call("PUT", `/v1/wallet/${pass}`, passBody({ name: "B-pas" }))).json<RideAnswer>();
+    const { id, ride } = await putRide(t, { wallet_item_id: pass });
+
+    const wiped = (await t.call("DELETE", `/v1/wallet/${pass}?base_version=${String(made.version)}`)).json<RideAnswer>();
+
+    expect(wiped).toMatchObject({ id: pass, name: "B-pas", deleted: true });
+    expect((await t.call("GET", "/v1/changes?since=0")).json()).toMatchObject({ wallet: [wiped] });
+    await t.call("DELETE", `/v1/rides/${id}?base_version=${String(ride.version)}`);
+    expect((await t.call("GET", "/v1/changes?since=0")).json()).toMatchObject({ wallet: [{ id: pass, version: wiped.version, deleted: true }] });
+    expect(JSON.stringify((await t.call("GET", "/v1/changes?since=0")).json())).not.toContain("B-pas");
   });
 
   it("brings a changed theme to the other devices", async () => {
@@ -897,8 +971,10 @@ describe("the wallet", () => {
       409,
       "version_conflict",
     ]);
-    const wiped = await t.call("DELETE", `/v1/wallet/${id}?base_version=${String(changed.json<{ version: number }>().version)}`);
-    expect(wiped.json()).toMatchObject({ id, minimum_rides: 12, deleted: true });
+    const version = changed.json<{ version: number }>().version;
+    const wiped = await t.call("DELETE", `/v1/wallet/${id}?base_version=${String(version)}`);
+    // No ride names the pass: only its tombstone.
+    expect(wiped.json()).toEqual({ id, version: version + 1, deleted: true });
     expect((await t.call("GET", "/v1/wallet")).json()).toEqual([]);
   });
 

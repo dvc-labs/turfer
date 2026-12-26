@@ -16,6 +16,7 @@ import {
   type ImportResult,
   type ImportRules,
   exportOf,
+  importedText,
   planImport,
   readExport,
 } from "@turfer/core";
@@ -70,10 +71,12 @@ async function rulesOf(api: Api, trx: Trx): Promise<ImportRules> {
 async function planned(api: Api, trx: Trx, turfer: Turfer, body: ImportPreviewRequest & Pick<ImportRequest, "base_cursor">): Promise<{ plan: ImportPlan; cursor: number }> {
   const reading = readExport(body.file);
   if (!reading.ok) throw new ApiError(400, reading.reason === "newer" ? "import_version_unsupported" : "import_file_invalid");
+  const text = importedText(reading.file);
+  if (!text) throw new ApiError(400, "import_file_invalid");
   const { rows, cursor } = await accountOf(api, trx, turfer);
   if (body.base_cursor !== undefined && body.base_cursor !== cursor) throw new ApiError(409, "version_conflict");
   const planning = planImport({
-    file: reading.file,
+    file: text,
     account: rows,
     rules: await rulesOf(api, trx),
     keepFile: body.keep_file,

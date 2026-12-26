@@ -27,7 +27,7 @@ import {
   travelMinutes,
 } from "@turfer/core";
 import { formatDistance } from "@turfer/i18n";
-import { ApiFailure, type FailureCode, type Shared, failureOf } from "./api.ts";
+import { ApiFailure, type FailureCode, type Shared, failureOf, passName } from "./api.ts";
 import type { App, Still } from "./app.ts";
 import { button, buttonLink, setBusy } from "./components/button.ts";
 import { celebrate } from "./components/confetti.ts";
@@ -389,7 +389,7 @@ function draw(app: App, still: Still, heading: string, start: Start): HTMLElemen
       ...passes.map((item) => ({ value: item.id, label: item.name })),
       // A ride keeps a product that was wiped since, until another is picked.
       ...(first.product !== "" && !passes.some((item) => item.id === first.product)
-        ? [{ value: first.product, label: t("rideForm.productWiped", { name: client.product(first.product)?.name ?? t("rides.unknown") }) }]
+        ? [{ value: first.product, label: t("rideForm.productWiped", { name: passName(client.product(first.product)) ?? t("rides.unknown") }) }]
         : []),
     ],
     value: first.product,
@@ -738,7 +738,13 @@ function draw(app: App, still: Still, heading: string, start: Start): HTMLElemen
         ride.setError(t("rideForm.error.check"));
         return;
       }
-      const known: Line = at.line ?? mine ?? fits[0] ?? (await client.putLine(idFor(newLine), { public_number: number, mode: at.mode, base_version: 0 }));
+      const madeLine = async () => {
+        const made = await client.putLine(idFor(newLine), { public_number: number, mode: at.mode, base_version: 0 });
+        // A newer answer wiped it meanwhile: the line is gone, as if never made.
+        if (made.deleted) throw new ApiFailure("not_found");
+        return made;
+      };
+      const known: Line = at.line ?? mine ?? fits[0] ?? (await madeLine());
       // Looked up again: a stop the first try made may be in the book by now.
       const stop = async ({ name, picked }: { name: string; picked: string | null }, was: string | undefined) =>
         stopNamed(name, picked, was) ?? (await client.putStop(idFor(`stop ${nameKey(name)}`), { name, municipality: null, base_version: 0 }));

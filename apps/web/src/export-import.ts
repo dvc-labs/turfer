@@ -6,7 +6,7 @@
 // api/client.md, part 10, in turfer-ops.
 import { type ExportFile, type ImportCounts, type ImportPreview, type ImportResult, firstRideDay, noteAfterImport, parseExport } from "@turfer/core";
 import { type Key, formatDay } from "@turfer/i18n";
-import { type FailureCode, failureOf } from "./api.ts";
+import { type FailureCode, failureOf, passName } from "./api.ts";
 import type { App, Still } from "./app.ts";
 import { button, buttonRow, setBusy, setKind } from "./components/button.ts";
 import { card } from "./components/card.ts";
@@ -155,7 +155,8 @@ function importCard(app: App, still: Still): HTMLElement {
     const keep = new Map<string, number>();
     const paint = () => setKind(go, keep.size > 0 ? "danger" : "primary");
     const conflicts = result.conflicts.map((conflict) => {
-      const mine = client.ride(conflict.ride_id);
+      const known = client.ride(conflict.ride_id);
+      const mine = known && !known.deleted ? known : undefined;
       const theirs = fileRides.get(conflict.file_ride_id);
       const when = theirs ?? mine;
       // The stops of the route of each ride, as the import would leave them.
@@ -176,7 +177,7 @@ function importCard(app: App, still: Still): HTMLElement {
                 text([t("export.conflict.mine"), " ", ...rideTitle(t, { line: lineOfBook(mine.line_id), colour: book.colours.get(mine.line_id), from: stopOfBook(mine.from_stop_id), to: stopOfBook(mine.to_stop_id) })]),
                 text(
                   [
-                    ...rideFacts(app, mine, mine.wallet_item_id === null ? undefined : client.product(mine.wallet_item_id)?.name),
+                    ...rideFacts(app, mine, mine.wallet_item_id === null ? undefined : passName(client.product(mine.wallet_item_id))),
                     ...routeText(mineRoute, inFull),
                   ].join(" · "),
                   { soft: true },
@@ -209,7 +210,7 @@ function importCard(app: App, still: Still): HTMLElement {
                       { ...theirs, note: noteAfterImport(theirs, mine) },
                       // A product comes along only when the account has it,
                       // so its name is the account's.
-                      conflict.without_product || theirs.wallet_item_id === null ? undefined : client.product(theirs.wallet_item_id)?.name,
+                      conflict.without_product || theirs.wallet_item_id === null ? undefined : passName(client.product(theirs.wallet_item_id)),
                     ),
                     ...(conflict.without_route ? [t("export.conflict.withoutRoute")] : routeText(theirRoute, inFull)),
                     ...(conflict.without_product ? [t("export.conflict.withoutProduct")] : []),

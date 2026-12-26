@@ -88,7 +88,8 @@ function seenOf(id: Ids) {
     if (typeof row.cursor === "number") versions.set("cursor", row.cursor);
     if (typeof row.version !== "number") return;
     if (row.theme !== undefined) versions.set("me", row.version);
-    else if (row.color !== undefined && row.line_id) versions.set(`colour ${row.line_id}`, row.version);
+    // A colour is known by its line, also its tombstone, which has no colour.
+    else if (row.line_id && row.id === undefined) versions.set(`colour ${row.line_id}`, row.version);
     else if (row.stop_a_id && row.stop_b_id) versions.set(`segment ${row.stop_a_id} ${row.stop_b_id}`, row.version);
     else if (row.id) versions.set(row.id, row.version);
   };
@@ -142,8 +143,12 @@ function given(rows: { url: string; body: unknown }[]): Partial<PlayedState> {
     const row = body as Record<string, unknown>;
     const list = state[key]!;
     const at = list.findIndex((known) => keyOf(known) === keyOf(row));
+    // A wipe answers with the tombstone only. The database keeps what the row
+    // held, such as the stops of a wiped route that a ride still took, so
+    // the played rows keep it too; a wiped ride keeps no note or number.
+    const wiped = row["deleted"] === true ? { ...(key === "rides" ? { note: null, note_unreadable: false, vehicle_number: null } : {}), ...row } : row;
     if (at < 0) list.push(row);
-    else list[at] = row;
+    else list[at] = row["deleted"] === true ? { ...list[at], ...wiped } : row;
   }
   return { ...(state as unknown as Partial<PlayedState>), ...(me ? { me: me as PlayedState["me"] } : {}) };
 }

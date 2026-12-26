@@ -25,6 +25,24 @@ export const BaseVersion = z.int().min(0).max(maxVersion);
 // Text as a client writes it holds no NUL: Postgres keeps none in a text,
 // and the export format refuses it.
 export const withoutNul = (text: string): boolean => !text.includes("\u0000");
+
+// Free text as a client writes it: no control character but a tab and a new
+// line, and none of the marks that turn the direction of text (U+202A to
+// U+202E, U+2066 to U+2069). An escape sequence colours a terminal that
+// shows a log or an export, and a mark that turns text around makes one name
+// look like another: a stop reads as a stop it is not. Only a write is
+// refused: what is kept already stays readable, and the screen isolates the
+// direction of every text of a Turfer (styles/base.css).
+const controlOrTurn = (code: number) =>
+  (code < 0x20 && code !== 0x09 && code !== 0x0a) || (code >= 0x202a && code <= 0x202e) || (code >= 0x2066 && code <= 0x2069);
+export const plainText = (text: string): boolean => {
+  for (let i = 0; i < text.length; i++) if (controlOrTurn(text.charCodeAt(i))) return false;
+  return true;
+};
+// The same text without those characters: what an import writes of a file
+// that holds them, since a file of an older Turfer stays readable.
+export const withoutControls = (text: string): string =>
+  [...text].filter((character) => !controlOrTurn(character.charCodeAt(0))).join("");
 export const ClockTime = z.iso.time({ precision: -1 });
 
 export const locales = ["nl", "fr", "de", "en"] as const;

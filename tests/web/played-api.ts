@@ -1,8 +1,8 @@
 // The API of Turfer, played for the tests of the web app: the answers of /v1
 // for one invented Turfer, kept in memory. It finds the route in the same
 // list as the server (openapi.ts) and checks the input with the same function
-// (checkedInput), in the same order: the address, then the input, then the
-// session. Each route it plays follows the server's rules in the server's
+// (checkedInput), in the same order: the address, then the session, then
+// the input. Each route it plays follows the server's rules in the server's
 // order: a version per row, tombstones, the rules for rides, the limits from
 // the settings, and the notes the server cannot open. A route of the server
 // that it does not play is refused loudly, never answered with a guess.
@@ -35,6 +35,7 @@ import {
   type Tariffs,
   type WalletItem,
   exportOf,
+  importedText,
   planImport,
   readExport,
   returnAddress,
@@ -327,9 +328,14 @@ export function playedApi({ today, settings = {}, ...seed }: PlayedOptions) {
     );
   }
 
+  // As the server: the note and the number of the vehicle go for good. The
+  // answer is the tombstone (the response schema keeps only that).
   function wipeRide(id: string, baseVersion: number): Ride {
     const stored = state.rides.find((ride) => ride.id === id);
-    return wipe(stored && shown(stored), baseVersion, () => shown(replace(state.rides, (ride) => ride.id === id, { ...stored!, version: ++clock, deleted: true })));
+    return wipe(stored && shown(stored), baseVersion, () => {
+      seals.delete(id);
+      return replace(state.rides, (ride) => ride.id === id, { ...stored!, note: null, note_unreadable: false, vehicle_number: null, version: ++clock, deleted: true });
+    });
   }
 
   function putLine(id: string, { base_version, ...values }: LineWrite): Line {
@@ -492,6 +498,8 @@ export function playedApi({ today, settings = {}, ...seed }: PlayedOptions) {
   function planned({ file, keep_file, base_cursor }: ImportPreviewRequest & Pick<ImportRequest, "base_cursor">): ImportPlan {
     const reading = readExport(file);
     if (!reading.ok) throw refusal(400, reading.reason === "newer" ? "import_version_unsupported" : "import_file_invalid");
+    const text = importedText(reading.file);
+    if (!text) throw refusal(400, "import_file_invalid");
     if (base_cursor !== undefined && base_cursor !== clock) throw refusal(409, "version_conflict");
     const rules: ImportRules = {
       today,
@@ -502,7 +510,7 @@ export function playedApi({ today, settings = {}, ...seed }: PlayedOptions) {
       own_segments: setting("own_segments"),
       stops_per_route: setting("stops_per_route"),
     };
-    const planning = planImport({ file: reading.file, account: accountRows(), rules, keepFile: keep_file, newId: () => crypto.randomUUID() });
+    const planning = planImport({ file: text, account: accountRows(), rules, keepFile: keep_file, newId: () => crypto.randomUUID() });
     if (!planning.ok) throw refusal(409, planning.code);
     return planning.plan;
   }
@@ -536,7 +544,11 @@ export function playedApi({ today, settings = {}, ...seed }: PlayedOptions) {
       me: state.me.version > since ? state.me : null,
       rides: after(state.rides).map(shown),
       line_colors: after(state.lineColors),
-      wallet: after(state.wallet),
+      // A wiped pass that a ride which lives still names comes whole; any
+      // other wiped row as its tombstone (the response schema keeps only that).
+      wallet: after(state.wallet).map((item) =>
+        item.deleted && !state.rides.some((ride) => !ride.deleted && ride.wallet_item_id === item.id) ? { id: item.id, version: item.version, deleted: true } : item,
+      ),
       lines: after(state.lines),
       stops: after(state.stops),
       routes: after(state.routes),
@@ -603,6 +615,7 @@ export function playedApi({ today, settings = {}, ...seed }: PlayedOptions) {
     const { spec, params } = found;
     const play = plays[spec.operationId];
     if (!play) throw new Error(`The played API does not play ${spec.operationId} (${method} ${spec.path}): add it with the rules of the server`);
+    if (spec.access !== "public" && !state.signedIn) throw refusal(401, "unauthenticated");
     let input: Input;
     try {
       input = checkedInput(spec, { params, query: queryOf(searchParams), body }) as Input;
@@ -610,7 +623,6 @@ export function playedApi({ today, settings = {}, ...seed }: PlayedOptions) {
       if (error instanceof ApiError) throw refusal(error.status, error.code);
       throw error;
     }
-    if (spec.access !== "public" && !state.signedIn) throw refusal(401, "unauthenticated");
     // Only the fields of the route's answer, as addRoute gives them.
     return spec.response.parse(play(input));
   }

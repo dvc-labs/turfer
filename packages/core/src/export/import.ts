@@ -20,7 +20,7 @@ import { z } from "zod";
 import { lineKey } from "../network/lines.ts";
 import { pairKey, stopPair } from "../network/segments.ts";
 import { stopKey } from "../network/stops.ts";
-import { BaseVersion, Uuid } from "../schemas/common.ts";
+import { BaseVersion, Uuid, withoutControls } from "../schemas/common.ts";
 import type { ErrorCode } from "../schemas/errors.ts";
 import type { LineColorWrite } from "../schemas/line-color.ts";
 import type { LineWrite } from "../schemas/line.ts";
@@ -150,6 +150,31 @@ export type ImportRefusal = Extract<
 >;
 
 export type ImportPlanning = { ok: true; plan: ImportPlan } | { ok: false; code: ImportRefusal };
+
+// The text of a file as the import writes it: without control characters and
+// marks that turn text (withoutControls), which the API refuses in a write
+// since the review of phase 3. A file of an older Turfer may hold them and
+// stays readable; what comes in holds them no more. A name is trimmed again,
+// as the format trims it. A note, a number of a vehicle or a municipality
+// with nothing left is empty. A number of a line with nothing left has
+// nothing to be known by: such a file is damaged (null). The wallet is not
+// read until step 5.9.
+export function importedText(file: ExportFile): ExportFile | null {
+  const optional = (text: string | null, trim = false) => {
+    if (text === null) return null;
+    const kept = withoutControls(text);
+    return (trim ? kept.trim() : kept) || null;
+  };
+  const lines = file.lines.map((line) => ({ ...line, public_number: withoutControls(line.public_number).trim() }));
+  if (lines.some((line) => line.public_number === "")) return null;
+  return {
+    ...file,
+    lines,
+    // A name holds a letter or a digit (the format asks it), so it keeps one.
+    stops: file.stops.map((stop) => ({ ...stop, name: withoutControls(stop.name).trim(), municipality: optional(stop.municipality, true) })),
+    rides: file.rides.map((ride) => ({ ...ride, vehicle_number: optional(ride.vehicle_number), note: optional(ride.note) })),
+  };
+}
 
 // The note a ride of the file leaves where it comes in. A file made where
 // the key could not open a ride's note (note_unreadable) says nothing of it,

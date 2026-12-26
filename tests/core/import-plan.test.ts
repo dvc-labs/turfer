@@ -19,6 +19,7 @@ import {
   SegmentWrite,
   StopWrite,
   exportOf,
+  importedText,
   planImport,
   readExport,
 } from "@turfer/core";
@@ -58,6 +59,45 @@ const withRides = (rides: Partial<ExportFile["rides"][number]>[]): ExportFile =>
     rides: rides.map((values, n) => ({ ...base, route_id: null, wallet_item_id: null, note: null, id: fileId(500 + n), ...values })),
   };
 };
+
+// Review of phase 3: the API refuses control characters and marks that turn
+// text in a write. A file of an older Turfer may hold them: it stays
+// readable, and what comes in holds them no more.
+describe("a file whose text holds control characters", () => {
+  const turned = (): ExportFile => {
+    const file = frozenFile();
+    return {
+      ...file,
+      lines: file.lines.map((line, n) => (n === 0 ? { ...line, public_number: `\u202e${line.public_number}\u0007` } : line)),
+      stops: file.stops.map((stop, n) => (n === 0 ? { ...stop, name: `${stop.name}\u202e`, municipality: "\u2066\u2069" } : stop)),
+      rides: file.rides.map((ride) => ({ ...ride, note: "B\u001b[31mtest", vehicle_number: "40\u202e21" })),
+    };
+  };
+
+  it("comes in without them, so that every write passes the API", () => {
+    const result = planned(importedText(turned())!, emptyAccount());
+    const plain = planned(frozenFile(), emptyAccount());
+
+    expect(result.lines.map(({ write }) => write)).toEqual(plain.lines.map(({ write }) => write));
+    expect(result.stops.map(({ write }) => write)).toEqual(plain.stops.map(({ write }) => write));
+    // A ride whose note the file could not open comes in without one.
+    expect(result.rides.filter(({ write }) => write.note === "B[31mtest").length).toBeGreaterThan(0);
+    for (const { write } of result.rides) {
+      expect([null, "B[31mtest"]).toContain(write.note);
+      expect(write.vehicle_number).toBe("4021");
+    }
+    for (const { write } of result.lines) expect(LineWrite.safeParse(write).success).toBe(true);
+    for (const { write } of result.stops) expect(StopWrite.safeParse(write).success).toBe(true);
+    for (const { write } of result.rides) expect(RideWrite.safeParse(write).success, JSON.stringify(write)).toBe(true);
+  });
+
+  it("leaves a note or a number with nothing else empty, and a file whose line has nothing else damaged", () => {
+    const file = frozenFile();
+    const empty = importedText({ ...file, rides: file.rides.map((ride) => ({ ...ride, note: "\u202e", vehicle_number: "\u0007" })) });
+    expect(empty?.rides.map((ride) => [ride.note, ride.vehicle_number])).toEqual(file.rides.map(() => [null, null]));
+    expect(importedText({ ...file, lines: file.lines.map((line, n) => (n === 0 ? { ...line, public_number: " \u0007 " } : line)) })).toBeNull();
+  });
+});
 
 describe("an import into an empty account", () => {
   const result = planned(frozenFile(), emptyAccount());

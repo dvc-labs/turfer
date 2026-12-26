@@ -8,7 +8,7 @@ import { addLineRouteRoutes } from "./api/line-routes.ts";
 import { addLineRoutes } from "./api/lines.ts";
 import { addMeRoutes } from "./api/me.ts";
 import { sessionRoute } from "./api/openapi.ts";
-import type { Api } from "./api/profile.ts";
+import { type Api, signedIn } from "./api/profile.ts";
 import { addRideRoutes } from "./api/rides.ts";
 import { addSegmentRoutes } from "./api/segments.ts";
 import { addImportExportRoutes } from "./api/import-export.ts";
@@ -23,7 +23,7 @@ import { createAppPool, createPool } from "./db/postgres.ts";
 import { earlyErrors, useErrorFormat } from "./http/errors.ts";
 import { limitBodies, serverLimits } from "./http/limits.ts";
 import { requireOwnOrigin } from "./http/origin.ts";
-import { addRoute, trackRoutes } from "./http/routes.ts";
+import { addRoute, askSessionFirst, trackRoutes } from "./http/routes.ts";
 import { noteCipher } from "./notes.ts";
 import { loadWebApp } from "./web/assets.ts";
 import { securityHeaders } from "./web/security-headers.ts";
@@ -72,6 +72,8 @@ export function buildApp({ logger, config, clock = systemClock }: { logger: Logg
   const db = new Kysely<unknown>({ dialect: new PostgresDialect({ pool: createAppPool(config.DATABASE_URL) }) });
   app.addHook("onClose", () => db.destroy());
   const api: Api = { auth, db, clock, notes: noteCipher(config.NOTE_KEYS), log: logger };
+  // Before the first route: the session comes before the input of a route.
+  askSessionFirst(app, (request, reply) => signedIn(api, request, reply));
 
   // The page names its files by their hash, and the server has the files of
   // this version only. A copy of the page kept after a rollout would ask for

@@ -50,7 +50,9 @@ describe("security headers", () => {
     const { headers } = await get(url);
 
     expect(headers["content-security-policy"]).toBeDefined();
-    expect(headers["strict-transport-security"]).toBe("max-age=31536000");
+    // Every name under the domain serves HTTPS; no preload, which browsers
+    // are slow to forget.
+    expect(headers["strict-transport-security"]).toBe("max-age=31536000; includeSubDomains");
     expect(headers["x-content-type-options"]).toBe("nosniff");
     expect(headers["referrer-policy"]).toBe("no-referrer");
     expect(headers["cross-origin-opener-policy"]).toBe("same-origin");

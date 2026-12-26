@@ -9,6 +9,7 @@ import { sql } from "kysely";
 import { type AnyApp, addRoute } from "../http/routes.ts";
 import { deleteLineColorRoute, listLineColorsRoute, putLineColorRoute } from "./openapi.ts";
 import { type Api, type Trx, type Turfer, forProfile, forWrite, one, putVersioned, translated, wipeVersioned } from "./profile.ts";
+import { colourTombstoneOf } from "./tombstones.ts";
 
 const columns = sql`line_id, color, version, deleted_at is not null as deleted`;
 
@@ -65,16 +66,18 @@ export function addLineColorRoutes<L extends FastifyBaseLogger>(app: AnyApp<L>, 
 
   addRoute(app, deleteLineColorRoute, ({ params, query, request, reply }) =>
     forWrite(api, request, reply, async (trx) =>
-      wipeVersioned({
-        current: await find(trx, params.line_id),
-        baseVersion: query.base_version,
-        wipe: async () =>
-          (await one(
-            sql<LineColor>`update app.line_color set deleted_at = now()
-              where line_id = ${params.line_id} returning ${columns}`,
-            trx,
-          ))!,
-      }),
+      colourTombstoneOf(
+        await wipeVersioned({
+          current: await find(trx, params.line_id),
+          baseVersion: query.base_version,
+          wipe: async () =>
+            (await one(
+              sql<LineColor>`update app.line_color set deleted_at = now()
+                where line_id = ${params.line_id} returning ${columns}`,
+              trx,
+            ))!,
+        }),
+      ),
     ),
   );
 }

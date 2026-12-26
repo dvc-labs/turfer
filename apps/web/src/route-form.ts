@@ -690,7 +690,12 @@ function draw(app: App, still: Still, editing: { route: Route; line: Line } | un
           continue;
         }
         const kept = await client.putSegment(a, b, { distance_m, duration_s, base_version: seen.version });
-        seenOfPair.set(pair, { version: kept.version, live: true, distance_m: kept.distance_m, duration_s: kept.duration_s });
+        seenOfPair.set(
+          pair,
+          kept.deleted
+            ? { version: kept.version, live: false, distance_m: null, duration_s: null }
+            : { version: kept.version, live: true, distance_m: kept.distance_m, duration_s: kept.duration_s },
+        );
       }
       onItsWay = null;
       // Someone who left the screen meanwhile stays where they are.

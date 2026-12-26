@@ -418,6 +418,26 @@ describe("an import, beside the rest of the server", () => {
     }
   });
 
+  // Review of phase 3: the API refuses control characters and marks that
+  // turn text. A file of an older Turfer may hold them: it comes in, without
+  // them, and the preview shows what the import writes.
+  it("brings a file in without the control characters it holds, and refuses one whose line has nothing else", async () => {
+    const t = await world.turfer();
+    const read = () => JSON.parse(readFileSync(new URL("../core/export-v1.json", import.meta.url), "utf8")) as ExportFile;
+    const file = read();
+    file.stops[0]!.name = `${file.stops[0]!.name}\u202e`;
+    file.lines[0]!.public_number = `\u202e${file.lines[0]!.public_number}`;
+    ok<ImportResult>(await imported(t, file));
+
+    const names = (await exported(t)).stops.map((stop) => stop.name);
+    expect(names).toContain(read().stops[0]!.name);
+    expect(JSON.stringify(await exported(t))).not.toMatch(/\u202e|\\u202e/i);
+    const damaged = read();
+    damaged.lines[0]!.public_number = "\u0007";
+    expect(codeOf(await preview(t, damaged))).toEqual([400, "import_file_invalid"]);
+    expect(codeOf(await imported(t, damaged))).toEqual([400, "import_file_invalid"]);
+  });
+
   it("brings both files of version 1 in through the real server, the one with every value at its limit too", async () => {
     const t = await world.turfer();
     const read = (name: string) => JSON.parse(readFileSync(new URL(`../core/${name}`, import.meta.url), "utf8")) as ExportFile;
@@ -481,8 +501,10 @@ describe("an import, beside the rest of the server", () => {
     const broken = { file: {}, keep_file: Array.from({ length: 70_000 }, () => ({})) };
 
     expect(codeOf(await t.call("POST", "/v1/import/preview", tooMany))).toEqual([400, "validation_failed"]);
+    // Without a session the input is not checked: only the session is.
     const anonymous = await t.app.inject({ method: "POST", url: "/v1/import", headers: { origin }, payload: broken });
-    expect(codeOf(anonymous)).toEqual([400, "validation_failed"]);
+    expect(codeOf(anonymous)).toEqual([401, "unauthenticated"]);
+    expect(anonymous.json()).toEqual({ code: "unauthenticated" });
     // An answer names at most 100 fields, never one larger than the request.
     const many = await t.call("POST", "/v1/import", { file: {}, keep_file: Array.from({ length: 10_000 }, () => ({})) });
     expect(codeOf(many)).toEqual([400, "validation_failed"]);

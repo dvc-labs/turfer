@@ -12,6 +12,7 @@ import {
   ImportResult,
   Line,
   LineColor,
+  LineColorTombstone,
   type LineWrite,
   type ProfileAgeGroup,
   type Reward,
@@ -21,12 +22,15 @@ import {
   Route,
   type RouteWrite,
   Segment,
+  SegmentTombstone,
   type SegmentWrite,
   Stop,
   type StopWrite,
   Tariffs,
+  Tombstone,
   type WalletItem,
   pairKey,
+  withoutControls,
 } from "@turfer/core";
 
 // A code of the API, or "unreachable" when no answer came at all. An answer
@@ -46,6 +50,10 @@ export class ApiFailure extends Error {
 }
 
 export const failureOf = (error: unknown): FailureCode => (error instanceof ApiFailure ? error.code : "internal_error");
+
+// The name of a pass, also a wiped one that a ride still names; a pass that
+// is only a tombstone has none.
+export const passName = (item: WalletItem | Tombstone | undefined): string | undefined => (item && "name" in item ? item.name : undefined);
 
 // Everything of the account that still exists.
 export interface Book {
@@ -80,28 +88,33 @@ export interface Client {
   // admin, not with what the Turfer does. A read that failed is tried again.
   shared: () => Promise<Shared>;
   // A ride or a product by its id, also one that was wiped: a ride keeps the
-  // product it was logged with.
-  ride: (id: string) => Ride | undefined;
-  product: (id: string) => WalletItem | undefined;
+  // product it was logged with. Of a wiped row only its tombstone is known,
+  // except a pass that a ride still names, which comes whole.
+  ride: (id: string) => Ride | Tombstone | undefined;
+  product: (id: string) => WalletItem | Tombstone | undefined;
   // The segment of two stops, in either order, also one that was wiped: a
   // pair keeps its one row, so a new write builds on the version of its
   // tombstone.
-  segment: (stopId: string, otherStopId: string) => Segment | undefined;
-  putRide: (id: string, write: RideWrite) => Promise<Ride>;
-  wipeRide: (ride: Ride) => Promise<Ride>;
-  putLine: (id: string, write: LineWrite) => Promise<Line>;
-  putStop: (id: string, write: StopWrite) => Promise<Stop>;
-  putRoute: (id: string, write: RouteWrite) => Promise<Route>;
-  wipeRoute: (route: Route) => Promise<Route>;
-  putSegment: (stopId: string, otherStopId: string, write: SegmentWrite) => Promise<Segment>;
-  wipeSegment: (segment: Segment) => Promise<Segment>;
+  segment: (stopId: string, otherStopId: string) => Segment | SegmentTombstone | undefined;
+  // A write gives the newest version the client knows of the row: the
+  // answer, or a newer one that another answer brought, which can be a
+  // tombstone. A wipe answers with the tombstone, which holds nothing of the
+  // row: an undo writes the row as the screen had it.
+  putRide: (id: string, write: RideWrite) => Promise<Ride | Tombstone>;
+  wipeRide: (ride: Ride) => Promise<Ride | Tombstone>;
+  putLine: (id: string, write: LineWrite) => Promise<Line | Tombstone>;
+  putStop: (id: string, write: StopWrite) => Promise<Stop | Tombstone>;
+  putRoute: (id: string, write: RouteWrite) => Promise<Route | Tombstone>;
+  wipeRoute: (route: Route) => Promise<Route | Tombstone>;
+  putSegment: (stopId: string, otherStopId: string, write: SegmentWrite) => Promise<Segment | SegmentTombstone>;
+  wipeSegment: (segment: Segment) => Promise<Segment | SegmentTombstone>;
   // The colour row of a line, also one that was wiped: one per line.
-  colour: (lineId: string) => LineColor | undefined;
+  colour: (lineId: string) => LineColor | LineColorTombstone | undefined;
   // The colour of a line: one per line, written on the version a screen saw
   // (baseVersion), or else on the row the account has. A screen that showed
   // a colour passes its version, so that a change from another device
   // meanwhile is a conflict and not overwritten.
-  paintLine: (lineId: string, color: string, baseVersion?: number) => Promise<LineColor>;
+  paintLine: (lineId: string, color: string, baseVersion?: number) => Promise<LineColor | LineColorTombstone>;
   // The account's own data as an export file (step 3.8).
   exportFile: () => Promise<ExportFile>;
   // What an import of a file would do, and the import itself with the rides
@@ -119,16 +132,30 @@ interface Versioned {
   deleted: boolean;
 }
 
+// Text of a Turfer as the screens show it: without control characters and
+// marks that turn text (withoutControls). The server refuses them in a write
+// since the review of phase 3, but an older row can hold them. A screen then
+// shows none, also inside a sentence with other text, and a write of such a
+// row holds what the screen showed, which the server accepts.
+const shown = (text: string) => withoutControls(text);
+const shownOrNull = (text: string | null) => (text === null ? null : withoutControls(text) || null);
+const shownRide = (ride: Ride | Tombstone): Ride | Tombstone =>
+  ride.deleted ? ride : { ...ride, note: shownOrNull(ride.note), vehicle_number: shownOrNull(ride.vehicle_number) };
+const shownLine = (line: Line | Tombstone): Line | Tombstone => (line.deleted ? line : { ...line, public_number: shown(line.public_number).trim() });
+const shownStop = (stop: Stop | Tombstone): Stop | Tombstone =>
+  stop.deleted ? stop : { ...stop, name: shown(stop.name).trim(), municipality: shownOrNull(stop.municipality)?.trim() || null };
+const shownItem = (item: WalletItem | Tombstone): WalletItem | Tombstone => ("name" in item ? { ...item, name: shown(item.name) } : item);
+
 export function createClient(fetch: typeof window.fetch): Client {
   let cursor = 0;
-  const rides = new Map<string, Ride>();
-  const lines = new Map<string, Line>();
-  const stops = new Map<string, Stop>();
-  const routes = new Map<string, Route>();
-  const segments = new Map<string, Segment>();
-  const wallet = new Map<string, WalletItem>();
-  const colours = new Map<string, LineColor>();
-  const ageGroups = new Map<string, ProfileAgeGroup>();
+  const rides = new Map<string, Ride | Tombstone>();
+  const lines = new Map<string, Line | Tombstone>();
+  const stops = new Map<string, Stop | Tombstone>();
+  const routes = new Map<string, Route | Tombstone>();
+  const segments = new Map<string, Segment | SegmentTombstone>();
+  const wallet = new Map<string, WalletItem | Tombstone>();
+  const colours = new Map<string, LineColor | LineColorTombstone>();
+  const ageGroups = new Map<string, ProfileAgeGroup | Tombstone>();
   let shared: Promise<Shared> | null = null;
 
   // Who hears that the book changed, told once after all the rows of one
@@ -152,7 +179,8 @@ export function createClient(fetch: typeof window.fetch): Client {
     if (known?.version !== row.version) changed();
     return row;
   };
-  const live = <R extends Versioned>(rows: Map<string, R>) => [...rows.values()].filter((row) => !row.deleted);
+  const live = <R extends Versioned>(rows: Map<string, R>) =>
+    [...rows.values()].filter((row): row is Exclude<R, { deleted: true }> => !row.deleted);
   // A segment is kept by its pair of stops, in the one order of stopPair
   // (pairKey).
 
@@ -194,12 +222,12 @@ export function createClient(fetch: typeof window.fetch): Client {
   return {
     async load() {
       const changes = await call("GET", `/v1/changes?since=${String(cursor)}`, Changes);
-      for (const ride of changes.rides) keep(rides, ride.id, ride);
-      for (const line of changes.lines) keep(lines, line.id, line);
-      for (const stop of changes.stops) keep(stops, stop.id, stop);
+      for (const ride of changes.rides) keep(rides, ride.id, shownRide(ride));
+      for (const line of changes.lines) keep(lines, line.id, shownLine(line));
+      for (const stop of changes.stops) keep(stops, stop.id, shownStop(stop));
       for (const route of changes.routes) keep(routes, route.id, route);
       for (const segment of changes.segments) keep(segments, pairKey(segment.stop_a_id, segment.stop_b_id), segment);
-      for (const item of changes.wallet) keep(wallet, item.id, item);
+      for (const item of changes.wallet) keep(wallet, item.id, shownItem(item));
       for (const colour of changes.line_colors) keep(colours, colour.line_id, colour);
       for (const group of changes.age_groups) keep(ageGroups, group.id, group);
       // An answer that was asked before another may come after it: the
@@ -226,15 +254,15 @@ export function createClient(fetch: typeof window.fetch): Client {
     product: (id) => wallet.get(id),
     segment: (stopId, otherStopId) => segments.get(pairKey(stopId, otherStopId)),
     putRide: async (id, write) => keep(rides, id, await call("PUT", `/v1/rides/${id}`, Ride, write)),
-    wipeRide: async (ride) => keep(rides, ride.id, await call("DELETE", `/v1/rides/${ride.id}?base_version=${String(ride.version)}`, Ride)),
+    wipeRide: async (ride) => keep(rides, ride.id, await call("DELETE", `/v1/rides/${ride.id}?base_version=${String(ride.version)}`, Tombstone)),
     putLine: async (id, write) => keep(lines, id, await call("PUT", `/v1/lines/${id}`, Line, write)),
     putStop: async (id, write) => keep(stops, id, await call("PUT", `/v1/stops/${id}`, Stop, write)),
     putRoute: async (id, write) => keep(routes, id, await call("PUT", `/v1/routes/${id}`, Route, write)),
-    wipeRoute: async (route) => keep(routes, route.id, await call("DELETE", `/v1/routes/${route.id}?base_version=${String(route.version)}`, Route)),
+    wipeRoute: async (route) => keep(routes, route.id, await call("DELETE", `/v1/routes/${route.id}?base_version=${String(route.version)}`, Tombstone)),
     putSegment: async (stopId, otherStopId, write) =>
       keep(segments, pairKey(stopId, otherStopId), await call("PUT", `/v1/segments/${stopId}/${otherStopId}`, Segment, write)),
     wipeSegment: async ({ stop_a_id, stop_b_id, version }) =>
-      keep(segments, pairKey(stop_a_id, stop_b_id), await call("DELETE", `/v1/segments/${stop_a_id}/${stop_b_id}?base_version=${String(version)}`, Segment)),
+      keep(segments, pairKey(stop_a_id, stop_b_id), await call("DELETE", `/v1/segments/${stop_a_id}/${stop_b_id}?base_version=${String(version)}`, SegmentTombstone)),
     colour: (lineId) => colours.get(lineId),
     exportFile: () => call("GET", "/v1/export", ExportFile),
     previewImport: (file, keepFile) => call("POST", "/v1/import/preview", ImportPreview, { file, keep_file: keepFile }),

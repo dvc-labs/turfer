@@ -4,7 +4,7 @@
 import { type Ride, firstRideDay } from "@turfer/core";
 import { formatDay } from "@turfer/i18n";
 import { exportAddress, paybackAddress, routesAddress, statsAddress } from "./addresses.ts";
-import { failureOf } from "./api.ts";
+import { failureOf, passName } from "./api.ts";
 import type { App, Still } from "./app.ts";
 import { button, buttonLink, setBusy } from "./components/button.ts";
 import { card } from "./components/card.ts";
@@ -154,7 +154,10 @@ function draw(app: App, frame: Frame, still: Still): void {
   async function wipe(ride: Ride, control: HTMLButtonElement) {
     setBusy(control, true);
     try {
-      const tombstone = await client.wipeRide(ride);
+      const gone = await client.wipeRide(ride);
+      // The answer holds nothing of the ride, not even its note: an undo
+      // writes it as this list had it, on the version of its tombstone.
+      const tombstone: Ride = { ...ride, version: gone.version, deleted: true };
       // The ride is wiped. Its message and its undo belong to this list:
       // someone who went to another screen meanwhile sees nothing of it.
       if (!still()) return;
@@ -187,7 +190,7 @@ function draw(app: App, frame: Frame, still: Still): void {
     const stop = (id: string) => book.stops.find((candidate) => candidate.id === id)?.name ?? t("rides.unknown");
     const number = line?.public_number ?? t("rides.unknown");
     // A ride keeps the product it was logged with, also once that is wiped.
-    const product = ride.wallet_item_id === null ? undefined : client.product(ride.wallet_item_id)?.name;
+    const product = ride.wallet_item_id === null ? undefined : passName(client.product(ride.wallet_item_id));
     const meta = rideFacts(app, ride, product);
     const wipeButton = button({ label: t("rides.wipe"), kind: "text", size: "compact", onClick: () => void wipe(ride, wipeButton) });
     const [back, edit] = [

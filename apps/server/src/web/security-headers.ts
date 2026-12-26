@@ -17,10 +17,10 @@ export function securityHeaders(scriptHashes: readonly string[]): Record<string,
 
   return {
     "content-security-policy": contentSecurityPolicy,
-    // One year of HTTPS only, for this host. includeSubDomains and preload come
-    // later, once every subdomain is known to serve HTTPS only: the preload
+    // One year of HTTPS only, for this host and every host under it: each
+    // name a browser can open there serves HTTPS. No preload: the preload
     // list is built into browsers and slow to leave.
-    "strict-transport-security": "max-age=31536000",
+    "strict-transport-security": "max-age=31536000; includeSubDomains",
     "x-content-type-options": "nosniff",
     "referrer-policy": "no-referrer",
     "cross-origin-opener-policy": "same-origin",

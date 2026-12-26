@@ -117,7 +117,10 @@ function draw(app: App, still: Still, show: (content: Node[]) => void): void {
   async function wipe(route: Route, control: HTMLButtonElement) {
     setBusy(control, true);
     try {
-      const tombstone = await client.wipeRoute(route);
+      const gone = await client.wipeRoute(route);
+      // The answer holds nothing of the route: an undo writes it as this list
+      // had it, on the version of its tombstone.
+      const tombstone: Route = { ...route, version: gone.version, deleted: true };
       // Its message and its undo belong to this list.
       if (!still()) return;
       redraw();
