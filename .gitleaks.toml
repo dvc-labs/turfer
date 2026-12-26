@@ -35,10 +35,13 @@ regexes = ['''^(?i:wachtwoord|password|invented(?:-[a-z]+)*)$''', '''^<[^<>]+>$'
 [[rules]]
 id = "turfer-note-keys"
 description = "A key for notes, after its version"
-# config.ts takes a key from 32 characters on, in base64 or base64url, so
-# the rule does too. A random key of 32 characters can fall to an entropy
-# near 3.8. A made-up key that says it is invented is none.
-regex = '''(?:^|[^\w+/])\d{1,3}:([A-Za-z0-9+/_-]{32,}={0,2})'''
+# config.ts takes a version of up to six digits that does not start with 0,
+# and a key from 32 characters on, padding included, in base64 or base64url;
+# so does the rule. A random key of 32 characters can fall to an entropy near
+# 3.8. Before the version no dot, colon or letter: then it is the port of an
+# address (127.0.0.1:5173/…) or a place in a stack trace (file.ts:12:…). A
+# made-up key that says it is invented is none.
+regex = '''(?:^|[^\w+/.:])[1-9]\d{0,5}:([A-Za-z0-9+/_-]{30,}={0,2})'''
 secretGroup = 1
 entropy = 3.5
 [[rules.allowlists]]
@@ -47,23 +50,17 @@ regexes = ['''^invented-''']
 
 # AUTH_SERVER_SECRET, AUTH_HMAC_KEY and every other key made with
 # `openssl rand -base64 48`: 64 characters of base64, also right after the
-# = of a setting.
+# = of a setting. A key starts after a character that is no base64, or at a
+# word boundary: the character before it may already belong to the match of
+# a value right before it (a key after a digest, or three values in a row),
+# and the key still has its own start. Its end takes the next character and
+# refuses a = there, so that the 64 characters of a longer value, such as a
+# hash with padding, never count. A match holds the key and at most one
+# character on each side, nothing of another value.
 [[rules]]
 id = "turfer-base64-key"
 description = "A key of 48 random bytes in base64"
-regex = '''(?:^|[^A-Za-z0-9+/])([A-Za-z0-9+/]{64})(?:[^A-Za-z0-9+/=]|$)'''
-secretGroup = 1
-entropy = 4.5
-
-# The same key right after another value of 64 characters and up to three
-# characters that are no base64, such as a space, a comma, a new line or the
-# bar of a table. The rule above takes that separator along with the value
-# before it, such as a digest, whose hex digits fit base64 too; the key then
-# has no start of its own there.
-[[rules]]
-id = "turfer-base64-key-after-a-value"
-description = "A key of 48 random bytes in base64, right after another value"
-regex = '''[A-Za-z0-9+/]{64}[^A-Za-z0-9+/=]{1,3}([A-Za-z0-9+/]{64})(?:[^A-Za-z0-9+/=]|$)'''
+regex = '''(?:^|[^A-Za-z0-9+/]|\b)([A-Za-z0-9+/]{64})(?:[^A-Za-z0-9+/=]|$)'''
 secretGroup = 1
 entropy = 4.5
 

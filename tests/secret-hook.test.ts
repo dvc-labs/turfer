@@ -116,6 +116,10 @@ const shapes: [string, string, () => string][] = [
   ["one shorter key for notes", "NOTE_KEYS", () => joined("1:", base64(32))],
   ["the shortest key for notes", "NOTE_KEYS", () => joined("1:", base64(24))],
   ["a key for notes in base64url", "NOTE_KEYS", () => joined("1:", randomBytes(32).toString("base64url"))],
+  // config.ts takes versions up to six digits, and padding counts in the 32.
+  ["a key for notes with a high version", "NOTE_KEYS", () => joined("1000:", base64(32))],
+  ["a key for notes of 32 characters with padding", "NOTE_KEYS", () => joined("1:", base64(23))],
+  ["two keys for notes in a list", "NOTE_KEYS", () => joined("2:", base64(48), ",1:", base64(48))],
   ["a secret of R2", "BACKUP_S3_SECRET_ACCESS_KEY", () => hex(32)],
   ["the private key of age", "AGE_IDENTITY", () => joined("AGE-SECRET-KEY-", "PQ-1", pick(bech32, 58))],
   ["a token of Coolify", "COOLIFY_TOKEN", () => joined(String(randomInt(1, 999)), "|", pick(alphanumeric, 40))],
@@ -245,6 +249,17 @@ describe("the rules of .gitleaks.toml", () => {
 
   it.each([
     ["the placeholder of the handbooks", joined("postgres", "://turfer_app:WACHTWOORD@db.example.test/turfer")],
+    // An address with a port and a long path, or a place in a stack trace,
+    // looks like a version and a key to a careless rule.
+    ["an address of the gallery", joined("http", "://127.0.0.1:5173/gallery/components/date-picker")],
+    ["an address in a test", `await page.goto("${joined("http", "://127.0.0.1:5173/gallery/screens/ride-form-landscape")}");`],
+    ["a callback on this machine", joined("http", "://127.0.0.1:8080/v1/auth/callback/google-staging")],
+    ["the database of a test", joined("postgres", "://turfer@127.0.0.1:5433/turfer_e2e_import_export_roundtrip")],
+    ["a place in a stack trace", "    at someLongFunctionName (apps/web/src/ride-form.ts:12:someLongIdentifierThatGoesOnAndOnAndOn)"],
+    // A hash of 64 bytes in base64, with padding, as npm writes it: no 64
+    // characters of it count as a key, also when a + stands right before its
+    // last 64, where a key may start at a word boundary.
+    ["the integrity of a package", `"integrity": "sha512-${((hash) => `${hash.slice(0, 21)}+A${hash.slice(23)}`)(base64(64))}"`],
     ["a made-up password that says so", joined("postgres", "://turfer:invented-auth@127.0.0.1:5432/turfer")],
     ["a variable in its place", joined("postgres", "://turfer_app:${POSTGRES_PASSWORD}@db.example.test/turfer")],
     ["a placeholder between brackets", joined("postgres", "://turfer_backup:<WACHTWOORD>@db.example.test/turfer")],
@@ -258,6 +273,40 @@ describe("the rules of .gitleaks.toml", () => {
 
   // A random key of 32 characters, the least config.ts takes, can fall to
   // an entropy near 3.8. This one has about 3.56.
+  // A key right after other values, each taking only its own characters:
+  // three values in a row (a long digest, a short one in capitals, a key),
+  // two keys side by side, and two keys on lines that follow each other.
+  // Every key is found, and the report shows no piece of any of them.
+  it.each([" ", ",", ", ", "\n", "|", ";"])("find every key among values in a row, with %j between them", (between) => {
+    const keys = [base64(48), base64(48)];
+    const rows = [
+      [hex(64), hex(32).toUpperCase(), keys[0]].join(between),
+      [keys[1], base64(48)].join(between),
+    ];
+    const folder = mkdtempSync(join(tmpdir(), "turfer-row-"));
+    try {
+      writeFileSync(join(folder, "values.txt"), `${rows.join("\n")}\n`);
+      const result = spawnSync("gitleaks", ["dir", "--no-banner", "--config", join(root, ".gitleaks.toml"), "--report-format", "json", "--report-path", "-", folder], {
+        env,
+        encoding: "utf8",
+      });
+      const found = new Set((JSON.parse(result.stdout) as { Secret: string }[]).map((leak) => leak.Secret));
+
+      expect(keys.filter((key) => !found.has(key))).toEqual([]);
+      expect(rows[1]?.split(between).filter((key) => !found.has(key))).toEqual([]);
+    } finally {
+      rmSync(folder, { recursive: true, force: true });
+    }
+  });
+
+  it("print no piece of two keys on lines that follow each other", () => {
+    const keys = [base64(48), base64(48)];
+    const { status, output } = commit("values.txt", `${keys.join("\n")}\n`);
+
+    expect(status).not.toBe(0);
+    for (const key of keys) expect(output).not.toContain(pieceOf(key));
+  });
+
   it("refuse a key for notes of low entropy", () => {
     const value = `${"ABCDEFGHIJKL".repeat(2)}ABCDEFGH`;
 
