@@ -61,7 +61,9 @@ regexes = ['''^invented-''']
 # (a PEM certificate or public key, the output of `openssl base64`); and,
 # about 1 value in 16, the last 64 characters of a longer base64 value
 # without padding (wrapped at 76, a JWT). A link to a commit, or to a file
-# at a commit, is let through. keys.md says so.
+# at a commit, is let through: 40 hex digits right after commit, commits,
+# blob or tree and a slash, never 40 hex digits in a value of their own.
+# keys.md says so.
 [[rules]]
 id = "turfer-base64-key"
 description = "A key of 48 random bytes in base64"
@@ -70,7 +72,7 @@ secretGroup = 1
 entropy = 4.5
 [[rules.allowlists]]
 regexTarget = "match"
-regexes = ['''(?:^|/)[0-9a-f]{40}(?:/|[^A-Za-z0-9+/=]?$)''']
+regexes = ['''(?:commit[s]?|blob|tree)/[0-9a-f]{40}(?:/|[^A-Za-z0-9+/=]?$)''']
 
 # The same key when it starts with + or /, about 1 key in 32: no word
 # boundary marks that start, and the character before it may belong to the
@@ -81,6 +83,22 @@ description = "A key of 48 random bytes in base64 that starts with + or /"
 regex = '''\B([+/][A-Za-z0-9+/]{63})(?:[^A-Za-z0-9+/=]|$)'''
 secretGroup = 1
 entropy = 4.5
+[[rules.allowlists]]
+regexTarget = "match"
+regexes = ['''(?:commit[s]?|blob|tree)/[0-9a-f]{40}(?:/|[^A-Za-z0-9+/=]?$)''']
+
+# The same key right after an underscore, which is a word character: when
+# the match of a value before it took the underscore, no word boundary marks
+# the key's start. A rule of its own matches from the underscore.
+[[rules]]
+id = "turfer-base64-key-after-an-underscore"
+description = "A key of 48 random bytes in base64, right after an underscore"
+regex = '''_([A-Za-z0-9+/]{64})(?:[^A-Za-z0-9+/=]|$)'''
+secretGroup = 1
+entropy = 4.5
+[[rules.allowlists]]
+regexTarget = "match"
+regexes = ['''(?:commit[s]?|blob|tree)/[0-9a-f]{40}(?:/|[^A-Za-z0-9+/=]?$)''']
 
 # BACKUP_S3_SECRET_ACCESS_KEY and every value made with `openssl rand -hex 32`:
 # 64 hex digits. A digest of an image or a file has the same shape, and is

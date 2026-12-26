@@ -175,6 +175,7 @@ const separators: [string, string][] = [
   [";", "a semicolon"],
   ["\t", "a tab"],
   ["\n", "a new line"],
+  ["_", "an underscore"],
 ];
 const afterADigest: [string, string][] = firsts.flatMap((first) => [
   ...separators.map(([between, name]): [string, string] => [
@@ -252,6 +253,9 @@ describe("the rules of .gitleaks.toml", () => {
     ["a value right after a digest and a space", `sha256:${hex(32)} ${hex(32)}\n`],
     ["a value on the line after a digest", `digest: sha256:${hex(32)}\n${hex(32)}\n`],
     ...afterADigest,
+    // 40 hex digits between slashes are a commit only after the word that
+    // names one in a link; in a value of their own they are no exception.
+    ["a value that holds 40 hex digits between slashes", `${joined("aBcDeFgHiJkLmNoPqRsTuV/", "0123456789abcdef0123456789abcdef01234567", "/")}\n`],
     ["a second value on a line that computes a digest", `expect(createHash("sha256").update(text).digest("hex")).toBe("${hex(32)}"); const backup = "${hex(32)}";`],
     ["a password with a placeholder after it", joined("postgres", "://turfer_app:", pick(alphanumeric, 24), "${suffix}@db.example.test/turfer")],
   ])("refuse %s", (_name, content) => {
@@ -279,6 +283,7 @@ describe("the rules of .gitleaks.toml", () => {
     // is fixed, so that a missing exception always shows.
     ["a link to a commit", `Fixed in ${joined("https", "://github.com/dvc-labs/turfer/pull/100/commits/0123456789abcdef0123456789abcdef01234567")}.`],
     ["a link to a file at a commit", `See ${joined("https", "://github.com/dvc-labs/turfer/blob/89abcdef0123456789abcdef0123456789abcdef/README.md")}.`],
+    ["a link to a file at a commit after a dash", `See ${joined("https", "://github.com/acme/a-/blob/9f3c2a1b7d4e5f60a1b2c3d4e5f60718293a4b5c/sloivrtxamzxqzeqy.ts")}.`],
     ["a made-up password that says so", joined("postgres", "://turfer:invented-auth@127.0.0.1:5432/turfer")],
     ["a variable in its place", joined("postgres", "://turfer_app:${POSTGRES_PASSWORD}@db.example.test/turfer")],
     ["a placeholder between brackets", joined("postgres", "://turfer_backup:<WACHTWOORD>@db.example.test/turfer")],
@@ -310,7 +315,11 @@ describe("the rules of .gitleaks.toml", () => {
   // and three keys side by side. Every key is found, also one that starts
   // with + or /, where no word boundary marks its start.
   it.each(
-    [...separators.map(([between]) => between), ", ", "|"].flatMap((between) => firsts.map((first) => [between, first] as const)),
+    // Not an underscore between every value: a value before the key then
+    // takes the underscore along (keys.md names that limit).
+    [...separators.filter(([between]) => between !== "_").map(([between]) => between), ", ", "|"].flatMap((between) =>
+      firsts.map((first) => [between, first] as const),
+    ),
   )("find every key among values in a row, with %j between them, the keys starting with %s", (between, first) => {
     const keys = [keyStarting(first), keyStarting(first), keyStarting(first), keyStarting(first)];
     const rows = [[hex(64), hex(32).toUpperCase(), keys[0]].join(between), keys.slice(1).join(between)];
@@ -466,14 +475,14 @@ describe("ways around the scan", () => {
     expect(lines).toContain("useDefault = true");
     // Whatever the spelling (a table, an array of tables, a dotted or inline
     // key): outside comments the word allowlist stands only in the headers
-    // of the five narrow exceptions, and nothing skips paths, commits or
+    // of the seven narrow exceptions, and nothing skips paths, commits or
     // words.
     const code = config
       .split("\n")
       .filter((line) => !line.trim().startsWith("#"))
       .join("\n");
     const named = code.split("\n").filter((line) => /allowlist/i.test(line));
-    expect(named).toEqual(Array.from({ length: 5 }, () => "[[rules.allowlists]]"));
+    expect(named).toEqual(Array.from({ length: 7 }, () => "[[rules.allowlists]]"));
     expect(code).not.toMatch(/disabledRules|\bpaths\b|\bcommits\b|\bstopwords\b/i);
   });
 
