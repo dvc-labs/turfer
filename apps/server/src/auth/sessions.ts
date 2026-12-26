@@ -14,6 +14,7 @@
 // A session that fails either is gone from the database, so that it can
 // never come back, and its browser gets its cookies expired. The request is
 // then one without a session.
+import { isAPIError } from "better-auth/api";
 import type { FastifyReply, FastifyRequest } from "fastify";
 import type { Pool } from "pg";
 import type { Logger } from "pino";
@@ -71,7 +72,19 @@ export async function endSessionsNotAdmitted(pool: Pick<Pool, "query">, admitted
 // The session of the request, or null. The library may renew it: then the
 // cookie with the new expiry goes along with the answer.
 export async function sessionOf(sessions: Sessions, request: FastifyRequest, reply: FastifyReply): Promise<Found | null> {
-  const { headers, response } = await sessions.auth.api.getSession({ headers: webHeaders(request), returnHeaders: true });
+  let answer;
+  try {
+    answer = await sessions.auth.api.getSession({ headers: webHeaders(request), returnHeaders: true });
+  } catch (error) {
+    // The session ended under the library's hands, as when another request
+    // of the same browser ended it before this one could move it on: the
+    // library refuses with a 401 of its own. That is a request without a
+    // session (api/client.md, part 6), never a refused request.
+    if (!isAPIError(error) || error.statusCode !== 401) throw error;
+    reply.header("set-cookie", expired);
+    return null;
+  }
+  const { headers, response } = answer;
   if (response === null) {
     copyCookies(headers, reply);
     return null;
