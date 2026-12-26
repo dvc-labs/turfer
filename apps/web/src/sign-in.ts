@@ -160,9 +160,12 @@ async function account(deps: AppPageDeps): Promise<Me | null> {
 // every pick after it stays in this browser.
 // A message about the choice shows only while the same signed-in session is
 // on show (shown), on whatever screen, since the theme stands in the header of
-// every screen; never over sign-in. Without an answer, or with an error of
-// the server, the account may have kept it all the same: that is "not sure"
-// (api/client.md, part 7); "not kept" only after a clear refusal.
+// every screen; never over sign-in. It never pushes away an error or a
+// message with an action, such as an undo that failed: it waits until that
+// one is gone, and shows then if the same session is still on show. Without
+// an answer, or with an error of the server, the account may have kept it
+// all the same: that is "not sure" (api/client.md, part 7); "not kept" only
+// after a clear refusal.
 function keepInAccount(t: T, deps: AppPageDeps, me: Promise<Me | null>, { ended, shown }: { ended: () => void; shown: () => boolean }) {
   let version: number | null = null;
   let gone = false;
@@ -221,7 +224,12 @@ function keepInAccount(t: T, deps: AppPageDeps, me: Promise<Me | null>, { ended,
       outcome = "unsure";
     }
     if (!shown()) return;
-    said = showToast({ kind: "warning", text: t(outcome === "refused" ? "theme.notSaved" : "theme.notSure"), close: t("message.close") });
+    said = showToast({
+      kind: "warning",
+      text: t(outcome === "refused" ? "theme.notSaved" : "theme.notSure"),
+      close: t("message.close"),
+      waits: { still: shown },
+    });
   };
   return (theme: ThemeChoice) => {
     queue = queue.then(() => save(theme));

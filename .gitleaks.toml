@@ -57,13 +57,15 @@ regexes = ['''^invented-''']
 # still has its own start. Its end takes the next character and refuses a =
 # there, so that a hash with padding never counts. A match holds the key and
 # at most two characters before it and one after, nothing of another value.
-# What it also refuses, without a key: every line of 64 characters of base64
-# (a PEM certificate or public key, the output of `openssl base64`); and,
-# about 1 value in 16, the last 64 characters of a longer base64 value
-# without padding (wrapped at 76, a JWT). A link to a commit, or to a file
-# at a commit, is let through: 40 hex digits right after commit, commits,
-# blob or tree and a slash, never 40 hex digits in a value of their own.
-# keys.md says so.
+# What it also refuses, without a key: every line of exactly 64 characters
+# of base64, such as the lines of a PEM certificate or an RSA key (not an
+# Ed25519 key in PEM, whose lines are shorter); and, about 1 line in 16, the
+# last 64 characters of a longer line without padding: a value of 1 KiB
+# wrapped at 76 about 2 times in 3, and padding does not help, since only its
+# last line has any. Only lines shorter than 64 characters always pass. A
+# link to a commit, or to a file at a commit, is let through: 40 hex digits
+# right after commit, commits, blob or tree and a slash, never 40 hex digits
+# in a value of their own. keys.md says so.
 [[rules]]
 id = "turfer-base64-key"
 description = "A key of 48 random bytes in base64"
@@ -89,7 +91,11 @@ regexes = ['''(?:commit[s]?|blob|tree)/[0-9a-f]{40}(?:/|[^A-Za-z0-9+/=]?$)''']
 
 # The same key right after an underscore, which is a word character: when
 # the match of a value before it took the underscore, no word boundary marks
-# the key's start. A rule of its own matches from the underscore.
+# the key's start. A rule of its own matches from the underscore. Not seen:
+# a key right after a value of 64 characters that itself comes after an
+# underscore (a_<64 hex>_<key>), since both rules take that value with the
+# underscores on either side; a rule for the two together would have the
+# value before in its match, and a report would show it.
 [[rules]]
 id = "turfer-base64-key-after-an-underscore"
 description = "A key of 48 random bytes in base64, right after an underscore"
