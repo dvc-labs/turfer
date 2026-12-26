@@ -55,6 +55,11 @@ export function recordedFigures() {
     milestones: golden.milestones,
     // The artefact cheered in one way; the app's own way must give the same.
     milestonesInTheApp: golden.milestones,
+    // One ride that reaches two goals: the artefact cheers the pass that
+    // paid for itself before its minimum, and the minimum before single
+    // tickets.
+    milestonesAtOnce: golden.milestonesAtOnce,
+    milestonesAtOnceInTheApp: golden.milestonesAtOnce,
     days: golden.days,
   };
 }
