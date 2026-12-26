@@ -47,6 +47,7 @@ COPY apps/web/src/assets/fonts/OFL.txt apps/web/dist/OFL.txt
 # The user "node". The files above belong to root, so it cannot change them.
 USER 1000:1000
 EXPOSE 8080
-# Keep the heap well inside the container's memory limit, so Node collects
-# garbage before the kernel kills it.
-CMD ["node", "--max-old-space-size=256", "apps/server/src/index.ts"]
+# Keep the heap well inside the container's memory limit (mem_limit in
+# compose.yaml), so Node collects garbage before the kernel kills it. The two
+# go up together: tests/compose.test.ts holds the room between them.
+CMD ["node", "--max-old-space-size=384", "apps/server/src/index.ts"]
