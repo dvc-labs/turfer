@@ -75,6 +75,9 @@ describe("a newer release", () => {
     expect(() => newerNodeSecurityReleases([{ name: "v26.16.0" }], "26.15.1")).toThrow(/release list/);
     expect(() => newerNodeSecurityReleases([], "26.15.1")).toThrow(/release list/);
     expect(() => newerPostgresReleases([{ major: "17", latestMinor: "12" }], "18.7")).toThrow(/release list/);
+    for (const latestMinor of ["unknown", "", "8a", " 8"]) {
+      expect(() => newerPostgresReleases([{ major: "18", latestMinor }], "18.7"), latestMinor).toThrow(/release list/);
+    }
   });
 });
 

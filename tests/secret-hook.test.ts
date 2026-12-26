@@ -185,6 +185,35 @@ describe("the rules of .gitleaks.toml", () => {
     expect(cases.map(([, , file], index) => `${String(index)}-${file}`).filter((file) => !found.has(file))).toEqual([]);
   });
 
+  // An exception lets through a whole placeholder, or a digest named as
+  // such, never a key that merely stands beside such a word.
+  it.each([
+    ["a user name that says password", joined("postgres", "://password_user:", pick(alphanumeric, 32), "@db.example.test/turfer")],
+    ["a password with a placeholder word in it", joined("postgres", "://turfer_app:", pick(alphanumeric, 12), "invented", pick(alphanumeric, 12), "@db.example.test/turfer")],
+    ["a key right after the = of a setting with a plain name", `VALUE=${base64(48)}\n`],
+    ["a value beside the word checksum", `const backup = "${hex(32)}"; // checksum of nothing\n`],
+    ["a value on the line of a digest", `sha256:${"0".repeat(64)} backup ${hex(32)}\n`],
+    ["a password with a placeholder after it", joined("postgres", "://turfer_app:", pick(alphanumeric, 24), "${suffix}@db.example.test/turfer")],
+  ])("refuse %s", (_name, content) => {
+    const { status } = commit("values.txt", content);
+
+    expect(status).not.toBe(0);
+    expect(commitCount()).toBe("0");
+  });
+
+  it.each([
+    ["the placeholder of the handbooks", joined("postgres", "://turfer_app:WACHTWOORD@db.example.test/turfer")],
+    ["a made-up password that says so", joined("postgres", "://turfer:invented-auth@127.0.0.1:5432/turfer")],
+    ["a variable in its place", joined("postgres", "://turfer_app:${POSTGRES_PASSWORD}@db.example.test/turfer")],
+    ["a placeholder between brackets", joined("postgres", "://turfer_backup:<WACHTWOORD>@db.example.test/turfer")],
+    ["code that builds the password", joined("postgres", "://turfer_backup:${first}${encodeURIComponent(second)}@db.example.test/turfer")],
+    ["a digest that a test computes", `expect(createHash("sha256").update(text).digest("hex")).toBe("${hex(32)}");`],
+    ["the digest of an image", `FROM node:26.15.1-alpine@sha256:${hex(32)} AS web`],
+    ["a digest named as such", `checksum sha256:${hex(32)}`],
+  ])("let %s through", (_name, content) => {
+    expect(commit("values.txt", `${content}\n`).status).toBe(0);
+  });
+
   it("print none of them", () => {
     const [, , file, content, name] = cases[0] ?? [];
     const value = content?.slice(`${name ?? ""}=`.length).trim() ?? "";

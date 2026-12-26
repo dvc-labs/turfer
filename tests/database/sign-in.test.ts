@@ -65,6 +65,13 @@ async function everything(): Promise<string> {
   return JSON.stringify(rows);
 }
 
+// A second browser with the same cookies: a copy kept from before.
+function copyOf(browser: Browser): Browser {
+  const copy = new Browser();
+  for (const [name, value] of browser.jar) copy.jar.set(name, value);
+  return copy;
+}
+
 const sessionToken = (browser: Browser) => decodeURIComponent(browser.jar.get(sessionCookie) ?? "").split(".")[0] ?? "";
 
 describe("signing in with Google", () => {
@@ -665,6 +672,8 @@ describe("a session whose Google account may not get in any more", () => {
   it("ends at its next request, and stays ended where the account is allowed again", async () => {
     const { browser } = await signIn(app, google, owner, new Browser(), {}, { return_to: "/app", stay_signed_in: true });
     const token = sessionToken(browser);
+    // The whole signed cookie, as the browser had it, to try again later.
+    const kept = copyOf(browser);
     const later = appFor(stranger.sub);
     const before = lines.length;
 
@@ -679,16 +688,16 @@ describe("a session whose Google account may not get in any more", () => {
     expect(ended).toMatchObject({ reason: "account" });
     expect(lines.slice(before).join("")).not.toContain(token);
 
-    const kept = new Browser();
-    kept.jar.set(sessionCookie, encodeURIComponent(token));
     expect(await signedIn(app, kept)).toBe(false);
   });
 
   it("ends on the question whether anyone is signed in, too", async () => {
     const { browser } = await signIn(app, google, owner);
+    const kept = copyOf(browser);
 
     expect(await signedIn(appFor(stranger.sub), browser)).toBe(false);
-    expect(await signedIn(app, browser)).toBe(false);
+    expect(await everything()).not.toContain(sessionToken(kept));
+    expect(await signedIn(app, kept)).toBe(false);
   });
 });
 
@@ -972,9 +981,11 @@ describe("a second allowed account, in GOOGLE_ALLOWED_SUB_TWO", () => {
   it("ends the sessions of the second account once the variable is empty again", async () => {
     const { browser } = await signIn(door, google, second, new Browser(), {}, { return_to: "/app", stay_signed_in: true });
     expect(await signedIn(door, browser)).toBe(true);
+    const kept = copyOf(browser);
 
     expect(await signedIn(app, browser)).toBe(false);
-    expect(await signedIn(door, browser)).toBe(false);
+    expect(await everything()).not.toContain(sessionToken(kept));
+    expect(await signedIn(door, kept)).toBe(false);
   });
 
   it("still refuses any third account neatly, and leaves no trace", async () => {

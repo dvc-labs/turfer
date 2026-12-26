@@ -77,6 +77,8 @@ export function newerPostgresReleases(list: unknown, current: string): string[] 
   const major = current.split(".")[0];
   const line: unknown = list.find((release: unknown) => typeof release === "object" && release !== null && "major" in release && release.major === major);
   if (typeof line !== "object" || line === null || !("latestMinor" in line) || typeof line.latestMinor !== "string") unreadable();
+  // A minor version that is no number would compare as nothing newer.
+  if (!/^\d+$/.test(line.latestMinor)) unreadable();
   const latest = `${String(major)}.${line.latestMinor}`;
   return isNewer(latest, current) ? [latest] : [];
 }

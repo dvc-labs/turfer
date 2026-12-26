@@ -14,8 +14,10 @@ title = "Turfer"
 useDefault = true
 
 # DATABASE_URL, AUTH_DATABASE_URL, MIGRATE_DATABASE_URL, BACKUP_DATABASE_URL:
-# the password in a Postgres address. A placeholder such as ${…} or
-# WACHTWOORD is no password, nor a made-up one that says it is invented.
+# the password in a Postgres address. A password that is a placeholder as a
+# whole, such as WACHTWOORD, <WACHTWOORD> or one or more ${…} of code, is
+# none, nor a made-up one that says it is invented; a password or user name
+# with such a word in it still is.
 [[rules]]
 id = "turfer-postgres-password"
 description = "A Postgres address with a password"
@@ -24,8 +26,8 @@ secretGroup = 1
 entropy = 3.0
 keywords = ["postgres"]
 [[rules.allowlists]]
-regexTarget = "match"
-regexes = ['''(?i)wachtwoord|password|invented|\$\{''']
+regexTarget = "secret"
+regexes = ['''^(?i:wachtwoord|password|invented(?:-[a-z]+)*)$''', '''^<[^<>]+>$''', '''^(?:\$\{[^{}]*\})+$''']
 
 # NOTE_KEYS: one or more keys, each after its version and a colon.
 [[rules]]
@@ -36,26 +38,29 @@ secretGroup = 1
 entropy = 4.5
 
 # AUTH_SERVER_SECRET, AUTH_HMAC_KEY and every other key made with
-# `openssl rand -base64 48`: 64 characters of base64.
+# `openssl rand -base64 48`: 64 characters of base64, also right after the
+# = of a setting.
 [[rules]]
 id = "turfer-base64-key"
 description = "A key of 48 random bytes in base64"
-regex = '''(?:^|[^A-Za-z0-9+/=])([A-Za-z0-9+/]{64})(?:[^A-Za-z0-9+/=]|$)'''
+regex = '''(?:^|[^A-Za-z0-9+/])([A-Za-z0-9+/]{64})(?:[^A-Za-z0-9+/=]|$)'''
 secretGroup = 1
 entropy = 4.5
 
 # BACKUP_S3_SECRET_ACCESS_KEY and every value made with `openssl rand -hex 32`:
-# 64 hex digits. A digest of an image or a file has the same shape, and
-# says so on its line.
+# 64 hex digits. A digest of an image or a file has the same shape, and is
+# written right after its algorithm and a colon (sha256:…): only that value
+# is left alone, not another on the same line. And a line that computes a
+# digest itself, as a test that pins a file does.
 [[rules]]
 id = "turfer-hex-key"
 description = "A key of 32 random bytes in hex"
-regex = '''(?:^|[^0-9A-Fa-f])([0-9a-f]{64})(?:[^0-9A-Fa-f]|$)'''
+regex = '''(?:^|[^0-9A-Fa-f:])([0-9a-f]{64})(?:[^0-9A-Fa-f]|$)'''
 secretGroup = 1
 entropy = 3.5
 [[rules.allowlists]]
 regexTarget = "line"
-regexes = ['''(?i)sha256|sha512|digest|integrity|checksum''']
+regexes = ['''createHash\("sha(?:256|512)"\)''']
 
 # The private key of age: the one key that opens every backup.
 [[rules]]
