@@ -4,5 +4,5 @@
     "types": ["node"],
     "lib": ["es2024", "esnext.temporal", "dom", "dom.iterable"]
   },
-  "include": ["tests", "e2e", "vitest.config.ts", "playwright.config.ts"]
+  "include": ["tests", "e2e", ".github", "vitest.config.ts", "playwright.config.ts"]
 }

@@ -1,0 +1,118 @@
+// The weekly look for security releases of Node and Postgres (finding M8 of
+// the D2 review of step 3.8b). The image scan sees neither the runtime of
+// Node in the app image nor pg_dump in the backup image, and Dependabot waits
+// a week before it proposes a new image.
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+import { parse } from "yaml";
+import { newerNodeSecurityReleases, newerPostgresReleases, pinnedNode, pinnedPostgres, versionsInRepository } from "../.github/releases.ts";
+
+const read = (file: string) => readFileSync(new URL(`../${file}`, import.meta.url), "utf8");
+
+// Made-up release lists, in the shape that the two lists have.
+const nodeReleases = [
+  { version: "v27.1.0", security: true },
+  { version: "v26.17.0-alpha.0.1.0", security: true },
+  { version: "v26.16.1", security: false },
+  { version: "v26.16.0", security: true },
+  { version: "v26.15.1", security: false },
+  { version: "v26.15.0", security: true },
+  { version: "v26.2.0", security: true },
+  { version: "v25.9.0", security: true },
+];
+const postgresReleases = [
+  { major: "17", latestMinor: "12" },
+  { major: "18", latestMinor: "8" },
+  { major: "9.6", latestMinor: "24" },
+];
+
+describe("the versions in the repository", () => {
+  it("reads the Node of the image and the Postgres of every image", () => {
+    expect(pinnedNode("FROM node:26.15.1-alpine@sha256:abc AS dependencies\nFROM node:26.15.1-alpine@sha256:abc\n")).toBe("26.15.1");
+    expect(pinnedPostgres("    image: postgres:18.7-alpine3.25@sha256:abc\n")).toEqual(["18.7"]);
+    expect(pinnedPostgres("FROM postgres:18.10-alpine3.25@sha256:abc\n")).toEqual(["18.10"]);
+  });
+
+  it("refuses an image whose stages run different versions of Node", () => {
+    expect(() => pinnedNode("FROM node:26.15.1-alpine\nFROM node:26.14.0-alpine\n")).toThrow(/one version/);
+    expect(() => pinnedNode("FROM alpine\n")).toThrow(/one version/);
+  });
+
+  it("finds one Node and one Postgres, everywhere the same", () => {
+    const { node, postgres } = versionsInRepository((file) => read(file));
+
+    expect(node).toMatch(/^26\.\d+\.\d+$/);
+    expect(postgres).toMatch(/^18\.\d+$/);
+  });
+});
+
+describe("a newer release", () => {
+  it("of Node counts when it is a security release of the same major version", () => {
+    expect(newerNodeSecurityReleases(nodeReleases, "26.15.1")).toEqual(["26.16.0"]);
+    expect(newerNodeSecurityReleases(nodeReleases, "26.16.0")).toEqual([]);
+    expect(newerNodeSecurityReleases(nodeReleases, "26.3.0")).toEqual(["26.16.0", "26.15.0"]);
+  });
+
+  it("of Postgres counts whenever it is a newer minor version: those carry the security fixes", () => {
+    expect(newerPostgresReleases(postgresReleases, "18.7")).toEqual(["18.8"]);
+    expect(newerPostgresReleases(postgresReleases, "18.8")).toEqual([]);
+    expect(newerPostgresReleases(postgresReleases, "18.10")).toEqual([]);
+  });
+
+  it("refuses a list it cannot read rather than finding nothing", () => {
+    expect(() => newerNodeSecurityReleases([{ name: "v26.16.0" }], "26.15.1")).toThrow(/release list/);
+    expect(() => newerNodeSecurityReleases([], "26.15.1")).toThrow(/release list/);
+    expect(() => newerPostgresReleases([{ major: "17", latestMinor: "12" }], "18.7")).toThrow(/release list/);
+  });
+});
+
+interface Step {
+  id?: string;
+  uses?: string;
+  run?: string;
+  env?: Record<string, string>;
+  with?: Record<string, unknown>;
+}
+interface Workflow {
+  on: Record<string, unknown>;
+  permissions?: Record<string, string>;
+  jobs: Record<string, { "timeout-minutes"?: number; steps: Step[] }>;
+}
+
+describe("the workflow releases", () => {
+  const workflow = parse(read(".github/workflows/releases.yml")) as Workflow;
+  const steps = workflow.jobs["releases"]?.steps ?? [];
+
+  it("runs every week and by hand, never on a pull request", () => {
+    expect(Object.keys(workflow.on).sort()).toEqual(["schedule", "workflow_dispatch"]);
+    expect(workflow.on["schedule"]).toEqual([{ cron: expect.stringMatching(/^\d+ \d+ \* \* \d$/) as string }]);
+    expect(workflow.permissions).toEqual({ contents: "read" });
+    expect(workflow.jobs["releases"]?.["timeout-minutes"]).toBeLessThanOrEqual(10);
+  });
+
+  // CLAUDE.md: no address of an external service in the repository.
+  it("takes the addresses of the lists from variables of the repository, and no secret", () => {
+    const check = steps.find((step) => step.run?.includes(".github/releases.ts"));
+
+    expect(check?.env).toEqual({
+      NODE_RELEASES_URL: "${{ vars.NODE_RELEASES_URL }}",
+      POSTGRES_RELEASES_URL: "${{ vars.POSTGRES_RELEASES_URL }}",
+    });
+    expect(read(".github/workflows/releases.yml")).not.toContain("secrets.");
+  });
+});
+
+// CI tests the Node that the image runs, not whichever 26 the runner has.
+describe("setup-node", () => {
+  it.each(["ci.yml", "releases.yml"])("in %s takes the version of the Dockerfile", (file) => {
+    const workflow = parse(read(`.github/workflows/${file}`)) as Workflow;
+    for (const [name, job] of Object.entries(workflow.jobs)) {
+      const setup = job.steps.findIndex((step) => step.uses?.startsWith("actions/setup-node@"));
+      if (setup === -1) continue;
+      const reader = job.steps.slice(0, setup).find((step) => step.id === "node");
+
+      expect(reader?.run, name).toContain("Dockerfile");
+      expect(job.steps[setup]?.with?.["node-version"], name).toBe("${{ steps.node.outputs.version }}");
+    }
+  });
+});

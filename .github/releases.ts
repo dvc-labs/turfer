@@ -1,0 +1,102 @@
+// The weekly look for security releases of Node and Postgres, run by the
+// workflow releases. The image scan sees neither the runtime of Node in the
+// app image nor pg_dump in the backup image, and Dependabot waits a week
+// before it proposes a new image. This fails the run, which mails the owner
+// of the repository, as soon as a fix is out that the images lack.
+//
+// The addresses of the two release lists come from variables of the
+// repository: no address of an external service is written into the code.
+import { readFileSync } from "node:fs";
+
+type Read = (file: string) => string;
+
+// One version of Node for every stage of the app image.
+export function pinnedNode(dockerfile: string): string {
+  const versions = new Set([...dockerfile.matchAll(/^FROM node:(\d+\.\d+\.\d+)-/gm)].map((match) => match[1]));
+  const [version] = versions;
+  if (versions.size !== 1 || version === undefined) throw new Error("The Dockerfile must name one version of Node.");
+  return version;
+}
+
+// Every Postgres in a file: the image of the backup service, and the local
+// and test databases (CI runs the tests on the same image).
+export function pinnedPostgres(text: string): string[] {
+  return [...text.matchAll(/postgres:(\d+\.\d+)-/g)].flatMap((match) => (match[1] === undefined ? [] : [match[1]]));
+}
+
+export function versionsInRepository(read: Read) {
+  const node = pinnedNode(read("Dockerfile"));
+  const postgres = new Set([...pinnedPostgres(read("backup/Dockerfile")), ...pinnedPostgres(read("compose.dev.yml"))]);
+  const [version] = postgres;
+  if (postgres.size !== 1 || version === undefined) throw new Error("The images must name one version of Postgres.");
+  return { node, postgres: version };
+}
+
+const numbers = (version: string) => version.split(".").map(Number);
+
+function isNewer(candidate: string, than: string): boolean {
+  const [a, b] = [numbers(candidate), numbers(than)];
+  for (let i = 0; i < Math.max(a.length, b.length); i++) {
+    const difference = (a[i] ?? 0) - (b[i] ?? 0);
+    if (difference !== 0) return difference > 0;
+  }
+  return false;
+}
+
+function unreadable(): never {
+  throw new Error("The release list does not have the expected shape.");
+}
+
+// Node marks its security releases. Only the same major version counts: a
+// new major version is a step of its own.
+export function newerNodeSecurityReleases(list: unknown, current: string): string[] {
+  if (!Array.isArray(list) || list.length === 0) unreadable();
+  const major = numbers(current)[0];
+  return list
+    .map((release: unknown) => {
+      if (typeof release !== "object" || release === null || !("version" in release) || !("security" in release)) unreadable();
+      const { version, security } = release;
+      if (typeof version !== "string" || typeof security !== "boolean" || !/^v\d+\.\d+\.\d+/.test(version)) unreadable();
+      return { version: version.slice(1), security };
+    })
+    // A test version such as 27.0.0-alpha.0 is no release to run.
+    .filter(({ version }) => /^\d+\.\d+\.\d+$/.test(version))
+    .filter(({ version, security }) => security && numbers(version)[0] === major && isNewer(version, current))
+    .map(({ version }) => version);
+}
+
+// Postgres does not mark them: nearly every minor release fixes a security
+// flaw, so each newer one counts.
+export function newerPostgresReleases(list: unknown, current: string): string[] {
+  if (!Array.isArray(list)) unreadable();
+  const major = current.split(".")[0];
+  const line: unknown = list.find((release: unknown) => typeof release === "object" && release !== null && "major" in release && release.major === major);
+  if (typeof line !== "object" || line === null || !("latestMinor" in line) || typeof line.latestMinor !== "string") unreadable();
+  const latest = `${String(major)}.${line.latestMinor}`;
+  return isNewer(latest, current) ? [latest] : [];
+}
+
+async function listAt(variable: string): Promise<unknown> {
+  const address = process.env[variable];
+  if (!address) throw new Error(`${variable} is not set: add it under the variables of the repository.`);
+  const response = await fetch(address, { headers: { "user-agent": "turferdvc", accept: "application/json" }, signal: AbortSignal.timeout(30_000) });
+  if (!response.ok) throw new Error(`${variable} answered ${String(response.status)}.`);
+  return response.json();
+}
+
+async function main() {
+  const { node, postgres } = versionsInRepository((file) => readFileSync(file, "utf8"));
+  const newerNode = newerNodeSecurityReleases(await listAt("NODE_RELEASES_URL"), node);
+  const newerPostgres = newerPostgresReleases(await listAt("POSTGRES_RELEASES_URL"), postgres);
+
+  console.log(`Node in the images: ${node}. Newer security releases: ${newerNode.join(", ") || "none"}.`);
+  console.log(`Postgres in the images: ${postgres}. Newer releases: ${newerPostgres.join(", ") || "none"}.`);
+  if (newerNode.length > 0 || newerPostgres.length > 0) {
+    console.log(
+      "Update the images (Dependabot may have a pull request open already) and roll out; for Postgres also the databases in Coolify.",
+    );
+    process.exitCode = 1;
+  }
+}
+
+if (import.meta.main) await main();

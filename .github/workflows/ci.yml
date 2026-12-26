@@ -39,9 +39,13 @@ jobs:
         env:
           POSTGRES_PASSWORD: unused-in-ci
         run: docker compose -f compose.dev.yml up --detach --wait postgres-test
+      # The Node that the image runs, not whichever 26 the runner keeps.
+      - name: Read the Node version of the image
+        id: node
+        run: echo "version=$(sed -n 's/^FROM node:\([0-9.]*\)-.*/\1/p' Dockerfile | head -n 1)" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 26
+          node-version: ${{ steps.node.outputs.version }}
           cache: npm
       # The tests of the pre-commit hook run the real scanner.
       - name: Install gitleaks
@@ -89,9 +93,13 @@ jobs:
         env:
           POSTGRES_PASSWORD: unused-in-ci
         run: docker compose -f compose.dev.yml up --detach --wait postgres-test
+      # The Node that the image runs, not whichever 26 the runner keeps.
+      - name: Read the Node version of the image
+        id: node
+        run: echo "version=$(sed -n 's/^FROM node:\([0-9.]*\)-.*/\1/p' Dockerfile | head -n 1)" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 26
+          node-version: ${{ steps.node.outputs.version }}
           cache: npm
       - run: npm ci
       # The app, and the backup service against that Postgres.
@@ -146,9 +154,13 @@ jobs:
         env:
           POSTGRES_PASSWORD: unused-in-ci
         run: docker compose -f compose.dev.yml up --detach --wait postgres-test
+      # The Node that the image runs, not whichever 26 the runner keeps.
+      - name: Read the Node version of the image
+        id: node
+        run: echo "version=$(sed -n 's/^FROM node:\([0-9.]*\)-.*/\1/p' Dockerfile | head -n 1)" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 26
+          node-version: ${{ steps.node.outputs.version }}
           cache: npm
       - run: npm ci
       # The browsers need packages of Ubuntu. The runner asks a mirror nearby
