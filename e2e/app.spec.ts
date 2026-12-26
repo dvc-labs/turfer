@@ -55,7 +55,7 @@ test("offers to stay signed in, and sends the choice with the start of the sign-
 
   const stay = page.getByRole("switch", { name: "Aangemeld blijven" });
   await expect(stay).not.toBeChecked();
-  await expect(page.getByText("Aan: je blijft hoogstens 30 dagen aangemeld op dit toestel. Uit: hoogstens een dag.")).toBeVisible();
+  await expect(page.getByText("Aan: hoogstens 30 dagen. Uit: hoogstens een dag.")).toBeVisible();
   await page.getByText("Aangemeld blijven").click();
   await expect(stay).toBeChecked();
 
