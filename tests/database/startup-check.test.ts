@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { migrateDownOne } from "../../apps/server/src/db/migrate.ts";
 import { createPool } from "../../apps/server/src/db/postgres.ts";
 import { checkDatabase, ownMigrations, startupDatabase } from "../../apps/server/src/db/startup-check.ts";
-import { type Env, freshDatabase } from "./harness.ts";
+import { type Env, freshDatabase, quietLog } from "./harness.ts";
 
 const files = async () =>
   (await readdir(new URL("../../apps/server/src/db/migrations/", import.meta.url)))
@@ -86,7 +86,7 @@ describe("the start check against the database", () => {
   it("stops a query that waits for a lock, and finds the database unreachable", async () => {
     env = await freshDatabase();
     const holder = await env.owner.connect();
-    const db = startupDatabase(env.url("turfer_app"));
+    const db = startupDatabase(env.url("turfer_app"), quietLog);
     try {
       await holder.query("begin");
       await holder.query("lock table migration.kysely_migration in access exclusive mode");
@@ -113,7 +113,7 @@ describe("the start check against the database", () => {
     const url = new URL(env.url("turfer_app"));
     url.port = "1";
     const db = new Kysely<unknown>({
-      dialect: new PostgresDialect({ pool: createPool(url.toString(), 1, { connectionTimeoutMillis: 2_000 }) }),
+      dialect: new PostgresDialect({ pool: createPool(url.toString(), quietLog, 1, { connectionTimeoutMillis: 2_000 }) }),
     });
     try {
       const state = await checkDatabase(db, await ownMigrations());

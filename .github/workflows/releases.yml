@@ -1,0 +1,38 @@
+# Every week, a look for security releases of Node and Postgres that the
+# images lack (.github/releases.ts). The image scan sees neither the runtime
+# of Node nor pg_dump, and Dependabot waits a week before it proposes a new
+# image. A failed run mails the owner of the repository. It never runs on a
+# pull request, so a release cannot hold up a merge.
+name: Releases
+
+on:
+  # GitHub reads this in UTC: Monday 05:17, 06:17 in Brussels in winter.
+  schedule:
+    - cron: "17 5 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  releases:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Read the Node version of the image
+        id: node
+        run: echo "version=$(sed -n 's/^FROM node:\([0-9.]*\)-.*/\1/p' Dockerfile | head -n 1)" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ steps.node.outputs.version }}
+      # The addresses of the release lists are secrets of the repository: no
+      # address of an external service is written into the code, and GitHub
+      # masks a secret in the public log, where it shows a variable.
+      - name: Look for security releases the images lack
+        env:
+          NODE_RELEASES_URL: ${{ secrets.NODE_RELEASES_URL }}
+          POSTGRES_RELEASES_URL: ${{ secrets.POSTGRES_RELEASES_URL }}
+        run: node .github/releases.ts

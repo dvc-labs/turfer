@@ -46,6 +46,7 @@ describe(".gitignore", () => {
     "origin.pem",
     "origin.key",
     "backup.dump",
+    "turfer-2026-12-26T01-30-00Z.dump.age",
     "backup.sql.gz",
     "node_modules/pkg/index.js",
     "apps/web/dist/main.js",
@@ -83,6 +84,7 @@ describe(".dockerignore", () => {
     "**/*.p8",
     "**/*.pem",
     "**/*.key",
+    "**/*.age",
     "**/node_modules",
   ])("excludes %s", (pattern) => {
     const patterns = readFileSync(join(root, ".dockerignore"), "utf8").split("\n");

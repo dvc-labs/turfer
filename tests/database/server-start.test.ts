@@ -1,6 +1,7 @@
 // The real server, started as in the container, against a database of its
 // own: it listens only once the database has exactly its migrations.
 import { type ChildProcess, spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { migrateUp } from "../../apps/server/src/db/migrate.ts";
@@ -84,6 +85,63 @@ describe("starting the server", () => {
     expect(s.output()).toContain("The database has the migrations of this version.");
     s.child.kill("SIGTERM");
     expect(await s.exited).toBe(0);
+  });
+
+  // Finding M1 of the D2 review of step 3.8b: a sub taken out of the
+  // configuration ends every session of its account at the next start, also
+  // one that is never used again, so that it cannot come back with the sub.
+  it("ends every session of an account without an admitted Google sub before it listens", async () => {
+    env = await freshDatabase();
+    const sessionFor = async (sub: string | null) => {
+      const user = randomUUID();
+      await env?.owner.query(
+        `insert into auth."user" (id, name, email, "emailVerified", "updatedAt", "profileId", locale)
+          values ($1, 'Invented', $2, true, now(), $3, 'nl')`,
+        [user, `${user}@example.test`, randomUUID()],
+      );
+      if (sub !== null) {
+        await env?.owner.query(
+          `insert into auth.account (id, "accountId", "providerId", "userId", "updatedAt") values ($1, $2, 'google', $3, now())`,
+          [randomUUID(), sub, user],
+        );
+      }
+      const id = randomUUID();
+      await env?.owner.query(
+        `insert into auth.session (id, "expiresAt", token, "updatedAt", "userId", "staySignedIn") values ($1, now() + interval '7 days', $2, now(), $3, true)`,
+        [id, randomUUID(), user],
+      );
+      return id;
+    };
+    const admitted = await sessionFor(settings.GOOGLE_ALLOWED_SUB);
+    const removed = await sessionFor("100000000000000000077");
+    const withoutGoogle = await sessionFor(null);
+
+    const s = start(env);
+
+    expect(await s.seen("Server listening at"), s.output()).toBe(true);
+    const { rows } = await env.owner.query<{ id: string }>("select id from auth.session");
+    expect(rows.map((row) => row.id)).toEqual([admitted]);
+    const ended = s.output().indexOf("Ended 2 sessions of accounts that may not get in");
+    expect(ended).toBeGreaterThan(-1);
+    expect(ended).toBeLessThan(s.output().indexOf("Server listening at"));
+    for (const id of [removed, withoutGoogle]) expect(s.output()).not.toContain(id);
+    s.child.kill("SIGTERM");
+    expect(await s.exited).toBe(0);
+  });
+
+  // Without that the list would not hold, so the server does not listen. A
+  // wrong AUTH_DATABASE_URL shows here first, as a role that may not touch
+  // the tables of sign-in does: the log names the variable and the code,
+  // never the address.
+  it("stops with an exit code when it cannot end those sessions, naming the variable and the code only", async () => {
+    env = await freshDatabase();
+    const s = start(env, { AUTH_DATABASE_URL: env.url("turfer_app") });
+
+    expect(await s.exited).toBe(1);
+    expect(s.output()).toContain("AUTH_DATABASE_URL");
+    expect(s.output()).toContain("42501");
+    expect(s.output()).not.toContain("Server listening at");
+    expectNoAddress(env, s.output());
   });
 
   // As when Coolify starts the app before the migration job is done.

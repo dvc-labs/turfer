@@ -39,9 +39,13 @@ jobs:
         env:
           POSTGRES_PASSWORD: unused-in-ci
         run: docker compose -f compose.dev.yml up --detach --wait postgres-test
+      # The Node that the image runs, not whichever 26 the runner keeps.
+      - name: Read the Node version of the image
+        id: node
+        run: echo "version=$(sed -n 's/^FROM node:\([0-9.]*\)-.*/\1/p' Dockerfile | head -n 1)" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 26
+          node-version: ${{ steps.node.outputs.version }}
           cache: npm
       # The tests of the pre-commit hook run the real scanner.
       - name: Install gitleaks
@@ -66,11 +70,18 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      # With the rules of the repository, by name, and no line may allow
+      # itself. gitleaks reads a .gitleaksignore in the folder whatever its
+      # flags say, so there may be none; git reads attributes from an empty
+      # tree, so that no .gitattributes hides a file (tests/secret-hook.test.ts).
       - name: Scan the whole history
         run: |
+          test ! -e .gitleaksignore || { echo "::error::Remove .gitleaksignore: the scan allows no exceptions by fingerprint."; exit 1; }
           image=$(awk '$4 == "gitleaks" { print $2 }' .github/tools.Dockerfile)
-          docker run --rm --user "$(id -u):$(id -g)" --volume "$PWD:/repo:ro" "$image" \
-            git --redact --no-banner /repo
+          docker run --rm --user "$(id -u):$(id -g)" --volume "$PWD:/repo:ro" \
+            --env GIT_CONFIG_COUNT=3 --env GIT_CONFIG_KEY_0=attr.tree --env GIT_CONFIG_VALUE_0=4b825dc642cb6eb9a060e54bf8d69288fbee4904 \
+            --env GIT_CONFIG_KEY_1=core.attributesFile --env GIT_CONFIG_VALUE_1=/dev/null --env GIT_CONFIG_KEY_2=color.diff --env GIT_CONFIG_VALUE_2=never "$image" \
+            git --redact --no-banner --config /repo/.gitleaks.toml --ignore-gitleaks-allow /repo
 
   image:
     runs-on: ubuntu-24.04
@@ -87,9 +98,13 @@ jobs:
         env:
           POSTGRES_PASSWORD: unused-in-ci
         run: docker compose -f compose.dev.yml up --detach --wait postgres-test
+      # The Node that the image runs, not whichever 26 the runner keeps.
+      - name: Read the Node version of the image
+        id: node
+        run: echo "version=$(sed -n 's/^FROM node:\([0-9.]*\)-.*/\1/p' Dockerfile | head -n 1)" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 26
+          node-version: ${{ steps.node.outputs.version }}
           cache: npm
       - run: npm ci
       # The app, and the backup service against that Postgres.
@@ -144,9 +159,13 @@ jobs:
         env:
           POSTGRES_PASSWORD: unused-in-ci
         run: docker compose -f compose.dev.yml up --detach --wait postgres-test
+      # The Node that the image runs, not whichever 26 the runner keeps.
+      - name: Read the Node version of the image
+        id: node
+        run: echo "version=$(sed -n 's/^FROM node:\([0-9.]*\)-.*/\1/p' Dockerfile | head -n 1)" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 26
+          node-version: ${{ steps.node.outputs.version }}
           cache: npm
       - run: npm ci
       # The browsers need packages of Ubuntu. The runner asks a mirror nearby

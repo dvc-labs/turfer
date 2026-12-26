@@ -1,5 +1,6 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { generateKeyPairSync, randomBytes, randomInt, randomUUID } from "node:crypto";
+import { copyFileSync, cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -46,6 +47,7 @@ beforeEach(() => {
   repo = mkdtempSync(join(tmpdir(), "turfer-hook-"));
   git("init", "--quiet");
   cpSync(join(root, ".githooks"), join(repo, ".githooks"), { recursive: true });
+  copyFileSync(join(root, ".gitleaks.toml"), join(repo, ".gitleaks.toml"));
 
   // Install the hook the same way `npm install` does.
   const manifest = JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as {
@@ -89,5 +91,289 @@ describe("pre-commit secret scan", () => {
 
     expect(result.status).toBe(1);
     expect(result.stderr).toContain("gitleaks is not installed");
+  });
+});
+
+// Every kind of key in keys.md, made up at runtime: random bytes in the shape
+// of the real thing. The default rules of gitleaks know few of these shapes,
+// and not the private key of age that opens every backup (finding M9 of the
+// D2 review of step 3.8b). Each needs a rule of its own in .gitleaks.toml.
+const base64 = (bytes: number) => randomBytes(bytes).toString("base64");
+const hex = (bytes: number) => randomBytes(bytes).toString("hex");
+const pick = (alphabet: string, length: number) => Array.from({ length }, () => alphabet[randomInt(alphabet.length)]).join("");
+const letters = "abcdefghijklmnopqrstuvwxyz";
+const alphanumeric = `${letters}${letters.toUpperCase()}0123456789`;
+const urlSafe = `${alphanumeric}-_`;
+const bech32 = "qpzry9x8gf2tvdw0s3jn54khce6mua7l".toUpperCase();
+const joined = (...parts: string[]) => parts.join("");
+
+const shapes: [string, string, () => string][] = [
+  ["a database address with a password", "DATABASE_URL", () => joined("postgres", "://turfer_app:", pick(alphanumeric, 32), "@db.example.test:5432/turfer")],
+  ["a key of the sign-in", "AUTH_SERVER_SECRET", () => base64(48)],
+  ["one key for notes", "NOTE_KEYS", () => joined("1:", base64(48))],
+  ["three shorter keys for notes", "NOTE_KEYS", () => joined("3:", base64(32), ",2:", base64(32), ",1:", base64(32))],
+  ["a secret of R2", "BACKUP_S3_SECRET_ACCESS_KEY", () => hex(32)],
+  ["the private key of age", "AGE_IDENTITY", () => joined("AGE-SECRET-KEY-", "PQ-1", pick(bech32, 58))],
+  ["a token of Coolify", "COOLIFY_TOKEN", () => joined(String(randomInt(1, 999)), "|", pick(alphanumeric, 40))],
+  ["a token of Coolify with its checksum", "COOLIFY_TOKEN", () => joined(String(randomInt(1, 999)), "|", pick(alphanumeric, 40), hex(4))],
+  ["a webhook of Coolify", "COOLIFY_STAGING_WEBHOOK", () => joined("https", "://coolify.example.test/api/v1/deploy?uuid=", pick(letters, 24), "&force=false")],
+  ["a webhook of Discord", "DISCORD_WEBHOOK", () => joined("https", "://discord.com/api/webhooks/", String(randomInt(1e9, 9e9)), String(randomInt(1e8, 9e8)), "/", pick(urlSafe, 68))],
+  ["the APP_KEY of Coolify", "APP_KEY", () => joined("base64", ":", base64(32))],
+  ["the client secret of Google", "GOOGLE_CLIENT_SECRET", () => joined("GOC", "SPX-", pick(urlSafe, 28))],
+  [
+    "the private key of Apple",
+    "APPLE_PRIVATE_KEY",
+    () => generateKeyPairSync("ec", { namedCurve: "prime256v1" }).privateKey.export({ type: "pkcs8", format: "pem" }).toString().trim(),
+  ],
+];
+
+// Where a key ends up by accident: a settings line, code, a handbook, a table,
+// a command and JSON. Half of them leave the name of the setting out.
+const contexts: [string, string, (name: string, value: string) => string][] = [
+  ["a settings line", "values.txt", (name, value) => `${name}=${value}\n`],
+  ["code", "fixture.ts", (_name, value) => `export const value = ${JSON.stringify(value)};\n`],
+  ["a sentence in Markdown", "notes.md", (name, value) => `Set \`${name}\` to \`${value}\` in Coolify.\n`],
+  // A bar inside a cell is written \| in Markdown, as in a token of Coolify.
+  ["a row of a Markdown table", "table.md", (name, value) => `| Name | Value |\n| --- | --- |\n| ${name} | ${value.replaceAll("|", "\\|")} |\n`],
+  ["a command", "run.sh", (name, value) => `export ${name}='${value}'\n`],
+  ["JSON", "data.json", (_name, value) => `${JSON.stringify({ value })}\n`],
+];
+
+// Two keys have the shape of ordinary data: the password of the mail
+// service is a UUID, as every id in Turfer is, and the key id of R2 is 32 hex
+// digits. Only next to their name can a scan tell them apart, so they are
+// tried there, in every kind of file.
+const uuid = () => randomUUID();
+const named: [string, string, () => string][] = [
+  ["the password of the mail service", "SMTP_PASSWORD", uuid],
+  ["the key id of R2", "BACKUP_S3_ACCESS_KEY_ID", () => hex(16)],
+];
+const namedContexts: [string, string, (name: string, value: string) => string][] = [
+  ...contexts.filter(([context]) => !["code", "JSON"].includes(context)),
+  ["code", "fixture.ts", (name, value) => `export const ${name} = ${JSON.stringify(value)};\n`],
+  ["JSON", "data.json", (name, value) => `${JSON.stringify({ [name]: value })}\n`],
+];
+
+const caseOf = (shape: string, name: string, make: () => string, [context, file, write]: (typeof contexts)[number]) => {
+  const value = make();
+  return [shape, context, file, write(name, value), value] as const;
+};
+const cases = [
+  ...shapes.flatMap(([shape, name, make]) => contexts.map((context) => caseOf(shape, name, make, context))),
+  ...named.flatMap(([shape, name, make]) => namedContexts.map((context) => caseOf(shape, name, make, context))),
+];
+
+// A piece from the middle of a value, long enough to be no accident.
+const pieceOf = (value: string) => value.slice(Math.floor(value.length / 3), Math.floor(value.length / 3) + 12);
+
+// Attributes in the tree could mark a file as binary or without a diff, and
+// git would then show gitleaks no text of it. The hook and the job secrets
+// give git an empty tree to read attributes from instead.
+const emptyTree = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
+const withoutTreeAttributes = {
+  GIT_CONFIG_COUNT: "3",
+  GIT_CONFIG_KEY_0: "attr.tree",
+  GIT_CONFIG_VALUE_0: emptyTree,
+  GIT_CONFIG_KEY_1: "core.attributesFile",
+  GIT_CONFIG_VALUE_1: "/dev/null",
+  GIT_CONFIG_KEY_2: "color.diff",
+  GIT_CONFIG_VALUE_2: "never",
+};
+
+describe("the rules of .gitleaks.toml", () => {
+  // The hook names the rule, the file and the line, and prints no part of
+  // the key: what a hook prints ends up in a terminal, a log or a chat.
+  it.each(cases)("refuse %s in %s, and print no part of it", (_shape, _context, file, content, value) => {
+    const { status, output } = commit(file, content);
+
+    expect(status).not.toBe(0);
+    expect(output).toContain("leaks found");
+    expect(output).toContain(file);
+    expect(output).not.toContain(pieceOf(value));
+    expect(commitCount()).toBe("0");
+  });
+
+  // The same files in a history, read the way the job secrets reads it,
+  // also when the tree marks every file as one without a diff.
+  it("find each of them in the history too", () => {
+    writeFileSync(join(repo, ".gitattributes"), "* -diff\n*.md binary\n");
+    for (const [index, [, , file, content]] of cases.entries()) writeFileSync(join(repo, `${String(index)}-${file}`), content);
+    git("add", "--all");
+    execFileSync("git", ["-c", "core.hooksPath=/dev/null", "commit", "--quiet", "-m", "history"], { cwd: repo, env });
+    const report = join(repo, "..", `${repo.split("/").pop() ?? "repo"}-report.json`);
+    const result = spawnSync(
+      "gitleaks",
+      ["git", "--redact", "--no-banner", "--config", join(repo, ".gitleaks.toml"), "--ignore-gitleaks-allow", "--report-path", report, repo],
+      { env: { ...env, ...withoutTreeAttributes }, encoding: "utf8" },
+    );
+    const found = new Set((JSON.parse(readFileSync(report, "utf8")) as { File: string }[]).map((leak) => leak.File));
+    rmSync(report, { force: true });
+
+    expect(result.status).toBe(1);
+    expect(cases.map(([, , file], index) => `${String(index)}-${file}`).filter((file) => !found.has(file))).toEqual([]);
+  });
+
+  // An exception lets through a whole placeholder, or a digest named as
+  // such, never a key that merely stands beside such a word.
+  it.each([
+    ["a user name that says password", joined("postgres", "://password_user:", pick(alphanumeric, 32), "@db.example.test/turfer")],
+    ["a password with a placeholder word in it", joined("postgres", "://turfer_app:", pick(alphanumeric, 12), "invented", pick(alphanumeric, 12), "@db.example.test/turfer")],
+    ["a key right after the = of a setting with a plain name", `VALUE=${base64(48)}\n`],
+    ["a value beside the word checksum", `const backup = "${hex(32)}"; // checksum of nothing\n`],
+    ["a value on the line of a digest", `sha256:${"0".repeat(64)} backup ${hex(32)}\n`],
+    ["a value after a plain colon", `backup:${hex(32)}\n`],
+    ["a value right after a digest and a comma", `sha256:${hex(32)},${hex(32)}\n`],
+    ["a value right after a digest and a space", `sha256:${hex(32)} ${hex(32)}\n`],
+    ["a value on the line after a digest", `digest: sha256:${hex(32)}\n${hex(32)}\n`],
+    ["a password with a placeholder after it", joined("postgres", "://turfer_app:", pick(alphanumeric, 24), "${suffix}@db.example.test/turfer")],
+  ])("refuse %s", (_name, content) => {
+    const { status } = commit("values.txt", content);
+
+    expect(status).not.toBe(0);
+    expect(commitCount()).toBe("0");
+  });
+
+  it.each([
+    ["the placeholder of the handbooks", joined("postgres", "://turfer_app:WACHTWOORD@db.example.test/turfer")],
+    ["a made-up password that says so", joined("postgres", "://turfer:invented-auth@127.0.0.1:5432/turfer")],
+    ["a variable in its place", joined("postgres", "://turfer_app:${POSTGRES_PASSWORD}@db.example.test/turfer")],
+    ["a placeholder between brackets", joined("postgres", "://turfer_backup:<WACHTWOORD>@db.example.test/turfer")],
+    ["code that builds the password", joined("postgres", "://turfer_backup:${first}${encodeURIComponent(second)}@db.example.test/turfer")],
+    ["a digest that a test computes", `expect(createHash("sha256").update(text).digest("hex")).toBe("${hex(32)}");`],
+    ["the digest of an image", `FROM node:26.15.1-alpine@sha256:${hex(32)} AS web`],
+    ["a digest named as such", `checksum sha256:${hex(32)}`],
+  ])("let %s through", (_name, content) => {
+    expect(commit("values.txt", `${content}\n`).status).toBe(0);
+  });
+
+  // About 1 in 4,600 random hex keys has an entropy under 3.5; none of a
+  // million fell under 3.0. The rule must not miss such a key.
+  it("refuse a hex key of low entropy", () => {
+    // Ten digits evenly: an entropy of about 3.3.
+    const value = `${"0123456789".repeat(6)}0123`;
+
+    expect(commit("values.txt", `const backup = "${value}";\n`).status).not.toBe(0);
+  });
+});
+
+// An allow marker on a line, a .gitleaksignore or a config of its own
+// would switch the scan off for whatever it names, in the hook and in CI at
+// once (finding L6 of the D2 review of step 3.8b). The hook and the job name
+// the config of the repository and ignore such lines; a .gitleaksignore is
+// read wherever it lies, so none may exist.
+describe("ways around the scan", () => {
+  const allowMarker = ["gitleaks", "allow"].join(":");
+
+  it("refuses a key on a line that asks to be allowed", () => {
+    const { status } = commit("fixture.ts", `export const value = "${vendorShaped}"; // ${allowMarker}\n`);
+
+    expect(status).not.toBe(0);
+    expect(commitCount()).toBe("0");
+  });
+
+  it("scans a file that the tree marks as binary or without a diff", () => {
+    writeFileSync(join(repo, ".gitattributes"), "*.txt -diff\n*.md binary\n");
+    git("add", ".gitattributes");
+    execFileSync("git", ["-c", "core.hooksPath=/dev/null", "commit", "--quiet", "-m", "attributes"], { cwd: repo, env });
+
+    for (const file of ["values.txt", "notes.md"]) {
+      const { status } = commit(file, `AGE_IDENTITY=${joined("AGE-SECRET-KEY-", "PQ-1", pick(bech32, 58))}\n`);
+      expect(status, file).not.toBe(0);
+      git("reset", "--quiet");
+    }
+    expect(commitCount()).toBe("1");
+  });
+
+  // Personal settings of git reach the diff that gitleaks reads too: an
+  // attributes file of one's own, or colours in the diff. The hook sets both
+  // aside, and refuses while the clone has attributes of its own.
+  it.each([
+    ["an attributes file of one's own", (folder: string) => `[core]\n\tattributesFile = ${join(folder, "attributes")}\n`],
+    ["colours in every diff", () => "[color]\n\tdiff = always\n\tui = always\n"],
+  ])("scans what personal settings would hide: %s", (_name, settings) => {
+    const folder = mkdtempSync(join(tmpdir(), "turfer-git-"));
+    try {
+      writeFileSync(join(folder, "attributes"), "*.txt binary\n");
+      writeFileSync(join(folder, "config"), settings(folder));
+      writeFileSync(join(repo, "values.txt"), `AGE_IDENTITY=${joined("AGE-SECRET-KEY-", "PQ-1", pick(bech32, 58))}\n`);
+      git("add", "values.txt");
+      const probe = spawnSync("git", ["commit", "-m", "probe"], { cwd: repo, env: { ...env, GIT_CONFIG_GLOBAL: join(folder, "config") }, encoding: "utf8" });
+
+      expect(probe.status).not.toBe(0);
+      expect(commitCount()).toBe("0");
+    } finally {
+      rmSync(folder, { recursive: true, force: true });
+    }
+  });
+
+  it("refuses to commit while the clone has attributes of its own", () => {
+    writeFileSync(join(repo, ".git", "info", "attributes"), "*.txt binary\n");
+    const { status, output } = commit("notes.txt", "A bus ride from here to there.\n");
+
+    expect(status).not.toBe(0);
+    expect(output).toContain("info/attributes");
+    expect(commitCount()).toBe("0");
+  });
+
+  // gitleaks reads a .gitleaksignore in the folder it scans whatever its
+  // flags say, so the hook refuses while there is one, staged or not.
+  it("refuses to commit while a .gitleaksignore exists", () => {
+    writeFileSync(join(repo, ".gitleaksignore"), "anything:values.txt:generic-api-key:1\n");
+    const { status, output } = commit("notes.txt", "A bus ride from here to there.\n");
+
+    expect(status).not.toBe(0);
+    expect(output).toContain(".gitleaksignore");
+    expect(commitCount()).toBe("0");
+  });
+
+  it("refuses to commit without the config", () => {
+    rmSync(join(repo, ".gitleaks.toml"));
+
+    expect(commit("notes.txt", "A bus ride from here to there.\n").status).not.toBe(0);
+    expect(commitCount()).toBe("0");
+  });
+
+  it("are not in the repository", () => {
+    const tracked = execFileSync("git", ["ls-files"], { cwd: root, encoding: "utf8" }).split("\n");
+    const marked = spawnSync("git", ["grep", "--ignore-case", "--files-with-matches", "--fixed-strings", allowMarker], { cwd: root, encoding: "utf8" });
+
+    expect(tracked.filter((path) => path.split("/").pop() === ".gitleaksignore")).toEqual([]);
+    // No attributes either: one could hide a file from the scan where git
+    // does not use the empty tree that the hook and the job give it.
+    expect(tracked.filter((path) => path.split("/").pop() === ".gitattributes")).toEqual([]);
+    expect(tracked.filter((path) => /(^|\/)\.?gitleaks\.toml$/.test(path))).toEqual([".gitleaks.toml"]);
+    expect(marked.stdout).toBe("");
+  });
+
+  it("keeps the default rules and allows nothing by path", () => {
+    const config = readFileSync(join(root, ".gitleaks.toml"), "utf8");
+    const lines = config.split("\n").map((line) => line.trim());
+
+    expect(lines).toContain("[extend]");
+    expect(lines).toContain("useDefault = true");
+    // Whatever the spelling (a table, an array of tables, a dotted or inline
+    // key): outside comments the word allowlist stands only in the headers
+    // of the three narrow exceptions, and nothing skips paths, commits or
+    // words.
+    const code = config
+      .split("\n")
+      .filter((line) => !line.trim().startsWith("#"))
+      .join("\n");
+    const named = code.split("\n").filter((line) => /allowlist/i.test(line));
+    expect(named).toEqual(["[[rules.allowlists]]", "[[rules.allowlists]]", "[[rules.allowlists]]"]);
+    expect(code).not.toMatch(/disabledRules|\bpaths\b|\bcommits\b|\bstopwords\b/i);
+  });
+
+  it("is run with the config of the repository, without allow lines and attributes, in the hook and in CI", () => {
+    const hook = readFileSync(join(root, ".githooks", "pre-commit"), "utf8");
+    const ci = readFileSync(join(root, ".github", "workflows", "ci.yml"), "utf8");
+    const attributes = Object.entries(withoutTreeAttributes);
+
+    expect(hook).toMatch(/gitleaks git --pre-commit .*--config "\$top\/\.gitleaks\.toml" --ignore-gitleaks-allow/);
+    for (const [name, value] of attributes) expect(hook).toContain(`${name}=${value}`);
+    expect(hook).toContain(".gitleaksignore");
+    expect(ci).toMatch(/git --redact --no-banner --config \/repo\/\.gitleaks\.toml --ignore-gitleaks-allow \/repo/);
+    for (const [name, value] of attributes) expect(ci).toContain(`--env ${name}=${value}`);
+    expect(ci).toContain("test ! -e .gitleaksignore");
   });
 });

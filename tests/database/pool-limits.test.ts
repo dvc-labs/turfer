@@ -5,13 +5,13 @@
 import type pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { appLimits, createAppPool, createPool, migrationLimits } from "../../apps/server/src/db/postgres.ts";
-import { type Env, freshDatabase, outcome } from "./harness.ts";
+import { type Env, freshDatabase, outcome, quietLog } from "./harness.ts";
 
 let env: Env;
 const opened: pg.Pool[] = [];
 
-function pool(options: Parameters<typeof createPool>[2], max = 2) {
-  const made = createPool(env.url("turfer_app"), max, options);
+function pool(options: Parameters<typeof createPool>[3], max = 2) {
+  const made = createPool(env.url("turfer_app"), quietLog, max, options);
   opened.push(made);
   return made;
 }
@@ -38,7 +38,7 @@ describe("the limits", () => {
   });
 
   it("reach Postgres on every connection of the app", async () => {
-    const app = createAppPool(env.url("turfer_app"));
+    const app = createAppPool(env.url("turfer_app"), quietLog);
     opened.push(app);
     const shown = async (name: string) => (await app.query<Record<string, string>>(`show ${name}`)).rows[0]?.[name];
 

@@ -16,11 +16,12 @@ import { addImportExportRoutes } from "./api/import-export.ts";
 import { addSharedDataRoutes } from "./api/shared-data.ts";
 import { addStopRoutes } from "./api/stops.ts";
 import { addWalletRoutes } from "./api/wallet.ts";
-import { appPath, createAuth } from "./auth/auth.ts";
-import { addAuthRoutes, sessionOf } from "./auth/routes.ts";
+import { admittedSubs, appPath, createAuth } from "./auth/auth.ts";
+import { addAuthRoutes } from "./auth/routes.ts";
+import { sessionOf } from "./auth/sessions.ts";
 import { type Clock, systemClock } from "./clock.ts";
 import type { Config } from "./config.ts";
-import { createAppPool, createPool } from "./db/postgres.ts";
+import { createAppPool, createAuthPool } from "./db/postgres.ts";
 import { earlyErrors, useErrorFormat } from "./http/errors.ts";
 import { limitBodies, serverLimits } from "./http/limits.ts";
 import { requireOwnOrigin } from "./http/origin.ts";
@@ -41,8 +42,20 @@ const pathOf = (url: string) => url.split("?", 1)[0] ?? "";
 // not-found screen. In any spelling, so that no form of /v1 gets a page.
 const answersWithCode = (path: string) => /^\/(v1|assets)(\/|$)/i.test(path);
 
-// A test hands in a clock it can set; the server runs on the system's.
-export function buildApp({ logger, config, clock = systemClock }: { logger: Logger; config: Config; clock?: Clock }) {
+// A test hands in a clock it can set; the server runs on the system's. A
+// test with many made-up accounts also hands in the Google accounts that
+// may get in; the server takes those of its configuration.
+export function buildApp({
+  logger,
+  config,
+  clock = systemClock,
+  admitted = admittedSubs(config),
+}: {
+  logger: Logger;
+  config: Config;
+  clock?: Clock;
+  admitted?: ReadonlySet<string>;
+}) {
   const web = loadWebApp();
   const headers = securityHeaders(web.scriptHashes);
   const app = fastify({ loggerInstance: logger, ...serverLimits, ...earlyErrors(headers) });
@@ -67,15 +80,16 @@ export function buildApp({ logger, config, clock = systemClock }: { logger: Logg
   requireOwnOrigin(app, config.APP_URL);
 
   // Better Auth connects as turfer_auth, and only it.
-  const authPool = createPool(config.AUTH_DATABASE_URL, 5);
-  const auth = createAuth({ config, pool: authPool, logger });
+  const authPool = createAuthPool(config.AUTH_DATABASE_URL, logger);
+  const auth = createAuth({ config, pool: authPool, logger, admitted });
+  const sessions = { auth, pool: authPool, admitted, log: logger };
   app.addHook("onClose", () => authPool.end());
 
   // The rest of the API connects as turfer_app, whose row security shows each
   // profile only its own rows.
-  const db = new Kysely<unknown>({ dialect: new PostgresDialect({ pool: createAppPool(config.DATABASE_URL) }) });
+  const db = new Kysely<unknown>({ dialect: new PostgresDialect({ pool: createAppPool(config.DATABASE_URL, logger) }) });
   app.addHook("onClose", () => db.destroy());
-  const api: Api = { auth, db, clock, notes: noteCipher(config.NOTE_KEYS), log: logger };
+  const api: Api = { sessions, db, clock, notes: noteCipher(config.NOTE_KEYS), log: logger };
   // Before the first route: the session comes before the input of a route.
   askSessionFirst(app, (request, reply) => signedIn(api, request, reply));
 
@@ -113,7 +127,7 @@ export function buildApp({ logger, config, clock = systemClock }: { logger: Logg
   addAuthRoutes(app, auth, config.APP_URL);
 
   addRoute(app, sessionRoute, async ({ request, reply }) => ({
-    signed_in: (await sessionOf(auth, request, reply)) !== null,
+    signed_in: (await sessionOf(sessions, request, reply)) !== null,
   }));
   addMeRoutes(app, api);
   addRideRoutes(app, api);

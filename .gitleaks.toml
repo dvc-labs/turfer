@@ -1,0 +1,134 @@
+# The rules of the secret scan, in the pre-commit hook and in the job secrets
+# of CI. Both name this file with --config and ignore allow markers on a line
+# (--ignore-gitleaks-allow), so nothing else in the tree can switch the scan
+# off. tests/secret-hook.test.ts tries every rule with made-up keys, keeps the
+# default rules on and refuses any allowlist by path.
+#
+# The default rules of gitleaks know few of the keys Turfer uses: not the
+# private key of age that opens every backup, nor a database address, the
+# keys for notes or the token of Coolify. Each rule below is one shape of
+# key in keys.md. A new key gets a rule here in the same pull request.
+title = "Turfer"
+
+[extend]
+useDefault = true
+
+# DATABASE_URL, AUTH_DATABASE_URL, MIGRATE_DATABASE_URL, BACKUP_DATABASE_URL:
+# the password in a Postgres address. A password that is a placeholder as a
+# whole, such as WACHTWOORD, <WACHTWOORD> or one or more ${…} of code, is
+# none, nor a made-up one that says it is invented; a password or user name
+# with such a word in it still is.
+[[rules]]
+id = "turfer-postgres-password"
+description = "A Postgres address with a password"
+regex = '''postgres(?:ql)?://[^\s:/@'"`]+:([^\s@'"`]{8,})@'''
+secretGroup = 1
+entropy = 3.0
+keywords = ["postgres"]
+[[rules.allowlists]]
+regexTarget = "secret"
+regexes = ['''^(?i:wachtwoord|password|invented(?:-[a-z]+)*)$''', '''^<[^<>]+>$''', '''^(?:\$\{[^{}]*\})+$''']
+
+# NOTE_KEYS: one or more keys, each after its version and a colon.
+[[rules]]
+id = "turfer-note-keys"
+description = "A key for notes, after its version"
+regex = '''(?:^|[^\w+/])\d{1,3}:([A-Za-z0-9+/]{43,}={0,2})'''
+secretGroup = 1
+entropy = 4.5
+
+# AUTH_SERVER_SECRET, AUTH_HMAC_KEY and every other key made with
+# `openssl rand -base64 48`: 64 characters of base64, also right after the
+# = of a setting.
+[[rules]]
+id = "turfer-base64-key"
+description = "A key of 48 random bytes in base64"
+regex = '''(?:^|[^A-Za-z0-9+/])([A-Za-z0-9+/]{64})(?:[^A-Za-z0-9+/=]|$)'''
+secretGroup = 1
+entropy = 4.5
+
+# BACKUP_S3_SECRET_ACCESS_KEY and every value made with `openssl rand -hex 32`:
+# 64 hex digits. A digest of an image or a file has the same shape, and is
+# written right after its algorithm and a colon (sha256:…): the match then
+# starts with that name, and only that value is left alone, not another on
+# the same line and not one after any other colon. And a line that computes
+# a digest itself, as a test that pins a file does. The end takes no
+# character, so that a key right after a digest and one separator still has
+# its own start. Entropy 3.0: about 1 in
+# 4,600 random keys of this shape stays under 3.5, none of a million under 3.0.
+[[rules]]
+id = "turfer-hex-key"
+description = "A key of 32 random bytes in hex"
+regex = '''(?:(sha(?:256|384|512):)|^|[^0-9A-Fa-f])([0-9a-f]{64})(?:\b|[G-Zg-z_])'''
+secretGroup = 2
+entropy = 3.0
+[[rules.allowlists]]
+regexTarget = "match"
+regexes = ['''^sha(?:256|384|512):''']
+[[rules.allowlists]]
+regexTarget = "line"
+regexes = ['''createHash\("sha(?:256|512)"\)''']
+
+# The private key of age: the one key that opens every backup.
+[[rules]]
+id = "turfer-age-pq-secret-key"
+description = "A private key of age, post-quantum"
+regex = '''(?i)AGE-SECRET-KEY-PQ-1[QPZRY9X8GF2TVDW0S3JN54KHCE6MUA7L]{58}'''
+keywords = ["age-secret-key-pq-1"]
+
+# COOLIFY_TOKEN: an API token of Coolify, its number, a bar and 40 letters
+# and digits, with a checksum of 8 more in newer versions. In a Markdown table
+# the bar is written \|.
+[[rules]]
+id = "turfer-coolify-token"
+description = "An API token of Coolify"
+regex = '''\b(\d{1,6}\\?\|[A-Za-z0-9]{40,48})\b'''
+secretGroup = 1
+entropy = 3.5
+keywords = ["|"]
+
+# COOLIFY_STAGING_WEBHOOK and COOLIFY_STAGING_MIGRATE_WEBHOOK.
+[[rules]]
+id = "turfer-coolify-webhook"
+description = "A deploy webhook of Coolify"
+regex = '''/api/v1/deploy\?uuid=[A-Za-z0-9]{16,}'''
+keywords = ["deploy?uuid="]
+
+# The webhook that sends the alerts of Coolify to Discord.
+[[rules]]
+id = "turfer-discord-webhook"
+description = "A webhook of Discord"
+regex = '''discord(?:app)?\.com/api/webhooks/\d{5,}/[A-Za-z0-9_-]{40,}'''
+keywords = ["discord"]
+
+# The APP_KEY of Coolify, with which it encrypts the variables it keeps.
+[[rules]]
+id = "turfer-coolify-app-key"
+description = "The APP_KEY of Coolify"
+regex = '''base64:[A-Za-z0-9+/]{43}='''
+keywords = ["base64:"]
+
+# GOOGLE_CLIENT_SECRET.
+[[rules]]
+id = "turfer-google-client-secret"
+description = "A client secret of Google"
+regex = '''GOCSPX-[A-Za-z0-9_-]{28}'''
+keywords = ["gocspx-"]
+
+# SMTP_PASSWORD: the secret key of the mail service, a UUID. Every id in
+# Turfer is a UUID too, so only one near the name of the setting counts.
+[[rules]]
+id = "turfer-smtp-password"
+description = "The password of the mail service, next to its name"
+regex = '''(?i)smtp_?password.{0,40}?\b([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\b'''
+secretGroup = 1
+keywords = ["smtp_password", "smtppassword"]
+
+# BACKUP_S3_ACCESS_KEY_ID: the key id of the R2 token, 32 hex digits. Half of
+# the token, and of the same shape as many a hash, so only next to its name.
+[[rules]]
+id = "turfer-r2-access-key-id"
+description = "The key id of an R2 token, next to its name"
+regex = '''(?i)access_?key_?id.{0,40}?\b([0-9a-f]{32})\b'''
+secretGroup = 1
+keywords = ["access_key_id", "accesskeyid"]

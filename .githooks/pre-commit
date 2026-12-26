@@ -7,4 +7,28 @@ if ! command -v gitleaks >/dev/null 2>&1; then
   exit 1
 fi
 
-exec gitleaks git --pre-commit --staged --redact --verbose --no-banner
+top=$(git rev-parse --show-toplevel)
+
+# gitleaks reads a .gitleaksignore in the folder it scans, whatever its flags
+# say, and skips what it names. None may exist, staged or not. Nor may the
+# clone have attributes of its own, which no setting switches off: they could
+# mark a file as binary and hide its text.
+if [ -e "$top/.gitleaksignore" ] || [ -n "$(git ls-files --cached -- ':(top,glob)**/.gitleaksignore')" ]; then
+  echo "pre-commit: remove .gitleaksignore; the scan allows no exceptions by fingerprint." >&2
+  exit 1
+fi
+if [ -e "$(git rev-parse --git-path info/attributes)" ]; then
+  echo "pre-commit: remove $(git rev-parse --git-path info/attributes); it could hide a file from the scan." >&2
+  exit 1
+fi
+
+# The rules of the repository, by name, and no line may allow itself: a
+# config or an allow marker elsewhere in the tree changes nothing. Git reads
+# attributes from an empty tree and from no file of one's own, so that no
+# .gitattributes can mark a file as binary and hide its text, and the diff
+# has no colours, which would break every line it scans. The report names
+# the rule, the file and the line, and no part of the key.
+GIT_CONFIG_COUNT=3 GIT_CONFIG_KEY_0=attr.tree GIT_CONFIG_VALUE_0=4b825dc642cb6eb9a060e54bf8d69288fbee4904 \
+  GIT_CONFIG_KEY_1=core.attributesFile GIT_CONFIG_VALUE_1=/dev/null GIT_CONFIG_KEY_2=color.diff GIT_CONFIG_VALUE_2=never \
+  exec gitleaks git --pre-commit --staged --redact --no-banner --config "$top/.gitleaks.toml" --ignore-gitleaks-allow \
+  --report-format template --report-template "$top/.githooks/leaks.tmpl" --report-path -

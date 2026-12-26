@@ -458,7 +458,8 @@ const screen = new URLSearchParams(window.location.search).get("screen");
 const overview = window.location.pathname;
 
 if (screen === "short") {
-  // As the coming-soon page and sign-in: the name, one line, one action.
+  // As the coming-soon page and sign-in: the name, one line or the switch
+  // of sign-in, one action.
   renderPage(t, {
     title: { text: t("app.name"), label: "Label", display: true },
     content: [text("Een kort scherm staat in het midden.")],

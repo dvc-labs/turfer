@@ -10,7 +10,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderPage } from "../../apps/web/src/components/page.ts";
 import { text } from "../../apps/web/src/components/text.ts";
 import { showToast } from "../../apps/web/src/components/toast.ts";
-import { type Session, createSession, showSignedOutMessage } from "../../apps/web/src/sign-in.ts";
+import { type Session, browserDeps, createSession, showSignedOutMessage } from "../../apps/web/src/sign-in.ts";
 
 const { t } = createTranslator("nl");
 
@@ -19,7 +19,7 @@ interface Call {
   method: string;
 }
 
-function server(answers: Record<string, (body: unknown) => Response>) {
+function server(answers: Record<string, (body: unknown) => Response | Promise<Response>>) {
   const calls: Call[] = [];
   // What each write sent, as JSON.
   const sent: { key: string; body: unknown }[] = [];
@@ -58,13 +58,21 @@ interface At {
   path?: string;
   search?: string;
   storage?: () => Storage;
+  // As when another tab signs in: from then on the fetch for the data of
+  // the account answers here, and nothing leaves (other-tabs.ts).
+  otherTab?: { signedIn: boolean };
 }
 const refusingStorage = (): Storage => {
   throw new DOMException("The operation is insecure.", "SecurityError");
 };
 
-async function open(answers: Record<string, (body: unknown) => Response>, { path = "/app/rides", search = "", storage = () => sessionStorage }: At = {}) {
+async function open(
+  answers: Record<string, (body: unknown) => Response | Promise<Response>>,
+  { path = "/app/rides", search = "", storage = () => sessionStorage, otherTab = { signedIn: false } }: At = {},
+) {
   const { fetch, calls, sent } = server(answers);
+  const accountFetch: typeof globalThis.fetch = (input, init) =>
+    otherTab.signedIn ? Promise.resolve(Response.json({ code: "unauthenticated" }, { status: 401 })) : fetch(input, init);
   const navigate = vi.fn();
   const address = { path, search };
   // Every query the page put in the address.
@@ -73,6 +81,7 @@ async function open(answers: Record<string, (body: unknown) => Response>, { path
   const signingIn = vi.fn(() => void calls.push({ url: "the other tabs", method: "TOLD" }));
   const session = createSession(t, {
     fetch,
+    accountFetch,
     navigate,
     signingIn,
     path: () => address.path,
@@ -106,14 +115,51 @@ beforeEach(() => {
 });
 
 describe("the page of the app, signed out", () => {
-  it("offers to sign in with Google, as the one primary button", async () => {
+  // The button says what to do: no line above the switch, so that the page
+  // fits a phone turned sideways (e2e/layout.spec.ts).
+  it("offers to sign in with Google, as the one primary button, under the switch alone", async () => {
     await open({ "GET /v1/session": signedOut });
+
+    expect([...(document.querySelector(".page-content")?.children ?? [])].map((child) => child.className)).toEqual(["toggle"]);
 
     const buttons = [...document.querySelectorAll("main button")];
     expect(buttons.map((button) => [button.textContent, button.className])).toEqual([
       ["Aanmelden met Google", "button button--primary"],
     ]);
     expect(document.querySelector("h1")?.textContent).toBe("Turfer");
+  });
+
+  // Finding M1 of the D2 review of step 3.8b: whoever signs in chooses how
+  // long the session lasts. Off, the choice that is made when nobody looks:
+  // at most a day. The server holds the limit (apps/server/src/auth/sessions.ts).
+  it("offers to stay signed in, off until it is switched on, and says how long each lasts", async () => {
+    await open({ "GET /v1/session": signedOut });
+
+    const stay = document.querySelector<HTMLInputElement>("main input[type=checkbox]");
+    const hint = document.getElementById(stay?.getAttribute("aria-describedby") ?? "");
+    expect(stay?.getAttribute("role")).toBe("switch");
+    expect(stay?.checked).toBe(false);
+    expect(document.querySelector(`label[for="${stay?.id ?? ""}"]`)?.textContent).toBe("Aangemeld blijven");
+    expect(hint?.textContent).toBe(t("signIn.stayHint"));
+    expect(hint?.textContent).toMatch(/30 dagen/);
+    expect(hint?.textContent).toMatch(/een dag/);
+  });
+
+  it.each([
+    ["on", true],
+    ["off", false],
+  ])("sends the switch as it stands, %s", async (_, on) => {
+    const { sent } = await open({
+      "GET /v1/session": signedOut,
+      "POST /v1/auth/sign-in/social": () => Response.json({ url: googleUrl, redirect: true }),
+    });
+    const stay = document.querySelector<HTMLInputElement>("main input[type=checkbox]");
+    if (on) stay?.click();
+
+    document.querySelector<HTMLButtonElement>("main button")?.click();
+    await settle();
+
+    expect(sent).toEqual([{ key: "POST /v1/auth/sign-in/social", body: { return_to: "/app/rides", stay_signed_in: on } }]);
   });
 
   it("asks the server to start the sign-in and follows it to Google", async () => {
@@ -158,7 +204,7 @@ describe("the page of the app, signed out", () => {
     document.querySelector<HTMLButtonElement>("main button")?.click();
     await settle();
 
-    expect(sent).toEqual([{ key: "POST /v1/auth/sign-in/social", body: { return_to: path } }]);
+    expect(sent).toEqual([{ key: "POST /v1/auth/sign-in/social", body: { return_to: path, stay_signed_in: false } }]);
     expect(sessionStorage.getItem(returnKey)).toBeNull();
   });
 
@@ -173,7 +219,7 @@ describe("the page of the app, signed out", () => {
     document.querySelector<HTMLButtonElement>("main button")?.click();
     await settle();
 
-    expect(sent).toEqual([{ key: "POST /v1/auth/sign-in/social", body: { return_to: "/app/rides/edit" } }]);
+    expect(sent).toEqual([{ key: "POST /v1/auth/sign-in/social", body: { return_to: "/app/rides/edit", stay_signed_in: false } }]);
     expect(sessionStorage.getItem(returnKey)).toBe(`/app/rides/edit?id=${rideId}`);
     expect(navigate).toHaveBeenCalledWith(googleUrl);
   });
@@ -188,7 +234,7 @@ describe("the page of the app, signed out", () => {
     document.querySelector<HTMLButtonElement>("main button")?.click();
     await settle();
 
-    expect(sent).toEqual([{ key: "POST /v1/auth/sign-in/social", body: { return_to: "/app/rides/edit" } }]);
+    expect(sent).toEqual([{ key: "POST /v1/auth/sign-in/social", body: { return_to: "/app/rides/edit", stay_signed_in: false } }]);
     expect(sessionStorage.getItem(returnKey)).toBe(`/app/rides/edit?id=${rideId}`);
   });
 
@@ -201,7 +247,7 @@ describe("the page of the app, signed out", () => {
     document.querySelector<HTMLButtonElement>("main button")?.click();
     await settle();
 
-    expect(sent).toEqual([{ key: "POST /v1/auth/sign-in/social", body: { return_to: "/app/rides/edit" } }]);
+    expect(sent).toEqual([{ key: "POST /v1/auth/sign-in/social", body: { return_to: "/app/rides/edit", stay_signed_in: false } }]);
     expect(navigate).toHaveBeenCalledWith(googleUrl);
     expect(document.querySelector(".toast")).toBeNull();
   });
@@ -232,7 +278,7 @@ describe("the page of the app, signed out", () => {
     await settle();
 
     expect(document.querySelector("[role=alert]")?.className).toBe("toast toast--error toast--stays toast--shown");
-    expect(document.querySelector("main")?.textContent).toContain("Meld je aan om je ritten te turven.");
+    expect(document.querySelector("main")?.textContent).toContain("Aangemeld blijven");
     expect(document.querySelector("main button")).toBe(start);
     expect(start?.disabled).toBe(false);
 
@@ -246,8 +292,8 @@ describe("the page of the app, signed out", () => {
     expect(document.querySelector("[role=alert]")?.textContent).toBe(
       "Dit Google-account heeft geen toegang tot Turfer.",
     );
-    // The page itself still explains what to do and offers the button.
-    expect(document.querySelector("main")?.textContent).toContain("Meld je aan om je ritten te turven.");
+    // The page itself still offers the switch and the button.
+    expect(document.querySelector("main")?.textContent).toContain("Aangemeld blijven");
     expect(document.querySelectorAll("main button")).toHaveLength(1);
     expect(address.search).toBe("");
   });
@@ -536,7 +582,7 @@ describe("a session question answered late", () => {
       await gate.promise;
       return fetch(input, init);
     };
-    const session = createSession(t, { fetch: slow, navigate: vi.fn(), path: () => "/app/rides", search: () => "", setSearch: vi.fn(), storage: () => sessionStorage, signingIn: vi.fn() });
+    const session = createSession(t, { fetch: slow, accountFetch: slow, navigate: vi.fn(), path: () => "/app/rides", search: () => "", setSearch: vi.fn(), storage: () => sessionStorage, signingIn: vi.fn() });
     let onShow = true;
     const screen = vi.fn();
 
@@ -563,7 +609,7 @@ describe("a session question answered late", () => {
       if (typeof input === "string" && input.endsWith("/v1/me")) await gate.promise;
       return fetch(input, init);
     };
-    const session = createSession(t, { fetch: slow, navigate: vi.fn(), path: () => "/app/rides", search: () => "", setSearch: vi.fn(), storage: () => sessionStorage, signingIn: vi.fn() });
+    const session = createSession(t, { fetch: slow, accountFetch: slow, navigate: vi.fn(), path: () => "/app/rides", search: () => "", setSearch: vi.fn(), storage: () => sessionStorage, signingIn: vi.fn() });
     let onShow = true;
     const screen = vi.fn();
 
@@ -594,7 +640,7 @@ describe("the way into a screen", () => {
       if (typeof input === "string" && input.endsWith(path)) await gate.promise;
       return fetch(input, init);
     };
-    const session = createSession(t, { fetch: slow, navigate: vi.fn(), path: () => "/app/rides", search: () => "", setSearch: vi.fn(), storage: () => sessionStorage, signingIn: vi.fn() });
+    const session = createSession(t, { fetch: slow, accountFetch: slow, navigate: vi.fn(), path: () => "/app/rides", search: () => "", setSearch: vi.fn(), storage: () => sessionStorage, signingIn: vi.fn() });
     return { session, gate, calls, sent };
   }
 
@@ -892,6 +938,148 @@ describe("the theme of a signed-in Turfer", () => {
     expect(document.documentElement.dataset["theme"]).toBe("light");
     expect(localStorage.getItem("turfer.theme")).toBe("light");
     expect(document.querySelector("[role=status]")?.textContent).toBe("Je thema is niet in je account bewaard.");
+  });
+
+  // A session ends at its limit (a day without Stay signed in), so a theme
+  // chosen after that is often the first to hear of it. The screen stays,
+  // so that what is typed in a form can still be copied: a message that
+  // stays says so and offers to sign in again, and the next screen shows
+  // sign-in (api/client.md, part 6: never "not saved" for unauthenticated).
+  it("keeps the screen when the session ended before the choice could be kept, and offers to sign in again", async () => {
+    await open({
+      "GET /v1/session": signedInAnswer,
+      "GET /v1/me": account("dark"),
+      "PUT /v1/me": () => Response.json({ code: "unauthenticated" }, { status: 401 }),
+    });
+
+    document.querySelector<HTMLInputElement>("header input[value=light]")?.click();
+    await settle();
+    await settle();
+
+    expect(document.querySelector("h1")?.textContent).toBe("Een scherm");
+    const message = document.querySelector("[role=alert]");
+    expect(message?.textContent).toContain("Je sessie is afgelopen. Meld je opnieuw aan en kies je thema dan nog eens.");
+    expect(localStorage.getItem("turfer.theme")).toBe("light");
+
+    [...(message?.querySelectorAll("button") ?? [])].find((button) => button.textContent === "Opnieuw aanmelden")?.click();
+    expect([...document.querySelectorAll("main button")].map((button) => button.textContent)).toEqual(["Aanmelden met Google"]);
+  });
+
+  it("shows sign-in on the next screen once the session ended", async () => {
+    let signedInNow = true;
+    const { session } = await open({
+      "GET /v1/session": () => Response.json({ signed_in: signedInNow }),
+      "GET /v1/me": account("dark"),
+      "PUT /v1/me": () => {
+        signedInNow = false;
+        return Response.json({ code: "unauthenticated" }, { status: 401 });
+      },
+    });
+    document.querySelector<HTMLInputElement>("header input[value=light]")?.click();
+    await settle();
+    await settle();
+
+    await show(session);
+    await settle();
+
+    expect([...document.querySelectorAll("main button")].map((button) => button.textContent)).toEqual(["Aanmelden met Google"]);
+  });
+
+  // Every pick after that stays in this browser: one message, not one per
+  // pick, and no other request that can only fail.
+  it("says it once, and sends no more picks to an account it cannot reach", async () => {
+    let shown = 0;
+    const watch = new MutationObserver((changes) => {
+      for (const change of changes) for (const node of change.addedNodes) if (node instanceof HTMLElement && node.classList.contains("toast")) shown++;
+    });
+    watch.observe(document.body, { childList: true, subtree: true });
+    const { sent } = await open({
+      "GET /v1/session": signedInAnswer,
+      "GET /v1/me": account("dark"),
+      "PUT /v1/me": () => Response.json({ code: "unauthenticated" }, { status: 401 }),
+    });
+
+    for (const theme of ["light", "system", "oled"]) {
+      document.querySelector<HTMLInputElement>(`header input[value=${theme}]`)?.click();
+      await settle();
+    }
+    await settle();
+
+    watch.disconnect();
+    expect(sent.filter((call) => call.key === "PUT /v1/me")).toHaveLength(1);
+    expect(shown).toBe(1);
+    expect(localStorage.getItem("turfer.theme")).toBe("oled");
+  });
+
+  // The screen of the pick may be gone by the time the answer comes, as when
+  // a screen heard first that nobody is signed in: sign-in stands then, and
+  // no message is laid over it.
+  it("lays no message over sign-in when the screen is gone before the answer", async () => {
+    let answer: (response: Response) => void = () => undefined;
+    const { session } = await open({
+      "GET /v1/session": signedInAnswer,
+      "GET /v1/me": account("dark"),
+      "PUT /v1/me": () => new Promise<Response>((resolve) => (answer = resolve)),
+    });
+    document.querySelector<HTMLInputElement>("header input[value=light]")?.click();
+    await settle();
+
+    session.expired();
+    answer(Response.json({ code: "unauthenticated" }, { status: 401 }));
+    await settle();
+    await settle();
+
+    expect([...document.querySelectorAll("main button")].map((button) => button.textContent)).toEqual(["Aanmelden met Google"]);
+    expect(document.querySelector(".toast")).toBeNull();
+  });
+
+  // Another tab signed in: this tab no longer knows whose page it is, and
+  // must not change the theme of whoever is signed in now.
+  it("sends a pick nowhere once another tab signed in", async () => {
+    const otherTab = { signedIn: false };
+    const { sent } = await open(
+      {
+        "GET /v1/session": signedInAnswer,
+        "GET /v1/me": account("dark"),
+        "PUT /v1/me": (body) => Response.json({ locale: "nl", theme: (body as { theme: string }).theme, share_dashboard: false, version: 4 }),
+      },
+      { otherTab },
+    );
+    otherTab.signedIn = true;
+
+    document.querySelector<HTMLInputElement>("header input[value=light]")?.click();
+    await settle();
+    await settle();
+
+    expect(sent.filter((call) => call.key === "PUT /v1/me")).toEqual([]);
+  });
+
+  // As main.ts makes it: the data of the account go through the guard of
+  // the other tabs, as every client of /v1 does.
+  it("gets its fetch for the account from the guard of the other tabs", () => {
+    const guardedFetch: typeof globalThis.fetch = () => Promise.resolve(Response.json({ code: "unauthenticated" }, { status: 401 }));
+    const tabs = { signingIn: vi.fn(), guarded: vi.fn(() => guardedFetch) };
+
+    expect(browserDeps(tabs).accountFetch).toBe(guardedFetch);
+    expect(tabs.guarded).toHaveBeenCalledTimes(1);
+  });
+
+  // The session can end between a conflict and the read of the account's
+  // newer version, too.
+  it("says the session ended when it ends between a conflict and the read that follows it", async () => {
+    let reads = 0;
+    await open({
+      "GET /v1/session": signedInAnswer,
+      "GET /v1/me": () => (reads++ === 0 ? account("dark")() : Response.json({ code: "unauthenticated" }, { status: 401 })),
+      "PUT /v1/me": () => Response.json({ code: "version_conflict" }, { status: 409 }),
+    });
+
+    document.querySelector<HTMLInputElement>("header input[value=light]")?.click();
+    await settle();
+    await settle();
+
+    expect(document.querySelector("[role=alert]")?.textContent).toContain("Je sessie is afgelopen. Meld je opnieuw aan en kies je thema dan nog eens.");
+    expect(document.querySelector("[role=status]")).toBeNull();
   });
 
   it("is only the browser's for someone who is not signed in", async () => {

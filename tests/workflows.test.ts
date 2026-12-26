@@ -46,7 +46,7 @@ describe("GitHub workflows", () => {
   // The ruleset on main requires these checks by name. A renamed job would
   // leave a pull request waiting for a check that never comes.
   it("has the jobs that the ruleset requires", () => {
-    expect(files.sort()).toEqual(["ci.yml", "codeql.yml"]);
+    expect(files.sort()).toEqual(["ci.yml", "codeql.yml", "releases.yml"]);
     // deploy-staging is not a required check: it only runs on main.
     expect(Object.keys(workflow("ci.yml").jobs)).toEqual([
       "check",
@@ -66,7 +66,9 @@ describe("GitHub workflows", () => {
   });
 
   // With a filter on paths or branches a required check can stay away.
-  it.each(files)("runs %s on every pull request and on main", (file) => {
+  // Except the weekly look for releases, which must never hold up a merge
+  // (tests/releases.test.ts).
+  it.each(files.filter((file) => file !== "releases.yml"))("runs %s on every pull request and on main", (file) => {
     const { on } = workflow(file);
 
     expect(on).toHaveProperty("pull_request", null);
@@ -104,7 +106,7 @@ describe("GitHub workflows", () => {
       .flatMap(([, job]) => job.steps)
       .filter((step) => step.uses?.startsWith("actions/checkout@"));
 
-    expect(checkouts).toHaveLength(5);
+    expect(checkouts).toHaveLength(6);
     for (const step of checkouts) {
       expect(step.with).toMatchObject({ "persist-credentials": false });
     }
@@ -117,9 +119,11 @@ describe("GitHub workflows", () => {
     expect(text).not.toContain("|| true");
   });
 
+  // And the two addresses of the weekly look for releases, which must stay
+  // out of its public log (tests/releases.test.ts).
   it("uses secrets in the deployment to staging only", () => {
     for (const [id, job] of jobs()) {
-      const text = JSON.stringify(id === "deploy-staging" ? { ...job, steps: [] } : job);
+      const text = JSON.stringify(id === "deploy-staging" || id === "releases" ? { ...job, steps: [] } : job);
 
       expect(text, id).not.toContain("secrets.");
     }

@@ -6,15 +6,15 @@ import type { FastifyReply, FastifyRequest } from "fastify";
 import { type Kysely, type Transaction, sql } from "kysely";
 import pg from "pg";
 import type { Logger } from "pino";
-import type { Auth } from "../auth/auth.ts";
-import { sessionOf } from "../auth/routes.ts";
+import { type Sessions, sessionOf } from "../auth/sessions.ts";
 import type { Clock } from "../clock.ts";
 import { asProfile } from "../db/postgres.ts";
 import { ApiError } from "../http/errors.ts";
 import type { NoteCipher } from "../notes.ts";
 
 export interface Api {
-  auth: Auth;
+  // Who is signed in, and whether they still may be.
+  sessions: Sessions;
   // As turfer_app: row security shows each profile only its own rows.
   db: Kysely<unknown>;
   clock: Clock;
@@ -38,7 +38,7 @@ const sessions = new WeakMap<FastifyRequest, ReturnType<typeof sessionOf>>();
 export async function signedIn(api: Api, request: FastifyRequest, reply: FastifyReply) {
   let asked = sessions.get(request);
   if (!asked) {
-    asked = sessionOf(api.auth, request, reply);
+    asked = sessionOf(api.sessions, request, reply);
     sessions.set(request, asked);
   }
   const session = await asked;

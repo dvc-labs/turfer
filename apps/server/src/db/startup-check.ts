@@ -8,17 +8,17 @@ import { Kysely, PostgresDialect, sql } from "kysely";
 import pg from "pg";
 import type { Clock } from "../clock.ts";
 import { sqlFileProvider } from "./migrate.ts";
-import { createPool } from "./postgres.ts";
+import { type PoolLog, createPool } from "./postgres.ts";
 
 // One connection, for this check only, with a limit on every step. A
 // connection that is not made gives up after 5 seconds. A query that waits,
 // for a lock for instance, is cut off by the database itself after 5
 // seconds, which leaves the connection usable. And if the database says
 // nothing at all, the client stops listening after 10.
-export function startupDatabase(address: string): Kysely<unknown> {
+export function startupDatabase(address: string, log: PoolLog): Kysely<unknown> {
   return new Kysely<unknown>({
     dialect: new PostgresDialect({
-      pool: createPool(address, 1, { connectionTimeoutMillis: 5_000, statement_timeout: 5_000, query_timeout: 10_000 }),
+      pool: createPool(address, log, 1, { connectionTimeoutMillis: 5_000, statement_timeout: 5_000, query_timeout: 10_000 }),
     }),
   });
 }

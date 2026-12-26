@@ -19,6 +19,7 @@ import { type PageOptions, renderPage, showThemeChoice } from "./components/page
 import type { Still } from "./components/router.ts";
 import { text } from "./components/text.ts";
 import { clearToast, showToast } from "./components/toast.ts";
+import { toggle } from "./components/toggle.ts";
 import { chooseTheme, visitorPicks } from "./theme.ts";
 
 type T = Translator["t"];
@@ -29,7 +30,13 @@ type TabStorage = () => Pick<Storage, "getItem" | "setItem" | "removeItem">;
 const tabStorage: TabStorage = () => window.sessionStorage;
 
 export interface AppPageDeps {
+  // For who is signed in, and for signing in and out.
   fetch: typeof fetch;
+  // For the data of the account this page loaded for, as every client of
+  // /v1 gets it: once another tab signed in, it sends nothing and answers
+  // unauthenticated (guarded in other-tabs.ts). A theme picked in an old tab
+  // then never reaches whoever is signed in now.
+  accountFetch: typeof fetch;
   // Loads another page: Google, or the home page after signing out.
   navigate: (url: string) => void;
   // The address on show: its path, and its query, where sign-in puts its
@@ -44,9 +51,10 @@ export interface AppPageDeps {
   signingIn: () => void;
 }
 
-export const browserDeps = (tabs: Pick<OtherTabs, "signingIn">): AppPageDeps => ({
+export const browserDeps = (tabs: Pick<OtherTabs, "signingIn" | "guarded">): AppPageDeps => ({
   signingIn: tabs.signingIn,
   fetch: (input, init) => window.fetch(input, init),
+  accountFetch: tabs.guarded((input, init) => window.fetch(input, init)),
   navigate: (url) => {
     window.location.assign(url);
   },
@@ -123,8 +131,8 @@ function comeBack(deps: AppPageDeps): string | null {
 // The name, one text, and at most one main action: short enough for a phone
 // turned sideways. Sign out has its place in the header. What goes wrong is
 // said by the one system for messages, and stays until it is closed.
-function render(t: T, content: Node, options: Partial<PageOptions> = {}) {
-  renderPage(t, { title: { text: t("app.name"), display: true }, content: [content], centred: true, ...options });
+function render(t: T, content: Node[], options: Partial<PageOptions> = {}) {
+  renderPage(t, { title: { text: t("app.name"), display: true }, content, centred: true, ...options });
 }
 
 const failed = (t: T, key: "signIn.refused" | "signIn.failed" | "signIn.unreachable") =>
@@ -136,7 +144,7 @@ const json = { accept: "application/json" };
 // then keeps the theme of this browser.
 async function account(deps: AppPageDeps): Promise<Me | null> {
   try {
-    const response = await deps.fetch("/v1/me", { headers: json });
+    const response = await deps.accountFetch("/v1/me", { headers: json });
     return response.ok ? Me.parse(await response.json()) : null;
   } catch {
     return null;
@@ -147,30 +155,40 @@ async function account(deps: AppPageDeps): Promise<Me | null> {
 // builds on. One change at a time, so that each builds on the one before.
 // The account may still be on its way: the first change waits for it. When
 // it cannot be read there is no version to build on, and a choice stays in
-// this browser.
-function keepInAccount(t: T, deps: AppPageDeps, me: Promise<Me | null>) {
+// this browser. A session that ended in the meantime, as at its limit, is
+// said as such (api/client.md, part 6), never as a choice not kept, and
+// every pick after it stays in this browser.
+function keepInAccount(t: T, deps: AppPageDeps, me: Promise<Me | null>, ended: () => void) {
   let version: number | null = null;
+  let gone = false;
   let queue = me.then((settings) => {
     version = settings?.version ?? null;
   });
   const put = (theme: ThemeChoice, base: number) =>
-    deps.fetch("/v1/me", {
+    deps.accountFetch("/v1/me", {
       method: "PUT",
       headers: { ...json, "content-type": "application/json" },
       body: JSON.stringify({ theme, base_version: base }),
     });
   const save = async (theme: ThemeChoice) => {
-    if (version === null) return;
+    if (version === null || gone) return;
     try {
       let response = await put(theme, version);
       // Another device changed the account after this page loaded. The
       // choice made here is newer still, so it goes on the account's version.
       if (response.status === 409) {
-        const latest = await account(deps);
-        if (latest) {
-          version = latest.version;
+        const latest = await deps.accountFetch("/v1/me", { headers: json });
+        if (latest.ok) {
+          version = Me.parse(await latest.json()).version;
           response = await put(theme, version);
+        } else if (latest.status === 401) {
+          response = latest;
         }
+      }
+      if (response.status === 401) {
+        gone = true;
+        ended();
+        return;
       }
       if (!response.ok) throw new Error(`theme ${String(response.status)}`);
       version = Me.parse(await response.json()).version;
@@ -189,9 +207,16 @@ async function sessionState(deps: AppPageDeps) {
   return SessionState.parse(await response.json());
 }
 
+// Whoever signs in chooses how long the session lasts: on, at most 30 days;
+// off, at most a day. Off until switched on, so that a shared computer gets
+// the short one unless someone chooses otherwise. The server holds the limit,
+// whatever this browser keeps (apps/server/src/auth/sessions.ts). The button
+// says what to do, so no line stands above the switch: with one, the page no
+// longer fits a phone turned sideways.
 function showSignedOut(t: T, deps: AppPageDeps) {
   document.title = t("signIn.title");
-  render(t, text(t("signIn.intro")), {
+  const stay = toggle({ label: t("signIn.stay"), name: "stay-signed-in", hint: t("signIn.stayHint") });
+  render(t, [stay.root], {
     mainAction: {
       label: t("signIn.google"),
       onClick: (start) => {
@@ -200,7 +225,7 @@ function showSignedOut(t: T, deps: AppPageDeps) {
           try {
             // The screen to come back to, by its path. The server takes no
             // query, so this tab keeps it until the browser is back.
-            const request: SignInRequest = { return_to: deps.path() };
+            const request: SignInRequest = { return_to: deps.path(), stay_signed_in: stay.input.checked };
             const search = deps.search();
             if (search === "") forget(deps.storage, returnKey);
             else remember(deps.storage, returnKey, `${request.return_to}${search}`);
@@ -256,6 +281,27 @@ export function createSession(t: T, deps: AppPageDeps): Session {
   // stays in this browser, as on sign-in.
   let chosenWhileWaiting: ThemeChoice | null = null;
 
+  // The session ended while a screen was on show, and only the choice of a
+  // theme heard of it. The screen stays, so that what is typed in a form can
+  // still be copied; the next screen asks again who is signed in, and shows
+  // sign-in. A message that stays says so and offers to sign in at once.
+  const ranOut = () => {
+    frame = undefined;
+    showToast({
+      kind: "error",
+      text: t("signIn.sessionEnded"),
+      action: { label: t("signIn.again"), onClick: () => expired() },
+      close: t("message.close"),
+    });
+  };
+
+  const expired = () => {
+    frame = undefined;
+    // A message of the screen, such as the undo of a wipe, goes with it.
+    clearToast();
+    showSignedOut(t, deps);
+  };
+
   const signOut = (out: HTMLButtonElement) => {
     setBusy(out, true);
     void (async () => {
@@ -286,7 +332,11 @@ export function createSession(t: T, deps: AppPageDeps): Session {
   const frameOf = (me: Promise<Me | null>, chosenBefore: ThemeChoice | null): Frame => {
     let chosen = false;
     const picksBefore = visitorPicks();
-    const keep = keepInAccount(t, deps, me);
+    // Only while the screen of this pick is on show: once sign-in or
+    // another session took its place, there is nothing to say over it.
+    const keep = keepInAccount(t, deps, me, () => {
+      if (frame === built) ranOut();
+    });
     const choose = (theme: ThemeChoice) => {
       chosen = true;
       keep(theme);
@@ -302,12 +352,7 @@ export function createSession(t: T, deps: AppPageDeps): Session {
   };
 
   return {
-    expired() {
-      frame = undefined;
-      // A message of the screen, such as the undo of a wipe, goes with it.
-      clearToast();
-      showSignedOut(t, deps);
-    },
+    expired,
     async open(still, screen) {
       if (frame) return screen(frame);
 
@@ -329,7 +374,7 @@ export function createSession(t: T, deps: AppPageDeps): Session {
         if (!still()) return;
         // Not something that just happened but what this screen is: it stands
         // in the page.
-        render(t, text(t("signIn.unreachable")));
+        render(t, [text(t("signIn.unreachable"))]);
         return;
       }
       if (!still()) return;

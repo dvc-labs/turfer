@@ -34,7 +34,7 @@ test("offers to sign in with Google and sends the browser there", async ({ page,
   await page.goto("/app");
 
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Turfer");
-  await expect(page.getByText("Meld je aan om je ritten te turven.")).toBeVisible();
+  await expect(page.getByRole("switch", { name: "Aangemeld blijven" })).toBeVisible();
   await page.getByRole("button", { name: "Aanmelden met Google" }).click();
   await page.waitForURL((url) => url.origin !== own);
 
@@ -43,6 +43,29 @@ test("offers to sign in with Google and sends the browser there", async ({ page,
   expect(asked?.searchParams.get("client_id")).toBe("invented-client-id");
   expect(asked?.searchParams.get("redirect_uri")).toBe(`${baseURL ?? ""}/v1/auth/callback/google`);
   expect(asked?.searchParams.get("code_challenge_method")).toBe("S256");
+  expect(errors).toEqual([]);
+});
+
+// Finding M1 of the D2 review of step 3.8b: the switch Stay signed in, off
+// until switched on, and sent as it stands. The server holds the limit.
+test("offers to stay signed in, and sends the choice with the start of the sign-in", async ({ page, baseURL }) => {
+  const errors = errorsOf(page);
+  const { own } = await stopAtTheDoor(page, baseURL);
+  await page.goto("/app");
+
+  const stay = page.getByRole("switch", { name: "Aangemeld blijven" });
+  await expect(stay).not.toBeChecked();
+  await expect(page.getByText("Aan: hoogstens 30 dagen. Uit: hoogstens een dag.")).toBeVisible();
+  await page.getByText("Aangemeld blijven").click();
+  await expect(stay).toBeChecked();
+
+  const started = page.waitForRequest((request) => request.method() === "POST" && new URL(request.url()).pathname === "/v1/auth/sign-in/social");
+  await page.getByRole("button", { name: "Aanmelden met Google" }).click();
+  const start = await started;
+  await page.waitForURL((url) => url.origin !== own);
+
+  expect(start.postDataJSON()).toEqual({ return_to: "/app", stay_signed_in: true });
+  expect((await start.response())?.status()).toBe(200);
   expect(errors).toEqual([]);
 });
 
@@ -98,7 +121,7 @@ for (const [address, path] of [
     const start = await started;
     await page.waitForURL((url) => url.origin !== own);
 
-    expect(start.postDataJSON()).toEqual({ return_to: path });
+    expect(start.postDataJSON()).toEqual({ return_to: path, stay_signed_in: false });
     expect((await start.response())?.status()).toBe(200);
     expect(asked.map((url) => url.hostname)).toEqual(["accounts.google.com"]);
     expect(errors).toEqual([]);
