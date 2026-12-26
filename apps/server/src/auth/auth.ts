@@ -165,12 +165,20 @@ export function authOptions({ config, pool, logger, admitted }: AuthSetup) {
           // library removes an expired session only when it reads it, and a
           // browser that forgot its cookie never asks again. One statement,
           // and only rows of this account.
+          // Housekeeping: when it fails, as when Postgres ends the
+          // connection, the sign-in still succeeds, and the next one of
+          // this account clears them. The log has only the code.
           after: async (session) => {
-            await pool.query(
-              `delete from auth.session where "userId" = $1 and id <> $2 and ("expiresAt" < now()
-                or "createdAt" < now() - make_interval(secs => case when "staySignedIn" then $3::int else $4::int end))`,
-              [session.userId, session.id, sessionLimits.staying, sessionLimits.notStaying],
-            );
+            try {
+              await pool.query(
+                `delete from auth.session where "userId" = $1 and id <> $2 and ("expiresAt" < now()
+                  or "createdAt" < now() - make_interval(secs => case when "staySignedIn" then $3::int else $4::int end))`,
+                [session.userId, session.id, sessionLimits.staying, sessionLimits.notStaying],
+              );
+            } catch (error) {
+              const code = error instanceof Error && "code" in error && typeof error.code === "string" ? error.code : "unknown";
+              log.warn({ code }, "Could not clear the ended sessions of an account");
+            }
           },
           before: async (session) => {
             const stay = await staysSignedIn();

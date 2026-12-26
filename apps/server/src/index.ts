@@ -1,9 +1,12 @@
 // Entry point of the server: API, sign-in, public pages and admin.
 import { setTimeout as sleep } from "node:timers/promises";
 import { buildApp } from "./app.ts";
+import { admittedSubs } from "./auth/auth.ts";
+import { endSessionsNotAdmitted } from "./auth/sessions.ts";
 import { systemClock } from "./clock.ts";
 import { type Config, ConfigError, loadConfig } from "./config.ts";
 import { logCrashes } from "./crash.ts";
+import { createAuthPool } from "./db/postgres.ts";
 import { StartupError, checkDatabase, ownMigrations, startupDatabase, waitForDatabase } from "./db/startup-check.ts";
 import { installOutgoingFetch } from "./http/outgoing.ts";
 import { createLogger } from "./logger.ts";
@@ -49,6 +52,20 @@ try {
 if (refused) {
   logger.fatal(`${refused.code}: ${refused.message}`);
   process.exit(1);
+}
+
+// The sessions of every account that may not get in end now, also those
+// that are never used again (finding M1 of the D2 review of step 3.8b).
+// Without that the server does not start: its list would not hold.
+const authPool = createAuthPool(config.AUTH_DATABASE_URL, logger);
+try {
+  await endSessionsNotAdmitted(authPool, admittedSubs(config), logger);
+} catch (error) {
+  const code = error instanceof Error && "code" in error && typeof error.code === "string" ? error.code : "unknown";
+  logger.fatal({ code }, "Could not end the sessions of accounts that may not get in");
+  process.exit(1);
+} finally {
+  await Promise.race([authPool.end(), sleep(5_000)]);
 }
 
 const app = buildApp({ logger, config });

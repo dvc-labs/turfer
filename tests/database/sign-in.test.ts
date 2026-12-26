@@ -10,6 +10,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { buildApp, type App } from "../../apps/server/src/app.ts";
 import { type Auth, authBasePath, authOptions, createAuth, keyedHash } from "../../apps/server/src/auth/auth.ts";
 import { addAuthRoutes } from "../../apps/server/src/auth/routes.ts";
+import { endSessionsNotAdmitted } from "../../apps/server/src/auth/sessions.ts";
 import { installOutgoingFetch } from "../../apps/server/src/http/outgoing.ts";
 import { createLogger } from "../../apps/server/src/logger.ts";
 import { inventedEnv, testConfig } from "../config-fixture.ts";
@@ -63,6 +64,19 @@ async function everything(): Promise<string> {
   const rows = [];
   for (const table of tables) rows.push(...(await env.owner.query<Record<string, unknown>>(`select * from ${table}`)).rows);
   return JSON.stringify(rows);
+}
+
+// An answer that ended a session expires both its cookies, each with the
+// attributes of a __Host- cookie: a browser ignores the expiry of a __Host-
+// cookie without Secure and Path=/.
+function expectEndedCookies(response: { headers: Record<string, unknown> }) {
+  const lines = [response.headers["set-cookie"] ?? []].flat() as string[];
+  for (const name of [sessionCookie, "__Host-turfer.dont_remember"]) {
+    const line = lines.find((one) => one.startsWith(`${name}=`)) ?? "";
+    const attributes = line.split(";").map((part) => part.trim().toLowerCase());
+    expect(attributes, name).toEqual(expect.arrayContaining(["max-age=0", "secure", "httponly", "samesite=lax", "path=/"]));
+    expect(attributes.some((part) => part.startsWith("domain")), name).toBe(false);
+  }
 }
 
 // A second browser with the same cookies: a copy kept from before.
@@ -591,7 +605,7 @@ describe("how long a session lasts", () => {
     const answer = await app.inject({ method: "GET", url: "/v1/session", headers: browser.headers() });
 
     expect(answer.json<unknown>()).toEqual({ signed_in: false });
-    expect(cookie(answer, sessionCookie)?.maxAge).toBe(0);
+    expectEndedCookies(answer);
     expect(await rowOf(browser)).toBeUndefined();
   });
 
@@ -606,7 +620,7 @@ describe("how long a session lasts", () => {
     const me = await app.inject({ method: "GET", url: "/v1/me", headers: browser.headers() });
 
     expect(me.statusCode).toBe(401);
-    expect(cookie(me, sessionCookie)?.maxAge).toBe(0);
+    expectEndedCookies(me);
     expect(await rowOf(browser)).toBeUndefined();
     expect(await signedIn(app, kept)).toBe(false);
   });
@@ -627,6 +641,23 @@ describe("how long a session lasts", () => {
     expect(await signedIn(app, short)).toBe(true);
 
     expect((await rowOf(short))?.expiresAt.getTime()).toBe(before);
+  });
+});
+
+// The start of the server ends the sessions of every account that may not
+// get in (index.ts); here the function itself, on the database of the tests.
+describe("ending the sessions of accounts that may not get in", () => {
+  it("ends those without an admitted Google sub, and only those", async () => {
+    const { browser } = await signIn(app, google, owner);
+    const theirs = (await signIn(appFor(stranger.sub), google, stranger)).browser;
+    const logged: unknown[] = [];
+
+    const ended = await endSessionsNotAdmitted(env.pool("turfer_auth"), new Set([owner.sub]), { info: (fields: unknown) => void logged.push(fields) });
+
+    expect(ended).toBeGreaterThanOrEqual(1);
+    expect(await everything()).toContain(sessionToken(browser));
+    expect(await everything()).not.toContain(sessionToken(theirs));
+    expect(JSON.stringify(logged)).not.toContain(stranger.sub);
   });
 });
 
@@ -662,6 +693,22 @@ describe("ended sessions", () => {
     expect(await signedIn(app, first)).toBe(true);
     expect((await env.owner.query(`select 1 from auth.session where token = $1`, [sessionToken(theirs)])).rows).toHaveLength(1);
   });
+
+  // The clearing is housekeeping: when it fails, as when Postgres ends the
+  // connection, the sign-in still succeeds, and the log has only the code.
+  it("never stop a sign-in when they cannot be cleared", async () => {
+    const logged: string[] = [];
+    const failing = { query: () => Promise.reject(Object.assign(new Error("terminating connection, invented.example"), { code: "57P01" })) };
+    const options = authOptions({
+      config: testConfig({ AUTH_DATABASE_URL: env.url("turfer_auth") }),
+      pool: failing as unknown as Parameters<typeof authOptions>[0]["pool"],
+      logger: createLogger({ write: (line) => void logged.push(line) }),
+    });
+
+    await expect(options.databaseHooks.session.create.after({ id: "invented", userId: "invented" } as never)).resolves.toBeUndefined();
+    expect(logged.join("")).toContain('"code":"57P01"');
+    expect(logged.join("")).not.toContain("invented.example");
+  });
 });
 
 // Finding M1 of the D2 review of step 3.8b: the list of Google accounts that
@@ -681,6 +728,7 @@ describe("a session whose Google account may not get in any more", () => {
     browser.take(me);
 
     expect(me.statusCode).toBe(401);
+    expectEndedCookies(me);
     expect(me.json<unknown>()).toEqual({ code: "unauthenticated" });
     expect(await everything()).not.toContain(token);
     expect(browser.jar.has(sessionCookie)).toBe(false);
