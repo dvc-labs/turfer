@@ -5,7 +5,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { parse } from "yaml";
-import { newerNodeSecurityReleases, newerPostgresReleases, pinnedNode, pinnedPostgres, versionsInRepository } from "../.github/releases.ts";
+import { listAt, newerNodeSecurityReleases, newerPostgresReleases, pinnedNode, pinnedPostgres, versionsInRepository } from "../.github/releases.ts";
 
 const read = (file: string) => readFileSync(new URL(`../${file}`, import.meta.url), "utf8");
 
@@ -42,19 +42,24 @@ describe("the versions in the repository", () => {
     const { node, postgres } = versionsInRepository((file) => read(file));
 
     expect(node).toMatch(/^26\.\d+\.\d+$/);
-    expect(postgres).toMatch(/^18\.\d+$/);
+    expect(postgres.length).toBeGreaterThan(0);
+    for (const version of postgres) expect(version).toMatch(/^18\.\d+$/);
   });
 
   // Dependabot updates the two in pull requests of their own: neither may
-  // fail on the other, and the oldest Postgres is the one that lacks a fix.
-  it("takes the oldest Postgres when the images name different ones", () => {
+  // fail on the other, and each version is looked at on its own, also when
+  // one image is a major version ahead.
+  it("names every Postgres once when the images name different ones", () => {
     const files: Record<string, string> = {
       Dockerfile: "FROM node:26.15.1-alpine@sha256:abc\n",
-      "backup/Dockerfile": "FROM postgres:18.10-alpine3.25@sha256:abc\n",
+      "backup/Dockerfile": "FROM postgres:19.1-alpine3.25@sha256:abc\n",
       "compose.dev.yml": "    image: postgres:18.9-alpine3.25@sha256:abc\n    image: postgres:18.9-alpine3.25@sha256:abc\n",
     };
+    const list = [{ major: "18", latestMinor: "10" }, { major: "19", latestMinor: "2" }];
+    const { node, postgres } = versionsInRepository((file) => files[file] ?? "");
 
-    expect(versionsInRepository((file) => files[file] ?? "")).toEqual({ node: "26.15.1", postgres: "18.9" });
+    expect({ node, postgres }).toEqual({ node: "26.15.1", postgres: ["18.9", "19.1"] });
+    expect(postgres.flatMap((version) => newerPostgresReleases(list, version))).toEqual(["18.10", "19.2"]);
   });
 });
 
@@ -78,6 +83,37 @@ describe("a newer release", () => {
     for (const latestMinor of ["unknown", "", "8a", " 8"]) {
       expect(() => newerPostgresReleases([{ major: "18", latestMinor }], "18.7"), latestMinor).toThrow(/release list/);
     }
+  });
+});
+
+// The run log of a public repository is public, and the addresses of the
+// lists are secrets: a failure names the variable, never the address.
+describe("reading a list", () => {
+  const address = "https://releases.invented.invalid/index.json";
+  const failing = (error: Error): typeof fetch => () => Promise.reject(error);
+
+  it("says which variable it could not read, without its address", async () => {
+    const lost = new TypeError("fetch failed", { cause: new Error(`getaddrinfo ENOTFOUND releases.invented.invalid (${address})`) });
+    for (const get of [failing(lost), () => Promise.resolve(new Response("not json"))]) {
+      const error = await listAt("NODE_RELEASES_URL", { NODE_RELEASES_URL: address }, get).catch((caught: unknown) => caught);
+
+      expect(error).toBeInstanceOf(Error);
+      expect(String((error as Error).message)).toBe("NODE_RELEASES_URL could not be read.");
+      expect(JSON.stringify(error)).not.toContain("invented");
+      expect((error as Error).cause).toBeUndefined();
+    }
+  });
+
+  it("names a refusal by its status only", async () => {
+    const error = await listAt("NODE_RELEASES_URL", { NODE_RELEASES_URL: address }, () => Promise.resolve(new Response("", { status: 503 }))).catch(
+      (caught: unknown) => caught,
+    );
+
+    expect((error as Error).message).toBe("NODE_RELEASES_URL answered 503.");
+  });
+
+  it("asks for the variable when it is not set", async () => {
+    await expect(listAt("POSTGRES_RELEASES_URL", {}, failing(new Error("unused")))).rejects.toThrow(/POSTGRES_RELEASES_URL is not set/);
   });
 });
 

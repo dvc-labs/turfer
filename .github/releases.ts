@@ -26,14 +26,15 @@ export function pinnedPostgres(text: string): string[] {
 }
 
 // Dependabot updates the backup image and compose.dev.yml in pull requests
-// of their own, so for a while they may name different versions. The oldest
-// one counts: a fix is missing as long as one image lacks it.
+// of their own, so for a while they may name different versions, even of
+// another major version. Each is looked at on its own: a fix is missing as
+// long as one image lacks it.
 export function versionsInRepository(read: Read) {
   const node = pinnedNode(read("Dockerfile"));
-  const [postgres] = [...pinnedPostgres(read("backup/Dockerfile")), ...pinnedPostgres(read("compose.dev.yml"))].sort((a, b) =>
+  const postgres = [...new Set([...pinnedPostgres(read("backup/Dockerfile")), ...pinnedPostgres(read("compose.dev.yml"))])].sort((a, b) =>
     isNewer(a, b) ? 1 : isNewer(b, a) ? -1 : 0,
   );
-  if (postgres === undefined) throw new Error("The images must name a version of Postgres.");
+  if (postgres.length === 0) throw new Error("The images must name a version of Postgres.");
   return { node, postgres };
 }
 
@@ -83,21 +84,34 @@ export function newerPostgresReleases(list: unknown, current: string): string[] 
   return isNewer(latest, current) ? [latest] : [];
 }
 
-async function listAt(variable: string): Promise<unknown> {
-  const address = process.env[variable];
+// The run log of a public repository is public, and the address is a
+// secret: a failure names the variable, never the address, and keeps no
+// cause, whose message would name the host.
+export async function listAt(variable: string, environment: Record<string, string | undefined> = process.env, get: typeof fetch = fetch): Promise<unknown> {
+  const address = environment[variable];
   if (!address) throw new Error(`${variable} is not set: add it under the secrets of the repository.`);
-  const response = await fetch(address, { headers: { "user-agent": "turferdvc", accept: "application/json" }, signal: AbortSignal.timeout(30_000) });
+  let response: Response;
+  try {
+    response = await get(address, { headers: { "user-agent": "turferdvc", accept: "application/json" }, signal: AbortSignal.timeout(30_000) });
+  } catch {
+    throw new Error(`${variable} could not be read.`);
+  }
   if (!response.ok) throw new Error(`${variable} answered ${String(response.status)}.`);
-  return response.json();
+  try {
+    return (await response.json()) as unknown;
+  } catch {
+    throw new Error(`${variable} could not be read.`);
+  }
 }
 
 async function main() {
   const { node, postgres } = versionsInRepository((file) => readFileSync(file, "utf8"));
   const newerNode = newerNodeSecurityReleases(await listAt("NODE_RELEASES_URL"), node);
-  const newerPostgres = newerPostgresReleases(await listAt("POSTGRES_RELEASES_URL"), postgres);
+  const postgresList = await listAt("POSTGRES_RELEASES_URL");
+  const newerPostgres = [...new Set(postgres.flatMap((version) => newerPostgresReleases(postgresList, version)))];
 
   console.log(`Node in the images: ${node}. Newer security releases: ${newerNode.join(", ") || "none"}.`);
-  console.log(`Postgres in the images: ${postgres}. Newer releases: ${newerPostgres.join(", ") || "none"}.`);
+  console.log(`Postgres in the images: ${postgres.join(", ")}. Newer releases: ${newerPostgres.join(", ") || "none"}.`);
   if (newerNode.length > 0 || newerPostgres.length > 0) {
     console.log(
       "Update the images (Dependabot may have a pull request open already) and roll out; for Postgres also the databases in Coolify.",
@@ -106,4 +120,10 @@ async function main() {
   }
 }
 
-if (import.meta.main) await main();
+// Only the message: an error of fetch carries the host in its cause.
+if (import.meta.main) {
+  await main().catch((error: unknown) => {
+    console.error(error instanceof Error ? error.message : "The look for releases failed.");
+    process.exitCode = 1;
+  });
+}
