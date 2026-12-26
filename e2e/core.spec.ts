@@ -59,17 +59,25 @@ test("counts real minutes on the nights the clocks change", async ({ page }) => 
   const minutes = await page.evaluate(() => {
     const { travelMinutes: minutesOf } = (window as unknown as { TurferCore: { travelMinutes: typeof travelMinutes } })
       .TurferCore;
-    const night = (day: string) =>
+    const night = (day: string, departure = "01:50", arrival = "03:10") =>
       minutesOf({
         service_date: day,
-        planned_departure: "01:50",
-        planned_arrival: "03:10",
+        planned_departure: departure,
+        planned_arrival: arrival,
         departure_delay_min: null,
         arrival_delay_min: null,
       });
-    return [night("2027-03-28"), night("2027-10-31"), night("2027-01-15")];
+    return [
+      night("2027-03-28"),
+      night("2027-10-31"),
+      night("2027-01-15"),
+      // An arrival in the hour that comes twice, earlier on the clock than
+      // the departure: its second time, on that night only.
+      night("2027-10-31", "02:50", "02:10"),
+      night("2027-10-30", "02:50", "02:10"),
+    ];
   });
 
-  expect(minutes).toEqual([20, 140, 80]);
+  expect(minutes).toEqual([20, 140, 80, 20, 23 * 60 + 20]);
   expect(errors).toEqual([]);
 });
