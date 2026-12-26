@@ -941,6 +941,26 @@ describe("the theme of a signed-in Turfer", () => {
     expect(localStorage.getItem("turfer.theme")).toBe("light");
   });
 
+  // After a conflict nothing was written. When the read of the account's
+  // newer version then fails, the choice was certainly not kept.
+  it.each([
+    ["no answer", () => Promise.reject(new TypeError("Failed to fetch"))],
+    ["a body it cannot read", () => new Response("<html>", { status: 200, headers: { "content-type": "text/html" } })],
+  ])("says the choice was not kept when the read after a conflict gets %s", async (_name, reread) => {
+    let reads = 0;
+    await open({
+      "GET /v1/session": signedInAnswer,
+      "GET /v1/me": () => (reads++ === 0 ? account("dark")() : reread()),
+      "PUT /v1/me": () => Response.json({ code: "version_conflict" }, { status: 409 }),
+    });
+
+    document.querySelector<HTMLInputElement>("header input[value=light]")?.click();
+    await settle();
+    await settle();
+
+    expect(document.querySelector("[role=status]")?.textContent).toBe("Je thema is niet in je account bewaard.");
+  });
+
   // The screen of the pick may be gone by the time the answer comes: no
   // message about it is laid over sign-in.
   it("lays no message about the choice over sign-in when the screen is gone before the answer", async () => {

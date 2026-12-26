@@ -711,10 +711,6 @@ describe("ended sessions", () => {
   });
 });
 
-// Finding M1 of the D2 review of step 3.8b: the list of Google accounts that
-// may get in is asked at every request with a session, not only when an
-// account signs in. A sub taken out of the configuration ends its sessions
-// at their next request, for good.
 // Two requests of one browser read the same session, and the first ends it
 // (its limit, or its account) after the library moved it on. The second
 // then finds no row to move on, and the library refuses with a 401 of its
@@ -764,6 +760,10 @@ describe("a session that ends while another request reads it", () => {
   });
 });
 
+// Finding M1 of the D2 review of step 3.8b: the list of Google accounts that
+// may get in is asked at every request with a session, not only when an
+// account signs in. A sub taken out of the configuration ends its sessions
+// at their next request, for good.
 describe("a session whose Google account may not get in any more", () => {
   it("ends at its next request, and stays ended where the account is allowed again", async () => {
     const { browser } = await signIn(app, google, owner, new Browser(), {}, { return_to: "/app", stay_signed_in: true });

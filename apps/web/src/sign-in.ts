@@ -182,12 +182,23 @@ function keepInAccount(t: T, deps: AppPageDeps, me: Promise<Me | null>, { ended,
       // Another device changed the account after this page loaded. The
       // choice made here is newer still, so it goes on the account's version.
       if (response.status === 409) {
-        const latest = await deps.accountFetch("/v1/me", { headers: json });
-        if (latest.ok) {
-          version = Me.parse(await latest.json()).version;
+        // Nothing was written. When the read of the newer version fails, the
+        // choice was certainly not kept: the conflict stays the answer.
+        let latest: { version: number } | "ended" | null = null;
+        try {
+          const read = await deps.accountFetch("/v1/me", { headers: json });
+          latest = read.ok ? Me.parse(await read.json()) : read.status === 401 ? "ended" : null;
+        } catch {
+          latest = null;
+        }
+        if (latest === "ended") {
+          gone = true;
+          ended();
+          return;
+        }
+        if (latest !== null) {
+          version = latest.version;
           response = await put(theme, version);
-        } else if (latest.status === 401) {
-          response = latest;
         }
       }
       if (response.status === 401) {
