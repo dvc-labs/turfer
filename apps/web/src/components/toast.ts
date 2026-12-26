@@ -34,6 +34,8 @@ let timer: ReturnType<typeof setTimeout> | undefined;
 // closed, on show or waiting for its turn.
 let current: HTMLElement | null = null;
 let lastingOne: ToastOptions | null = null;
+// How each message closes, as its cross does.
+const hides = new WeakMap<HTMLElement, () => void>();
 
 export function showToast(options: ToastOptions): HTMLElement {
   const { text, kind = "info", action, close, lasting = false } = options;
@@ -86,6 +88,7 @@ export function showToast(options: ToastOptions): HTMLElement {
   document.body.append(toast);
   toast.classList.add("toast--shown");
   current = toast;
+  hides.set(toast, hide);
 
   if (!stays) {
     // Time to read it, or to reach its button with the keyboard: it waits
@@ -117,6 +120,13 @@ export function showToast(options: ToastOptions): HTMLElement {
     wait();
   }
   return toast;
+}
+
+// Closes one message, as its cross does, if it is still the one on show: a
+// message that a later event made untrue, such as "not kept" after a choice
+// that was kept after all. Never one that took its place.
+export function closeToast(toast: HTMLElement): void {
+  if (current === toast) hides.get(toast)?.();
 }
 
 // Takes the message on show away, as when the visitor goes to another screen.

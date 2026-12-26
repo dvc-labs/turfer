@@ -12,7 +12,7 @@ import { confirmDialog } from "../../apps/web/src/components/dialog.ts";
 import { emptyState } from "../../apps/web/src/components/empty-state.ts";
 import { loadingState } from "../../apps/web/src/components/loading-state.ts";
 import { field } from "../../apps/web/src/components/field.ts";
-import { clearToast, showToast } from "../../apps/web/src/components/toast.ts";
+import { clearToast, closeToast, showToast } from "../../apps/web/src/components/toast.ts";
 import { renderPage, showThemeChoice } from "../../apps/web/src/components/page.ts";
 import { text } from "../../apps/web/src/components/text.ts";
 import { createTranslator } from "@turfer/i18n";
@@ -130,6 +130,30 @@ describe("message", () => {
   const toasts = () => [...document.querySelectorAll<HTMLElement>(".toast")];
   const shown = () => toasts().filter((toast) => toast.classList.contains("toast--shown"));
   const cross = () => toasts()[0]?.querySelector<HTMLButtonElement>(".button--close");
+
+  // A message that a later event makes untrue, such as "not kept" after a
+  // choice that was kept after all, can be closed by whoever showed it. Only
+  // that message, and only while it is on show: never one that took its
+  // place, and a message about the whole page comes back as after the cross.
+  it("closes the one message it is asked to close, and only while that one is on show", () => {
+    const texts = () => toasts().map((toast) => toast.querySelector(".toast__text")?.textContent);
+    const mine = showToast({ kind: "warning", text: "Niet zeker.", close: "Sluiten" });
+    closeToast(mine);
+    expect(toasts()).toEqual([]);
+
+    const earlier = showToast({ kind: "warning", text: "Niet zeker.", close: "Sluiten" });
+    showToast({ kind: "error", text: "Dat lukte niet.", close: "Sluiten" });
+    closeToast(earlier);
+    expect(texts()).toEqual(["Dat lukte niet."]);
+    cross()?.click();
+
+    showToast({ kind: "warning", lasting: true, text: "Turfer is bijgewerkt.", close: "Sluiten" });
+    const over = showToast({ kind: "warning", text: "Niet zeker.", close: "Sluiten" });
+    closeToast(over);
+    expect(texts()).toEqual(["Turfer is bijgewerkt."]);
+    cross()?.click();
+    expect(toasts()).toEqual([]);
+  });
 
   // Another screen starts without the message of the last one.
   it("goes away at once when the screen changes", () => {

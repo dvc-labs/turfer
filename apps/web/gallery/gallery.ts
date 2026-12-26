@@ -36,7 +36,7 @@ import { select } from "../src/components/select.ts";
 import { columns, hint, label, link, row, sign, stack, text } from "../src/components/text.ts";
 import { tile, tileGrid } from "../src/components/tile.ts";
 import { timeField } from "../src/components/time-field.ts";
-import { showToast } from "../src/components/toast.ts";
+import { closeToast, showToast } from "../src/components/toast.ts";
 import { toggle } from "../src/components/toggle.ts";
 import { colourTokens } from "../src/components/tokens.ts";
 import { showNotFound } from "../src/not-found.ts";
@@ -379,6 +379,16 @@ function blocks(): Node[] {
           label: "Toon een fout",
           kind: "secondary",
           onClick: () => void showToast({ kind: "error", text: "Aanmelden is niet gelukt. Probeer het opnieuw.", action: { label: "Opnieuw", onClick: nothing }, close }),
+        }),
+        // A message that a later event makes untrue closes, if it is still
+        // the one on show, as the theme does once a later choice is kept.
+        button({
+          label: "Toon een waarschuwing die een latere actie sluit",
+          kind: "secondary",
+          onClick: () => {
+            const unsure = showToast({ kind: "warning", text: "Het is niet zeker of je thema in je account bewaard is.", close });
+            setTimeout(() => closeToast(unsure), 2_000);
+          },
         }),
       ]),
       subheading("Vensters"),

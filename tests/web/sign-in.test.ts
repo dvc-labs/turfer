@@ -941,6 +941,91 @@ describe("the theme of a signed-in Turfer", () => {
     expect(localStorage.getItem("turfer.theme")).toBe("light");
   });
 
+  // After a conflict and a read of the newer version, the second write may
+  // get no answer either: then the account may have kept it after all.
+  it.each([
+    ["no answer", () => Promise.reject(new TypeError("Failed to fetch"))],
+    ["an error of the server", () => Response.json({ code: "internal_error" }, { status: 502 })],
+  ])("says it is not sure when the write after a conflict gets %s", async (_name, second) => {
+    let puts = 0;
+    let reads = 0;
+    await open({
+      "GET /v1/session": signedInAnswer,
+      "GET /v1/me": () => account("dark", reads++ === 0 ? 3 : 5)(),
+      "PUT /v1/me": () => (puts++ === 0 ? Response.json({ code: "version_conflict" }, { status: 409 }) : second()),
+    });
+
+    document.querySelector<HTMLInputElement>("header input[value=light]")?.click();
+    await settle();
+    await settle();
+
+    expect(document.querySelector("[role=status]")?.textContent).toBe("Het is niet zeker of je thema in je account bewaard is.");
+  });
+
+  // A read after a conflict that the server refuses, other than as nobody
+  // signed in, leaves the conflict as the answer: not kept, and the session
+  // goes on.
+  it.each([503, 429])("says the choice was not kept when the read after a conflict answers %i", async (status) => {
+    let reads = 0;
+    await open({
+      "GET /v1/session": signedInAnswer,
+      "GET /v1/me": () => (reads++ === 0 ? account("dark")() : Response.json({ code: "unavailable" }, { status })),
+      "PUT /v1/me": () => Response.json({ code: "version_conflict" }, { status: 409 }),
+    });
+
+    document.querySelector<HTMLInputElement>("header input[value=light]")?.click();
+    await settle();
+    await settle();
+
+    expect(document.querySelector("[role=status]")?.textContent).toBe("Je thema is niet in je account bewaard.");
+    expect(document.querySelector("[role=alert]")).toBeNull();
+  });
+
+  // A message about the theme that a later choice makes untrue goes: once a
+  // later choice is kept, the earlier "not sure" or "not kept" closes. A
+  // message of anything else stays.
+  it("closes its own earlier message once a later choice is kept, and never another one", async () => {
+    let puts = 0;
+    await open({
+      "GET /v1/session": signedInAnswer,
+      "GET /v1/me": account("dark"),
+      "PUT /v1/me": (body) =>
+        puts++ === 0
+          ? Response.json({ code: "internal_error" }, { status: 502 })
+          : Response.json({ locale: "nl", theme: (body as { theme: string }).theme, share_dashboard: false, version: 4 }),
+    });
+    document.querySelector<HTMLInputElement>("header input[value=light]")?.click();
+    await settle();
+    await settle();
+    expect(document.querySelector("[role=status]")?.textContent).toBe("Het is niet zeker of je thema in je account bewaard is.");
+
+    document.querySelector<HTMLInputElement>("header input[value=oled]")?.click();
+    await settle();
+    await settle();
+    expect(document.querySelector(".toast")).toBeNull();
+  });
+
+  it("leaves the message of something else alone when a later choice is kept", async () => {
+    let puts = 0;
+    await open({
+      "GET /v1/session": signedInAnswer,
+      "GET /v1/me": account("dark"),
+      "PUT /v1/me": (body) =>
+        puts++ === 0
+          ? Response.json({ code: "internal_error" }, { status: 502 })
+          : Response.json({ locale: "nl", theme: (body as { theme: string }).theme, share_dashboard: false, version: 4 }),
+    });
+    document.querySelector<HTMLInputElement>("header input[value=light]")?.click();
+    await settle();
+    await settle();
+    showToast({ kind: "error", text: "Dat lukte niet.", close: "Sluiten" });
+
+    document.querySelector<HTMLInputElement>("header input[value=oled]")?.click();
+    await settle();
+    await settle();
+    expect(document.querySelector("[role=alert]")?.textContent).toContain("Dat lukte niet.");
+  });
+
   // After a conflict nothing was written. When the read of the account's
   // newer version then fails, the choice was certainly not kept.
   it.each([
@@ -981,10 +1066,12 @@ describe("the theme of a signed-in Turfer", () => {
     expect(document.querySelector(".toast")).toBeNull();
   });
 
-  // The guard of the other tabs holds for reading the account too: a tab
-  // that opens after another tab signed in asks nothing of the account, and
-  // neither does the read after a conflict once another tab signed in.
-  it("asks nothing of the account when another tab signed in before the page opened", async () => {
+  // The guard of the other tabs holds for reading the account too. A tab
+  // that loads after another tab signed in takes that sign-in as its own
+  // (other-tabs.ts) and may read. One where another tab signs in after it
+  // loaded, before it read the account, asks nothing of the account; nor
+  // does the read after a conflict once another tab signed in.
+  it("asks nothing of the account when another tab signed in after this page loaded, before it read the account", async () => {
     const { calls } = await open({ "GET /v1/session": signedInAnswer, "GET /v1/me": account("dark") }, { otherTab: { signedIn: true } });
 
     expect(calls.filter((call) => call.url === "/v1/me")).toEqual([]);
