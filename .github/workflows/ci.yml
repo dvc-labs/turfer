@@ -66,11 +66,13 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      # With the rules of the repository, by name, and no line may allow
+      # itself (tests/secret-hook.test.ts).
       - name: Scan the whole history
         run: |
           image=$(awk '$4 == "gitleaks" { print $2 }' .github/tools.Dockerfile)
           docker run --rm --user "$(id -u):$(id -g)" --volume "$PWD:/repo:ro" "$image" \
-            git --redact --no-banner /repo
+            git --redact --no-banner --config /repo/.gitleaks.toml --ignore-gitleaks-allow /repo
 
   image:
     runs-on: ubuntu-24.04

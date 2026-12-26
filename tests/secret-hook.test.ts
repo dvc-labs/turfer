@@ -1,5 +1,6 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { generateKeyPairSync, randomBytes, randomInt } from "node:crypto";
+import { copyFileSync, cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -46,6 +47,7 @@ beforeEach(() => {
   repo = mkdtempSync(join(tmpdir(), "turfer-hook-"));
   git("init", "--quiet");
   cpSync(join(root, ".githooks"), join(repo, ".githooks"), { recursive: true });
+  copyFileSync(join(root, ".gitleaks.toml"), join(repo, ".gitleaks.toml"));
 
   // Install the hook the same way `npm install` does.
   const manifest = JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as {
@@ -89,5 +91,139 @@ describe("pre-commit secret scan", () => {
 
     expect(result.status).toBe(1);
     expect(result.stderr).toContain("gitleaks is not installed");
+  });
+});
+
+// Every kind of key in keys.md, made up at runtime: random bytes in the shape
+// of the real thing. The default rules of gitleaks know few of these shapes,
+// and not the private key of age that opens every backup (finding M9 of the
+// D2 review of step 3.8b). Each needs a rule of its own in .gitleaks.toml.
+const base64 = (bytes: number) => randomBytes(bytes).toString("base64");
+const hex = (bytes: number) => randomBytes(bytes).toString("hex");
+const pick = (alphabet: string, length: number) => Array.from({ length }, () => alphabet[randomInt(alphabet.length)]).join("");
+const letters = "abcdefghijklmnopqrstuvwxyz";
+const alphanumeric = `${letters}${letters.toUpperCase()}0123456789`;
+const urlSafe = `${alphanumeric}-_`;
+const bech32 = "qpzry9x8gf2tvdw0s3jn54khce6mua7l".toUpperCase();
+const joined = (...parts: string[]) => parts.join("");
+
+const shapes: [string, string, () => string][] = [
+  ["a database address with a password", "DATABASE_URL", () => joined("postgres", "://turfer_app:", pick(alphanumeric, 32), "@db.example.test:5432/turfer")],
+  ["a key of the sign-in", "AUTH_SERVER_SECRET", () => base64(48)],
+  ["one key for notes", "NOTE_KEYS", () => joined("1:", base64(48))],
+  ["three shorter keys for notes", "NOTE_KEYS", () => joined("3:", base64(32), ",2:", base64(32), ",1:", base64(32))],
+  ["a secret of R2", "BACKUP_S3_SECRET_ACCESS_KEY", () => hex(32)],
+  ["the private key of age", "AGE_IDENTITY", () => joined("AGE-SECRET-KEY-", "PQ-1", pick(bech32, 58))],
+  ["a token of Coolify", "COOLIFY_TOKEN", () => joined(String(randomInt(1, 999)), "|", pick(alphanumeric, 40))],
+  ["a token of Coolify with its checksum", "COOLIFY_TOKEN", () => joined(String(randomInt(1, 999)), "|", pick(alphanumeric, 40), hex(4))],
+  ["a webhook of Coolify", "COOLIFY_STAGING_WEBHOOK", () => joined("https", "://coolify.example.test/api/v1/deploy?uuid=", pick(letters, 24), "&force=false")],
+  ["a webhook of Discord", "DISCORD_WEBHOOK", () => joined("https", "://discord.com/api/webhooks/", String(randomInt(1e9, 9e9)), String(randomInt(1e8, 9e8)), "/", pick(urlSafe, 68))],
+  ["the APP_KEY of Coolify", "APP_KEY", () => joined("base64", ":", base64(32))],
+  ["the client secret of Google", "GOOGLE_CLIENT_SECRET", () => joined("GOC", "SPX-", pick(urlSafe, 28))],
+  [
+    "the private key of Apple",
+    "APPLE_PRIVATE_KEY",
+    () => generateKeyPairSync("ec", { namedCurve: "prime256v1" }).privateKey.export({ type: "pkcs8", format: "pem" }).toString().trim(),
+  ],
+];
+
+// Where a key ends up by accident: a settings line, code, a handbook, a table,
+// a command and JSON. Half of them leave the name of the setting out.
+const contexts: [string, string, (name: string, value: string) => string][] = [
+  ["a settings line", "values.txt", (name, value) => `${name}=${value}\n`],
+  ["code", "fixture.ts", (_name, value) => `export const value = ${JSON.stringify(value)};\n`],
+  ["a sentence in Markdown", "notes.md", (name, value) => `Set \`${name}\` to \`${value}\` in Coolify.\n`],
+  ["a row of a Markdown table", "table.md", (name, value) => `| Name | Value |\n| --- | --- |\n| ${name} | ${value} |\n`],
+  ["a command", "run.sh", (name, value) => `export ${name}='${value}'\n`],
+  ["JSON", "data.json", (_name, value) => `${JSON.stringify({ value })}\n`],
+];
+
+const cases = shapes.flatMap(([shape, name, make]) =>
+  contexts.map(([context, file, write]) => [shape, context, file, write(name, make()), name] as const),
+);
+
+describe("the rules of .gitleaks.toml", () => {
+  it.each(cases)("refuse %s in %s", (_shape, _context, file, content) => {
+    const { status, output } = commit(file, content);
+
+    expect(status).not.toBe(0);
+    expect(output).toContain("leaks found");
+    expect(commitCount()).toBe("0");
+  });
+
+  // The same files in a history, read the way the job secrets reads it.
+  it("find each of them in the history too", () => {
+    for (const [index, [, , file, content]] of cases.entries()) writeFileSync(join(repo, `${String(index)}-${file}`), content);
+    git("add", "--all");
+    execFileSync("git", ["-c", "core.hooksPath=/dev/null", "commit", "--quiet", "-m", "history"], { cwd: repo, env });
+    const report = join(repo, "..", `${repo.split("/").pop() ?? "repo"}-report.json`);
+    const result = spawnSync(
+      "gitleaks",
+      ["git", "--redact", "--no-banner", "--config", join(repo, ".gitleaks.toml"), "--ignore-gitleaks-allow", "--report-path", report, repo],
+      { env, encoding: "utf8" },
+    );
+    const found = new Set((JSON.parse(readFileSync(report, "utf8")) as { File: string }[]).map((leak) => leak.File));
+    rmSync(report, { force: true });
+
+    expect(result.status).toBe(1);
+    expect(cases.map(([, , file], index) => `${String(index)}-${file}`).filter((file) => !found.has(file))).toEqual([]);
+  });
+
+  it("print none of them", () => {
+    const [, , file, content, name] = cases[0] ?? [];
+    const value = content?.slice(`${name ?? ""}=`.length).trim() ?? "";
+    const { output } = commit(file ?? "values.txt", content ?? "");
+
+    expect(value.length).toBeGreaterThan(20);
+    expect(output).not.toContain(value);
+  });
+});
+
+// An allow marker on a line, a .gitleaksignore or a config of its own
+// would switch the scan off for whatever it names, in the hook and in CI at
+// once (finding L6 of the D2 review of step 3.8b). The hook and the job name
+// the config of the repository and ignore such lines; a .gitleaksignore is
+// read wherever it lies, so none may exist.
+describe("ways around the scan", () => {
+  const allowMarker = ["gitleaks", "allow"].join(":");
+
+  it("refuses a key on a line that asks to be allowed", () => {
+    const { status } = commit("fixture.ts", `export const value = "${vendorShaped}"; // ${allowMarker}\n`);
+
+    expect(status).not.toBe(0);
+    expect(commitCount()).toBe("0");
+  });
+
+  it("refuses to commit without the config", () => {
+    rmSync(join(repo, ".gitleaks.toml"));
+
+    expect(commit("notes.txt", "A bus ride from here to there.\n").status).not.toBe(0);
+    expect(commitCount()).toBe("0");
+  });
+
+  it("are not in the repository", () => {
+    const tracked = execFileSync("git", ["ls-files"], { cwd: root, encoding: "utf8" }).split("\n");
+    const marked = spawnSync("git", ["grep", "--ignore-case", "--files-with-matches", "--fixed-strings", allowMarker], { cwd: root, encoding: "utf8" });
+
+    expect(tracked.filter((path) => path.split("/").pop() === ".gitleaksignore")).toEqual([]);
+    expect(tracked.filter((path) => /(^|\/)\.?gitleaks\.toml$/.test(path))).toEqual([".gitleaks.toml"]);
+    expect(marked.stdout).toBe("");
+  });
+
+  it("keeps the default rules and allows nothing by path", () => {
+    const config = readFileSync(join(root, ".gitleaks.toml"), "utf8");
+    const lines = config.split("\n").map((line) => line.trim());
+
+    expect(lines).toContain("[extend]");
+    expect(lines).toContain("useDefault = true");
+    expect(config).not.toMatch(/disabledRules|^\s*paths\s*=|^\s*\[\[?allowlists?\]\]?\s*$/m);
+  });
+
+  it("is run with the config of the repository and without allow lines, in the hook and in CI", () => {
+    const hook = readFileSync(join(root, ".githooks", "pre-commit"), "utf8");
+    const ci = readFileSync(join(root, ".github", "workflows", "ci.yml"), "utf8");
+
+    expect(hook).toMatch(/gitleaks git --pre-commit .*--config "\$\(git rev-parse --show-toplevel\)\/\.gitleaks\.toml" --ignore-gitleaks-allow/);
+    expect(ci).toMatch(/git --redact --no-banner --config \/repo\/\.gitleaks\.toml --ignore-gitleaks-allow \/repo/);
   });
 });

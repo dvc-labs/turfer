@@ -17,8 +17,9 @@ CLAUDE.local.md
 # Local reference material
 /reference/
 
-# Data that must never be committed
+# Data that must never be committed, such as a backup (turfer-<UTC>.dump.age)
 *.dump
+*.age
 *.sql.gz
 
 # Dependencies and build output
