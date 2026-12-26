@@ -119,7 +119,6 @@ const shapes: [string, string, () => string][] = [
   // config.ts takes versions up to six digits, and padding counts in the 32.
   ["a key for notes with a high version", "NOTE_KEYS", () => joined("1000:", base64(32))],
   ["a key for notes of 32 characters with padding", "NOTE_KEYS", () => joined("1:", base64(23))],
-  ["two keys for notes in a list", "NOTE_KEYS", () => joined("2:", base64(48), ",1:", base64(48))],
   ["a secret of R2", "BACKUP_S3_SECRET_ACCESS_KEY", () => hex(32)],
   ["the private key of age", "AGE_IDENTITY", () => joined("AGE-SECRET-KEY-", "PQ-1", pick(bech32, 58))],
   ["a token of Coolify", "COOLIFY_TOKEN", () => joined(String(randomInt(1, 999)), "|", pick(alphanumeric, 40))],
@@ -166,6 +165,25 @@ const caseOf = (shape: string, name: string, make: () => string, [context, file,
   const value = make();
   return [shape, context, file, write(name, value), value] as const;
 };
+// A key of the sign-in that starts with the given character: about 1 key in
+// 32 starts with + and 1 in 32 with /, where no word boundary marks its start.
+const keyStarting = (first: string) => `${first}${base64(48).slice(1)}`;
+const firsts = ["+", "/", "k"];
+const separators: [string, string][] = [
+  [" ", "a space"],
+  [",", "a comma"],
+  [";", "a semicolon"],
+  ["\t", "a tab"],
+  ["\n", "a new line"],
+];
+const afterADigest: [string, string][] = firsts.flatMap((first) => [
+  ...separators.map(([between, name]): [string, string] => [
+    `a key starting with ${first} right after a digest and ${name}`,
+    `sha256:${hex(32)}${between}${keyStarting(first)}\n`,
+  ]),
+  [`a key starting with ${first} right after a digest in a compact table`, `|sha256:${hex(32)}|${keyStarting(first)}|\n`],
+]);
+
 const cases = [
   ...shapes.flatMap(([shape, name, make]) => contexts.map((context) => caseOf(shape, name, make, context))),
   ...named.flatMap(([shape, name, make]) => namedContexts.map((context) => caseOf(shape, name, make, context))),
@@ -233,11 +251,7 @@ describe("the rules of .gitleaks.toml", () => {
     ["a value right after a digest and a comma", `sha256:${hex(32)},${hex(32)}\n`],
     ["a value right after a digest and a space", `sha256:${hex(32)} ${hex(32)}\n`],
     ["a value on the line after a digest", `digest: sha256:${hex(32)}\n${hex(32)}\n`],
-    ["a key of the sign-in right after a digest and a space", `sha256:${hex(32)} ${base64(48)}\n`],
-    ["a key of the sign-in right after a digest and a comma", `sha256:${hex(32)},${base64(48)}\n`],
-    ["a key of the sign-in right after a digest and a semicolon", `sha256:${hex(32)};${base64(48)}\n`],
-    ["a key of the sign-in right after a digest in a compact table", `|sha256:${hex(32)}|${base64(48)}|\n`],
-    ["a key of the sign-in on the line after a digest", `sha256:${hex(32)}\n${base64(48)}\n`],
+    ...afterADigest,
     ["a second value on a line that computes a digest", `expect(createHash("sha256").update(text).digest("hex")).toBe("${hex(32)}"); const backup = "${hex(32)}";`],
     ["a password with a placeholder after it", joined("postgres", "://turfer_app:", pick(alphanumeric, 24), "${suffix}@db.example.test/turfer")],
   ])("refuse %s", (_name, content) => {
@@ -260,6 +274,12 @@ describe("the rules of .gitleaks.toml", () => {
     // characters of it count as a key, also when a + stands right before its
     // last 64, where a key may start at a word boundary.
     ["the integrity of a package", `"integrity": "sha512-${((hash) => `${hash.slice(0, 21)}+A${hash.slice(23)}`)(base64(64))}"`],
+    // A link to a commit: its path and the 40 hex digits of the commit can
+    // make 64 characters that start at a slash.
+    ...Array.from({ length: 30 }, (_, index): [string, string] => [
+      `a link to a commit (${String(index + 1)})`,
+      `Fixed in ${joined("https", "://github.com/dvc-labs/turfer/pull/", String(100 + index), "/commits/", hex(20))}.`,
+    ]),
     ["a made-up password that says so", joined("postgres", "://turfer:invented-auth@127.0.0.1:5432/turfer")],
     ["a variable in its place", joined("postgres", "://turfer_app:${POSTGRES_PASSWORD}@db.example.test/turfer")],
     ["a placeholder between brackets", joined("postgres", "://turfer_backup:<WACHTWOORD>@db.example.test/turfer")],
@@ -271,32 +291,42 @@ describe("the rules of .gitleaks.toml", () => {
     expect(commit("values.txt", `${content}\n`).status).toBe(0);
   });
 
-  // A random key of 32 characters, the least config.ts takes, can fall to
-  // an entropy near 3.8. This one has about 3.56.
-  // A key right after other values, each taking only its own characters:
-  // three values in a row (a long digest, a short one in capitals, a key),
-  // two keys side by side, and two keys on lines that follow each other.
-  // Every key is found, and the report shows no piece of any of them.
-  it.each([" ", ",", ", ", "\n", "|", ";"])("find every key among values in a row, with %j between them", (between) => {
-    const keys = [base64(48), base64(48)];
-    const rows = [
-      [hex(64), hex(32).toUpperCase(), keys[0]].join(between),
-      [keys[1], base64(48)].join(between),
-    ];
+  // The secrets that the rules find in one file, read from gitleaks' report.
+  function secretsIn(content: string): Set<string> {
     const folder = mkdtempSync(join(tmpdir(), "turfer-row-"));
     try {
-      writeFileSync(join(folder, "values.txt"), `${rows.join("\n")}\n`);
+      writeFileSync(join(folder, "values.txt"), content);
       const result = spawnSync("gitleaks", ["dir", "--no-banner", "--config", join(root, ".gitleaks.toml"), "--report-format", "json", "--report-path", "-", folder], {
         env,
         encoding: "utf8",
       });
-      const found = new Set((JSON.parse(result.stdout) as { Secret: string }[]).map((leak) => leak.Secret));
-
-      expect(keys.filter((key) => !found.has(key))).toEqual([]);
-      expect(rows[1]?.split(between).filter((key) => !found.has(key))).toEqual([]);
+      return new Set((JSON.parse(result.stdout) as { Secret: string }[]).map((leak) => leak.Secret));
     } finally {
       rmSync(folder, { recursive: true, force: true });
     }
+  }
+
+  // A key right after other values, each taking only its own characters:
+  // three values in a row (a long digest, a short one in capitals, a key),
+  // and three keys side by side. Every key is found, also one that starts
+  // with + or /, where no word boundary marks its start.
+  it.each(
+    [...separators.map(([between]) => between), ", ", "|"].flatMap((between) => firsts.map((first) => [between, first] as const)),
+  )("find every key among values in a row, with %j between them, the keys starting with %s", (between, first) => {
+    const keys = [keyStarting(first), keyStarting(first), keyStarting(first), keyStarting(first)];
+    const rows = [[hex(64), hex(32).toUpperCase(), keys[0]].join(between), keys.slice(1).join(between)];
+    const found = secretsIn(`${rows.join("\n")}\n`);
+
+    expect(keys.filter((key) => !found.has(key))).toEqual([]);
+  });
+
+  // config.ts reads a list as version:key pairs: each key is found, also
+  // short ones that only the rule for keys for notes can see.
+  it("find both keys of a list of keys for notes", () => {
+    const keys = [base64(24), base64(23)];
+    const found = secretsIn(`NOTE_KEYS=2:${keys[0] ?? ""},1:${keys[1] ?? ""}\n`);
+
+    expect(keys.filter((key) => !found.has(key))).toEqual([]);
   });
 
   it("print no piece of two keys on lines that follow each other", () => {
@@ -307,6 +337,8 @@ describe("the rules of .gitleaks.toml", () => {
     for (const key of keys) expect(output).not.toContain(pieceOf(key));
   });
 
+  // A random key of 32 characters, the least config.ts takes, can fall to
+  // an entropy near 3.8. This one has about 3.56.
   it("refuse a key for notes of low entropy", () => {
     const value = `${"ABCDEFGHIJKL".repeat(2)}ABCDEFGH`;
 
@@ -422,14 +454,14 @@ describe("ways around the scan", () => {
     expect(lines).toContain("useDefault = true");
     // Whatever the spelling (a table, an array of tables, a dotted or inline
     // key): outside comments the word allowlist stands only in the headers
-    // of the four narrow exceptions, and nothing skips paths, commits or
+    // of the six narrow exceptions, and nothing skips paths, commits or
     // words.
     const code = config
       .split("\n")
       .filter((line) => !line.trim().startsWith("#"))
       .join("\n");
     const named = code.split("\n").filter((line) => /allowlist/i.test(line));
-    expect(named).toEqual(Array.from({ length: 4 }, () => "[[rules.allowlists]]"));
+    expect(named).toEqual(Array.from({ length: 6 }, () => "[[rules.allowlists]]"));
     expect(code).not.toMatch(/disabledRules|\bpaths\b|\bcommits\b|\bstopwords\b/i);
   });
 
