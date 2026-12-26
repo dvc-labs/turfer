@@ -105,6 +105,15 @@ describe("compose.yaml for Coolify", () => {
     expect(megabytes(app()?.mem_limit)).toBeGreaterThanOrEqual(heap + tmp + largestBody + nodeItself);
   });
 
+  // Node answers requests on one thread, and collects garbage, hashes and
+  // reads files on others. With one CPU for the whole container those other
+  // threads take their time from the one that answers: under large bodies
+  // the kernel held the server back for up to a second (cpu.stat of its
+  // cgroup). A second CPU carries them.
+  it("gives the server a CPU beside the one that answers requests", () => {
+    expect(app()?.cpus).toBeGreaterThanOrEqual(2);
+  });
+
   it("takes every key and address from the environment, without a default", () => {
     const { NODE_ENV, ...settings } = app()?.environment ?? {};
 
