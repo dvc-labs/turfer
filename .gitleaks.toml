@@ -52,12 +52,14 @@ entropy = 4.5
 # written right after its algorithm and a colon (sha256:…): the match then
 # starts with that name, and only that value is left alone, not another on
 # the same line and not one after any other colon. And a line that computes
-# a digest itself, as a test that pins a file does. Entropy 3.0: about 1 in
+# a digest itself, as a test that pins a file does. The end takes no
+# character, so that a key right after a digest and one separator still has
+# its own start. Entropy 3.0: about 1 in
 # 4,600 random keys of this shape stays under 3.5, none of a million under 3.0.
 [[rules]]
 id = "turfer-hex-key"
 description = "A key of 32 random bytes in hex"
-regex = '''(?:(sha(?:256|384|512):)|^|[^0-9A-Fa-f])([0-9a-f]{64})(?:[^0-9A-Fa-f]|$)'''
+regex = '''(?:(sha(?:256|384|512):)|^|[^0-9A-Fa-f])([0-9a-f]{64})(?:\b|[G-Zg-z_])'''
 secretGroup = 2
 entropy = 3.0
 [[rules.allowlists]]

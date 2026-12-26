@@ -170,7 +170,15 @@ const pieceOf = (value: string) => value.slice(Math.floor(value.length / 3), Mat
 // git would then show gitleaks no text of it. The hook and the job secrets
 // give git an empty tree to read attributes from instead.
 const emptyTree = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
-const withoutTreeAttributes = { GIT_CONFIG_COUNT: "1", GIT_CONFIG_KEY_0: "attr.tree", GIT_CONFIG_VALUE_0: emptyTree };
+const withoutTreeAttributes = {
+  GIT_CONFIG_COUNT: "3",
+  GIT_CONFIG_KEY_0: "attr.tree",
+  GIT_CONFIG_VALUE_0: emptyTree,
+  GIT_CONFIG_KEY_1: "core.attributesFile",
+  GIT_CONFIG_VALUE_1: "/dev/null",
+  GIT_CONFIG_KEY_2: "color.diff",
+  GIT_CONFIG_VALUE_2: "never",
+};
 
 describe("the rules of .gitleaks.toml", () => {
   // The hook names the rule, the file and the line, and prints no part of
@@ -214,6 +222,9 @@ describe("the rules of .gitleaks.toml", () => {
     ["a value beside the word checksum", `const backup = "${hex(32)}"; // checksum of nothing\n`],
     ["a value on the line of a digest", `sha256:${"0".repeat(64)} backup ${hex(32)}\n`],
     ["a value after a plain colon", `backup:${hex(32)}\n`],
+    ["a value right after a digest and a comma", `sha256:${hex(32)},${hex(32)}\n`],
+    ["a value right after a digest and a space", `sha256:${hex(32)} ${hex(32)}\n`],
+    ["a value on the line after a digest", `digest: sha256:${hex(32)}\n${hex(32)}\n`],
     ["a password with a placeholder after it", joined("postgres", "://turfer_app:", pick(alphanumeric, 24), "${suffix}@db.example.test/turfer")],
   ])("refuse %s", (_name, content) => {
     const { status } = commit("values.txt", content);
@@ -273,6 +284,37 @@ describe("ways around the scan", () => {
     expect(commitCount()).toBe("1");
   });
 
+  // Personal settings of git reach the diff that gitleaks reads too: an
+  // attributes file of one's own, or colours in the diff. The hook sets both
+  // aside, and refuses while the clone has attributes of its own.
+  it.each([
+    ["an attributes file of one's own", (folder: string) => `[core]\n\tattributesFile = ${join(folder, "attributes")}\n`],
+    ["colours in every diff", () => "[color]\n\tdiff = always\n\tui = always\n"],
+  ])("scans what personal settings would hide: %s", (_name, settings) => {
+    const folder = mkdtempSync(join(tmpdir(), "turfer-git-"));
+    try {
+      writeFileSync(join(folder, "attributes"), "*.txt binary\n");
+      writeFileSync(join(folder, "config"), settings(folder));
+      writeFileSync(join(repo, "values.txt"), `AGE_IDENTITY=${joined("AGE-SECRET-KEY-", "PQ-1", pick(bech32, 58))}\n`);
+      git("add", "values.txt");
+      const probe = spawnSync("git", ["commit", "-m", "probe"], { cwd: repo, env: { ...env, GIT_CONFIG_GLOBAL: join(folder, "config") }, encoding: "utf8" });
+
+      expect(probe.status).not.toBe(0);
+      expect(commitCount()).toBe("0");
+    } finally {
+      rmSync(folder, { recursive: true, force: true });
+    }
+  });
+
+  it("refuses to commit while the clone has attributes of its own", () => {
+    writeFileSync(join(repo, ".git", "info", "attributes"), "*.txt binary\n");
+    const { status, output } = commit("notes.txt", "A bus ride from here to there.\n");
+
+    expect(status).not.toBe(0);
+    expect(output).toContain("info/attributes");
+    expect(commitCount()).toBe("0");
+  });
+
   // gitleaks reads a .gitleaksignore in the folder it scans whatever its
   // flags say, so the hook refuses while there is one, staged or not.
   it("refuses to commit while a .gitleaksignore exists", () => {
@@ -309,10 +351,17 @@ describe("ways around the scan", () => {
 
     expect(lines).toContain("[extend]");
     expect(lines).toContain("useDefault = true");
-    // In any spelling TOML allows: a table, an array of tables or an inline
-    // key, with or without spaces and quotes.
-    expect(config).not.toMatch(/disabledRules|^\s*["']?paths["']?\s*=|^\s*\[\s*\[?\s*["']?allowlists?["']?\s*\]?\s*\]|^\s*["']?allowlists?["']?\s*=/m);
-    expect(config.match(/^\s*\[\s*\[\s*rules\s*\.\s*allowlists\s*\]\s*\]/gm)).toHaveLength(3);
+    // Whatever the spelling (a table, an array of tables, a dotted or inline
+    // key): outside comments the word allowlist stands only in the headers
+    // of the three narrow exceptions, and nothing skips paths, commits or
+    // words.
+    const code = config
+      .split("\n")
+      .filter((line) => !line.trim().startsWith("#"))
+      .join("\n");
+    const named = code.split("\n").filter((line) => /allowlist/i.test(line));
+    expect(named).toEqual(["[[rules.allowlists]]", "[[rules.allowlists]]", "[[rules.allowlists]]"]);
+    expect(code).not.toMatch(/disabledRules|\bpaths\b|\bcommits\b|\bstopwords\b/i);
   });
 
   it("is run with the config of the repository, without allow lines and attributes, in the hook and in CI", () => {
