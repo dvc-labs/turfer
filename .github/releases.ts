@@ -84,6 +84,22 @@ export function newerPostgresReleases(list: unknown, current: string): string[] 
   return isNewer(latest, current) ? [latest] : [];
 }
 
+// What the images lack, from the two lists. A list of another shape fails
+// with the name of its secret, so that the owner knows which one to look at.
+export function newerReleases(versions: { node: string; postgres: readonly string[] }, lists: { node: unknown; postgres: unknown }) {
+  const named = <T>(variable: string, read: () => T): T => {
+    try {
+      return read();
+    } catch {
+      throw new Error(`${variable} does not have the expected shape.`);
+    }
+  };
+  return {
+    node: named("NODE_RELEASES_URL", () => newerNodeSecurityReleases(lists.node, versions.node)),
+    postgres: named("POSTGRES_RELEASES_URL", () => [...new Set(versions.postgres.flatMap((version) => newerPostgresReleases(lists.postgres, version)))]),
+  };
+}
+
 // The run log of a public repository is public, and the address is a
 // secret: a failure names the variable, never the address, and keeps no
 // cause, whose message would name the host.
@@ -105,10 +121,10 @@ export async function listAt(variable: string, environment: Record<string, strin
 }
 
 async function main() {
-  const { node, postgres } = versionsInRepository((file) => readFileSync(file, "utf8"));
-  const newerNode = newerNodeSecurityReleases(await listAt("NODE_RELEASES_URL"), node);
-  const postgresList = await listAt("POSTGRES_RELEASES_URL");
-  const newerPostgres = [...new Set(postgres.flatMap((version) => newerPostgresReleases(postgresList, version)))];
+  const versions = versionsInRepository((file) => readFileSync(file, "utf8"));
+  const { node, postgres } = versions;
+  const newer = newerReleases(versions, { node: await listAt("NODE_RELEASES_URL"), postgres: await listAt("POSTGRES_RELEASES_URL") });
+  const [newerNode, newerPostgres] = [newer.node, newer.postgres];
 
   console.log(`Node in the images: ${node}. Newer security releases: ${newerNode.join(", ") || "none"}.`);
   console.log(`Postgres in the images: ${postgres.join(", ")}. Newer releases: ${newerPostgres.join(", ") || "none"}.`);

@@ -5,7 +5,15 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { parse } from "yaml";
-import { listAt, newerNodeSecurityReleases, newerPostgresReleases, pinnedNode, pinnedPostgres, versionsInRepository } from "../.github/releases.ts";
+import {
+  listAt,
+  newerNodeSecurityReleases,
+  newerPostgresReleases,
+  newerReleases,
+  pinnedNode,
+  pinnedPostgres,
+  versionsInRepository,
+} from "../.github/releases.ts";
 
 const read = (file: string) => readFileSync(new URL(`../${file}`, import.meta.url), "utf8");
 
@@ -55,11 +63,20 @@ describe("the versions in the repository", () => {
       "backup/Dockerfile": "FROM postgres:19.1-alpine3.25@sha256:abc\n",
       "compose.dev.yml": "    image: postgres:18.9-alpine3.25@sha256:abc\n    image: postgres:18.9-alpine3.25@sha256:abc\n",
     };
-    const list = [{ major: "18", latestMinor: "10" }, { major: "19", latestMinor: "2" }];
-    const { node, postgres } = versionsInRepository((file) => files[file] ?? "");
+    const lists = { node: nodeReleases, postgres: [{ major: "18", latestMinor: "10" }, { major: "19", latestMinor: "2" }] };
+    const versions = versionsInRepository((file) => files[file] ?? "");
 
-    expect({ node, postgres }).toEqual({ node: "26.15.1", postgres: ["18.9", "19.1"] });
-    expect(postgres.flatMap((version) => newerPostgresReleases(list, version))).toEqual(["18.10", "19.2"]);
+    expect(versions).toEqual({ node: "26.15.1", postgres: ["18.9", "19.1"] });
+    expect(newerReleases(versions, lists)).toEqual({ node: ["26.16.0"], postgres: ["18.10", "19.2"] });
+  });
+
+  // keys.md: a failure names the secret, so that the owner knows which one
+  // to look at, and never its address.
+  it("names the secret of a list that has another shape", () => {
+    const versions = { node: "26.15.1", postgres: ["18.7"] };
+
+    expect(() => newerReleases(versions, { node: { releases: [] }, postgres: [] })).toThrow("NODE_RELEASES_URL does not have the expected shape.");
+    expect(() => newerReleases(versions, { node: nodeReleases, postgres: { versions: [] } })).toThrow("POSTGRES_RELEASES_URL does not have the expected shape.");
   });
 });
 
