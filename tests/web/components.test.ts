@@ -12,7 +12,7 @@ import { confirmDialog } from "../../apps/web/src/components/dialog.ts";
 import { emptyState } from "../../apps/web/src/components/empty-state.ts";
 import { loadingState } from "../../apps/web/src/components/loading-state.ts";
 import { field } from "../../apps/web/src/components/field.ts";
-import { clearToast, closeToast, showToast } from "../../apps/web/src/components/toast.ts";
+import { clearToast, closeToast, showToast, toastShown } from "../../apps/web/src/components/toast.ts";
 import { renderPage, showThemeChoice } from "../../apps/web/src/components/page.ts";
 import { text } from "../../apps/web/src/components/text.ts";
 import { createTranslator } from "@turfer/i18n";
@@ -410,6 +410,23 @@ describe("message", () => {
     expect(texts()).toEqual(["Thema niet bewaard."]);
     cross()?.click();
     expect(toasts()).toEqual([]);
+  });
+
+  // A list counts a wipe in the message of the last one only while that
+  // message is on show.
+  it("says whether a message is on show", () => {
+    clearToast();
+    const first = showToast({ text: "Rit gewist", action: { label: "Ongedaan maken", onClick: () => undefined }, close: "Sluiten" });
+    expect(toastShown(first)).toBe(true);
+    const second = showToast({ kind: "error", text: "Dat lukte niet.", close: "Sluiten" });
+    expect(toastShown(first)).toBe(false);
+    expect(toastShown(second)).toBe(true);
+    cross()?.click();
+    expect(toastShown(second)).toBe(false);
+    expect(toastShown(null)).toBe(false);
+    const timed = showToast({ text: "Rit gewist", close: "Sluiten" });
+    vi.advanceTimersByTime(3_000);
+    expect(toastShown(timed)).toBe(false);
   });
 
   it("says its text politely, and goes away after a few seconds", () => {

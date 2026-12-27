@@ -115,7 +115,8 @@ test("offers an undo again when it got no answer, and brings the same ride back 
 
   api.hooks.before = (request) => (request.method === "PUT" ? "offline" : undefined);
   await page.getByRole("status").filter({ hasText: "Rit gewist" }).getByRole("button", { name: "Ongedaan maken" }).click();
-  const failed = page.getByRole("alert").filter({ hasText: "Het is niet zeker of de rit teruggezet is" });
+  // Not sure is a warning (orange), said politely.
+  const failed = page.getByRole("status").filter({ hasText: "Het is niet zeker of de rit teruggezet is" });
   await expect(failed).toBeVisible();
   await expect(page.getByRole("listitem")).toHaveCount(1);
   // Inside the screen, on a phone held either way as well.
@@ -152,6 +153,29 @@ test("wipes a ride and brings the same ride back", async ({ page }) => {
   // The same ride, not a new one.
   expect(api.state.rides).toHaveLength(2);
   expect(api.state.rides.find((ride) => ride.id === rideOf(1).id)?.deleted).toBe(false);
+  expect(errors).toEqual([]);
+});
+
+// A wipe while the message of the last one stands counts along: one undo
+// brings both back.
+test("wipes two rides in a row and brings both back with one undo", async ({ page }) => {
+  const errors = errorsOf(page);
+  const api = await playApi(page, { ...network, rides: [rideOf(1), rideOf(2, { planned_departure: "17:05", planned_arrival: "17:20" })] });
+  await page.goto("/app/rides");
+  await expect(page.getByRole("listitem")).toHaveCount(2);
+
+  await row(page, "07:42").getByRole("button", { name: "Wis" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Rit gewist" })).toBeVisible();
+  await row(page, "17:05").getByRole("button", { name: "Wis" }).click();
+  const message = page.getByRole("status").filter({ hasText: "2 ritten gewist" });
+  await expect(message).toBeVisible();
+  await expect(page.locator(".toast")).toHaveCount(1);
+
+  await message.getByRole("button", { name: "Ongedaan maken" }).click();
+
+  await expect(page.getByRole("listitem")).toHaveCount(2);
+  await expect(page.getByRole("status").filter({ hasText: "2 ritten teruggezet" })).toBeVisible();
+  expect(api.state.rides.filter((ride) => !ride.deleted)).toHaveLength(2);
   expect(errors).toEqual([]);
 });
 

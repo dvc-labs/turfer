@@ -68,6 +68,18 @@ describe("what a screen says of a write", () => {
     expect(again).toHaveBeenCalledOnce();
   });
 
+  // A wipe went through, but it is no good news: a plain message, without
+  // the green check (Beslissingen, 2026-12-27).
+  it("says a write that went through plainly where its news is no good news", () => {
+    sayWrite({ outcome: "kept", plain: true, text: "Rit gewist", close, still: onShow });
+
+    expect(toasts()[0]?.className).not.toContain("toast--success");
+    expect(toasts()[0]?.querySelector(".toast__mark")).toBeNull();
+    clearToast();
+    sayWrite({ outcome: "unsure", plain: true, text: "Niet zeker.", close, still: onShow });
+    expect(toasts()[0]?.className).toContain("toast--warning");
+  });
+
   it("carries the action of a write that went through, such as the undo of a wipe, for a few seconds", () => {
     const undo = vi.fn();
     sayWrite({ outcome: "kept", text: "Rit gewist", close, still: onShow, action: { label: "Ongedaan maken", onClick: undo } });

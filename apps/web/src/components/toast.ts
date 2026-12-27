@@ -215,6 +215,10 @@ export function closeToast(toast: HTMLElement): void {
 // Takes the message on show away, as when the visitor goes to another screen.
 // A message that waited for its turn gets it, if it still holds; a message
 // about the whole page stays, or comes back.
+// Whether a message is on show now, as a list asks before it counts another
+// wipe in the message of the last one.
+export const toastShown = (toast: HTMLElement | null): boolean => toast !== null && toast === current && toast.isConnected && toast.classList.contains("toast--shown");
+
 // Messages that come back belong to the screen that said them: they go too.
 export function clearToast(): void {
   clearTimeout(timer);
