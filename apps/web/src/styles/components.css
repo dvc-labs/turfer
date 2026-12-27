@@ -482,6 +482,16 @@
   overflow-wrap: anywhere;
 }
 
+/* Detail in parts, such as the badges of the lines at a stop: side by side,
+   wrapping with the gap of a row. */
+.list-row__meta--parts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-2);
+  align-items: center;
+  margin-block-start: var(--space-1);
+}
+
 /* The text of the first button lines up with the text above it. On a phone
    the actions take the whole width of the row, so that three of them stand
    on one line. */

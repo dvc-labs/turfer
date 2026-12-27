@@ -3,7 +3,7 @@
 // for a few seconds to bring it back: the same ride, not a new one.
 import { type Ride, firstRideDay } from "@turfer/core";
 import { formatDay } from "@turfer/i18n";
-import { exportAddress, paybackAddress, routesAddress, statsAddress } from "./addresses.ts";
+import { exportAddress, paybackAddress, routesAddress, statsAddress, stopsAddress } from "./addresses.ts";
 import { failureOf, passName } from "./api.ts";
 import type { App, Still } from "./app.ts";
 import { button, buttonLink } from "./components/button.ts";
@@ -14,7 +14,7 @@ import { loadingState } from "./components/loading-state.ts";
 import { monthGrid } from "./components/month-grid.ts";
 import { renderPage } from "./components/page.ts";
 import { columns, link, region, row, text } from "./components/text.ts";
-import { explainRule, rideFacts, rideRuleOf, rideTitle, rideValues, ridesText } from "./ride-text.ts";
+import { dayLead, explainRule, latestFirst, rideFacts, rideRuleOf, rideTitle, rideValues, ridesText } from "./ride-text.ts";
 import type { Frame } from "./sign-in.ts";
 import { type Counts, type Wiped, wipeUndo } from "./wipe-undo.ts";
 
@@ -28,9 +28,6 @@ const perPageOnPhone = 5;
 const perPageSideBySide = 8;
 
 // The latest first: by day, then by departure.
-const latestFirst = (a: Ride, b: Ride) =>
-  b.service_date.localeCompare(a.service_date) || (b.planned_departure ?? "").localeCompare(a.planned_departure ?? "") || b.version - a.version;
-
 export async function showRides(app: App, still: Still): Promise<void> {
   const { t, client } = app;
   await app.session.open(still, async (frame) => {
@@ -67,13 +64,8 @@ function draw(app: App, frame: Frame, still: Still): void {
   let perPage = perPageOnPhone;
   let book = client.book();
 
-  const format = (options: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat(`${locale}-BE`, { ...options, timeZone: "UTC" });
-  const [weekday, date, dated] = [format({ weekday: "short" }), format({ day: "2-digit", month: "2-digit" }), format({ day: "2-digit", month: "2-digit", year: "2-digit" })];
-  const atNoon = (day: string) => new Date(`${day}T12:00:00Z`);
-  // The day of the week above the date, as in the prototype. In another year
-  // than this one, the year belongs with the day.
-  const lead = (day: string) =>
-    [weekday.format(atNoon(day)).replace(".", ""), (day.slice(0, 4) === today.slice(0, 4) ? date : dated).format(atNoon(day))] as const;
+  // The day of the week above the date, as in the prototype.
+  const lead = dayLead(locale, today);
 
   // After a ride went or came back: the list and the days of the calendar.
   // The list may follow a ride, to the part that holds it.
@@ -308,6 +300,7 @@ function draw(app: App, frame: Frame, still: Still): void {
         link({ label: t("rides.stats"), href: statsAddress }),
         link({ label: t("rides.payback"), href: paybackAddress }),
         link({ label: t("rides.routes"), href: routesAddress }),
+        link({ label: t("rides.stops"), href: stopsAddress }),
         link({ label: t("rides.export"), href: exportAddress }),
       ]),
       columns([rides.root, card({ title: t("rides.calendar"), children: [grid.root] })], {

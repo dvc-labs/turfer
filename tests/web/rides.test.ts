@@ -97,10 +97,19 @@ describe("the list of rides", () => {
     expect(named("Afmelden")).toBeTruthy();
   });
 
-  it("links to the other screens about the rides: statistics, payback and routes", async () => {
+  it("links to the other screens about the rides: statistics, payback, routes, stops, export", async () => {
     await open();
 
-    expect(["Statistieken", "Terugverdienen", "Routes"].map((name) => named(name).getAttribute("href"))).toEqual(["/app/stats", "/app/payback", "/app/routes"]);
+    expect(["Statistieken", "Terugverdienen", "Routes", "Haltes", "Export en import"].map((name) => named(name).getAttribute("href"))).toEqual([
+      "/app/stats",
+      "/app/payback",
+      "/app/routes",
+      "/app/stops",
+      "/app/export",
+    ]);
+    // The stops come right after the routes.
+    const links = [...(named("Routes").parentElement?.querySelectorAll("a") ?? [])].map((link) => link.textContent);
+    expect(links.indexOf("Haltes")).toBe(links.indexOf("Routes") + 1);
   });
 
   it("gives each ride its return, its form and a way to wipe it", async () => {

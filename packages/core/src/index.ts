@@ -10,6 +10,7 @@ export * from "./network/line-palette.ts";
 export * from "./network/line-stops.ts";
 export * from "./network/lines.ts";
 export * from "./network/segments.ts";
+export * from "./network/stop-search.ts";
 export * from "./network/stops.ts";
 export * from "./network/stretch.ts";
 export * from "./schemas/changes.ts";

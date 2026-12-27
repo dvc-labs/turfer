@@ -123,6 +123,19 @@ describe("list", () => {
     expect(item.querySelector(".list-row__actions button")).toBe(wipe);
   });
 
+  // A stop with the badges of the lines that stop there: the detail is then
+  // parts side by side, which wrap with a gap between them. Text alone stays
+  // one line of text.
+  it("can show its line of detail as parts, such as the badges of lines", () => {
+    const item = listRow({ title: "Gent Zuid", meta: ["Gent", lineBadge({ line: "3", name: "Lijn 3" }), lineBadge({ line: "70a", name: "Lijn 70a" })] });
+    const meta = item.querySelector(".list-row__meta");
+
+    expect(meta?.className).toBe("list-row__meta list-row__meta--parts");
+    expect(meta?.querySelectorAll(".line-badge")).toHaveLength(2);
+    expect(meta?.textContent).toBe("Gent3Lijn 370aLijn 70a");
+    expect(listRow({ title: "Gent Zuid", meta: "07:42 · 3,1 km" }).querySelector(".list-row__meta")?.className).toBe("list-row__meta");
+  });
+
   // A ride has the day of the week above its date, as in the prototype.
   it("can show its lead on two lines", () => {
     const item = listRow({ lead: ["ma", "21/12"], title: "Gent Zuid naar Korenmarkt" });
