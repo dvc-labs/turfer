@@ -394,6 +394,24 @@ describe("message", () => {
     expect(second.isConnected).toBe(false);
   });
 
+  // A message that offers the same write again is set aside by another. When
+  // that other is replaced by a message that must wait, nothing stays on
+  // show: the one set aside comes back at once, and the one that waits keeps
+  // waiting (review of Codex on #93).
+  it("brings back a message that is set aside when the one on show is replaced by one that must wait", () => {
+    clearToast();
+    const texts = () => toasts().map((toast) => toast.querySelector(".toast__text")?.textContent);
+    showToast({ kind: "error", text: "Niet teruggezet.", action: { label: "Opnieuw proberen", onClick: () => undefined }, returns: true, close: "Sluiten" });
+    const shownNow = showToast({ kind: "warning", text: "Thema niet zeker.", close: "Sluiten" });
+    showToast({ kind: "error", text: "Thema niet bewaard.", close: "Sluiten", replaces: shownNow, waits: { still: () => true } });
+
+    expect(texts()).toEqual(["Niet teruggezet."]);
+    cross()?.click();
+    expect(texts()).toEqual(["Thema niet bewaard."]);
+    cross()?.click();
+    expect(toasts()).toEqual([]);
+  });
+
   it("says its text politely, and goes away after a few seconds", () => {
     showToast({ text: "Je bent afgemeld.", close: "Sluiten" });
 

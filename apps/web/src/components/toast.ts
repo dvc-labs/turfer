@@ -193,8 +193,13 @@ export function showToast(options: ToastOptions): HTMLElement {
   // message no longer in the page holds nothing.
   // So does one that comes back and is set aside.
   if (waits) waiting = null;
-  if (waits && ((current?.isConnected && holds.has(current)) || aside.length > 0)) waiting = { toast, still: waits.still };
-  else put(toast);
+  if (waits && ((current?.isConnected && holds.has(current)) || aside.length > 0)) {
+    waiting = { toast, still: waits.still };
+    // Nothing on show, as when the message on show was the one it replaces:
+    // one that was set aside comes back, and this one keeps waiting (review
+    // of Codex on #93). Without it, neither showed until another message.
+    if (!current?.isConnected) next();
+  } else put(toast);
   return toast;
 }
 
