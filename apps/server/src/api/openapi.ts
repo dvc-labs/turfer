@@ -19,6 +19,7 @@ import {
   RouteWrite,
   Segment,
   SegmentTombstone,
+  StopWipe,
   SegmentWrite,
   SessionState,
   Stop,
@@ -216,7 +217,7 @@ export const deleteStopRoute = {
   access: "profile",
   params: byId,
   query: wipe,
-  response: Tombstone,
+  response: StopWipe,
 } as const satisfies RouteSpec;
 
 export const listRoutesRoute = {

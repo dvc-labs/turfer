@@ -30,7 +30,7 @@ import {
   withoutControls,
 } from "@turfer/core";
 import { formatDistance } from "@turfer/i18n";
-import { ApiFailure, type FailureCode, type Shared, failureOf, passName } from "./api.ts";
+import { ApiFailure, type FailureCode, type Shared, failureOf, forgetWiped, passName } from "./api.ts";
 import type { App, Still } from "./app.ts";
 import { button, buttonLink, setBusy } from "./components/button.ts";
 import { celebrate } from "./components/confetti.ts";
@@ -708,6 +708,7 @@ function draw(app: App, still: Still, heading: string, start: Start): HTMLElemen
       if (!still()) return;
       // The lists offer the stops there are now.
       for (const each of [fromStop, toStop]) each.setOptions(stopOptions());
+      if (read) forgetWiped(client, made);
     }
 
     ride.setError(null);

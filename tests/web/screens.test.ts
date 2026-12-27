@@ -70,6 +70,10 @@ const heading = () => document.querySelector("h1")?.textContent;
 const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
 const loaded = (title: string) => vi.waitFor(() => expect(heading() === title && document.querySelector(".loading-state") === null).toBe(true));
 
+// The rows of the routes on the list of routes, not those of the lines and
+// stops under it that no route uses.
+const routeRows = () => document.querySelectorAll('[aria-label="Routes"] .list-row');
+
 describe("an answer that comes after the visitor went on", () => {
   it("leaves someone who left the form where they are when the ride is kept after", async () => {
     const api = start("/app/rides/new");
@@ -181,10 +185,10 @@ describe("a write that ends once its form was left", () => {
 
     router?.go("/app/routes");
     await loaded("Routes");
-    expect(document.querySelectorAll(".list-row")).toHaveLength(0);
+    expect(routeRows()).toHaveLength(0);
     writes.release();
 
-    await vi.waitFor(() => expect(document.querySelectorAll(".list-row")).toHaveLength(1));
+    await vi.waitFor(() => expect(routeRows()).toHaveLength(1));
     expect(toast()).toBeNull();
   });
 
@@ -209,7 +213,7 @@ describe("a write that ends once its form was left", () => {
       await loaded("Ritten");
       return { api, writes };
     }
-    const rows = () => [...document.querySelectorAll<HTMLElement>(".list-row")];
+    const rows = () => [...document.querySelectorAll<HTMLElement>(".list-row")].filter((row) => !row.closest('[aria-label$="zonder route"]'));
     const active = () => document.activeElement as HTMLElement | null;
 
     it.each(["Terugrit", "Bewerk", "Wis"])("stays on %s of the same ride, also when that ride moves a row down", async (control) => {

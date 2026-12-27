@@ -9,7 +9,14 @@ import type { App } from "./app.ts";
 import { minutesText } from "./ride-text.ts";
 
 type T = App["t"];
-type Counted = "routes.count" | "routes.stops" | "routes.withoutDistance" | "routes.withoutDuration";
+type Counted =
+  | "routes.count"
+  | "routes.stops"
+  | "routes.withoutDistance"
+  | "routes.withoutDuration"
+  | "routes.loose.inRides"
+  | "routes.loose.stop.segmentsUnsure"
+  | "routes.loose.stop.segmentsLost";
 
 // One or more: "1 halte", "3 haltes".
 export const counted = (t: T, key: Counted, count: number): string => t(`${key}.${count === 1 ? "one" : "other"}`, { count });

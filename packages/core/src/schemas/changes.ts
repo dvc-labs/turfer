@@ -25,6 +25,12 @@ export const SegmentTombstone = z.object({ stop_a_id: Uuid, stop_b_id: Uuid, ver
 export type SegmentTombstone = z.infer<typeof SegmentTombstone>;
 export const LineColorTombstone = z.object({ line_id: Uuid, version: z.int(), deleted: z.literal(true) });
 export type LineColorTombstone = z.infer<typeof LineColorTombstone>;
+// The answer to the wipe of a stop: its tombstone, and the tombstones of the
+// segments the same wipe took along, which only the server knows. An undo
+// brings back those and no other, on these versions (Beslissingen
+// 2026-12-27). Each is still only a tombstone: nothing of what it held.
+export const StopWipe = Tombstone.extend({ segments: z.array(SegmentTombstone) });
+export type StopWipe = z.infer<typeof StopWipe>;
 
 // A row that is not wiped, or the tombstone of one that is: a wiped row
 // never passes as a live one.

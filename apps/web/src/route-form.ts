@@ -32,7 +32,7 @@ import {
   withoutControls,
 } from "@turfer/core";
 import { routesAddress } from "./addresses.ts";
-import { ApiFailure, type FailureCode, failureOf } from "./api.ts";
+import { ApiFailure, type FailureCode, failureOf, forgetWiped } from "./api.ts";
 import type { App, Still } from "./app.ts";
 import { button, setBusy } from "./components/button.ts";
 import { card } from "./components/card.ts";
@@ -590,6 +590,7 @@ function draw(app: App, still: Still, editing: { route: Route; line: Line } | un
         );
         if (!still()) return;
         stopField.setOptions(stopOptions());
+        if (read) forgetWiped(client, idOf);
         // Whether a write without an answer came through, only what the
         // server has can tell: without a read this try sends nothing, and the
         // next one looks again (fourth review of Codex on turfer#58).

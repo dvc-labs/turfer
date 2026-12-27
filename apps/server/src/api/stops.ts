@@ -2,7 +2,7 @@
 // municipality, however the name is typed, so that two lines through the same
 // stop meet there and share their segments. Joining two stops that exist
 // already is step 5.5.
-import { type Stop, type StopName, type StopWrite, sameStop } from "@turfer/core";
+import { type Segment, type SegmentTombstone, type Stop, type StopName, type StopWrite, sameStop } from "@turfer/core";
 import type { FastifyBaseLogger } from "fastify";
 import { sql } from "kysely";
 import { ApiError } from "../http/errors.ts";
@@ -10,7 +10,8 @@ import { type AnyApp, addRoute } from "../http/routes.ts";
 import { deleteStopRoute, listStopsRoute, putStopRoute } from "./openapi.ts";
 import { enterOwn } from "./own.ts";
 import { type Api, type Trx, type Turfer, forProfile, forWrite, one, putVersioned, wipeVersioned } from "./profile.ts";
-import { tombstoneOf } from "./tombstones.ts";
+import { segmentColumns } from "./segments.ts";
+import { segmentTombstoneOf, tombstoneOf } from "./tombstones.ts";
 
 export const stopColumns = sql`id, name, municipality, version, deleted_at is not null as deleted`;
 
@@ -42,6 +43,18 @@ async function requireUnused(trx: Trx, turfer: Turfer, id: string) {
     trx,
   );
   if (used) throw new ApiError(409, "in_use");
+}
+
+// The segments of a stop that its wipe took along: wiped in the same
+// transaction, so at the same deleted_at as the stop, and only those, also
+// when the same wipe is sent again. A segment wiped before, or brought back
+// since, is no part of it. In the order of their versions.
+async function wipedWith(trx: Trx, turfer: Turfer, stopId: string): Promise<SegmentTombstone[]> {
+  const { rows } = await sql<Segment>`select ${segmentColumns} from app.segment
+    where profile_id = ${turfer.profileId} and (stop_a_id = ${stopId} or stop_b_id = ${stopId})
+      and deleted_at = (select deleted_at from app.stop where id = ${stopId} and profile_id = ${turfer.profileId})
+    order by version`.execute(trx);
+  return rows.map(segmentTombstoneOf);
 }
 
 // PUT /v1/stops/{id}, inside the transaction of forWrite: the route and the
@@ -84,8 +97,8 @@ export function addStopRoutes<L extends FastifyBaseLogger>(app: AnyApp<L>, api: 
   );
 
   addRoute(app, deleteStopRoute, ({ params, query, request, reply }) =>
-    forWrite(api, request, reply, async (trx, turfer) =>
-      tombstoneOf(
+    forWrite(api, request, reply, async (trx, turfer) => ({
+      ...tombstoneOf(
         await wipeVersioned({
           current: await find(trx, turfer, params.id),
           baseVersion: query.base_version,
@@ -103,6 +116,7 @@ export function addStopRoutes<L extends FastifyBaseLogger>(app: AnyApp<L>, api: 
           },
         }),
       ),
-    ),
+      segments: await wipedWith(trx, turfer, params.id),
+    })),
   );
 }

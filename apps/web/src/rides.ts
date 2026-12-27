@@ -75,7 +75,17 @@ function draw(app: App, frame: Frame, still: Still): void {
   const lead = (day: string) =>
     [weekday.format(atNoon(day)).replace(".", ""), (day.slice(0, 4) === today.slice(0, 4) ? date : dated).format(atNoon(day))] as const;
 
-  const failed = (key: "rides.wipeFailed" | "rides.wipeConflict" | "rides.wipeConflictNotLoaded" | "rides.undoConflict" | "rides.undoConflictNotLoaded" | "app.outdated") =>
+  const failed = (
+    key:
+      | "rides.wipeFailed"
+      | "rides.wipeConflict"
+      | "rides.wipeConflictNotLoaded"
+      | "rides.undoConflict"
+      | "rides.undoConflictNotLoaded"
+      | "rides.undoGone"
+      | "rides.undoGoneNotLoaded"
+      | "app.outdated",
+  ) =>
     showToast({ kind: "error", text: t(key), close: t("message.close") });
   // An undo that failed. No screen shows wiped rides, so the message that
   // says so offers the same undo once more, and stays until it is closed.
@@ -144,6 +154,13 @@ function draw(app: App, frame: Frame, still: Still): void {
       else if (code === "version_conflict" || code === "not_found") {
         const loaded = await reload();
         if (loaded !== null) failed(loaded ? "rides.undoConflict" : "rides.undoConflictNotLoaded");
+      }
+      // Its line or a stop is wiped since, on another device or in the list
+      // of routes: a ride comes back only on a live line and live stops, so
+      // the same undo never succeeds. The list loads again and says so.
+      else if (code === "reference_not_found") {
+        const loaded = await reload();
+        if (loaded !== null) failed(loaded ? "rides.undoGone" : "rides.undoGoneNotLoaded");
       }
       // No answer says nothing: the ride may be back. The same undo again
       // gets the same answer from the server, and never a second ride.
