@@ -6,9 +6,9 @@
 // the ride form: they are wiped the same way, once no ride uses them either.
 import { type Line, type Route, type Segment, type SegmentTombstone, type Stop, type Tombstone, lineKey, pairKey, stretchAlong } from "@turfer/core";
 import { ridesAddress } from "./rides.ts";
-import { failureOf } from "./api.ts";
+import { ApiFailure, failureOf } from "./api.ts";
 import type { App, Still } from "./app.ts";
-import { button, buttonLink, setBusy } from "./components/button.ts";
+import { button, buttonLink } from "./components/button.ts";
 import { card } from "./components/card.ts";
 import { emptyState } from "./components/empty-state.ts";
 import { lineBadge } from "./components/line-badge.ts";
@@ -17,8 +17,9 @@ import { loadingState } from "./components/loading-state.ts";
 import { renderPage } from "./components/page.ts";
 import { region, sign, text } from "./components/text.ts";
 import { subheading } from "./components/section.ts";
-import { showToast } from "./components/toast.ts";
+import { outcomeOf } from "./outcome.ts";
 import { counted, routeFacts } from "./route-text.ts";
+import { type Counts, NotBrought, type Remark, type Tell, type Wiped, wipeUndo } from "./wipe-undo.ts";
 
 export { routesAddress } from "./addresses.ts";
 export const newRouteAddress = "/app/routes/new";
@@ -54,11 +55,6 @@ export async function showRoutes(app: App, still: Still): Promise<void> {
 
 function draw(app: App, still: Still, show: (content: (Node | null)[]) => void): void {
   const { t, locale, client } = app;
-  const failed = (text: string) => showToast({ kind: "error", text, close: t("message.close") });
-  // An undo that failed. No screen shows wiped routes, so the message that
-  // says so offers the same undo once more, and stays until it is closed.
-  const notBack = (tombstone: Route, key: "routes.undoFailed" | "routes.undoUnknown" | "routes.undoFull") =>
-    showToast({ kind: "error", text: t(key), action: { label: t("message.again"), onClick: () => void bringBack(tombstone) }, close: t("message.close") });
 
   const redraw = () => show([routeList(), looseList()]);
   // A write of the route maker may end while this list is on show, when the
@@ -91,68 +87,112 @@ function draw(app: App, still: Still, show: (content: (Node | null)[]) => void):
     return true;
   }
 
-  async function bringBack(tombstone: Route) {
-    // The same route on the version of its tombstone: nothing new is made.
-    try {
-      await client.putRoute(tombstone.id, { line_id: tombstone.line_id, stop_ids: tombstone.stop_ids, base_version: tombstone.version });
-      if (!still()) return;
-      redraw();
-      showToast({ kind: "success", text: t("routes.restored"), close: t("message.close") });
-    } catch (error) {
-      if (!still()) return;
-      const code = failureOf(error);
-      if (code === "unauthenticated") app.session.expired();
-      // Another device changed the wiped route, as by bringing it back with
-      // other stops: an undo on the version of the tombstone stays refused,
-      // however often it is tried, so no other try is offered. The list
-      // loads again and shows the route as it is.
-      else if (code === "version_conflict" || code === "not_found") {
-        const loaded = await reload();
-        if (loaded !== null) failed(t(loaded ? "routes.undoConflict" : "routes.undoConflictNotLoaded"));
-      }
-      // Its line or a stop is wiped since, as under these routes: a route
-      // comes back only on a live line and live stops, so the same undo never
-      // succeeds. The list loads again and says so.
-      else if (code === "reference_not_found") {
-        const loaded = await reload();
-        if (loaded !== null) failed(t(loaded ? "routes.undoGone" : "routes.undoGoneNotLoaded"));
-      }
-      // No answer says nothing: the route may be back, and the same undo
-      // again gets the same answer from the server.
-      // The server runs a newer build and answered: the route is back, and
-      // this page cannot read it (build.ts).
-      else if (code === "outdated") failed(t("app.outdated"));
-      else notBack(tombstone, code === "route_limit_reached" ? "routes.undoFull" : code === "unreachable" || code === "internal_error" ? "routes.undoUnknown" : "routes.undoFailed");
-    }
-  }
+  // Wiping a route, a line or a stop and bringing them back, as every list
+  // does (wipe-undo.ts): a wipe while the message of the last one stands
+  // counts along, also of another kind ("1 route en 2 haltes gewist"). No
+  // screen shows wiped rows: an undo that failed and may still go through is
+  // offered again from its message (part 2).
+  type Row = "route" | "line" | "stop";
+  const listed = new Intl.ListFormat(locale, { type: "conjunction" });
+  const many = (counts: Counts<Row>) =>
+    listed.format(
+      (["route", "line", "stop"] as const).flatMap((kind) => {
+        const count = counts.get(kind) ?? 0;
+        return count === 0 ? [] : [t(`routes.many.${kind}.${count === 1 ? "one" : "other"}`, { count })];
+      }),
+    );
+  const total = (counts: Counts<Row>) => [...counts.values()].reduce((sum, count) => sum + count, 0);
+  const only = (counts: Counts<Row>): Row | undefined => (total(counts) === 1 ? [...counts.keys()][0] : undefined);
+  const wipes = wipeUndo<Row>({
+    app,
+    still,
+    redraw,
+    reload,
+    words: {
+      undo: t("routes.undo"),
+      wiped: (counts) => {
+        const kind = only(counts);
+        if (kind === "route") return t("routes.wiped");
+        if (kind) return t(`routes.loose.${kind}.wiped`);
+        return t("routes.wipedMany", { what: many(counts) });
+      },
+      restored: (counts) => {
+        const kind = only(counts);
+        if (kind === "route") return t("routes.restored");
+        if (kind) return t(`routes.loose.${kind}.restored`);
+        return t("routes.restoredMany", { what: many(counts) });
+      },
+      wipeUnsure: (kind) => (kind === "route" ? t("routes.wipeUnknown") : t(`routes.loose.${kind}.wipeUnknown`)),
+      wipeConflict: (kind, loaded, code) => {
+        if (kind === "route") return t(loaded ? "routes.wipeConflict" : "routes.wipeConflictNotLoaded");
+        // A ride or a route took it since the list loaded.
+        if (code === "in_use") return t(`routes.loose.${kind}.${loaded ? "wipeInUse" : "wipeInUseNotLoaded"}`);
+        return t(`routes.loose.${kind}.${loaded ? "wipeConflict" : "wipeConflictNotLoaded"}`);
+      },
+      wipeFailed: (kind) => (kind === "route" ? t("routes.wipeFailed") : t(`routes.loose.${kind}.wipeFailed`)),
+      notBack: (kind, why, loaded, code) => {
+        if (kind === "route") {
+          switch (why) {
+            case "unsure":
+              return t("routes.undoUnknown");
+            case "notNow":
+              return t("routes.undoFull");
+            case "conflict":
+              return t(loaded ? "routes.undoConflict" : "routes.undoConflictNotLoaded");
+            // Its line or a stop is wiped since, as under these routes: a
+            // route comes back only on a live line and live stops.
+            case "gone":
+              return t(loaded ? "routes.undoGone" : "routes.undoGoneNotLoaded");
+            case "refused":
+              return t("routes.undoRefused");
+          }
+        }
+        switch (why) {
+          case "unsure":
+            return t(`routes.loose.${kind}.undoUnknown`);
+          case "notNow":
+            return t(`routes.loose.${kind}.undoFull`);
+          // Another stop has its name since.
+          case "conflict":
+            if (kind === "stop" && code === "stop_name_taken") return t(loaded ? "routes.loose.stop.undoNameTaken" : "routes.loose.stop.undoNameTakenNotLoaded");
+            return t(`routes.loose.${kind}.${loaded ? "undoConflict" : "undoConflictNotLoaded"}`);
+          case "gone":
+          case "refused":
+            return t(`routes.loose.${kind}.undoRefused`);
+        }
+      },
+      // As the list of rides: without an answer a row may be back, and is
+      // never counted as not back (rule 7).
+      notAllBack: (back, notBack, again, loaded) => {
+        const sure = (["notNow", "conflict", "gone", "refused"] as const).flatMap((reason) => {
+          const counts = notBack.get(reason);
+          return counts ? [t(`routes.notBackAs.${reason}`, { what: many(counts) })] : [];
+        });
+        const unsure = notBack.get("unsure");
+        return [
+          total(back) > 0 ? t("routes.undoBack", { back: many(back) }) : null,
+          sure.length > 0 ? t("routes.undoNotBack", { which: listed.format(sure) }) : null,
+          unsure ? t("routes.undoUnsureOf", { what: many(unsure) }) : null,
+          again ? t("routes.undoTail.again") : null,
+          loaded === true ? t("routes.undoTail.loaded") : loaded === false ? t("routes.undoTail.notLoaded") : null,
+        ]
+          .filter((part) => part !== null)
+          .join(" ");
+      },
+    },
+  });
 
-  async function wipe(route: Route, control: HTMLButtonElement) {
-    setBusy(control, true);
-    try {
-      const gone = await client.wipeRoute(route);
-      // The answer holds nothing of the route: an undo writes it as this list
-      // had it, on the version of its tombstone.
-      const tombstone: Route = { ...route, version: gone.version, deleted: true };
-      // Its message and its undo belong to this list.
-      if (!still()) return;
-      redraw();
-      showToast({ text: t("routes.wiped"), action: { label: t("routes.undo"), onClick: () => void bringBack(tombstone) }, close: t("message.close") });
-    } catch (error) {
-      setBusy(control, false);
-      if (!still()) return;
-      const code = failureOf(error);
-      if (code === "unauthenticated") app.session.expired();
-      // Another device changed the route, or wiped it, since the list
-      // loaded: the list loads again, and says so once it has.
-      else if (code === "version_conflict" || code === "not_found") {
-        const loaded = await reload();
-        if (loaded !== null) failed(t(loaded ? "routes.wipeConflict" : "routes.wipeConflictNotLoaded"));
-      }
-      // The server runs a newer build and answered: the route is wiped, and
-      // this page cannot read it (build.ts). Never "not wiped".
-      else if (code === "outdated") failed(t("app.outdated"));
-      else failed(t("routes.wipeFailed"));
-    }
+  // The answer holds nothing of the route: an undo writes it as this list had
+  // it, on the version of its own wipe.
+  async function wipeRoute(route: Route): Promise<Wiped<Row>> {
+    const gone = await client.wipeRoute(route);
+    const tombstone: Route = { ...route, version: gone.version, deleted: true };
+    return {
+      kind: "route",
+      bringBack: async () => {
+        await client.putRoute(tombstone.id, { line_id: tombstone.line_id, stop_ids: tombstone.stop_ids, base_version: tombstone.version });
+      },
+    };
   }
 
   // A line or a stop: how it is wiped, and brought back as the list had it,
@@ -209,9 +249,9 @@ function draw(app: App, still: Still, show: (content: (Node | null)[]) => void):
   // come back on earlier tries, so that a next try that brings the others
   // back still says so (Codex on #88). The writes go on for someone who went
   // elsewhere meanwhile: an undo that was clicked is done, and only what the
-  // screen would say is left out (the caller asks still()). Null once the
-  // session is gone.
-  async function bringSegmentsBack(held: Held[], lostBefore: number): Promise<{ lost: number; again: Held[] } | null> {
+  // screen would say is left out (wipe-undo.ts asks still()). A session that
+  // is gone stops it, as sign-in.
+  async function bringSegmentsBack(held: Held[], lostBefore: number): Promise<Remark | void> {
     let lost = lostBefore;
     const again: Held[] = [];
     for (const segment of held) {
@@ -220,35 +260,15 @@ function draw(app: App, still: Still, show: (content: (Node | null)[]) => void):
         await client.putSegment(stop_a_id, stop_b_id, { distance_m, duration_s, base_version: base ?? 0 });
       } catch (error) {
         const code = failureOf(error);
-        if (code === "unauthenticated") {
-          if (still()) app.session.expired();
-          return null;
-        }
+        if (code === "unauthenticated") throw new ApiFailure(code);
         if (code === "version_conflict" || code === "not_found") lost += 1;
         else again.push(segment);
       }
     }
-    return { lost, again };
-  }
-
-  // What the list says once a stop is back, about the segments it took along.
-  function sayStopBack(result: { lost: number; again: Held[] }) {
-    redraw();
-    const { lost, again } = result;
-    if (again.length > 0) {
-      showToast({
-        kind: "error",
-        text: counted(t, "routes.loose.stop.segmentsUnsure", again.length),
-        action: { label: t("message.again"), onClick: () => void retrySegments(again, lost) },
-        close: t("message.close"),
-      });
-    } else if (lost > 0) failed(counted(t, "routes.loose.stop.segmentsLost", lost));
-    else showToast({ kind: "success", text: t("routes.loose.stop.restored"), close: t("message.close") });
-  }
-
-  async function retrySegments(held: Held[], lostBefore: number) {
-    const result = await bringSegmentsBack(held, lostBefore);
-    if (result && still()) sayStopBack(result);
+    // What the list says once a stop is back, about the segments it took
+    // along.
+    if (again.length > 0) return { outcome: "unsure", text: counted(t, "routes.loose.stop.segmentsUnsure", again.length), again: () => bringSegmentsBack(again, lost) };
+    if (lost > 0) return { outcome: "conflict", text: counted(t, "routes.loose.stop.segmentsLost", lost) };
   }
 
   // Another line of the same number and kind, made since the wipe, as by a
@@ -259,61 +279,21 @@ function draw(app: App, still: Still, show: (content: (Node | null)[]) => void):
 
   // Held are the segments the stop's wipe took along, with their versions;
   // lost, those it took whose values this list never knew.
-  async function bringLooseBack<R extends Line | Stop>(how: Kind<R>, tombstone: R, held: Held[], lost: number) {
-    const notBackLoose = (key: "undoFailed" | "undoUnknown" | "undoFull") =>
-      showToast({
-        kind: "error",
-        text: t(`routes.loose.${how.kind}.${key}`),
-        action: { label: t("message.again"), onClick: () => void bringLooseBack(how, tombstone, held, lost) },
-        close: t("message.close"),
-      });
+  async function bringLooseBack<R extends Line | Stop>(how: Kind<R>, tombstone: R, held: Held[], lost: number): Promise<Remark | void> {
     if (how.kind === "line") {
-      const loaded = await read();
-      if (loaded === null) return;
-      // Nothing was written: the same undo may be tried again.
-      if (!loaded) {
-        notBackLoose("undoFailed");
-        return;
+      try {
+        await client.load();
+      } catch (error) {
+        if (outcomeOf(failureOf(error)) === "signedOut") throw error;
+        // Nothing was written: the same undo may be tried again.
+        throw new NotBrought(t("routes.loose.line.undoFailed"), true);
       }
-      if (twinOf(tombstone as Line)) {
-        redraw();
-        failed(t("routes.loose.line.undoTwin"));
-        return;
-      }
+      if (twinOf(tombstone as Line)) throw new NotBrought(t("routes.loose.line.undoTwin"), false);
     }
-    try {
-      await how.bringBack(tombstone);
-      // The segments of a stop come back also for someone who went elsewhere
-      // meanwhile (Codex on #88); only what the list would say is left out.
-      if (held.length > 0 || lost > 0) {
-        const result = await bringSegmentsBack(held, lost);
-        if (result && still()) sayStopBack(result);
-        return;
-      }
-      if (!still()) return;
-      redraw();
-      showToast({ kind: "success", text: t(`routes.loose.${how.kind}.restored`), close: t("message.close") });
-    } catch (error) {
-      if (!still()) return;
-      const code = failureOf(error);
-      if (code === "unauthenticated") app.session.expired();
-      // Another device changed it since, or made another stop of its name:
-      // the same undo stays refused however often it is tried. The list
-      // loads again and says so, without another try.
-      else if (code === "version_conflict" || code === "not_found") {
-        const loaded = await reload();
-        if (loaded !== null) failed(t(`routes.loose.${how.kind}.${loaded ? "undoConflict" : "undoConflictNotLoaded"}`));
-      } else if (code === "stop_name_taken") {
-        const loaded = await reload();
-        if (loaded !== null) failed(t(loaded ? "routes.loose.stop.undoNameTaken" : "routes.loose.stop.undoNameTakenNotLoaded"));
-      }
-      // The server runs a newer build and answered: it is back, and this page
-      // cannot read it (build.ts).
-      else if (code === "outdated") failed(t("app.outdated"));
-      // No answer says nothing, and room may come back: the same undo is
-      // offered again, from a message that stays until it is closed.
-      else notBackLoose(code === "line_limit_reached" || code === "stop_limit_reached" ? "undoFull" : code === "unreachable" || code === "internal_error" ? "undoUnknown" : "undoFailed");
-    }
+    await how.bringBack(tombstone);
+    // The segments of a stop come back also for someone who went elsewhere
+    // meanwhile (Codex on #88); only what the list would say is left out.
+    if (held.length > 0 || lost > 0) return bringSegmentsBack(held, lost);
   }
 
   // A wipe that got no answer, by the id of the line or stop: the number of
@@ -322,33 +302,21 @@ function draw(app: App, still: Still, show: (content: (Node | null)[]) => void):
   // tell whether that was this list's wipe (Codex on #88).
   const triedBefore = new Map<string, { held: Held[]; readAt: number }>();
 
-  async function wipeLoose<R extends Line | Stop>(how: Kind<R>, row: R, control: HTMLButtonElement) {
-    // A wipe that may have come through is tried again from its message, with
-    // the row and the segments of this try: once a read shows the row wiped,
-    // the list no longer has it, and only that way leads to its undo (rule 9
-    // of the client; Codex on #88).
-    const again = (key: "wipeFailed" | "wipeUnknown") =>
-      showToast({
-        kind: "error",
-        text: t(`routes.loose.${how.kind}.${key}`),
-        action: { label: t("message.again"), onClick: () => void wipeLoose(how, row, control) },
-        close: t("message.close"),
-      });
-    setBusy(control, true);
+  async function wipeLoose<R extends Line | Stop>(how: Kind<R>, row: R, tell: Tell): Promise<Wiped<Row> | null> {
     // An undo writes the row as this list had it, so the list reads first:
     // the row must still be as it had it. For a stop, the read also gives the
     // segments the server wipes with it, those that are live when it does
     // (Codex on #88). Without that read nothing is wiped: the same Wis may be
-    // tried again.
+    // tried again, also from the message once a read shows the row wiped and
+    // the list no longer has it (rule 9 of the client; Codex on #88).
     const loaded = await read();
-    if (loaded === null) return;
+    if (loaded === null) return null;
     const before = triedBefore.get(row.id);
     if (!loaded) {
-      setBusy(control, false);
       // Nothing was written by this try. But a try before it that got no
       // answer may have wiped the row: then it stays not sure (Codex on #88).
-      again(before ? "wipeUnknown" : "wipeFailed");
-      return;
+      tell(before ? "unsure" : "refusedForNow", t(`routes.loose.${how.kind}.${before ? "wipeUnknown" : "wipeFailed"}`), true);
+      return null;
     }
     const now = how.kind === "line" ? client.line(row.id) : client.stop(row.id);
     let held: Held[];
@@ -360,72 +328,60 @@ function draw(app: App, still: Still, show: (content: (Node | null)[]) => void):
     // wiped here. The list shows it as it is now.
     else {
       redraw();
-      failed(t(`routes.loose.${how.kind}.${now?.deleted ? "wipedElsewhere" : "wipeConflict"}`));
-      return;
+      tell("conflict", t(`routes.loose.${how.kind}.${now?.deleted ? "wipedElsewhere" : "wipeConflict"}`));
+      return null;
     }
+    let gone: Tombstone & { segments?: SegmentTombstone[] };
     try {
-      const gone = await how.wipe(row);
-      triedBefore.delete(row.id);
-      // One clock numbers every write of the account, and a wipe takes the
-      // numbers right after the read when nothing was written in between,
-      // the segments of a stop first and the row last. Only then is the
-      // tombstone that of the row as this list read it, and the values of
-      // the segments it read those they held: the server gives the tombstone
-      // it has of a row wiped already, whatever version is named, so another
-      // device may have changed and wiped it meanwhile, or changed a segment.
-      // Else no undo is offered: it could write old values over a change
-      // from another device (Codex on #88).
-      const tookAlong = gone.segments ?? [];
-      const mine = gone.version - tookAlong.length === readAt + 1;
-      if (!still()) return;
-      redraw();
-      if (!mine) {
-        failed(t(`routes.loose.${how.kind}.wipedUnsure`));
-        return;
-      }
-      // The answer holds nothing of the row: an undo writes it as this list
-      // had it, on the version of its tombstone. The segments come back as
-      // the answer names them, with what the list read they held, on the
-      // versions of the answer (Beslissingen 2026-12-27); one it never read,
-      // made on another device, cannot come back as it was.
-      const tombstone: R = { ...row, version: gone.version, deleted: true };
-      const values = new Map(held.map((segment) => [pairKey(segment.stop_a_id, segment.stop_b_id), segment]));
-      const taken = tookAlong.flatMap((segment): Held[] => {
-        const known = values.get(pairKey(segment.stop_a_id, segment.stop_b_id));
-        return known ? [{ ...known, base: segment.version }] : [];
-      });
-      showToast({
-        text: t(`routes.loose.${how.kind}.wiped`),
-        action: { label: t("routes.undo"), onClick: () => void bringLooseBack(how, tombstone, taken, tookAlong.length - taken.length) },
-        close: t("message.close"),
-      });
+      gone = await how.wipe(row);
     } catch (error) {
-      setBusy(control, false);
-      if (!still()) return;
-      const code = failureOf(error);
-      if (code === "unauthenticated") app.session.expired();
-      // Another device changed it or wiped it, or a ride or a route took it,
-      // since the list loaded (in_use): the list loads again, shows it as it
-      // is, and says so once it has.
-      else if (code === "version_conflict" || code === "not_found" || code === "in_use") {
-        const reloaded = await reload();
-        const key = code === "in_use" ? (reloaded ? "wipeInUse" : "wipeInUseNotLoaded") : reloaded ? "wipeConflict" : "wipeConflictNotLoaded";
-        if (reloaded !== null) failed(t(`routes.loose.${how.kind}.${key}`));
-      } else if (code === "outdated") failed(t("app.outdated"));
       // No answer says nothing: the server may have wiped it, and the
       // segments of a stop with it. The same wipe again gets the same
       // tombstone, and its undo brings back what this one held.
-      else if (code === "unreachable" || code === "internal_error") {
-        triedBefore.set(row.id, { held, readAt });
-        again("wipeUnknown");
-      } else failed(t(`routes.loose.${how.kind}.wipeFailed`));
+      if (outcomeOf(failureOf(error)) === "unsure") triedBefore.set(row.id, { held, readAt });
+      throw error;
     }
+    triedBefore.delete(row.id);
+    // One clock numbers every write of the account, and a wipe takes the
+    // numbers right after the read when nothing was written in between, the
+    // segments of a stop first and the row last. Only then is the tombstone
+    // that of the row as this list read it, and the values of the segments it
+    // read those they held: the server gives the tombstone it has of a row
+    // wiped already, whatever version is named, so another device may have
+    // changed and wiped it meanwhile, or changed a segment. Else no undo is
+    // offered: it could write old values over a change from another device
+    // (Codex on #88).
+    const tookAlong = gone.segments ?? [];
+    if (gone.version - tookAlong.length !== readAt + 1) {
+      if (still()) {
+        redraw();
+        tell("conflict", t(`routes.loose.${how.kind}.wipedUnsure`));
+      }
+      return null;
+    }
+    // The answer holds nothing of the row: an undo writes it as this list had
+    // it, on the version of its tombstone. The segments come back as the
+    // answer names them, with what the list read they held, on the versions
+    // of the answer (Beslissingen 2026-12-27); one it never read, made on
+    // another device, cannot come back as it was.
+    const tombstone: R = { ...row, version: gone.version, deleted: true };
+    const values = new Map(held.map((segment) => [pairKey(segment.stop_a_id, segment.stop_b_id), segment]));
+    const taken = tookAlong.flatMap((segment): Held[] => {
+      const known = values.get(pairKey(segment.stop_a_id, segment.stop_b_id));
+      return known ? [{ ...known, base: segment.version }] : [];
+    });
+    return { kind: how.kind, bringBack: () => bringLooseBack(how, tombstone, taken, tookAlong.length - taken.length) };
   }
 
   // A line or a stop that no route uses. One that a live ride uses has no
   // Wis, which the server would refuse (in_use), but says what to do first.
   function looseRow<R extends Line | Stop>(how: Kind<R>, row: R, title: (Node | string)[], about: string | null, rides: number): HTMLLIElement {
-    const wipeButton = button({ label: t("routes.wipe"), kind: "text", size: "compact", onClick: () => void wipeLoose(how, row, wipeButton) });
+    const wipeButton = button({
+      label: t("routes.wipe"),
+      kind: "text",
+      size: "compact",
+      onClick: () => void wipes.wipe(how.kind, `${how.kind} ${row.id}`, (tell) => wipeLoose(how, row, tell), wipeButton),
+    });
     if (rides === 0) controls.set(`${how.kind} ${row.id} wipe`, wipeButton);
     const meta = [about, rides > 0 ? counted(t, "routes.loose.inRides", rides) : null].filter((part): part is string => part !== null && part !== "");
     return listRow({ title, ...(meta.length > 0 ? { meta: meta.join(" · ") } : {}), actions: rides === 0 ? [wipeButton] : [] });
@@ -467,7 +423,7 @@ function draw(app: App, still: Still, show: (content: (Node | null)[]) => void):
     const number = line?.public_number ?? "?";
     const stop = (id: string | undefined) => book.stops.find((candidate) => candidate.id === id)?.name ?? "?";
     const [first, last] = [route.stop_ids[0], route.stop_ids.at(-1)];
-    const wipeButton = button({ label: t("routes.wipe"), kind: "text", size: "compact", onClick: () => void wipe(route, wipeButton) });
+    const wipeButton = button({ label: t("routes.wipe"), kind: "text", size: "compact", onClick: () => void wipes.wipe("route", `route ${route.id}`, () => wipeRoute(route), wipeButton) });
     const edit = buttonLink({ label: t("routes.edit"), href: `${editRouteAddress}?id=${route.id}`, kind: "text", size: "compact" });
     controls.set(`${route.id} edit`, edit).set(`${route.id} wipe`, wipeButton);
     return listRow({

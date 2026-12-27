@@ -30,12 +30,41 @@ import { type Outcome, mayGoThrough, outcomeOf } from "./outcome.ts";
 // Why a row did not come back, as a list says it.
 export type NotBack = "unsure" | "notNow" | "conflict" | "gone" | "refused";
 
+// What a list has to add once a row is back, such as the segments of a stop
+// that could not all come back: its words, the kind of message, and the
+// same writes once more where they may still go through.
+export interface Remark {
+  text: string;
+  outcome: Exclude<Outcome, "kept">;
+  again?: () => Promise<Remark | void>;
+}
+
+// A row a list did not bring back for a reason of its own, said in its own
+// words, such as a line whose number another line took since. Nothing was
+// written; mayGoThrough says whether the same undo may still go through.
+export class NotBrought extends Error {
+  readonly text: string;
+  readonly mayGoThrough: boolean;
+
+  constructor(text: string, mayGoThrough: boolean) {
+    super(text);
+    this.name = "NotBrought";
+    this.text = text;
+    this.mayGoThrough = mayGoThrough;
+  }
+}
+
 // A row the list wiped, with the way to bring it back as the list had it, on
 // the version of its own wipe (part 2).
 export interface Wiped<K extends string> {
   kind: K;
-  bringBack: () => Promise<unknown>;
+  bringBack: () => Promise<Remark | void>;
 }
+
+// What a list says itself while it wipes, in the messages of that row, such
+// as a row that changed elsewhere since the list loaded. With again, the
+// message offers the same wipe once more.
+export type Tell = (outcome: Outcome, text: string, again?: boolean) => void;
 
 // How many rows of each kind.
 export type Counts<K extends string> = Map<K, number>;
@@ -47,9 +76,10 @@ export interface WipeWords<K extends string> {
   wiped: (counts: Counts<K>) => string;
   restored: (counts: Counts<K>) => string;
   // A wipe of one row that did not go: no answer, another device was first
-  // (and whether the list could load again), or another refusal.
+  // (by its code, and whether the list could load again), or another
+  // refusal.
   wipeUnsure: (kind: K) => string;
-  wipeConflict: (kind: K, loaded: boolean) => string;
+  wipeConflict: (kind: K, loaded: boolean, code: FailureCode) => string;
   wipeFailed: (kind: K) => string;
   // An undo of one row that did not come back. And of more rows of which
   // some or none did: how many came back, and of the others how many for
@@ -57,7 +87,7 @@ export interface WipeWords<K extends string> {
   // not sure, or the other way round (Codex on #94); whether the same undo
   // is offered again for some, and whether the list loaded again (null when
   // it did not need to).
-  notBack: (kind: K, why: NotBack, loaded: boolean) => string;
+  notBack: (kind: K, why: NotBack, loaded: boolean, code: FailureCode) => string;
   notAllBack: (back: Counts<K>, notBack: Map<NotBack, Counts<K>>, again: boolean, loaded: boolean | null) => string;
 }
 
@@ -74,7 +104,7 @@ export interface WipeUndoOptions<K extends string> {
   explain?: (code: FailureCode) => Promise<void>;
 }
 
-const countsOf = <K extends string>(rows: readonly Wiped<K>[]): Counts<K> => {
+const countsOf = <K extends string>(rows: readonly { kind: K }[]): Counts<K> => {
   const counts = new Map<K, number>();
   for (const row of rows) counts.set(row.kind, (counts.get(row.kind) ?? 0) + 1);
   return counts;
@@ -88,6 +118,16 @@ const notBackOf = (code: FailureCode, outcome: Outcome): NotBack => {
   if (code === "reference_not_found") return "gone";
   return "refused";
 };
+
+// A row that did not come back, and why.
+interface Failure<K extends string> {
+  row: Wiped<K>;
+  outcome: Exclude<Outcome, "kept">;
+  why: NotBack;
+  // The code of the API, or the words of the list (NotBrought).
+  code: FailureCode | null;
+  text: string | null;
+}
 
 export function wipeUndo<K extends string>({ app, still, words, redraw, reload, explain }: WipeUndoOptions<K>) {
   const { t } = app;
@@ -103,81 +143,94 @@ export function wipeUndo<K extends string>({ app, still, words, redraw, reload, 
   // The rows whose wipe is on its way, by their key.
   const busy = new Set<string>();
 
+  // Brings rows back, the last one first, and says what became of them. The
+  // writes go on for someone who went elsewhere meanwhile: an undo that was
+  // clicked is done, and only what the list would say is left out (part 2).
   async function bringBack(rows: Wiped<K>[], about = writeMessages()): Promise<void> {
     const back: Wiped<K>[] = [];
-    const failed: { row: Wiped<K>; code: FailureCode }[] = [];
+    const failed: Failure<K>[] = [];
+    const remarks = new Map<Wiped<K>, Remark>();
     // The last one first: what a later row needs comes back before it.
     for (const row of [...rows].reverse()) {
       try {
-        await row.bringBack();
+        const remark = await row.bringBack();
         back.push(row);
+        if (remark) remarks.set(row, remark);
       } catch (error) {
+        if (error instanceof NotBrought) {
+          failed.push({ row, outcome: error.mayGoThrough ? "refusedForNow" : "refused", why: error.mayGoThrough ? "notNow" : "refused", code: null, text: error.text });
+          continue;
+        }
         const code = failureOf(error);
-        if (outcomeOf(code) === "signedOut") {
+        const outcome = outcomeOf(code);
+        if (outcome === "signedOut") {
           if (still()) app.session.expired();
           return;
         }
-        failed.push({ row, code });
+        failed.push({ row, outcome, why: notBackOf(code, outcome), code, text: null });
       }
     }
     if (!still()) return;
-    if (failed.length === 0) {
+    if (failed.length === 0 && remarks.size === 0) {
       redraw();
       about.say({ outcome: "kept", text: words.restored(countsOf(back)), close, still });
       return;
     }
-    // The kind of message: that of a failure that may still go through, if
-    // any, so that those can be offered again; otherwise that of the first.
-    const lead = failed.find((each) => mayGoThrough(outcomeOf(each.code))) ?? failed[0]!;
-    const outcome = outcomeOf(lead.code);
-    if (outcome === "updated") {
+    // The kind of message: that of a failure or a remark that may still go
+    // through, if any, so that those can be offered again; otherwise that of
+    // the first.
+    const leads = [...failed.map((each) => each.outcome), ...[...remarks.values()].map((remark) => remark.outcome)];
+    const outcome = leads.find((each) => mayGoThrough(each)) ?? leads[0]!;
+    if (failed.some((each) => each.outcome === "updated")) {
       redraw();
-      about.say({ outcome, text: t("app.outdated"), close, still });
+      about.say({ outcome: "updated", text: t("app.outdated"), close, still });
       return;
     }
-    // The rows that did not come back, by why.
-    const reasons = new Map<NotBack, Wiped<K>[]>();
-    for (const each of failed) {
-      const why = notBackOf(each.code, outcomeOf(each.code));
-      reasons.set(why, [...(reasons.get(why) ?? []), each.row]);
-    }
     // A refusal that may pass, such as a full day, is explained first.
-    const notNow = failed.find((each) => notBackOf(each.code, outcomeOf(each.code)) === "notNow");
-    if (notNow && explain) {
+    const notNow = failed.find((each) => each.why === "notNow" && each.code !== null);
+    if (notNow?.code && explain) {
       await explain(notNow.code);
       if (!still()) return;
     }
     // Another device was first: the same undo stays refused, so the list
     // loads again and shows the rows as they are.
     let loaded: boolean | null = null;
-    if (reasons.has("conflict") || reasons.has("gone")) {
+    if (failed.some((each) => each.why === "conflict" || each.why === "gone")) {
       loaded = await reload();
       if (loaded === null) return;
     } else redraw();
     // Offered again in the order they were wiped, so that the next try, too,
-    // brings the last one back first (Codex on #94).
-    const codeOf = new Map(failed.map((each) => [each.row, each.code]));
-    const again = rows.filter((row) => {
-      const code = codeOf.get(row);
-      return code !== undefined && mayGoThrough(outcomeOf(code));
+    // brings the last one back first (Codex on #94): a row that did not come
+    // back and may, or what a remark offers once more.
+    const failureOf_ = new Map(failed.map((each) => [each.row, each]));
+    const again = rows.flatMap((row): Wiped<K>[] => {
+      const failure = failureOf_.get(row);
+      if (failure) return mayGoThrough(failure.outcome) ? [row] : [];
+      const remark = remarks.get(row);
+      return remark?.again ? [{ kind: row.kind, bringBack: remark.again }] : [];
     });
-    const kind = rows[0]?.kind;
-    about.say({
-      outcome,
-      text:
-        rows.length === 1 && kind !== undefined
-          ? words.notBack(kind, notBackOf(lead.code, outcome), loaded ?? true)
-          : words.notAllBack(countsOf(back), new Map([...reasons].map(([why, which]) => [why, countsOf(which)])), again.length > 0, loaded),
-      close,
-      still,
-      again: { label: t("message.again"), onClick: () => void bringBack(again, about) },
-    });
+    const single = rows.length === 1 ? failed[0] : undefined;
+    const reasons = new Map<NotBack, Wiped<K>[]>();
+    for (const each of failed) reasons.set(each.why, [...(reasons.get(each.why) ?? []), each.row]);
+    const notes = [...remarks.values()].map((remark) => remark.text);
+    const text =
+      failed.length === 0
+        ? rows.length === 1
+          ? notes.join(" ")
+          : [words.restored(countsOf(back)), ...notes].join(" ")
+        : [
+            single
+              ? (single.text ?? words.notBack(single.row.kind, single.why, loaded ?? true, single.code ?? "internal_error"))
+              : words.notAllBack(countsOf(back), new Map([...reasons].map(([why, which]) => [why, countsOf(which)])), again.length > 0, loaded),
+            ...notes,
+          ].join(" ");
+    about.say({ outcome, text, close, still, again: { label: t("message.again"), onClick: () => void bringBack(again, about) } });
   }
 
   // Wipes one row, known by its key: send wipes it, and gives the row as it
-  // can come back, or null when the list said itself what happened and
-  // nothing is to undo.
-  async function wipe(kind: K, key: string, send: () => Promise<Wiped<K> | null>, control: HTMLButtonElement): Promise<void> {
+  // can come back, or null when the list said itself what happened (tell)
+  // and nothing is to undo.
+  async function wipe(kind: K, key: string, send: (tell: Tell) => Promise<Wiped<K> | null>, control: HTMLButtonElement): Promise<void> {
     // One wipe of a row at a time. A try from its message while one from its
     // own button is on its way would answer out of order, and an older
     // failure could take the place of a newer success (Codex on #94).
@@ -190,12 +243,14 @@ export function wipeUndo<K extends string>({ app, still, words, redraw, reload, 
     }
   }
 
-  async function wipeOnce(kind: K, key: string, send: () => Promise<Wiped<K> | null>, control: HTMLButtonElement): Promise<void> {
+  async function wipeOnce(kind: K, key: string, send: (tell: Tell) => Promise<Wiped<K> | null>, control: HTMLButtonElement): Promise<void> {
     const about = aboutRow(key);
+    const tryAgain = { label: t("message.again"), onClick: () => void wipe(kind, key, send, control) };
+    const tell: Tell = (outcome, text, again = false) => void about.say({ outcome, text, close, still, ...(again ? { again: tryAgain } : {}) });
     setBusy(control, true);
     let wiped: Wiped<K> | null;
     try {
-      wiped = await send();
+      wiped = await send(tell);
     } catch (error) {
       setBusy(control, false);
       if (!still()) return;
@@ -207,26 +262,20 @@ export function wipeUndo<K extends string>({ app, still, words, redraw, reload, 
         // a wipe on the version this list saw stays refused. The list loads
         // again, and the message waits for that, since it says what happened.
         const loaded = await reload();
-        if (loaded !== null) about.say({ outcome, text: words.wipeConflict(kind, loaded), close, still });
+        if (loaded !== null) about.say({ outcome, text: words.wipeConflict(kind, loaded, code), close, still });
         return;
       }
       // The server runs a newer build and answered: the row is wiped, and
       // this page cannot read it (build.ts). Never "not wiped".
       if (outcome === "updated") return void about.say({ outcome, text: t("app.outdated"), close, still });
-      about.say({
-        outcome,
-        text: outcome === "unsure" ? words.wipeUnsure(kind) : words.wipeFailed(kind),
-        close,
-        still,
-        again: { label: t("message.again"), onClick: () => void wipe(kind, key, send, control) },
-      });
+      about.say({ outcome, text: outcome === "unsure" ? words.wipeUnsure(kind) : words.wipeFailed(kind), close, still, again: tryAgain });
       return;
     }
-    // Its message and its undo belong to this list.
-    if (!still()) return;
+    // Its message and its undo belong to this list. A row the list said
+    // itself what became of has nothing to undo.
+    if (!still() || wiped === null) return;
     about.done();
     redraw();
-    if (wiped === null) return;
     // Counted along while the message of the last wipe is still on show.
     const rows = group && toastShown(group.message) ? [...group.rows, wiped] : [wiped];
     const mine = { rows, message: null as HTMLElement | null };

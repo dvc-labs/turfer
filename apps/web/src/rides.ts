@@ -182,7 +182,12 @@ function draw(app: App, frame: Frame, still: Still): void {
   async function wipeRide(ride: Ride): Promise<Wiped<"ride">> {
     const gone = await client.wipeRide(ride);
     const tombstone: Ride = { ...ride, version: gone.version, deleted: true };
-    return { kind: "ride", bringBack: () => client.putRide(tombstone.id, { ...rideValues(tombstone), base_version: tombstone.version }) };
+    return {
+      kind: "ride",
+      bringBack: async () => {
+        await client.putRide(tombstone.id, { ...rideValues(tombstone), base_version: tombstone.version });
+      },
+    };
   }
 
   function rideRow(ride: Ride): HTMLLIElement {
