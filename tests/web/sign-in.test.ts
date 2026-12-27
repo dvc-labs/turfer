@@ -79,11 +79,14 @@ async function open(
   const queries: string[] = [];
   // What the other tabs were told, among the requests in their order.
   const signingIn = vi.fn(() => void calls.push({ url: "the other tabs", method: "TOLD" }));
+  // The router, told that the screen on show is left.
+  const leave = vi.fn();
   const session = createSession(t, {
     fetch,
     accountFetch,
     navigate,
     signingIn,
+    leave,
     path: () => address.path,
     search: () => address.search,
     setSearch: (query) => {
@@ -95,7 +98,7 @@ async function open(
   await show(session);
   // The account may answer after the screen is drawn: it does not wait.
   await settle();
-  return { calls, sent, navigate, address, queries, session };
+  return { calls, sent, navigate, address, queries, session, leave };
 }
 
 function settle() {
@@ -537,6 +540,19 @@ describe("the page of the app, signed in", () => {
     expect(asked()).toBe(2);
   });
 
+  // Sign-in takes the place of the screen at the same address, so no other
+  // screen comes: the router hears that the screen on show is left, and what
+  // that screen still awaits, such as a wipe on its way, says and draws
+  // nothing over sign-in (api/client.md, part 6).
+  it("tells the router that the screen is left once the session is gone", async () => {
+    const { session, leave } = await open({ "GET /v1/session": signedInAnswer });
+    expect(leave).not.toHaveBeenCalled();
+
+    session.expired();
+
+    expect(leave).toHaveBeenCalledOnce();
+  });
+
   // A message that offered to undo something belongs to the screen of
   // someone who was signed in: the sign-in screen does not keep it.
   it("takes away the message of the screen when the session is gone", async () => {
@@ -582,7 +598,7 @@ describe("a session question answered late", () => {
       await gate.promise;
       return fetch(input, init);
     };
-    const session = createSession(t, { fetch: slow, accountFetch: slow, navigate: vi.fn(), path: () => "/app/rides", search: () => "", setSearch: vi.fn(), storage: () => sessionStorage, signingIn: vi.fn() });
+    const session = createSession(t, { fetch: slow, accountFetch: slow, navigate: vi.fn(), path: () => "/app/rides", search: () => "", setSearch: vi.fn(), storage: () => sessionStorage, signingIn: vi.fn(), leave: vi.fn() });
     let onShow = true;
     const screen = vi.fn();
 
@@ -609,7 +625,7 @@ describe("a session question answered late", () => {
       if (typeof input === "string" && input.endsWith("/v1/me")) await gate.promise;
       return fetch(input, init);
     };
-    const session = createSession(t, { fetch: slow, accountFetch: slow, navigate: vi.fn(), path: () => "/app/rides", search: () => "", setSearch: vi.fn(), storage: () => sessionStorage, signingIn: vi.fn() });
+    const session = createSession(t, { fetch: slow, accountFetch: slow, navigate: vi.fn(), path: () => "/app/rides", search: () => "", setSearch: vi.fn(), storage: () => sessionStorage, signingIn: vi.fn(), leave: vi.fn() });
     let onShow = true;
     const screen = vi.fn();
 
@@ -640,7 +656,7 @@ describe("the way into a screen", () => {
       if (typeof input === "string" && input.endsWith(path)) await gate.promise;
       return fetch(input, init);
     };
-    const session = createSession(t, { fetch: slow, accountFetch: slow, navigate: vi.fn(), path: () => "/app/rides", search: () => "", setSearch: vi.fn(), storage: () => sessionStorage, signingIn: vi.fn() });
+    const session = createSession(t, { fetch: slow, accountFetch: slow, navigate: vi.fn(), path: () => "/app/rides", search: () => "", setSearch: vi.fn(), storage: () => sessionStorage, signingIn: vi.fn(), leave: vi.fn() });
     return { session, gate, calls, sent };
   }
 
@@ -1323,12 +1339,17 @@ describe("the theme of a signed-in Turfer", () => {
 
   // As main.ts makes it: the data of the account go through the guard of
   // the other tabs, as every client of /v1 does.
-  it("gets its fetch for the account from the guard of the other tabs", () => {
+  it("gets its fetch for the account from the guard of the other tabs, and leaves a screen as the router does", () => {
     const guardedFetch: typeof globalThis.fetch = () => Promise.resolve(Response.json({ code: "unauthenticated" }, { status: 401 }));
     const tabs = { signingIn: vi.fn(), guarded: vi.fn(() => guardedFetch) };
 
-    expect(browserDeps(tabs).accountFetch).toBe(guardedFetch);
+    // And the screen on show is left as the router says, which main.ts
+    // hands in.
+    const leave = vi.fn();
+    const deps = browserDeps(tabs, leave);
+    expect(deps.accountFetch).toBe(guardedFetch);
     expect(tabs.guarded).toHaveBeenCalledTimes(1);
+    expect(deps.leave).toBe(leave);
   });
 
   // The session can end between a conflict and the read of the account's
