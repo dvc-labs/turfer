@@ -569,6 +569,29 @@ describe("lines and stops without a route", () => {
     ]);
   });
 
+  // Codex on #88: a wipe of a stop that came through while its answer got
+  // lost took its segments along. The next try finds the stop and those
+  // segments wiped, and its undo still brings them back.
+  it("keeps the segments of a stop whose wipe came through without an answer, for the undo of the next try", async () => {
+    const held = segmentOf(bridge.id, stops.church.id, 400, 60, 410);
+    const { api } = await open({ ...loose, segments: [...segments, held] });
+    api.hooks.after = (request) => (request.method === "DELETE" ? "offline" : undefined);
+    named("Wis", stopRows()[0]).click();
+    await vi.waitFor(() => expect(toast()?.querySelector(".toast__text")?.textContent).toBe("Het is niet zeker of de halte gewist is: er kwam geen antwoord. Probeer het opnieuw."));
+    delete api.hooks.after;
+
+    named("Wis", stopRows()[0]).click();
+    await vi.waitFor(() => expect(toast()?.textContent).toContain("Halte gewist"));
+    named("Ongedaan maken").click();
+
+    await vi.waitFor(() => expect(toast()?.textContent).toContain("Halte teruggezet"));
+    expect(api.state.stops.find((stop) => stop.id === bridge.id)).toMatchObject({ deleted: false });
+    expect(api.state.segments.find((segment) => segment.stop_a_id === held.stop_a_id && segment.stop_b_id === held.stop_b_id)).toMatchObject({
+      deleted: false,
+      distance_m: 400,
+    });
+  });
+
   it("wipes no stop when it cannot read first, and says so", async () => {
     const { api } = await open(loose);
     api.hooks.before = (request) => (request.url.startsWith("/v1/changes") ? "offline" : undefined);

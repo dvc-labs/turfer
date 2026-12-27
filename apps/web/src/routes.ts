@@ -320,6 +320,11 @@ function draw(app: App, still: Still, show: (content: (Node | null)[]) => void):
     }
   }
 
+  // The segments of a stop whose wipe got no answer, by the id of the stop:
+  // if that wipe came through, it took these along, and the next try finds
+  // them wiped already (Codex on #88).
+  const heldBefore = new Map<string, Held[]>();
+
   async function wipeLoose<R extends Line | Stop>(how: Kind<R>, row: R, control: HTMLButtonElement) {
     setBusy(control, true);
     // The segments the server wipes with a stop: those that are live when it
@@ -336,10 +341,12 @@ function draw(app: App, still: Still, show: (content: (Node | null)[]) => void):
         failed(t("routes.loose.stop.wipeFailed"));
         return;
       }
-      held = segmentsOf(row.id);
+      // A stop that is wiped already was wiped by a try without an answer.
+      held = client.stop(row.id)?.deleted ? (heldBefore.get(row.id) ?? []) : segmentsOf(row.id);
     }
     try {
       const gone = await how.wipe(row);
+      heldBefore.delete(row.id);
       // The answer holds nothing of the row: an undo writes it as this list
       // had it, on the version of its tombstone.
       const tombstone: R = { ...row, version: gone.version, deleted: true };
@@ -363,9 +370,13 @@ function draw(app: App, still: Still, show: (content: (Node | null)[]) => void):
         const key = code === "in_use" ? (loaded ? "wipeInUse" : "wipeInUseNotLoaded") : loaded ? "wipeConflict" : "wipeConflictNotLoaded";
         if (loaded !== null) failed(t(`routes.loose.${how.kind}.${key}`));
       } else if (code === "outdated") failed(t("app.outdated"));
-      // No answer says nothing: the server may have wiped it. The same wipe
-      // again gets the same tombstone.
-      else failed(t(`routes.loose.${how.kind}.${code === "unreachable" || code === "internal_error" ? "wipeUnknown" : "wipeFailed"}`));
+      // No answer says nothing: the server may have wiped it, and the
+      // segments of a stop with it. The same wipe again gets the same
+      // tombstone, and its undo brings back what this one held.
+      else if (code === "unreachable" || code === "internal_error") {
+        if (how.kind === "stop") heldBefore.set(row.id, held);
+        failed(t(`routes.loose.${how.kind}.wipeUnknown`));
+      } else failed(t(`routes.loose.${how.kind}.wipeFailed`));
     }
   }
 
