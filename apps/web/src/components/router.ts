@@ -54,6 +54,11 @@ export interface Router {
   // With replace it takes the place of the address it leaves, for an address
   // that only sends on: back then does not return there.
   go(address: string, options?: { replace?: boolean }): void;
+  // The screen on show is left, and no other screen takes its place: sign-in
+  // takes it, at the same address, once the session is gone. Its still says
+  // no from then on, so that what it still awaits, such as a wipe on its way,
+  // says and draws nothing over sign-in.
+  leave(): void;
   stop(): void;
 }
 
@@ -143,6 +148,9 @@ export function createRouter({
       show(false);
     },
     go,
+    leave() {
+      ++visit;
+    },
     stop() {
       document.removeEventListener("click", onClick);
       window.removeEventListener("popstate", onHistory);

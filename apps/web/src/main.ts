@@ -37,7 +37,8 @@ function startApp(): void {
   const app: App = {
     t,
     locale,
-    session: createSession(t, browserDeps(tabs)),
+    // Sign-in that takes the place of a screen leaves that screen.
+    session: createSession(t, browserDeps(tabs, () => router.leave())),
     client: createClient(tabs.guarded(build.checked((input, init) => window.fetch(input, init))), build.outdated),
     go: (address, options) => router.go(address, options),
     search: () => window.location.search,
