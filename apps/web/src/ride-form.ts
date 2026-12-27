@@ -36,7 +36,7 @@ import { ApiFailure, type FailureCode, type Shared, failureOf, forgetWiped, pass
 import type { App, Still } from "./app.ts";
 import { button, buttonLink, setBusy } from "./components/button.ts";
 import { celebrate } from "./components/confetti.ts";
-import { choiceGroup, setChoice } from "./components/choice-group.ts";
+import { choiceGroup, setChoice, setChoiceColour } from "./components/choice-group.ts";
 import { type ComboboxGroup, combobox } from "./components/combobox.ts";
 import { dateField } from "./components/date-field.ts";
 import { delayField, parseDelay } from "./components/delay-field.ts";
@@ -308,9 +308,21 @@ function draw(app: App, still: Still, heading: string, start: Start): HTMLElemen
     onChange: (value) => {
       colour = value;
       colourPicked = true;
+      showColours();
     },
     look: "swatches",
   });
+  // Each badge of the quick choice in the colour of its line, and the badge
+  // of the line that is meant in the colour on show, also one just picked
+  // and not kept yet, so the pick shows at once. Only keeping the ride
+  // writes it.
+  const showColours = () => {
+    if (!quick) return;
+    for (const known of knownLines) {
+      const isMeant = meant !== null && meant !== undefined && lineKey(meant.public_number) === lineKey(known.public_number);
+      setChoiceColour(quick, known.public_number, isMeant ? colour : (book().colours.get(known.id) ?? null));
+    }
+  };
 
   // Each stop by its name, with its municipality under it if it has one.
   const stopOption = (stop: Stop) => ({ label: stop.name, value: stop.id, ...(stop.municipality === null ? {} : { detail: stop.municipality }) });
@@ -646,6 +658,7 @@ function draw(app: App, still: Still, heading: string, start: Start): HTMLElemen
     seeColour(meant);
     colourPicked = false;
     setChoice(colours, colour);
+    showColours();
     line.setError(null);
     tripChanged();
   }
@@ -919,6 +932,7 @@ function draw(app: App, still: Still, heading: string, start: Start): HTMLElemen
           colour = book().colours.get(lineId) ?? null;
           colourPicked = false;
           setChoice(colours, colour);
+          showColours();
           shown = t("rideForm.error.colourConflict", { line: number });
         }
       }
@@ -969,6 +983,7 @@ function draw(app: App, still: Still, heading: string, start: Start): HTMLElemen
   // changed keeps what it has; its lists offer the stops of its line.
   if (!editing) tripChanged();
   else offerStops();
+  showColours();
   askMode(modeNeed(lineTyped()));
   showTravelTime();
   return columns([ride.root, overview.root], {

@@ -27,6 +27,15 @@ export function paintLine(target: HTMLElement, colour: string | undefined): void
   target.style.setProperty("--on-line-colour", lettersOn(colour) === "dark" ? "var(--on-accent)" : "var(--on-signal)");
 }
 
+// Gives a badge on show another colour, such as one just picked on a screen
+// and not kept yet, so the pick shows at once. Without a colour, or with
+// what is not one, the badge is Turfer's yellow again.
+export function setLineColour(badge: HTMLElement, colour: string | null | undefined): void {
+  badge.style.removeProperty("--line-colour");
+  badge.style.removeProperty("--on-line-colour");
+  paintLine(badge, colour ?? undefined);
+}
+
 export interface LineBadgeOptions {
   // What stands in the block: "34", "70a".
   line: string;

@@ -4,7 +4,7 @@
 // so the keyboard and screen readers work as everywhere, and no browser draws
 // its own list.
 import { el, uniqueId } from "../dom.ts";
-import { lineBadge, paintLine } from "./line-badge.ts";
+import { lineBadge, paintLine, setLineColour } from "./line-badge.ts";
 
 export interface ChoiceGroupOptions<V extends string> {
   legend: string;
@@ -62,6 +62,16 @@ export function choiceGroup<V extends string>({
       }),
     ),
   );
+}
+
+// Gives the badge of one line in a group of lines another colour from the
+// screen, as when a colour is picked for that line and not kept yet. Without
+// a colour, the badge is Turfer's yellow; a value the group does not offer
+// changes nothing.
+export function setChoiceColour(group: HTMLFieldSetElement, value: string, colour: string | null | undefined): void {
+  const radio = [...group.querySelectorAll<HTMLInputElement>("input[type=radio]")].find((candidate) => candidate.value === value);
+  const badge = radio?.parentElement?.querySelector<HTMLElement>(".line-badge");
+  if (badge) setLineColour(badge, colour);
 }
 
 // Sets the choice from the screen, as when a field next to the group names

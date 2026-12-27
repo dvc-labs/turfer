@@ -7,7 +7,7 @@ import { locales } from "@turfer/core";
 import { createTranslator } from "@turfer/i18n";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { button } from "../../apps/web/src/components/button.ts";
-import { choiceGroup, setChoice } from "../../apps/web/src/components/choice-group.ts";
+import { choiceGroup, setChoice, setChoiceColour } from "../../apps/web/src/components/choice-group.ts";
 import { combobox } from "../../apps/web/src/components/combobox.ts";
 import { dateField, parseDay } from "../../apps/web/src/components/date-field.ts";
 import { delayField, parseDelay, showDelay } from "../../apps/web/src/components/delay-field.ts";
@@ -1434,6 +1434,22 @@ describe("choice group", () => {
     expect(radios.map((radio) => radio.labels?.[0]?.querySelector(".visually-hidden")?.textContent)).toEqual(["Lijn 3", "Lijn 70a"]);
     expect(radios.map((radio) => radio.labels?.[0]?.querySelector(".line-badge [aria-hidden=true]")?.textContent)).toEqual(["3", "70a"]);
     expect(radios[0]?.labels?.[0]?.querySelector<HTMLElement>(".line-badge")?.style.getPropertyValue("--line-colour")).toBe("#0056A4");
+  });
+
+  // A colour picked for a line shows at once on its badge, before it is kept.
+  it("paints the badge of one line from the screen, and leaves the others", () => {
+    const group = choiceGroup({ legend: "Lijn snel kiezen", name: "line", options: lines, value: "3", onChange: vi.fn(), look: "lines" });
+    const colourOf = (value: string) =>
+      group.querySelector<HTMLElement>(`input[value="${value}"] + label .line-badge`)?.style.getPropertyValue("--line-colour");
+
+    setChoiceColour(group, "70a", "#E40521");
+    expect([colourOf("3"), colourOf("70a")]).toEqual(["#0056A4", "#E40521"]);
+
+    setChoiceColour(group, "3", null);
+    expect([colourOf("3"), colourOf("70a")]).toEqual(["", "#E40521"]);
+
+    setChoiceColour(group, "a line that is not offered", "#15882E");
+    expect([colourOf("3"), colourOf("70a")]).toEqual(["", "#E40521"]);
   });
 
   it("offers colours as dots, each with its name", () => {

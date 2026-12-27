@@ -227,6 +227,12 @@ test("opens the month grid and the lists inside the screen, and takes what is pi
   await departure.blur();
   await expect(departure).toHaveValue("07:42");
 
+  // A colour picked for the chosen line shows on its badge at once.
+  const badge34 = page.getByRole("group", { name: "Lijn snel kiezen" }).locator(".line-badge", { hasText: /^34Lijn 34$/ });
+  await expect(badge34).toHaveCSS("background-color", "rgb(25, 160, 112)");
+  await page.getByRole("group", { name: "Kleur van de lijn" }).locator("label").filter({ hasText: "Rood" }).click();
+  await expect(badge34).toHaveCSS("background-color", "rgb(228, 5, 33)");
+
   // A line from its badge, and the switch.
   await page.getByRole("group", { name: "Lijn snel kiezen" }).locator("label", { hasText: /^70aLijn 70a$/ }).click();
   await expect(page.getByRole("radio", { name: "Lijn 70a" })).toBeChecked();
