@@ -150,8 +150,9 @@ describe("wiping a route", () => {
     api.hooks.before = (request) => (request.method === "PUT" ? "offline" : undefined);
     named("Ongedaan maken").click();
 
-    await vi.waitFor(() => expect(toast()?.getAttribute("role")).toBe("alert"));
-    expect(toast()?.querySelector(".toast__text")?.textContent).toBe("Het is niet zeker of de route teruggezet is: er kwam geen antwoord. Probeer het opnieuw.");
+    await vi.waitFor(() => expect(toast()?.querySelector(".toast__text")?.textContent).toBe("Het is niet zeker of de route teruggezet is: er kwam geen antwoord. Probeer het opnieuw."));
+    // Not sure is orange (3.9b, choice 4).
+    expect(toast()?.className).toContain("toast--warning");
     expect(rows()).toHaveLength(1);
 
     delete api.hooks.before;
@@ -159,6 +160,35 @@ describe("wiping a route", () => {
     await vi.waitFor(() => expect(toast()?.textContent).toContain("Route teruggezet"));
     expect(rows()).toHaveLength(2);
     expect(api.state.routes.filter((route) => !route.deleted)).toHaveLength(2);
+  });
+
+  // Rule 7: a wipe without an answer may have come through. It is "not
+  // sure", never "not wiped" (3.9b, choice 6), and offers the same wipe.
+  it("says that it does not know whether the route is wiped when the server does not answer, and offers the same wipe again", async () => {
+    const { api } = await open();
+    api.hooks.before = (request) => (request.method === "DELETE" ? "offline" : undefined);
+    named("Wis", rows()[0]).click();
+
+    await vi.waitFor(() => expect(toast()?.querySelector(".toast__text")?.textContent).toBe(t("routes.wipeUnknown")));
+    expect(toast()?.className).toContain("toast--warning");
+    expect(rows()).toHaveLength(2);
+    delete api.hooks.before;
+    named("Opnieuw proberen", toast() ?? document).click();
+    await vi.waitFor(() => expect(toast()?.querySelector(".toast__text")?.textContent).toBe("Route gewist"));
+    expect(rows()).toHaveLength(1);
+  });
+
+  // Rule 9: a refusal for good can never go through, so the same undo is
+  // not offered again (3.9b, outcome.ts).
+  it("offers no other try when the server refuses an undo of a route for good", async () => {
+    const { api } = await open();
+    named("Wis", rows()[0]).click();
+    await vi.waitFor(() => expect(toast()?.textContent).toContain("Route gewist"));
+    api.hooks.before = (request) => (request.method === "PUT" ? { status: 400, body: { code: "validation_failed" } } : undefined);
+    named("Ongedaan maken").click();
+
+    await vi.waitFor(() => expect(toast()?.querySelector(".toast__text")?.textContent).toBe(t("routes.undoRefused")));
+    expect(toast()?.querySelectorAll("button")).toHaveLength(1);
   });
 
   // Room may come back: the same undo is offered again.
@@ -321,6 +351,87 @@ describe("lines and stops without a route", () => {
     expect(wipes(stopRows())).toEqual([["Wis"], []]);
     // The routes stay as they were.
     expect(document.querySelector(".section-header__count")?.textContent).toBe("2 routes");
+  });
+
+  // Who tidies up wipes a line, a stop and a route in a row: one undo brings
+  // them all back, the last one first (Beslissingen, 2026-12-27).
+  it("undoes a line, a stop and a route wiped in a row together, the last one first", async () => {
+    const { api } = await open(loose);
+    named("Wis", lineRows()[0]).click();
+    await vi.waitFor(() => expect(toast()?.querySelector(".toast__text")?.textContent).toBe("Lijn gewist"));
+    named("Wis", stopRows()[0]).click();
+    await vi.waitFor(() => expect(toast()?.querySelector(".toast__text")?.textContent).toBe("1 lijn en 1 halte gewist"));
+    named("Wis", rows()[0]).click();
+    await vi.waitFor(() => expect(toast()?.querySelector(".toast__text")?.textContent).toBe("1 route, 1 lijn en 1 halte gewist"));
+    expect(toast()?.className).not.toContain("toast--success");
+
+    named("Ongedaan maken", toast() ?? document).click();
+
+    await vi.waitFor(() => expect(toast()?.querySelector(".toast__text")?.textContent).toBe("1 route, 1 lijn en 1 halte teruggezet"));
+    const puts = api.calls.filter((call) => call.method === "PUT").map((call) => call.url.split("/")[2]);
+    expect(puts).toEqual(["routes", "stops", "lines"]);
+    expect(titles(lineRows())).toEqual(["4Lijn 4 Bus", "9Lijn 9 Tram"]);
+    expect(titles(stopRows())).toEqual(["Teststad Brug", "Teststad Park"]);
+    expect(rows()).toHaveLength(2);
+  });
+
+  // A route wiped before its line needs that line back first. When the line
+  // gets no answer, the route is refused for now, not for good: it is offered
+  // again with the line, and comes back once the line does (Codex on #97).
+  it("offers a route again with its line when the line did not come back yet", async () => {
+    const { api } = await open();
+    named("Wis", rows()[0]).click();
+    await vi.waitFor(() => expect(toast()?.querySelector(".toast__text")?.textContent).toBe("Route gewist"));
+    named("Wis", lineRows()[0]).click();
+    await vi.waitFor(() => expect(toast()?.querySelector(".toast__text")?.textContent).toBe("1 route en 1 lijn gewist"));
+    api.hooks.before = (request) => (request.method === "PUT" && request.url.startsWith("/v1/lines/") ? "offline" : undefined);
+
+    named("Ongedaan maken", toast() ?? document).click();
+    await vi.waitFor(() => expect(named("Opnieuw proberen", toast() ?? document)).toBeTruthy());
+    // The list shows line 3 first: its route is the one wiped.
+    expect(api.state.routes.find((route) => route.id === routes[1]?.id)?.deleted).toBe(true);
+
+    delete api.hooks.before;
+    named("Opnieuw proberen", toast() ?? document).click();
+
+    await vi.waitFor(() => expect(toast()?.querySelector(".toast__text")?.textContent).toBe("1 route en 1 lijn teruggezet"));
+    expect(api.state.routes.find((route) => route.id === routes[1]?.id)?.deleted).toBe(false);
+    expect(rows()).toHaveLength(2);
+  });
+
+  // Two stops wiped in a row that share a segment: the first one took it
+  // along. Its undo writes the segment once both stops are back: when the
+  // other stop got no answer, the segment waits for it and is offered again
+  // with it, never counted as lost (Codex on #97).
+  it("offers a segment again with the other stop it needs when that stop did not come back yet", async () => {
+    const [east, west] = [stopOf(6, "Teststad Oost"), stopOf(7, "Teststad West")];
+    const { api } = await open({ stops: [...network.stops, east, west], segments: [...structuredClone(segments), segmentOf(east.id, west.id, 500, 60)] });
+    const stopRow = (name: string) => stopRows().find((row) => row.textContent?.includes(name))!;
+    named("Wis", stopRow("Teststad Oost")).click();
+    await vi.waitFor(() => expect(toast()?.querySelector(".toast__text")?.textContent).toBe("Halte gewist"));
+    named("Wis", stopRow("Teststad West")).click();
+    await vi.waitFor(() => expect(toast()?.querySelector(".toast__text")?.textContent).toBe("2 haltes gewist"));
+    api.hooks.before = (request) => (request.method === "PUT" && request.url === `/v1/stops/${west.id}` ? "offline" : undefined);
+
+    named("Ongedaan maken", toast() ?? document).click();
+    await vi.waitFor(() => expect(named("Opnieuw proberen", toast() ?? document)).toBeTruthy());
+    delete api.hooks.before;
+    named("Opnieuw proberen", toast() ?? document).click();
+
+    await vi.waitFor(() => expect(toast()?.querySelector(".toast__text")?.textContent).toBe("2 haltes teruggezet"));
+    const [a, b] = [east.id, west.id].sort();
+    expect(api.state.segments.find((segment) => segment.stop_a_id === a && segment.stop_b_id === b)).toMatchObject({ deleted: false, distance_m: 500, duration_s: 60 });
+  });
+
+  // A wipe that wrote nothing, as when its read failed, leaves the Wis of its
+  // row ready for another try (Codex on #97).
+  it("gives the Wis of a line back when it could not read first", async () => {
+    const { api } = await open(loose);
+    api.hooks.before = (request) => (request.url.startsWith("/v1/changes") ? "offline" : undefined);
+    named("Wis", lineRows()[0]).click();
+
+    await vi.waitFor(() => expect(toast()?.querySelector(".toast__text")?.textContent).toBe(t("routes.loose.line.wipeFailed")));
+    expect(named("Wis", lineRows()[0]).hasAttribute("disabled")).toBe(false);
   });
 
   it("is not there while every line and stop is on a route", async () => {
@@ -792,6 +903,38 @@ describe("lines and stops without a route", () => {
     expect(toast()?.querySelectorAll("button")).toHaveLength(1);
     expect(api.writes()).toEqual([]);
     expect(titles(lineRows())).toEqual(["9Lijn 9 Tram"]);
+  });
+
+  // Changed on another device and still there: a wipe would take a line
+  // this list never showed, so nothing is wiped (Codex on #88). Until 3.9b
+  // only a line wiped elsewhere had a test of its own.
+  it("wipes nothing that another device changed since the list loaded, and shows it as it is", async () => {
+    const { api } = await open(loose);
+    Object.assign(api.state.lines.find((line) => line.id === free.id)!, { public_number: "4b", version: 950 });
+
+    named("Wis", lineRows()[0]).click();
+
+    await vi.waitFor(() => expect(toast()?.querySelector(".toast__text")?.textContent).toBe(t("routes.loose.line.wipeConflict")));
+    expect(api.writes()).toEqual([]);
+    expect(titles(lineRows())).toEqual(["4bLijn 4b Bus", "9Lijn 9 Tram"]);
+  });
+
+  // A line reads first before it comes back, to see that no other line took
+  // its number and kind. Without that read nothing is written, so the same
+  // undo is offered again.
+  it("offers an undo of a line again when it cannot read first, and brings it back then", async () => {
+    const { api } = await open(loose);
+    named("Wis", lineRows()[0]).click();
+    await vi.waitFor(() => expect(toast()?.querySelector(".toast__text")?.textContent).toBe("Lijn gewist"));
+    api.hooks.before = (request) => (request.url.startsWith("/v1/changes") ? "offline" : undefined);
+    named("Ongedaan maken", toast() ?? document).click();
+
+    await vi.waitFor(() => expect(toast()?.querySelector(".toast__text")?.textContent).toBe(t("routes.loose.line.undoFailed")));
+    expect(api.writes().filter((write) => write.startsWith("PUT"))).toEqual([]);
+    delete api.hooks.before;
+    named("Opnieuw proberen", toast() ?? document).click();
+    await vi.waitFor(() => expect(toast()?.querySelector(".toast__text")?.textContent).toBe("Lijn teruggezet"));
+    expect(titles(lineRows())).toEqual(["4Lijn 4 Bus", "9Lijn 9 Tram"]);
   });
 
   it("offers no undo when another device changed and wiped the line between the read and the wipe", async () => {

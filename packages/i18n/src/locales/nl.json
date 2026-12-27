@@ -475,19 +475,52 @@
     "edit": "Bewerk",
     "wipe": "Wis",
     "wiped": "Route gewist",
+    "wipedMany": "{{what}} gewist",
     "undo": "Ongedaan maken",
     "restored": "Route teruggezet",
+    "restoredMany": "{{what}} teruggezet",
     "saved": "Route bewaard",
     "wipeFailed": "De route is niet gewist. Probeer het opnieuw.",
+    "wipeUnknown": "Het is niet zeker of de route gewist is: er kwam geen antwoord. Probeer het opnieuw.",
     "wipeConflict": "De route is niet gewist: ze is intussen op een ander toestel gewijzigd. Je routes zijn opnieuw geladen.",
     "wipeConflictNotLoaded": "De route is niet gewist: ze is intussen op een ander toestel gewijzigd. Je routes konden niet opnieuw geladen worden.",
     "undoFailed": "De route is niet teruggezet. Probeer het opnieuw.",
     "undoUnknown": "Het is niet zeker of de route teruggezet is: er kwam geen antwoord. Probeer het opnieuw.",
+    "undoRefused": "De route is niet teruggezet: Turfer nam ze niet aan.",
     "undoConflict": "De route is niet teruggezet: ze is intussen op een ander toestel gewijzigd. Je routes zijn opnieuw geladen.",
     "undoConflictNotLoaded": "De route is niet teruggezet: ze is intussen op een ander toestel gewijzigd. Je routes konden niet opnieuw geladen worden.",
     "undoFull": "De route is niet teruggezet: je hebt het hoogste aantal routes bereikt.",
     "undoGone": "De route is niet teruggezet: haar lijn of een halte is intussen gewist. Je routes zijn opnieuw geladen.",
     "undoGoneNotLoaded": "De route is niet teruggezet: haar lijn of een halte is intussen gewist. Je routes konden niet opnieuw geladen worden.",
+    "undoBack": "{{back}} teruggezet.",
+    "undoNotBack": "Niet teruggezet: {{which}}.",
+    "undoUnsureOf": "Niet zeker voor {{what}}: er kwam geen antwoord.",
+    "notBackAs": {
+      "notNow": "{{what}} zonder plaats",
+      "waits": "{{what}} die wacht op een lijn of halte die nog terug moet",
+      "conflict": "{{what}} op een ander toestel gewijzigd",
+      "gone": "{{what}} met een gewiste lijn of halte",
+      "refused": "{{what}} die Turfer niet aannam"
+    },
+    "undoTail": {
+      "again": "Probeer het opnieuw.",
+      "loaded": "Je routes zijn opnieuw geladen.",
+      "notLoaded": "Je routes konden niet opnieuw geladen worden."
+    },
+    "many": {
+      "route": {
+        "one": "{{count}} route",
+        "other": "{{count}} routes"
+      },
+      "line": {
+        "one": "{{count}} lijn",
+        "other": "{{count}} lijnen"
+      },
+      "stop": {
+        "one": "{{count}} halte",
+        "other": "{{count}} haltes"
+      }
+    },
     "loose": {
       "title": "Lijnen en haltes zonder route",
       "lines": "Lijnen",
@@ -511,6 +544,7 @@
         "wipeInUseNotLoaded": "De lijn is niet gewist: ze zit intussen in een rit of een route. Je routes konden niet opnieuw geladen worden.",
         "undoFailed": "De lijn is niet teruggezet. Probeer het opnieuw.",
         "undoUnknown": "Het is niet zeker of de lijn teruggezet is: er kwam geen antwoord. Probeer het opnieuw.",
+        "undoRefused": "De lijn is niet teruggezet: Turfer nam ze niet aan.",
         "undoConflict": "De lijn is niet teruggezet: ze is intussen op een ander toestel gewijzigd. Je routes zijn opnieuw geladen.",
         "undoConflictNotLoaded": "De lijn is niet teruggezet: ze is intussen op een ander toestel gewijzigd. Je routes konden niet opnieuw geladen worden.",
         "undoFull": "De lijn is niet teruggezet: je hebt het hoogste aantal eigen lijnen bereikt.",
@@ -529,6 +563,7 @@
         "wipeInUseNotLoaded": "De halte is niet gewist: ze zit intussen in een rit of een route. Je routes konden niet opnieuw geladen worden.",
         "undoFailed": "De halte is niet teruggezet. Probeer het opnieuw.",
         "undoUnknown": "Het is niet zeker of de halte teruggezet is: er kwam geen antwoord. Probeer het opnieuw.",
+        "undoRefused": "De halte is niet teruggezet: Turfer nam ze niet aan.",
         "undoConflict": "De halte is niet teruggezet: ze is intussen op een ander toestel gewijzigd. Je routes zijn opnieuw geladen.",
         "undoConflictNotLoaded": "De halte is niet teruggezet: ze is intussen op een ander toestel gewijzigd. Je routes konden niet opnieuw geladen worden.",
         "undoFull": "De halte is niet teruggezet: je hebt het hoogste aantal eigen haltes bereikt.",
