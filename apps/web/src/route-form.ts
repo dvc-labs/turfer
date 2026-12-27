@@ -588,17 +588,21 @@ function draw(app: App, still: Still, editing: { route: Route; line: Line } | un
       // next one finds them instead of making them again.
       const routeId = editing?.route.id ?? idFor("route");
       if (failedBefore) {
-        const read = await client.load().then(
-          () => true,
-          () => false,
+        // Why the read failed, if it did: no answer, or a reason of its own,
+        // such as a session that is gone or a newer build of the server.
+        const readFailed = await client.load().then(
+          (): FailureCode | null => null,
+          (error: unknown) => failureOf(error),
         );
         if (!still()) return;
         stopField.setOptions(stopOptions());
-        if (read) forgetWiped(client, idOf);
+        if (readFailed === null) forgetWiped(client, idOf);
         // Whether a write without an answer came through, only what the
         // server has can tell: without a read this try sends nothing, and the
-        // next one looks again (fourth review of Codex on turfer#58).
-        if (!read && unknown) throw new ApiFailure("unreachable");
+        // next one looks again (fourth review of Codex on turfer#58). What the
+        // read failed on is what the screen says: a session that is gone
+        // means sign in again, never "check your connection".
+        if (readFailed !== null && unknown) throw new ApiFailure(readFailed);
         if (unknown && "colour" in unknown) {
           const sent = unknown.colour;
           const known = client.colour(sent.lineId);
@@ -675,7 +679,11 @@ function draw(app: App, still: Still, editing: { route: Route; line: Line } | un
         ids.set(entry.key, (await client.putStop(idFor(`stop ${nameKey(entry.name)}`), { name: entry.name, municipality: null, base_version: 0 })).id);
       }
       if (at.colour !== null && at.colour !== book().colours.get(line.id)) {
-        const base = colourSeen.get(line.id) ?? client.colour(line.id)?.version ?? 0;
+        // The version of the colour row this screen saw. A line it never
+        // showed, as one that is new at the click and found after a read,
+        // has a row it never saw: version 0, so that a colour another device
+        // gave the line meanwhile is a conflict, never overwritten.
+        const base = colourSeen.get(line.id) ?? 0;
         onItsWay = { colour: { lineId: line.id, color: at.colour } };
         colourSeen.set(line.id, (await client.paintLine(line.id, at.colour, base)).version);
       }
@@ -728,7 +736,13 @@ function draw(app: App, still: Still, editing: { route: Route; line: Line } | un
       // since: the server may have kept it. A refusal wrote nothing.
       const noAnswer = code === "unreachable" || code === "internal_error" || code === "outdated";
       if (noAnswer) unknown = onItsWay ?? unknown;
-      const about = noAnswer ? unknown : onItsWay;
+      // What the try failed on: the write that was on its way, or, when the
+      // read before this try failed, the one of an earlier try that is still
+      // not known. Whether it came through is not known when it got no
+      // answer, or when nothing could look it up since.
+      const about = noAnswer ? unknown : (onItsWay ?? unknown);
+      const unsure = about !== null && about === unknown;
+      const signedOut = code === "unauthenticated";
       onItsWay = null;
       if (!still()) return;
       // "Kept" is said of the route on show now, not of the one at the
@@ -737,7 +751,9 @@ function draw(app: App, still: Still, editing: { route: Route; line: Line } | un
       // The server runs a newer build: this page cannot read what it kept,
       // and a new load of the page can (build.ts).
       if (code === "outdated") stops.setError(t("app.outdated"));
-      else stops.setError(routeKept ? keptWithout(code) : about && "route" in about && noAnswer ? t("routeForm.error.unknown") : notSaved(code));
+      else if (routeKept) stops.setError(!unsure ? keptWithout(code) : t(signedOut ? "routeForm.error.keptUnknownSignedOut" : "routeForm.error.keptUnknown"));
+      else if (about && "route" in about && unsure) stops.setError(t(signedOut ? "routeForm.error.unknownSignedOut" : "routeForm.error.unknown"));
+      else stops.setError(notSaved(code));
     }
   }
 

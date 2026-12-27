@@ -38,6 +38,7 @@ import { tile, tileGrid } from "../src/components/tile.ts";
 import { timeField } from "../src/components/time-field.ts";
 import { closeToast, showToast } from "../src/components/toast.ts";
 import { toggle } from "../src/components/toggle.ts";
+import { sayWrite, writeMessages } from "../src/components/write-message.ts";
 import { colourTokens } from "../src/components/tokens.ts";
 import { showNotFound } from "../src/not-found.ts";
 import { applyTheme, followSystem } from "../src/theme.ts";
@@ -432,6 +433,64 @@ function blocks(): Node[] {
           onClick: () => {
             showToast({ kind: "error", text: t("rides.undoFailed"), action: { label: t("message.again"), onClick: nothing }, close });
             showToast({ kind: "warning", text: "Het is niet zeker of je thema in je account bewaard is.", close, waits: { still: () => true } });
+          },
+        }),
+      ]),
+      // What became of a write: one kind of message per outcome, from the
+      // table in outcome.ts. The same write is offered again only where it
+      // may go through, and that message comes back after a newer one.
+      subheading("Wat een schrijfactie werd"),
+      text("Eén soort melding per uitkomst: groen voor bewaard, oranje voor niet zeker, rood voor wat niet geschreven is. Opnieuw proberen staat er alleen waar het kan lukken."),
+      row([
+        ...(
+          [
+            ["Bewaard", "kept", "Rit bewaard"],
+            ["Niet zeker", "unsure", "Het is niet zeker of de rit gewist is: er kwam geen antwoord."],
+            ["Bijgewerkt", "updated", t("app.outdated")],
+            ["Afgemeld", "signedOut", "De rit is niet bewaard: je bent niet meer aangemeld. Meld je opnieuw aan."],
+            ["Conflict", "conflict", "De rit is niet gewist: ze is intussen op een ander toestel gewijzigd."],
+            ["Geweigerd", "refused", "De rit is niet teruggezet: haar lijn of een halte is intussen gewist."],
+            ["Nu geweigerd", "refusedForNow", "De rit is niet teruggezet: die dag heeft al het hoogste aantal ritten."],
+          ] as const
+        ).map(([name, outcome, words]) =>
+          button({
+            label: `Uitkomst: ${name.toLowerCase()}`,
+            kind: "secondary",
+            onClick: () =>
+              void sayWrite({
+                outcome,
+                text: words,
+                close,
+                still: () => true,
+                again: { label: t("message.again"), onClick: nothing },
+                signIn: { label: t("signIn.again"), onClick: nothing, asked: true },
+              }),
+          }),
+        ),
+        // The offer of the same write comes back once a newer message is
+        // gone, until it is closed, used or another screen comes.
+        button({
+          label: "Toon een melding die terugkomt",
+          kind: "secondary",
+          onClick: () => {
+            sayWrite({
+              outcome: "unsure",
+              text: "Het is niet zeker of de rit teruggezet is: er kwam geen antwoord.",
+              close,
+              still: () => true,
+              again: { label: t("message.again"), onClick: nothing },
+            });
+            setTimeout(() => void showToast({ kind: "success", text: "Rit bewaard", close }), 1_000);
+          },
+        }),
+        // What was said of a write goes once a later try went through.
+        button({
+          label: "Toon een melding die een latere poging sluit",
+          kind: "secondary",
+          onClick: () => {
+            const about = writeMessages();
+            about.say({ outcome: "unsure", text: "Het is niet zeker of je thema in je account bewaard is.", close, still: () => true });
+            setTimeout(() => about.done(), 2_000);
           },
         }),
       ]),

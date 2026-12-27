@@ -2130,6 +2130,79 @@ describe("a ride that cannot be kept", () => {
     expect(api.state.rides).toMatchObject([{ note: "Druk" }]);
   });
 
+  // The read before a next try can fail for a reason of its own: the
+  // session is gone, or the server runs a newer build. The form says that
+  // reason, on every try (api/client.md, parts 6 and 7), and not "check your
+  // connection", which never leads back to sign-in. The ride of the earlier
+  // try stays not known, and nothing is sent (step 0 of 3.9b).
+  it("says that the session is gone, and still not whether the ride is kept, when the read before a next try is refused", async () => {
+    const { api, went } = await open();
+    fill();
+    api.hooks.after = (request) => (request.method === "PUT" ? "offline" : undefined);
+    submit();
+    await vi.waitFor(() => expect(formError()).toBe(t("rideForm.error.unknown")));
+    delete api.hooks.after;
+    api.state.signedIn = false;
+
+    submit();
+    await vi.waitFor(() => expect(formError()).toBe(t("rideForm.error.unknownSignedOut")));
+    // The next try reads again, and hears the same.
+    document.querySelector(".form__error")?.replaceChildren();
+    submit();
+    await vi.waitFor(() => expect(formError()).toBe(t("rideForm.error.unknownSignedOut")));
+
+    expect(formError()).not.toContain("verbinding");
+    expect(rideWrites(api)).toHaveLength(1);
+    expect(went).toEqual([]);
+  });
+
+  it("says that Turfer was updated when this page cannot read what the read before a next try answers", async () => {
+    const api = playedApi({ today, ...network });
+    const { app, went } = appAround(api);
+    await showNewRide({ ...app, client: createClient(playedFetch(api), () => true) }, still);
+    fill();
+    api.hooks.after = (request) => (request.method === "PUT" ? "offline" : undefined);
+    submit();
+    await vi.waitFor(() => expect(formError()).toBe(t("rideForm.error.unknown")));
+    delete api.hooks.after;
+    api.hooks.before = (request) => (request.url.startsWith("/v1/changes") ? { status: 200, body: { shape: "of a newer build" } } : undefined);
+
+    submit();
+
+    await vi.waitFor(() => expect(formError()).toBe(t("app.outdated")));
+    expect(rideWrites(api)).toHaveLength(1);
+    expect(went).toEqual([]);
+  });
+
+  // A line the form never showed has a colour row the form never saw, so a
+  // picked colour goes on version 0, whatever the client learnt of the row
+  // since. A colour that another device gave the line meanwhile is then a
+  // conflict, which the form shows, never overwritten without a word
+  // (api/client.md, rule 2; step 0 of 3.9b).
+  it("writes a picked colour on version 0 for a line it never showed, and keeps the colour of another device", async () => {
+    const { api, went } = await open();
+    type(fieldOf("Lijn"), "44");
+    type(fieldOf("Van (halte)"), "Teststad Station");
+    type(fieldOf("Naar (halte)"), "Teststad Markt");
+    type(fieldOf("Gepland vertrek"), "742");
+    choose("Rood");
+    // The server makes the line, and its answer gets lost.
+    api.hooks.after = (request) => (request.method === "PUT" && request.url.startsWith("/v1/lines/") ? "offline" : undefined);
+    submit();
+    await vi.waitFor(() => expect(formError()).toBe(t("rideForm.error.notSaved")));
+    delete api.hooks.after;
+    // Another device gives the new line a colour meanwhile.
+    const made = api.state.lines.find((line) => line.public_number === "44");
+    api.handle({ method: "PUT", url: `/v1/line-colors/${made?.id ?? ""}`, body: { color: "#15882E", base_version: 0 } });
+
+    submit();
+
+    await vi.waitFor(() => expect(formError()).toBe(t("rideForm.error.colourConflict", { line: "44" })));
+    expect(api.state.lineColors.find((row) => row.line_id === made?.id)?.color).toBe("#15882E");
+    expect(rideWrites(api)).toEqual([]);
+    expect(went).toEqual([]);
+  });
+
   // Someone who left the form while the ride was on its way is on another
   // screen by the time the answer comes: nothing takes them back, and no
   // message or window of the form shows there.

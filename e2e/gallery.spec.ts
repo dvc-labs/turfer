@@ -427,6 +427,10 @@ for (const [name, opener] of [
   ["message-action", "Toon een melding met actie"],
   ["message-warning", "Toon een waarschuwing"],
   ["message-error", "Toon een fout"],
+  // What became of a write (write-message.ts): a warning that offers the
+  // same write again, and an error that offers sign-in.
+  ["message-unsure", "Uitkomst: niet zeker"],
+  ["message-signed-out", "Uitkomst: afgemeld"],
 ] as const) {
   test(`shows a message: ${name}`, async ({ page }, testInfo) => {
     const errors = errorsOf(page);
@@ -484,6 +488,24 @@ for (const [name, opener] of [
     await testInfo.attach(name, { path, contentType: "image/png" });
   });
 }
+
+// The offer of the same write is the only way back to what it was about: a
+// newer message takes its place on show, and it comes back once that one is
+// gone (3.9b).
+test("brings the offer of the same write back once a newer message is gone", async ({ page }) => {
+  const errors = errorsOf(page);
+  await page.goto(galleryUrl);
+  await page.getByRole("button", { name: "Toon een melding die terugkomt", exact: true }).click();
+  const toast = page.locator(".toast");
+  await expect(toast).toContainText("Het is niet zeker of de rit teruggezet is");
+  await expect(toast).toHaveText("Rit bewaard");
+  await expect(toast).toContainText("Het is niet zeker of de rit teruggezet is", { timeout: 10_000 });
+  await expect(toast.getByRole("button", { name: "Opnieuw proberen" })).toBeVisible();
+  await expectInside(page, toast);
+  await toast.getByRole("button", { name: "Sluiten" }).click();
+  await expect(toast).toBeHidden();
+  expect(errors).toEqual([]);
+});
 
 // Flat, and the same in both themes: what is chosen is a block of Turfer's
 // yellow with dark letters, in the theme choice as in any list.
