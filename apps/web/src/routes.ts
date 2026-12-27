@@ -316,11 +316,11 @@ function draw(app: App, still: Still, show: (content: (Node | null)[]) => void):
     }
   }
 
-  // The segments of a stop whose wipe got no answer, by the id of the stop,
-  // and the number of the clock they were read at: if that wipe came
-  // through, it took these along, and the next try finds them wiped already
-  // (Codex on #88).
-  const heldBefore = new Map<string, { held: Held[]; readAt: number }>();
+  // A wipe that got no answer, by the id of the line or stop: the number of
+  // the clock its read was at, and for a stop the segments it read. If that
+  // wipe came through, the next try finds the row wiped already, and these
+  // tell whether that was this list's wipe (Codex on #88).
+  const triedBefore = new Map<string, { held: Held[]; readAt: number }>();
 
   async function wipeLoose<R extends Line | Stop>(how: Kind<R>, row: R, control: HTMLButtonElement) {
     // A wipe that may have come through is tried again from its message, with
@@ -335,57 +335,66 @@ function draw(app: App, still: Still, show: (content: (Node | null)[]) => void):
         close: t("message.close"),
       });
     setBusy(control, true);
-    // The segments the server wipes with a stop: those that are live when it
-    // does, so the list reads first. One that another device wiped since the
-    // list loaded is no part of this wipe, and an undo leaves it wiped (Codex
-    // on #88). Without that read nothing is wiped: the same Wis may be tried
-    // again.
-    let held: Held[] = [];
-    let readAt = -1;
-    if (how.kind === "stop") {
-      const loaded = await read();
-      if (loaded === null) return;
-      if (!loaded) {
-        setBusy(control, false);
-        again("wipeFailed");
-        return;
-      }
-      // A stop that is wiped already was wiped by a try without an answer.
-      if (client.stop(row.id)?.deleted) ({ held, readAt } = heldBefore.get(row.id) ?? { held: [], readAt: -1 });
-      else [held, readAt] = [segmentsOf(row.id), client.cursor()];
+    // An undo writes the row as this list had it, so the list reads first:
+    // the row must still be as it had it. For a stop, the read also gives the
+    // segments the server wipes with it, those that are live when it does
+    // (Codex on #88). Without that read nothing is wiped: the same Wis may be
+    // tried again.
+    const loaded = await read();
+    if (loaded === null) return;
+    if (!loaded) {
+      setBusy(control, false);
+      again("wipeFailed");
+      return;
+    }
+    const now = how.kind === "line" ? client.line(row.id) : client.stop(row.id);
+    const before = triedBefore.get(row.id);
+    let held: Held[];
+    let readAt: number;
+    if (now && !now.deleted && now.version === row.version) [held, readAt] = [how.kind === "stop" ? segmentsOf(row.id) : [], client.cursor()];
+    // Wiped already by a try of this list without an answer.
+    else if (now?.deleted && before) ({ held, readAt } = before);
+    // Changed or wiped on another device since the list loaded: nothing is
+    // wiped here. The list shows it as it is now.
+    else {
+      redraw();
+      failed(t(`routes.loose.${how.kind}.${now?.deleted ? "wipedElsewhere" : "wipeConflict"}`));
+      return;
     }
     try {
       const gone = await how.wipe(row);
-      heldBefore.delete(row.id);
-      // The answer holds nothing of the row: an undo writes it as this list
-      // had it, on the version of its tombstone.
-      const tombstone: R = { ...row, version: gone.version, deleted: true };
-      // The segments the server took along, by its answer, with what this
-      // list read they held: an undo brings back those and no other, on the
-      // versions of the answer (Beslissingen 2026-12-27). One it never knew,
-      // made on another device after the read, cannot come back as it was.
-      // The values it read are what those segments held when they were wiped
-      // only if nothing was written to the account in between: one clock
-      // numbers every write, and the wipe takes the numbers right after the
-      // read, its segments first and the stop last. Else another device may
-      // have changed one meanwhile, and its old values are not written back
-      // over that change (Codex on #88): it counts as one that cannot come
-      // back.
+      triedBefore.delete(row.id);
+      // One clock numbers every write of the account, and a wipe takes the
+      // numbers right after the read when nothing was written in between,
+      // the segments of a stop first and the row last. Only then is the
+      // tombstone that of the row as this list read it, and the values of
+      // the segments it read those they held: the server gives the tombstone
+      // it has of a row wiped already, whatever version is named, so another
+      // device may have changed and wiped it meanwhile, or changed a segment.
+      // Else no undo is offered: it could write old values over a change
+      // from another device (Codex on #88).
       const tookAlong = gone.segments ?? [];
-      const current = gone.version - tookAlong.length === readAt + 1;
-      const values = new Map(held.map((segment) => [pairKey(segment.stop_a_id, segment.stop_b_id), segment]));
-      const taken = current
-        ? tookAlong.flatMap((segment): Held[] => {
-            const known = values.get(pairKey(segment.stop_a_id, segment.stop_b_id));
-            return known ? [{ ...known, base: segment.version }] : [];
-          })
-        : [];
-      const unknown = tookAlong.length - taken.length;
+      const mine = gone.version - tookAlong.length === readAt + 1;
       if (!still()) return;
       redraw();
+      if (!mine) {
+        failed(t(`routes.loose.${how.kind}.wipedUnsure`));
+        return;
+      }
+      // The answer holds nothing of the row: an undo writes it as this list
+      // had it, on the version of its tombstone. The segments come back as
+      // the answer names them, with what the list read they held, on the
+      // versions of the answer (Beslissingen 2026-12-27); one it never read,
+      // made on another device, cannot come back as it was.
+      const tombstone: R = { ...row, version: gone.version, deleted: true };
+      const values = new Map(held.map((segment) => [pairKey(segment.stop_a_id, segment.stop_b_id), segment]));
+      const taken = tookAlong.flatMap((segment): Held[] => {
+        const known = values.get(pairKey(segment.stop_a_id, segment.stop_b_id));
+        return known ? [{ ...known, base: segment.version }] : [];
+      });
       showToast({
         text: t(`routes.loose.${how.kind}.wiped`),
-        action: { label: t("routes.undo"), onClick: () => void bringLooseBack(how, tombstone, taken, unknown) },
+        action: { label: t("routes.undo"), onClick: () => void bringLooseBack(how, tombstone, taken, tookAlong.length - taken.length) },
         close: t("message.close"),
       });
     } catch (error) {
@@ -397,15 +406,15 @@ function draw(app: App, still: Still, show: (content: (Node | null)[]) => void):
       // since the list loaded (in_use): the list loads again, shows it as it
       // is, and says so once it has.
       else if (code === "version_conflict" || code === "not_found" || code === "in_use") {
-        const loaded = await reload();
-        const key = code === "in_use" ? (loaded ? "wipeInUse" : "wipeInUseNotLoaded") : loaded ? "wipeConflict" : "wipeConflictNotLoaded";
-        if (loaded !== null) failed(t(`routes.loose.${how.kind}.${key}`));
+        const reloaded = await reload();
+        const key = code === "in_use" ? (reloaded ? "wipeInUse" : "wipeInUseNotLoaded") : reloaded ? "wipeConflict" : "wipeConflictNotLoaded";
+        if (reloaded !== null) failed(t(`routes.loose.${how.kind}.${key}`));
       } else if (code === "outdated") failed(t("app.outdated"));
       // No answer says nothing: the server may have wiped it, and the
       // segments of a stop with it. The same wipe again gets the same
       // tombstone, and its undo brings back what this one held.
       else if (code === "unreachable" || code === "internal_error") {
-        if (how.kind === "stop") heldBefore.set(row.id, { held, readAt });
+        triedBefore.set(row.id, { held, readAt });
         again("wipeUnknown");
       } else failed(t(`routes.loose.${how.kind}.wipeFailed`));
     }

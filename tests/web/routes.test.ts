@@ -453,8 +453,13 @@ describe("lines and stops without a route", () => {
 
   it("says when the list could not be loaded again", async () => {
     const { api } = await open(loose);
-    api.state.rides.push(rideOf(2, { line_id: free.id, version: 950 }));
-    api.hooks.before = (request) => (request.url.startsWith("/v1/changes") ? "offline" : undefined);
+    let reads = 0;
+    // The read before the wipe comes through; the one after the refusal not.
+    api.hooks.before = (request) => (request.url.startsWith("/v1/changes") && (reads += 1) > 1 ? "offline" : undefined);
+    api.hooks.wait = (request) => {
+      if (request.method === "DELETE") api.state.rides.push(rideOf(2, { line_id: free.id, version: 950 }));
+      return undefined;
+    };
 
     named("Wis", lineRows()[0]).click();
 
@@ -673,18 +678,17 @@ describe("lines and stops without a route", () => {
     };
 
     named("Wis", stopRows()[0]).click();
-    await vi.waitFor(() => expect(toast()?.textContent).toContain("Halte gewist"));
-    named("Ongedaan maken").click();
 
+    // Something was written in between: whether the values read are still
+    // those the segments held, and the stop the one this list had, is not
+    // known, so no undo is offered (Codex on #88).
     await vi.waitFor(() =>
       expect(toast()?.querySelector(".toast__text")?.textContent).toBe(
-        "De halte is teruggezet, maar 1 van haar stukjes niet: het is intussen op een ander toestel gewijzigd, of zijn andere halte is gewist.",
+        "De halte is gewist, maar intussen veranderde er iets op een ander toestel, dus ongedaan maken kan hier niet. Je routes zijn opnieuw geladen.",
       ),
     );
-    expect(api.calls.filter((call) => call.method === "PUT").map((call) => call.url)).toEqual([
-      `/v1/segments/${kept.stop_a_id}/${kept.stop_b_id}`,
-      `/v1/stops/${bridge.id}`,
-    ]);
+    expect(toast()?.querySelectorAll("button")).toHaveLength(1);
+    expect(api.calls.filter((call) => call.method === "PUT").map((call) => call.url)).toEqual([`/v1/segments/${kept.stop_a_id}/${kept.stop_b_id}`]);
     expect(pair()).toMatchObject({ deleted: true, distance_m: 450 });
   });
 
@@ -752,6 +756,44 @@ describe("lines and stops without a route", () => {
       ),
     );
     expect(pair(toMarket)).toMatchObject({ deleted: false, distance_m: 300 });
+  });
+
+  // Codex on #88: a line another device changed and wiped since the list
+  // loaded is no row to undo as the list had it: the server gives the
+  // tombstone it has whatever version is named, and an undo would bring the
+  // old name back over the other device's change. The list reads first.
+  it("wipes nothing that another device changed or wiped since the list loaded, and says so", async () => {
+    const { api } = await open(loose);
+    Object.assign(api.state.lines.find((line) => line.id === free.id)!, { public_number: "4b", deleted: true, version: 950 });
+
+    named("Wis", lineRows()[0]).click();
+
+    await vi.waitFor(() => expect(toast()?.querySelector(".toast__text")?.textContent).toBe("De lijn is intussen op een ander toestel gewist. Je routes zijn opnieuw geladen."));
+    expect(toast()?.querySelectorAll("button")).toHaveLength(1);
+    expect(api.writes()).toEqual([]);
+    expect(titles(lineRows())).toEqual(["9Lijn 9 Tram"]);
+  });
+
+  it("offers no undo when another device changed and wiped the line between the read and the wipe", async () => {
+    const { api } = await open(loose);
+    api.hooks.wait = (request) => {
+      if (request.method !== "DELETE") return undefined;
+      delete api.hooks.wait;
+      api.handle({ method: "PUT", url: `/v1/lines/${free.id}`, body: { public_number: "4b", mode: "bus", base_version: free.version } });
+      const renamed = api.state.lines.find((line) => line.id === free.id)!;
+      api.handle({ method: "DELETE", url: `/v1/lines/${free.id}?base_version=${String(renamed.version)}` });
+      return undefined;
+    };
+
+    named("Wis", lineRows()[0]).click();
+
+    await vi.waitFor(() =>
+      expect(toast()?.querySelector(".toast__text")?.textContent).toBe(
+        "De lijn is gewist, maar intussen veranderde er iets op een ander toestel, dus ongedaan maken kan hier niet. Je routes zijn opnieuw geladen.",
+      ),
+    );
+    expect(toast()?.querySelectorAll("button")).toHaveLength(1);
+    expect(api.state.lines.find((line) => line.id === free.id)).toMatchObject({ public_number: "4b", deleted: true });
   });
 
   it("puts lines by their number and stops by their name, and counts a ride that ends at a stop", async () => {
