@@ -326,6 +326,17 @@ function draw(app: App, still: Still, show: (content: (Node | null)[]) => void):
   const heldBefore = new Map<string, Held[]>();
 
   async function wipeLoose<R extends Line | Stop>(how: Kind<R>, row: R, control: HTMLButtonElement) {
+    // A wipe that may have come through is tried again from its message, with
+    // the row and the segments of this try: once a read shows the row wiped,
+    // the list no longer has it, and only that way leads to its undo (rule 9
+    // of the client; Codex on #88).
+    const again = (key: "wipeFailed" | "wipeUnknown") =>
+      showToast({
+        kind: "error",
+        text: t(`routes.loose.${how.kind}.${key}`),
+        action: { label: t("message.again"), onClick: () => void wipeLoose(how, row, control) },
+        close: t("message.close"),
+      });
     setBusy(control, true);
     // The segments the server wipes with a stop: those that are live when it
     // does, so the list reads first. One that another device wiped since the
@@ -338,7 +349,7 @@ function draw(app: App, still: Still, show: (content: (Node | null)[]) => void):
       if (loaded === null) return;
       if (!loaded) {
         setBusy(control, false);
-        failed(t("routes.loose.stop.wipeFailed"));
+        again("wipeFailed");
         return;
       }
       // A stop that is wiped already was wiped by a try without an answer.
@@ -375,7 +386,7 @@ function draw(app: App, still: Still, show: (content: (Node | null)[]) => void):
       // tombstone, and its undo brings back what this one held.
       else if (code === "unreachable" || code === "internal_error") {
         if (how.kind === "stop") heldBefore.set(row.id, held);
-        failed(t(`routes.loose.${how.kind}.wipeUnknown`));
+        again("wipeUnknown");
       } else failed(t(`routes.loose.${how.kind}.wipeFailed`));
     }
   }

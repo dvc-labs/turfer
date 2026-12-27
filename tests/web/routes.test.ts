@@ -592,6 +592,35 @@ describe("lines and stops without a route", () => {
     });
   });
 
+  // Codex on #88: once a read showed the stop wiped, its row is gone from
+  // the list. A wipe without an answer is tried again from its message, so
+  // the undo can still be reached.
+  it("offers to try a wipe without an answer again from its message, also once the row is gone", async () => {
+    const held = segmentOf(bridge.id, stops.church.id, 400, 60, 410);
+    const { api } = await open({ ...loose, segments: [...segments, held] });
+    api.hooks.after = (request) => (request.method === "DELETE" ? "offline" : undefined);
+    named("Wis", stopRows()[0]).click();
+    await vi.waitFor(() => expect(toast()?.querySelector(".toast__text")?.textContent).toContain("Het is niet zeker of de halte gewist is"));
+    delete api.hooks.after;
+    // The second try reads, and finds the stop wiped: its row goes.
+    api.hooks.before = (request) => (request.method === "DELETE" ? "offline" : undefined);
+    named("Wis", stopRows()[0]).click();
+    await vi.waitFor(() => expect(titles(stopRows())).toEqual(["Teststad Park"]));
+    await vi.waitFor(() => expect(toast()?.querySelector(".toast__text")?.textContent).toContain("Het is niet zeker of de halte gewist is"));
+    delete api.hooks.before;
+
+    named("Opnieuw proberen").click();
+    await vi.waitFor(() => expect(toast()?.textContent).toContain("Halte gewist"));
+    named("Ongedaan maken").click();
+
+    await vi.waitFor(() => expect(toast()?.textContent).toContain("Halte teruggezet"));
+    expect(titles(stopRows())).toEqual(["Teststad Brug", "Teststad Park"]);
+    expect(api.state.segments.find((segment) => segment.stop_a_id === held.stop_a_id && segment.stop_b_id === held.stop_b_id)).toMatchObject({
+      deleted: false,
+      distance_m: 400,
+    });
+  });
+
   it("wipes no stop when it cannot read first, and says so", async () => {
     const { api } = await open(loose);
     api.hooks.before = (request) => (request.url.startsWith("/v1/changes") ? "offline" : undefined);
