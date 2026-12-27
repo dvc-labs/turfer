@@ -360,6 +360,28 @@ describe("a route that is edited", () => {
 });
 
 describe("keeping a route", () => {
+  // A line this form made on a try that failed, wiped since under the routes
+  // (step 3.9): the next try makes a new one, with an id of its own, instead
+  // of a conflict on every try.
+  it("makes a new line when the one an earlier try made is wiped since", async () => {
+    const { api, went } = await openNew();
+    type(inputOf("Lijn"), "71");
+    addStop("Teststad Station");
+    addStop("Teststad Markt");
+    api.hooks.before = (request) => (request.url.startsWith("/v1/routes/") ? { status: 400, body: { code: "validation_failed" } } : undefined);
+    save();
+    await vi.waitFor(() => expect(formError()).toBeTruthy());
+    delete api.hooks.before;
+    const made = api.state.lines.find((line) => line.public_number === "71")!;
+    Object.assign(made, { deleted: true, version: 950 });
+
+    save();
+
+    await vi.waitFor(() => expect(went).toEqual(["/app/routes"]));
+    expect(new Set(api.writes().filter((write) => write.startsWith("PUT /v1/lines/")))).toHaveProperty("size", 2);
+    expect(api.state.routes[0]?.line_id).not.toBe(made.id);
+  });
+
   it("makes nothing twice when an answer got lost after the server wrote, and reads first", async () => {
     const { api, went } = await openNew();
     type(inputOf("Lijn"), "71");

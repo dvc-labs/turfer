@@ -6,7 +6,7 @@
 // test (e2e/played.ts).
 import type { Page } from "@playwright/test";
 import { expect, test } from "./test.ts";
-import { lines, network, routeOf, segmentOf, stopOf, stops } from "../tests/web/invented.ts";
+import { lineOf, lines, network, rideOf, routeOf, segmentOf, stopOf, stops } from "../tests/web/invented.ts";
 import { errorsOf, playApi } from "./played.ts";
 
 const longStop = "Teststad Jubileumlaan (Verenigde-Natieslaan)";
@@ -108,6 +108,34 @@ test("wipes a route at once, and brings the same route back", async ({ page }) =
   expect(errors).toEqual([]);
 });
 
+// A line and a stop that the ride form made, on no route: wiped under the
+// routes once no ride uses them, and brought back (step 3.9).
+test("wipes a line and a stop that no route uses, and brings them back", async ({ page }) => {
+  const errors = errorsOf(page);
+  const four = lineOf(3, "4");
+  const bridge = stopOf(4, "Teststad Brug");
+  const api = await playApi(page, { lines: [...network.lines, four], stops: [...network.stops, bridge], routes: [structuredClone(route)], segments });
+  await page.goto("/app/routes");
+  await expect(page.getByRole("heading", { name: "Lijnen en haltes zonder route" })).toBeVisible();
+  const linesOf = page.getByRole("list", { name: "Lijnen zonder route" }).getByRole("listitem");
+  const stopsOf = page.getByRole("list", { name: "Haltes zonder route" }).getByRole("listitem");
+  await expect(linesOf).toHaveCount(2);
+
+  await linesOf.first().getByRole("button", { name: "Wis" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Lijn gewist" })).toBeVisible();
+  await expect(linesOf).toHaveCount(1);
+  await page.getByRole("button", { name: "Ongedaan maken" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Lijn teruggezet" })).toBeVisible();
+  await expect(linesOf).toHaveCount(2);
+
+  await stopsOf.filter({ hasText: "Teststad Brug" }).getByRole("button", { name: "Wis" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Halte gewist" })).toBeVisible();
+  await expect(page.getByRole("list", { name: "Haltes zonder route" })).toHaveCount(0);
+  expect(api.state.lines.find((line) => line.id === four.id)).toMatchObject({ deleted: false });
+  expect(api.state.stops.find((stop) => stop.id === bridge.id)).toMatchObject({ deleted: true });
+  expect(errors).toEqual([]);
+});
+
 // Beside the ride form when two columns fit, never on a phone, where it
 // would only make the page longer.
 test("shows the stops of the line beside the ride form on a wide screen only", async ({ page }, testInfo) => {
@@ -135,7 +163,16 @@ test("shows the stops of the line beside the ride form on a wide screen only", a
 // there at the end of the page.
 const long = stopOf(7, longStop);
 const many = routeOf(2, lines.three.id, [stops.station.id, long.id, stops.market.id, stops.church.id]);
-const longNetwork = { ...network, stops: [...network.stops, long] };
+// Under the routes, a line and a stop with a long name that no route uses,
+// one of them in a ride, so that its row says why it cannot be wiped yet.
+const looseStop = stopOf(8, "Teststad Koning Albert I-laan (Sint-Pietersstation)");
+const looseLine = lineOf(3, "4");
+const longNetwork = {
+  ...network,
+  lines: [...network.lines, looseLine],
+  stops: [...network.stops, long, looseStop],
+  rides: [rideOf(1, { line_id: looseLine.id, from_stop_id: looseStop.id, to_stop_id: stops.station.id })],
+};
 
 for (const [name, address, ready] of [
   ["the routes", "/app/routes", "Nieuwe route"],

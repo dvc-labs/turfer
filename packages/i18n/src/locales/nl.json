@@ -98,6 +98,8 @@
     "undoUnknown": "Het is niet zeker of de rit teruggezet is: er kwam geen antwoord. Probeer het opnieuw.",
     "undoConflict": "De rit is niet teruggezet: ze is intussen op een ander toestel gewijzigd. Je ritten zijn opnieuw geladen.",
     "undoConflictNotLoaded": "De rit is niet teruggezet: ze is intussen op een ander toestel gewijzigd. Je ritten konden niet opnieuw geladen worden.",
+    "undoGone": "De rit is niet teruggezet: haar lijn of een halte is intussen gewist. Je ritten zijn opnieuw geladen.",
+    "undoGoneNotLoaded": "De rit is niet teruggezet: haar lijn of een halte is intussen gewist. Je ritten konden niet opnieuw geladen worden.",
     "refused": {
       "close": "Begrepen",
       "beforeFirstDay": {
@@ -162,6 +164,15 @@
       "other": "Uit je route van lijn {{line}}: {{count}} stukjes opgeteld."
     },
     "arrivalFromRoute": "Aankomst ingevuld uit je route van lijn {{line}} ({{time}}). Wijkt de dienstregeling af, pas dan het uur aan: dat telt niet als vertraging.",
+    "routesDiffer": "Je routes van lijn {{line}} rijden anders tussen deze haltes: Turfer weet niet welke je nam en vult daaruit niets in.",
+    "routeWithoutDistance": {
+      "one": "Je route van lijn {{line}} kent de afstand tussen {{from}} en {{to}} nog niet.",
+      "other": "Tussen deze haltes kent je route van lijn {{line}} de afstand van {{count}} stukjes nog niet, het eerste tussen {{from}} en {{to}}."
+    },
+    "routeWithoutDuration": {
+      "one": "Je route van lijn {{line}} kent de rittijd tussen {{from}} en {{to}} nog niet.",
+      "other": "Tussen deze haltes kent je route van lijn {{line}} de rittijd van {{count}} stukjes nog niet, het eerste tussen {{from}} en {{to}}."
+    },
     "product": "Product",
     "singleTicket": "Los ticket",
     "productWiped": "{{name}} (gewist)",
@@ -203,7 +214,8 @@
     "overview": "Route van lijn {{line}}",
     "overviewHeading": "Route",
     "overviewPick": "Kies een lijn met een route, en haar haltes staan hier.",
-    "overviewNone": "Lijn {{line}} heeft nog geen route."
+    "overviewNone": "Lijn {{line}} heeft nog geen route.",
+    "overviewDoubt": "Je routes van lijn {{line}} rijden anders tussen deze haltes."
   },
   "duration": {
     "minutes": "{{minutes}} min",
@@ -454,7 +466,65 @@
     "undoUnknown": "Het is niet zeker of de route teruggezet is: er kwam geen antwoord. Probeer het opnieuw.",
     "undoConflict": "De route is niet teruggezet: ze is intussen op een ander toestel gewijzigd. Je routes zijn opnieuw geladen.",
     "undoConflictNotLoaded": "De route is niet teruggezet: ze is intussen op een ander toestel gewijzigd. Je routes konden niet opnieuw geladen worden.",
-    "undoFull": "De route is niet teruggezet: je hebt het hoogste aantal routes bereikt."
+    "undoFull": "De route is niet teruggezet: je hebt het hoogste aantal routes bereikt.",
+    "undoGone": "De route is niet teruggezet: haar lijn of een halte is intussen gewist. Je routes zijn opnieuw geladen.",
+    "undoGoneNotLoaded": "De route is niet teruggezet: haar lijn of een halte is intussen gewist. Je routes konden niet opnieuw geladen worden.",
+    "loose": {
+      "title": "Lijnen en haltes zonder route",
+      "lines": "Lijnen",
+      "stops": "Haltes",
+      "linesLabel": "Lijnen zonder route",
+      "stopsLabel": "Haltes zonder route",
+      "inRides": {
+        "one": "In 1 rit: wis of wijzig die eerst",
+        "other": "In {{count}} ritten: wis of wijzig die eerst"
+      },
+      "line": {
+        "wiped": "Lijn gewist",
+        "restored": "Lijn teruggezet",
+        "wipeFailed": "De lijn is niet gewist. Probeer het opnieuw.",
+        "wipeUnknown": "Het is niet zeker of de lijn gewist is: er kwam geen antwoord. Probeer het opnieuw.",
+        "wipedElsewhere": "De lijn is intussen op een ander toestel gewist. Je routes zijn opnieuw geladen.",
+        "wipedUnsure": "De lijn is gewist, maar intussen veranderde er iets op een ander toestel, dus ongedaan maken kan hier niet. Je routes zijn opnieuw geladen.",
+        "wipeConflict": "De lijn is niet gewist: ze is intussen op een ander toestel gewijzigd. Je routes zijn opnieuw geladen.",
+        "wipeConflictNotLoaded": "De lijn is niet gewist: ze is intussen op een ander toestel gewijzigd. Je routes konden niet opnieuw geladen worden.",
+        "wipeInUse": "De lijn is niet gewist: ze zit intussen in een rit of een route. Je routes zijn opnieuw geladen.",
+        "wipeInUseNotLoaded": "De lijn is niet gewist: ze zit intussen in een rit of een route. Je routes konden niet opnieuw geladen worden.",
+        "undoFailed": "De lijn is niet teruggezet. Probeer het opnieuw.",
+        "undoUnknown": "Het is niet zeker of de lijn teruggezet is: er kwam geen antwoord. Probeer het opnieuw.",
+        "undoConflict": "De lijn is niet teruggezet: ze is intussen op een ander toestel gewijzigd. Je routes zijn opnieuw geladen.",
+        "undoConflictNotLoaded": "De lijn is niet teruggezet: ze is intussen op een ander toestel gewijzigd. Je routes konden niet opnieuw geladen worden.",
+        "undoFull": "De lijn is niet teruggezet: je hebt het hoogste aantal eigen lijnen bereikt.",
+        "undoTwin": "De lijn is niet teruggezet: je hebt intussen een andere lijn met hetzelfde nummer en vervoermiddel. Je routes zijn opnieuw geladen."
+      },
+      "stop": {
+        "wiped": "Halte gewist",
+        "restored": "Halte teruggezet",
+        "wipeFailed": "De halte is niet gewist. Probeer het opnieuw.",
+        "wipeUnknown": "Het is niet zeker of de halte gewist is: er kwam geen antwoord. Probeer het opnieuw.",
+        "wipedElsewhere": "De halte is intussen op een ander toestel gewist. Je routes zijn opnieuw geladen.",
+        "wipedUnsure": "De halte is gewist, maar intussen veranderde er iets op een ander toestel, dus ongedaan maken kan hier niet. Je routes zijn opnieuw geladen.",
+        "wipeConflict": "De halte is niet gewist: ze is intussen op een ander toestel gewijzigd. Je routes zijn opnieuw geladen.",
+        "wipeConflictNotLoaded": "De halte is niet gewist: ze is intussen op een ander toestel gewijzigd. Je routes konden niet opnieuw geladen worden.",
+        "wipeInUse": "De halte is niet gewist: ze zit intussen in een rit of een route. Je routes zijn opnieuw geladen.",
+        "wipeInUseNotLoaded": "De halte is niet gewist: ze zit intussen in een rit of een route. Je routes konden niet opnieuw geladen worden.",
+        "undoFailed": "De halte is niet teruggezet. Probeer het opnieuw.",
+        "undoUnknown": "Het is niet zeker of de halte teruggezet is: er kwam geen antwoord. Probeer het opnieuw.",
+        "undoConflict": "De halte is niet teruggezet: ze is intussen op een ander toestel gewijzigd. Je routes zijn opnieuw geladen.",
+        "undoConflictNotLoaded": "De halte is niet teruggezet: ze is intussen op een ander toestel gewijzigd. Je routes konden niet opnieuw geladen worden.",
+        "undoFull": "De halte is niet teruggezet: je hebt het hoogste aantal eigen haltes bereikt.",
+        "undoNameTaken": "De halte is niet teruggezet: je hebt intussen een andere halte met die naam. Je routes zijn opnieuw geladen.",
+        "undoNameTakenNotLoaded": "De halte is niet teruggezet: je hebt intussen een andere halte met die naam. Je routes konden niet opnieuw geladen worden.",
+        "segmentsUnsure": {
+          "one": "De halte is teruggezet, maar het is niet zeker of haar stukje terug is. Probeer het opnieuw.",
+          "other": "De halte is teruggezet, maar het is niet zeker of {{count}} van haar stukjes terug zijn. Probeer het opnieuw."
+        },
+        "segmentsLost": {
+          "one": "De halte is teruggezet, maar 1 van haar stukjes niet: het is intussen op een ander toestel gewijzigd, of zijn andere halte is gewist.",
+          "other": "De halte is teruggezet, maar {{count}} van haar stukjes niet: ze zijn intussen op een ander toestel gewijzigd, of hun andere halte is gewist."
+        }
+      }
+    }
   },
   "routeForm": {
     "titleNew": "Turfer · nieuwe route",

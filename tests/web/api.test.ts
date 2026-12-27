@@ -301,6 +301,32 @@ describe("the client of the API", () => {
     expect(client.book().stops).toContainEqual(stop);
   });
 
+  // A line or a stop that no route or ride uses (step 3.9): wiped on the
+  // version the screen saw, and gone from the book at once.
+  it("wipes a line and a stop on the version it has, and keeps their tombstones", async () => {
+    const { api, client } = start();
+    await client.load();
+    const line = await client.putLine(playedId(904), { public_number: "44", mode: "bus", base_version: 0 });
+    const stop = await client.putStop(playedId(905), { name: "Teststad Park", municipality: null, base_version: 0 });
+    if (line.deleted || stop.deleted) throw new Error("Wiped already");
+
+    const lineGone = await client.wipeLine(line);
+    const stopGone = await client.wipeStop(stop);
+
+    expect(asked(api).slice(-2)).toEqual([
+      `DELETE /v1/lines/${line.id}?base_version=${String(line.version)}`,
+      `DELETE /v1/stops/${stop.id}?base_version=${String(stop.version)}`,
+    ]);
+    expect(lineGone).toEqual({ id: line.id, version: stop.version + 1, deleted: true });
+    // A stop names the segments its wipe took along: none here.
+    expect(stopGone).toEqual({ id: stop.id, version: stop.version + 2, deleted: true, segments: [] });
+    expect(client.book().lines.map((each) => each.id)).not.toContain(line.id);
+    expect(client.book().stops.map((each) => each.id)).not.toContain(stop.id);
+    // Brought back on the version of its tombstone: the same row.
+    const back = await client.putLine(line.id, { public_number: "44", mode: "bus", base_version: lineGone.version });
+    expect(client.book().lines).toContainEqual(back);
+  });
+
   it("makes a route, changes its stops and wipes it on the version it has", async () => {
     const { api, client } = start();
     await client.load();
