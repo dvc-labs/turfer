@@ -547,6 +547,39 @@ describe("lines and stops without a route", () => {
     expect(stopRows()[0]?.contains(document.activeElement)).toBe(true);
   });
 
+  // Codex on #88: a segment another device wiped after the list loaded, and
+  // before the stop was wiped, is no part of that wipe: the server wipes only
+  // live segments. The list reads first, and an undo leaves that one wiped.
+  it("leaves a segment wiped that another device wiped before the stop was", async () => {
+    const [toChurch, toMarket] = [segmentOf(bridge.id, stops.church.id, 400, 60, 410), segmentOf(bridge.id, stops.market.id, 300, 30, 411)];
+    const { api } = await open({ ...loose, segments: [...segments, toChurch, toMarket] });
+    const pair = (held: typeof toChurch) => api.state.segments.find((segment) => segment.stop_a_id === held.stop_a_id && segment.stop_b_id === held.stop_b_id)!;
+    Object.assign(pair(toChurch), { deleted: true, version: 950 });
+
+    named("Wis", stopRows()[0]).click();
+    await vi.waitFor(() => expect(toast()?.textContent).toContain("Halte gewist"));
+    named("Ongedaan maken").click();
+
+    await vi.waitFor(() => expect(toast()?.textContent).toContain("Halte teruggezet"));
+    expect(pair(toChurch)).toMatchObject({ deleted: true, version: 950 });
+    expect(pair(toMarket)).toMatchObject({ deleted: false, distance_m: 300 });
+    expect(api.calls.filter((call) => call.method === "PUT").map((call) => call.url)).toEqual([
+      `/v1/stops/${bridge.id}`,
+      `/v1/segments/${toMarket.stop_a_id}/${toMarket.stop_b_id}`,
+    ]);
+  });
+
+  it("wipes no stop when it cannot read first, and says so", async () => {
+    const { api } = await open(loose);
+    api.hooks.before = (request) => (request.url.startsWith("/v1/changes") ? "offline" : undefined);
+
+    named("Wis", stopRows()[0]).click();
+
+    await vi.waitFor(() => expect(toast()?.querySelector(".toast__text")?.textContent).toBe("De halte is niet gewist. Probeer het opnieuw."));
+    expect(api.writes()).toEqual([]);
+    expect(titles(stopRows())).toEqual(["Teststad Brug", "Teststad Park"]);
+  });
+
   // Codex on #88: a segment whose write came through while its answer got
   // lost, and that another device wiped since, is not brought back over that
   // wipe by a next try. Every try writes on the version of the first.

@@ -321,9 +321,23 @@ function draw(app: App, still: Still, show: (content: (Node | null)[]) => void):
   }
 
   async function wipeLoose<R extends Line | Stop>(how: Kind<R>, row: R, control: HTMLButtonElement) {
-    // The segments the server wipes with a stop, as the list knows them.
-    const held = how.kind === "stop" ? segmentsOf(row.id) : [];
     setBusy(control, true);
+    // The segments the server wipes with a stop: those that are live when it
+    // does, so the list reads first. One that another device wiped since the
+    // list loaded is no part of this wipe, and an undo leaves it wiped (Codex
+    // on #88). Without that read nothing is wiped: the same Wis may be tried
+    // again.
+    let held: Held[] = [];
+    if (how.kind === "stop") {
+      const loaded = await read();
+      if (loaded === null) return;
+      if (!loaded) {
+        setBusy(control, false);
+        failed(t("routes.loose.stop.wipeFailed"));
+        return;
+      }
+      held = segmentsOf(row.id);
+    }
     try {
       const gone = await how.wipe(row);
       // The answer holds nothing of the row: an undo writes it as this list
