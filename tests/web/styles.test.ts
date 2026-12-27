@@ -84,7 +84,7 @@ describe("styles of the shared blocks", () => {
   it("show what is chosen as a block in the accent, in every list", () => {
     for (const selector of [
       ".choice-group__option input:checked + label",
-      ".select__option input:checked + label,\n.combobox__list li[aria-selected=\"true\"]",
+      ".select__option input:checked + label,\n.combobox__list [role=\"option\"][aria-selected=\"true\"]",
       ".month-grid__day--chosen",
     ]) {
       expect(rule(blocks, selector), selector).toMatch(/background:\s*var\(--accent\)/);

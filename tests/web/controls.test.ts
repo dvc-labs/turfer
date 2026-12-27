@@ -1195,6 +1195,180 @@ describe("list to type in", () => {
     expect(shown()).toEqual(["Melle Leeuw"]);
   });
 
+  // The stops of the line of a ride first, each direction under its own
+  // heading. Every other stop can still be found by typing, and picked:
+  // also one with the name of another, which only the list tells apart.
+  describe("with a shorter list first", () => {
+    const ofLine = { groups: [{ heading: "Haltes van lijn 34", options: ["Gent Sint-Pietersstation", "Gent Zuid"] }], others: "Andere haltes" };
+    // What the open list shows: each group by its name, with its options.
+    const groups = () =>
+      [...(listbox()?.querySelectorAll<HTMLElement>("[role=group]") ?? [])].map((group) => [
+        document.getElementById(group.getAttribute("aria-labelledby") ?? "")?.textContent,
+        ...[...group.querySelectorAll("[role=option]")].map((option) => option.textContent),
+      ]);
+    const headingsSeen = () =>
+      [...document.querySelectorAll<HTMLElement>(".popup__heading")].filter((heading) => !heading.closest("[hidden]")).map((heading) => heading.textContent);
+
+    it("offers it in its order, under its heading instead of the heading of the field, with the arrow down or its button", () => {
+      const stop = build();
+      stop.setShortlist(ofLine);
+      press(stop.input, "ArrowDown");
+
+      expect(groups()).toEqual([["Haltes van lijn 34", "Gent Sint-Pietersstation", "Gent Zuid"]]);
+      expect(headingsSeen()).toEqual(["Haltes van lijn 34"]);
+
+      press(stop.input, "Escape");
+      stop.root.querySelector<HTMLButtonElement>(".field__toggle")?.click();
+      expect(groups()).toEqual([["Haltes van lijn 34", "Gent Sint-Pietersstation", "Gent Zuid"]]);
+    });
+
+    it("finds what is typed in it first, and then among the other options under their own heading", () => {
+      const stop = build();
+      stop.setShortlist(ofLine);
+      type(stop.input, "gent");
+
+      expect(groups()).toEqual([
+        ["Haltes van lijn 34", "Gent Sint-Pietersstation", "Gent Zuid"],
+        ["Andere haltes", "Gent Korenmarkt"],
+      ]);
+
+      type(stop.input, "zw");
+      expect(groups()).toEqual([["Andere haltes", "Zwijnaarde Dorp"]]);
+
+      type(stop.input, "Nieuwe halte");
+      expect(stop.input.getAttribute("aria-expanded")).toBe("false");
+      expect(stop.input.value).toBe("Nieuwe halte");
+      // The arrow down then offers the shorter list, as its button does.
+      press(stop.input, "ArrowDown");
+      expect(groups()).toEqual([["Haltes van lijn 34", "Gent Sint-Pietersstation", "Gent Zuid"]]);
+    });
+
+    it("walks every group with the arrow keys, and takes an option of the others", () => {
+      const onChange = vi.fn();
+      const stop = build(onChange);
+      stop.setShortlist(ofLine);
+      type(stop.input, "gent");
+
+      press(stop.input, "ArrowDown");
+      expect(active(stop.input)?.textContent).toBe("Gent Sint-Pietersstation");
+      press(stop.input, "ArrowDown");
+      press(stop.input, "ArrowDown");
+      expect(active(stop.input)?.textContent).toBe("Gent Korenmarkt");
+      press(stop.input, "Enter");
+
+      expect(stop.input.value).toBe("Gent Korenmarkt");
+      expect(onChange).toHaveBeenLastCalledWith("Gent Korenmarkt");
+    });
+
+    it("shows several groups, each a group of the list named by its heading", () => {
+      const stop = build();
+      stop.setShortlist({
+        groups: [
+          { heading: "Richting Zwijnaarde Dorp", options: ["Gent Sint-Pietersstation", "Zwijnaarde Dorp"] },
+          { heading: "Richting Gent Korenmarkt", options: ["Gent Korenmarkt"] },
+        ],
+        others: "Andere haltes",
+      });
+      press(stop.input, "ArrowDown");
+
+      expect(groups()).toEqual([
+        ["Richting Zwijnaarde Dorp", "Gent Sint-Pietersstation", "Zwijnaarde Dorp"],
+        ["Richting Gent Korenmarkt", "Gent Korenmarkt"],
+      ]);
+      // A group belongs to the list, and an option to its group.
+      for (const group of listbox()?.querySelectorAll("[role=group]") ?? []) {
+        expect(group.closest("[role=listbox]")).toBe(listbox());
+        expect(group.querySelectorAll("[role=option]").length).toBeGreaterThan(0);
+      }
+      expect(listbox()?.querySelectorAll("[role=option]")).toHaveLength(3);
+    });
+
+    // A screen may hand it groups without options: the button and the arrow
+    // down then still open the list, with every option.
+    it("offers every option under the heading of the field when the shorter list has none", () => {
+      const stop = build();
+      stop.setShortlist({ groups: [{ heading: "Haltes van lijn 34", options: [] }], others: "Andere haltes" });
+      press(stop.input, "ArrowDown");
+
+      expect(groups()).toEqual([]);
+      expect(shown()).toEqual(stops);
+      expect(headingsSeen()).toEqual(["Je haltes"]);
+    });
+
+    // A screen that hands it a new shorter list on each key, as the ride
+    // form does: the list is drawn once per key, not once more for that.
+    it("draws the open list once per key when the screen hands it a new shorter list on each", () => {
+      const onChange = vi.fn();
+      const stop = build(onChange);
+      onChange.mockImplementation(() => stop.setShortlist(ofLine));
+      stop.setShortlist(ofLine);
+      type(stop.input, "gent");
+      const draw = vi.spyOn(listbox() ?? document.body, "replaceChildren");
+      type(stop.input, "gent z");
+
+      expect(draw).toHaveBeenCalledTimes(1);
+      expect(groups()).toEqual([["Haltes van lijn 34", "Gent Zuid"]]);
+    });
+
+    it("follows a new shorter list while it is open, and offers every option again without one", () => {
+      const stop = build();
+      stop.setShortlist(ofLine);
+      press(stop.input, "ArrowDown");
+      stop.setShortlist({ groups: [{ heading: "Haltes van lijn 3", options: ["Zwijnaarde Dorp"] }], others: "Andere haltes" });
+      expect(groups()).toEqual([["Haltes van lijn 3", "Zwijnaarde Dorp"]]);
+
+      stop.setShortlist(null);
+      expect(groups()).toEqual([]);
+      expect(shown()).toEqual(stops);
+      expect(headingsSeen()).toEqual(["Je haltes"]);
+    });
+
+    describe("of options that carry a value", () => {
+      const inTeststad = { label: "Markt", value: "first", detail: "Teststad" };
+      const zuid = { label: "Gent Zuid", value: "third" };
+      const markets = [inTeststad, { label: "Markt", value: "second", detail: "Voorbeeldgem" }, zuid];
+      const buildMarkets = () => {
+        const stop = combobox({ label: "Naar (halte)", name: "to", options: markets, labels: { toggle: "Toon de lijst" } });
+        document.body.append(stop.root);
+        stop.setShortlist({ groups: [{ heading: "Haltes van lijn 3", options: [inTeststad, zuid] }], others: "Andere haltes" });
+        return stop;
+      };
+
+      // An option is told from another by its value, not by its name.
+      it("offers among the others an option whose name one in the shorter list carries too, and takes it by its value", () => {
+        const stop = buildMarkets();
+        type(stop.input, "markt");
+
+        expect(groups()).toEqual([
+          ["Haltes van lijn 3", "Markt, Teststad"],
+          ["Andere haltes", "Markt, Voorbeeldgem"],
+        ]);
+        document.querySelectorAll<HTMLElement>("[role=option]")[1]?.click();
+        expect(stop.input.value).toBe("Markt");
+        expect(stop.picked()).toBe("second");
+      });
+
+      it("keeps a pick, and the text, when the shorter list changes or goes", () => {
+        const stop = buildMarkets();
+        type(stop.input, "markt");
+        document.querySelectorAll<HTMLElement>("[role=option]")[1]?.click();
+
+        stop.setShortlist({ groups: [{ heading: "Haltes van lijn 7", options: [zuid] }], others: "Andere haltes" });
+        expect(stop.input.value).toBe("Markt");
+        expect(stop.picked()).toBe("second");
+        stop.setShortlist(null);
+        expect(stop.picked()).toBe("second");
+      });
+
+      it("starts with the value it is given, also one that is not in the shorter list", () => {
+        const stop = combobox({ label: "Naar (halte)", name: "to", options: markets, labels: { toggle: "Toon de lijst" }, value: "Markt", picked: "second" });
+        stop.setShortlist({ groups: [{ heading: "Haltes van lijn 3", options: [zuid] }], others: "Andere haltes" });
+
+        expect(stop.picked()).toBe("second");
+      });
+    });
+  });
+
   it("shows its error as any field does", () => {
     const stop = build();
     stop.setError("Kies een halte.");

@@ -7,7 +7,7 @@ import { stopPair } from "@turfer/core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createClient } from "../../apps/web/src/api.ts";
 import { showNewRide, showRideEdit } from "../../apps/web/src/ride-form.ts";
-import { appAround, dialog, fieldOf, lines, named, network, rideOf, routeOf, segmentOf, still, stopOf, stops, submit, t, texts, toast, today, type } from "./app-fixture.ts";
+import { appAround, dialog, fieldOf, lineOf, lines, named, network, rideOf, routeOf, segmentOf, still, stopOf, stops, submit, t, texts, toast, today, type } from "./app-fixture.ts";
 import { type PlayedOptions, playedApi, playedFetch, playedId } from "./played-api.ts";
 
 beforeEach(() => {
@@ -969,6 +969,253 @@ describe("the stops of a ride", () => {
       expect(errorOf("Naar (halte)")).toBe(t("rideForm.error.stopUnclear"));
       expect(api.writes()).toEqual([]);
     });
+  });
+});
+
+// Once a line is chosen, the lists offer the stops of its routes, in the
+// order of the route, and at Naar the stops after the boarding stop in each
+// direction. Another stop can always be typed: a detour, or a stop that is
+// new. The lists choose nothing and fill nothing in.
+describe("the stops on offer once a line is chosen", () => {
+  const bridge = stopOf(4, "Teststad Brug");
+  const mill = stopOf(5, "Teststad Molenstraat");
+  const park = stopOf(6, "Teststad Park");
+  // A route each way: the bridge only on the way there, the mill only on
+  // the way back, as with a one-way street. The route back comes first in
+  // the book, changed before the route there; the lists follow the routes
+  // as their screen shows them, by the name of their first stop.
+  const there = routeOf(1, lines.three.id, [stops.station.id, stops.market.id, bridge.id, stops.church.id]);
+  const back = routeOf(2, lines.three.id, [stops.church.id, mill.id, stops.market.id, stops.station.id], { version: 290 });
+  const both = { stops: [...network.stops, bridge, mill, park], routes: [back, there] };
+  const everyStop = ["Teststad Brug", "Teststad Markt", "Teststad Molenstraat", "Teststad Park", "Teststad Station", "Voorbeeldgem Kerk"];
+  const ofLine3 = ["Teststad Station", "Teststad Markt", "Teststad Molenstraat", "Teststad Brug", "Voorbeeldgem Kerk"];
+
+  const key = (input: HTMLInputElement, name: string) => input.dispatchEvent(new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true }));
+  // The list under a field as it is on show: each group by its heading with
+  // its stops, or the heading of the field over every stop.
+  const groupsOf = (label: string) => {
+    const list = document.getElementById(fieldOf(label).getAttribute("aria-controls") ?? "");
+    const optionsIn = (scope: Element) => [...scope.querySelectorAll("[role=option]")].map((option) => option.textContent);
+    const groups = [...(list?.querySelectorAll("[role=group]") ?? [])];
+    if (groups.length > 0) return groups.map((group) => [document.getElementById(group.getAttribute("aria-labelledby") ?? "")?.textContent, ...optionsIn(group)]);
+    const heading = list?.parentElement?.querySelector<HTMLElement>(":scope > .popup__heading");
+    return list && optionsIn(list).length > 0 ? [[heading && !heading.hidden ? heading.textContent : null, ...optionsIn(list)]] : [];
+  };
+  // The whole list, as its button opens it, whatever stands in the field.
+  const offered = (label: string) => {
+    const input = fieldOf(label);
+    key(input, "Escape");
+    input.closest(".field")?.querySelector<HTMLButtonElement>(".field__toggle")?.click();
+    const shown = groupsOf(label);
+    key(input, "Escape");
+    return shown;
+  };
+  const pick = (label: string, text: string) => {
+    const option = listOf(label).find((candidate) => candidate.textContent === text);
+    if (!option) throw new Error(`No option ${text}`);
+    option.click();
+  };
+
+  it("offers every stop of the account while no line is chosen", async () => {
+    await open(both);
+
+    expect(offered("Van (halte)")).toEqual([["Je haltes", ...everyStop]]);
+    expect(offered("Naar (halte)")).toEqual([["Je haltes", ...everyStop]]);
+  });
+
+  it("offers at Van the stops of the line in the order of its routes, once its number is typed or picked quickly", async () => {
+    await open(both);
+    type(fieldOf("Lijn"), "3");
+    expect(offered("Van (halte)")).toEqual([["Haltes van lijn 3", ...ofLine3]]);
+
+    type(fieldOf("Lijn"), "");
+    expect(offered("Van (halte)")).toEqual([["Je haltes", ...everyStop]]);
+
+    choose("Lijn 3");
+    expect(offered("Van (halte)")).toEqual([["Haltes van lijn 3", ...ofLine3]]);
+  });
+
+  it("offers at Naar the stops after the boarding stop, in each direction under the stop it ends at", async () => {
+    await open(both);
+    type(fieldOf("Lijn"), "3");
+    type(fieldOf("Van (halte)"), "Teststad Markt");
+
+    expect(offered("Naar (halte)")).toEqual([
+      ["Richting Voorbeeldgem Kerk", "Teststad Brug", "Voorbeeldgem Kerk"],
+      ["Richting Teststad Station", "Teststad Station"],
+    ]);
+
+    type(fieldOf("Van (halte)"), "voorbeeldgem kerk");
+    expect(offered("Naar (halte)")).toEqual([["Richting Teststad Station", "Teststad Molenstraat", "Teststad Markt", "Teststad Station"]]);
+  });
+
+  // Only one direction typed in: the way back is a ride all the same.
+  it("offers the way back from a stop that is the last of every route it is on", async () => {
+    await open({ ...both, routes: [there] });
+    type(fieldOf("Lijn"), "3");
+    type(fieldOf("Van (halte)"), "Voorbeeldgem Kerk");
+
+    expect(offered("Naar (halte)")).toEqual([["Richting Teststad Station", "Teststad Brug", "Teststad Markt", "Teststad Station"]]);
+  });
+
+  it("offers at Naar the stops of the line while the boarding stop is empty, new, or on no route of the line", async () => {
+    await open(both);
+    type(fieldOf("Lijn"), "3");
+    expect(offered("Naar (halte)")).toEqual([["Haltes van lijn 3", ...ofLine3]]);
+
+    for (const boarding of ["Teststad Park", "Teststad Nieuw"]) {
+      type(fieldOf("Van (halte)"), boarding);
+      expect(offered("Naar (halte)")).toEqual([["Haltes van lijn 3", ...ofLine3]]);
+    }
+  });
+
+  // A route of that one stop leads nowhere from it.
+  it("offers at Naar the other stops of the line from a stop whose only route is that stop", async () => {
+    await open({ ...both, routes: [back, there, routeOf(3, lines.three.id, [park.id])] });
+    type(fieldOf("Lijn"), "3");
+    expect(offered("Van (halte)")).toEqual([["Haltes van lijn 3", "Teststad Park", ...ofLine3]]);
+
+    type(fieldOf("Van (halte)"), "Teststad Park");
+    expect(offered("Naar (halte)")).toEqual([["Haltes van lijn 3", ...ofLine3]]);
+  });
+
+  it("offers every stop at Naar from a stop whose only route of the line is that stop alone", async () => {
+    await open({ ...both, routes: [routeOf(3, lines.three.id, [park.id])] });
+    type(fieldOf("Lijn"), "3");
+    type(fieldOf("Van (halte)"), "Teststad Park");
+
+    expect(offered("Naar (halte)")).toEqual([["Je haltes", ...everyStop]]);
+    type(fieldOf("Naar (halte)"), "station");
+    expect(groupsOf("Naar (halte)")).toEqual([["Je haltes", "Teststad Station"]]);
+  });
+
+  it("offers every stop for a line without a route, and for a line that is new", async () => {
+    await open(both);
+    for (const number of ["70a", "99"]) {
+      type(fieldOf("Lijn"), number);
+      expect(offered("Van (halte)")).toEqual([["Je haltes", ...everyStop]]);
+      expect(offered("Naar (halte)")).toEqual([["Je haltes", ...everyStop]]);
+    }
+  });
+
+  // Bus or tram shows the bus until the tram is chosen: the line the form
+  // means, as its colour and the overview beside it follow.
+  it("follows bus or tram for a number that a bus and a tram carry", async () => {
+    await open({ ...both, lines: [...network.lines, lineOf(3, "3", "tram")] });
+    type(fieldOf("Lijn"), "3");
+    expect(offered("Van (halte)")).toEqual([["Haltes van lijn 3", ...ofLine3]]);
+
+    choose("Tram");
+    expect(offered("Van (halte)")).toEqual([["Je haltes", ...everyStop]]);
+    choose("Bus");
+    expect(offered("Van (halte)")).toEqual([["Haltes van lijn 3", ...ofLine3]]);
+  });
+
+  it("offers every stop when two lines of one number and kind leave the line unclear", async () => {
+    await open({ ...both, lines: [...network.lines, lineOf(3, "3")] });
+    type(fieldOf("Lijn"), "3");
+
+    expect(offered("Van (halte)")).toEqual([["Je haltes", ...everyStop]]);
+  });
+
+  it("finds a stop on no route of the line by typing, among the other stops, and takes it", async () => {
+    const { api, went } = await open(both);
+    type(fieldOf("Lijn"), "3");
+    type(fieldOf("Van (halte)"), "teststad m");
+    expect(groupsOf("Van (halte)")).toEqual([["Haltes van lijn 3", "Teststad Markt", "Teststad Molenstraat"]]);
+
+    type(fieldOf("Van (halte)"), "park");
+    expect(groupsOf("Van (halte)")).toEqual([["Andere haltes", "Teststad Park"]]);
+    pick("Van (halte)", "Teststad Park");
+    type(fieldOf("Naar (halte)"), "Teststad Markt");
+    type(fieldOf("Gepland vertrek"), "742");
+    submit();
+
+    await vi.waitFor(() => expect(went).toEqual(["/app/rides"]));
+    expect(api.writes()).toEqual([`PUT /v1/rides/${playedId(901)}`]);
+    expect(rideWrites(api)[0]?.body).toMatchObject({ line_id: lines.three.id, from_stop_id: park.id, to_stop_id: stops.market.id, route_id: null });
+  });
+
+  // api/client.md, part 4: the form fills in only what was typed before,
+  // and never replaces what was typed.
+  it("fills in no stop, also when one is left on offer, and keeps what is typed when the line changes", async () => {
+    await open({ ...both, routes: [routeOf(3, lines.three.id, [stops.station.id, stops.market.id])] });
+    type(fieldOf("Lijn"), "3");
+    type(fieldOf("Van (halte)"), "Teststad Station");
+
+    expect(offered("Naar (halte)")).toEqual([["Richting Teststad Markt", "Teststad Markt"]]);
+    expect(fieldOf("Naar (halte)").value).toBe("");
+
+    type(fieldOf("Naar (halte)"), "Teststad Park");
+    type(fieldOf("Lijn"), "70a");
+    expect([fieldOf("Van (halte)").value, fieldOf("Naar (halte)").value]).toEqual(["Teststad Station", "Teststad Park"]);
+  });
+
+  describe("with stops that carry one name, on no route of the line", () => {
+    const market = (n: number, municipality: string) => ({ id: playedId(30 + n), name: "Markt", municipality, version: 30 + n, deleted: false });
+    const [inTeststad, inVoorbeeldgem] = [market(1, "Teststad"), market(2, "Voorbeeldgem")];
+    const twins = { ...both, stops: [...both.stops, inTeststad, inVoorbeeldgem] };
+
+    it("keeps a stop picked among the other stops when the line changes", async () => {
+      const { api, went } = await open(twins);
+      fill();
+      type(fieldOf("Naar (halte)"), "markt");
+      expect(groupsOf("Naar (halte)")).toEqual([
+        ["Richting Voorbeeldgem Kerk", "Teststad Markt"],
+        ["Andere haltes", "Markt, Teststad", "Markt, Voorbeeldgem"],
+      ]);
+      pick("Naar (halte)", "Markt, Voorbeeldgem");
+      type(fieldOf("Lijn"), "70a");
+      type(fieldOf("Lijn"), "3");
+      submit();
+
+      await vi.waitFor(() => expect(went).toEqual(["/app/rides"]));
+      expect(rideWrites(api)[0]?.body).toMatchObject({ line_id: lines.three.id, to_stop_id: inVoorbeeldgem.id });
+    });
+
+    // api/client.md, part 3: a change starts from the ids of the ride.
+    it("keeps the stops of a ride that is changed, also off the routes of its line, and offers the stops of its line", async () => {
+      const ride = rideOf(8, { from_stop_id: park.id, to_stop_id: inVoorbeeldgem.id });
+      const { api, went } = await edit({ ...twins, rides: [ride] }, `?id=${ride.id}`);
+
+      expect([fieldOf("Van (halte)").value, fieldOf("Naar (halte)").value]).toEqual(["Teststad Park", "Markt"]);
+      expect(offered("Van (halte)")).toEqual([["Haltes van lijn 3", ...ofLine3]]);
+      expect(offered("Naar (halte)")).toEqual([["Haltes van lijn 3", ...ofLine3]]);
+      type(fieldOf("Notitie (optioneel)"), "Omgeleid");
+      submit();
+
+      await vi.waitFor(() => expect(went).toEqual(["/app/rides"]));
+      expect(rideWrites(api)[0]?.body).toMatchObject({ from_stop_id: park.id, to_stop_id: inVoorbeeldgem.id, note: "Omgeleid" });
+    });
+  });
+
+  // A next try reads what changed on the server first: a route that another
+  // device made meanwhile is on offer from then on.
+  it("offers the stops of a route that another device made while a try failed", async () => {
+    const { api } = await open(both);
+    fill();
+    type(fieldOf("Lijn"), "70a");
+    api.hooks.before = (request) => (request.method === "PUT" ? "offline" : undefined);
+    submit();
+    await vi.waitFor(() => expect(formError()).toBe(t("rideForm.error.unknown")));
+    expect(offered("Van (halte)")).toEqual([["Je haltes", ...everyStop]]);
+
+    api.state.routes.push(routeOf(5, lines.seventy.id, [stops.church.id, stops.market.id], { version: 500 }));
+    submit();
+    await vi.waitFor(() => expect(rideWrites(api)).toHaveLength(2));
+    await vi.waitFor(() => expect(named("Rit opslaan").hasAttribute("disabled")).toBe(false));
+
+    expect(offered("Van (halte)")).toEqual([["Haltes van lijn 70a", "Voorbeeldgem Kerk", "Teststad Markt"]]);
+    expect(offered("Naar (halte)")).toEqual([["Haltes van lijn 70a", "Voorbeeldgem Kerk", "Teststad Markt"]]);
+  });
+
+  it("offers a return the stops after where it starts", async () => {
+    const ride = rideOf(1, { from_stop_id: stops.station.id, to_stop_id: stops.church.id, route_id: there.id });
+    await open({ ...both, rides: [ride] }, `?return=${ride.id}`);
+
+    expect(fieldOf("Van (halte)").value).toBe("Voorbeeldgem Kerk");
+    expect(offered("Van (halte)")).toEqual([["Haltes van lijn 3", ...ofLine3]]);
+    expect(offered("Naar (halte)")).toEqual([["Richting Teststad Station", "Teststad Molenstraat", "Teststad Markt", "Teststad Station"]]);
   });
 });
 
