@@ -518,6 +518,34 @@ describe("wiping a ride", () => {
     }
   });
 
+  // One wipe of a row at a time: a try from its message while one from its
+  // button is on its way would answer out of order (Codex on #94).
+  it("sends one wipe of a ride at a time, also when it is tried from its button and its message", async () => {
+    const { api } = await open();
+    api.hooks.before = (request) => (request.method === "DELETE" ? "offline" : undefined);
+    named("Wis", rows()[1]).click();
+    await vi.waitFor(() => expect(toast()?.querySelector(".toast__text")?.textContent).toBe(t("rides.wipeUnknown")));
+    delete api.hooks.before;
+    const held = Promise.withResolvers<void>();
+    let arrived = 0;
+    api.hooks.wait = (request) => {
+      if (request.method !== "DELETE") return undefined;
+      arrived++;
+      return held.promise;
+    };
+    named("Wis", rows()[1]).click();
+    await vi.waitFor(() => expect(arrived).toBe(1));
+
+    named("Opnieuw proberen", toast() ?? document).click();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(arrived).toBe(1);
+    delete api.hooks.wait;
+    held.resolve();
+
+    await vi.waitFor(() => expect(toast()?.querySelector(".toast__text")?.textContent).toBe("Rit gewist"));
+    expect(api.calls.filter((call) => call.method === "DELETE")).toHaveLength(2);
+  });
+
   it("brings back a ride whose wipe came through without an answer, once the wipe is tried again", async () => {
     const { api } = await open();
     api.hooks.after = (request) => (request.method === "DELETE" ? "offline" : undefined);
@@ -778,9 +806,7 @@ describe("wiping more rides in a row", () => {
 
     named("Ongedaan maken", toast() ?? document).click();
 
-    await vi.waitFor(() =>
-      expect(toast()?.querySelector(".toast__text")?.textContent).toBe(t("rides.undoPartly", { back: "1 rit", notBack: "1 rit", reason: t("rides.notBackWhy.unsure") })),
-    );
+    await vi.waitFor(() => expect(toast()?.querySelector(".toast__text")?.textContent).toBe("1 rit teruggezet. Niet zeker voor 1 rit: er kwam geen antwoord. Probeer het opnieuw."));
     expect(toast()?.className).toContain("toast--warning");
     expect(rows()).toHaveLength(2);
 
@@ -789,6 +815,57 @@ describe("wiping more rides in a row", () => {
     await vi.waitFor(() => expect(toast()?.querySelector(".toast__text")?.textContent).toBe("Rit teruggezet"));
     expect(rows()).toHaveLength(3);
     expect(api.calls.filter((call) => call.method === "PUT" && call.url.endsWith(rides[2]?.id ?? "-")).length).toBe(1);
+  });
+
+  // Each ride is said for what happened to it: one that another device was
+  // first with is not back, one without an answer may be (Codex on #94).
+  it("says of each ride why it did not come back, and offers again only the one that may", async () => {
+    const { api } = await open();
+    named("Wis", rows()[1]).click();
+    await vi.waitFor(() => expect(toast()?.querySelector(".toast__text")?.textContent).toBe("Rit gewist"));
+    named("Wis", rows()[0]).click();
+    await vi.waitFor(() => expect(toast()?.querySelector(".toast__text")?.textContent).toBe("2 ritten gewist"));
+    const elsewhere = api.state.rides.find((ride) => ride.id === rides[2]?.id)!;
+    Object.assign(elsewhere, { deleted: false, note: "Elders teruggezet", version: elsewhere.version + 500 });
+    const late = rides[1]?.id ?? "";
+    api.hooks.before = (request) => (request.method === "PUT" && request.url.endsWith(late) ? "offline" : undefined);
+
+    named("Ongedaan maken", toast() ?? document).click();
+
+    await vi.waitFor(() =>
+      expect(toast()?.querySelector(".toast__text")?.textContent).toBe(
+        "Niet teruggezet: 1 rit op een ander toestel gewijzigd. Niet zeker voor 1 rit: er kwam geen antwoord. Probeer het opnieuw. Je ritten zijn opnieuw geladen.",
+      ),
+    );
+    delete api.hooks.before;
+    named("Opnieuw proberen", toast() ?? document).click();
+    await vi.waitFor(() => expect(toast()?.querySelector(".toast__text")?.textContent).toBe("Rit teruggezet"));
+    expect(api.calls.filter((call) => call.method === "PUT" && call.url.endsWith(rides[2]?.id ?? "-"))).toHaveLength(1);
+  });
+
+  // The next try, too, brings the last one back first: with room for one
+  // ride, that is the ride wiped last (Codex on #94).
+  it("offers the rides again in the order they were wiped, the last one first", async () => {
+    const { api } = await open({ settings: { rides_per_day: 2 } });
+    named("Wis", rows()[1]).click();
+    await vi.waitFor(() => expect(toast()?.querySelector(".toast__text")?.textContent).toBe("Rit gewist"));
+    named("Wis", rows()[0]).click();
+    await vi.waitFor(() => expect(toast()?.querySelector(".toast__text")?.textContent).toBe("2 ritten gewist"));
+    // Another device fills the day meanwhile.
+    api.state.rides.push(rideOf(8, { planned_departure: "12:00", version: 900 }), rideOf(9, { planned_departure: "13:00", version: 901 }));
+    named("Ongedaan maken", toast() ?? document).click();
+    await vi.waitFor(() => expect(dialog()?.open).toBe(true));
+    named(t("rides.refused.close"), dialog() ?? document).click();
+    await vi.waitFor(() => expect(toast()?.querySelector(".toast__text")?.textContent).toBe("Niet teruggezet: 2 ritten zonder plaats. Probeer het opnieuw."));
+    // Room for one.
+    api.handle({ method: "DELETE", url: `/v1/rides/${rideOf(8).id}?base_version=900` });
+
+    named("Opnieuw proberen", toast() ?? document).click();
+
+    await vi.waitFor(() => expect(dialog()?.open).toBe(true));
+    // The ride wiped last is back; the other still has no room.
+    expect(api.state.rides.find((ride) => ride.id === rides[2]?.id)?.deleted).toBe(false);
+    expect(api.state.rides.find((ride) => ride.id === rides[1]?.id)?.deleted).toBe(true);
   });
 
   it("says so when none came back, and loads the list again when another device was first", async () => {
@@ -802,7 +879,7 @@ describe("wiping more rides in a row", () => {
     named("Ongedaan maken", toast() ?? document).click();
 
     await vi.waitFor(() =>
-      expect(toast()?.querySelector(".toast__text")?.textContent).toBe(t("rides.undoNone", { notBack: "2 ritten", reason: t("rides.notBackWhy.conflict") })),
+      expect(toast()?.querySelector(".toast__text")?.textContent).toBe("Niet teruggezet: 2 ritten op een ander toestel gewijzigd. Je ritten zijn opnieuw geladen."),
     );
     expect(toast()?.querySelectorAll("button")).toHaveLength(1);
     expect(rows()).toHaveLength(3);

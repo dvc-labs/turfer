@@ -105,16 +105,19 @@
     "undoConflictNotLoaded": "De rit is niet teruggezet: ze is intussen op een ander toestel gewijzigd. Je ritten konden niet opnieuw geladen worden.",
     "undoGone": "De rit is niet teruggezet: haar lijn of een halte is intussen gewist. Je ritten zijn opnieuw geladen.",
     "undoGoneNotLoaded": "De rit is niet teruggezet: haar lijn of een halte is intussen gewist. Je ritten konden niet opnieuw geladen worden.",
-    "undoPartly": "{{back}} teruggezet, {{notBack}} niet: {{reason}}",
-    "undoNone": "{{notBack}} niet teruggezet: {{reason}}",
-    "notBackWhy": {
-      "unsure": "het is niet zeker, want er kwam geen antwoord. Probeer het opnieuw.",
-      "notNow": "er is nog geen plaats voor. Maak plaats en probeer het opnieuw.",
-      "conflict": "ze zijn intussen op een ander toestel gewijzigd. Je ritten zijn opnieuw geladen.",
-      "conflictNotLoaded": "ze zijn intussen op een ander toestel gewijzigd. Je ritten konden niet opnieuw geladen worden.",
-      "gone": "hun lijn of een halte is intussen gewist. Je ritten zijn opnieuw geladen.",
-      "goneNotLoaded": "hun lijn of een halte is intussen gewist. Je ritten konden niet opnieuw geladen worden.",
-      "refused": "Turfer nam ze niet aan."
+    "undoBack": "{{back}} teruggezet.",
+    "undoNotBack": "Niet teruggezet: {{which}}.",
+    "undoUnsureOf": "Niet zeker voor {{rides}}: er kwam geen antwoord.",
+    "notBackAs": {
+      "notNow": "{{rides}} zonder plaats",
+      "conflict": "{{rides}} op een ander toestel gewijzigd",
+      "gone": "{{rides}} met een gewiste lijn of halte",
+      "refused": "{{rides}} die Turfer niet aannam"
+    },
+    "undoTail": {
+      "again": "Probeer het opnieuw.",
+      "loaded": "Je ritten zijn opnieuw geladen.",
+      "notLoaded": "Je ritten konden niet opnieuw geladen worden."
     },
     "refused": {
       "close": "Begrepen",

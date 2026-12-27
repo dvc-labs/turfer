@@ -16,7 +16,7 @@ import { renderPage } from "./components/page.ts";
 import { columns, link, region, row, text } from "./components/text.ts";
 import { explainRule, rideFacts, rideRuleOf, rideTitle, rideValues, ridesText } from "./ride-text.ts";
 import type { Frame } from "./sign-in.ts";
-import { type Counts, type NotBack, type Wiped, wipeUndo } from "./wipe-undo.ts";
+import { type Counts, type Wiped, wipeUndo } from "./wipe-undo.ts";
 
 export const ridesAddress = "/app/rides";
 export const newRideAddress = "/app/rides/new";
@@ -121,11 +121,8 @@ function draw(app: App, frame: Frame, still: Still): void {
   // No screen shows wiped rides: an undo that failed and may still go
   // through is offered again from its message, the only way back to the
   // note the wipe took (part 2).
-  const rideCount = (counts: Counts<"ride">) => counts.get("ride") ?? 0;
-  const why = (reason: NotBack, loaded: boolean) => {
-    const key = loaded ? reason : reason === "conflict" ? "conflictNotLoaded" : reason === "gone" ? "goneNotLoaded" : reason;
-    return t(`rides.notBackWhy.${key}`);
-  };
+  const rideCount = (counts: Counts<"ride"> | undefined) => counts?.get("ride") ?? 0;
+  const listed = new Intl.ListFormat(locale, { type: "conjunction" });
   const wipes = wipeUndo<"ride">({
     app,
     still,
@@ -157,10 +154,26 @@ function draw(app: App, frame: Frame, still: Still): void {
             return t("rides.undoRefused");
         }
       },
-      notAllBack: (back, notBack, reason, loaded) =>
-        rideCount(back) === 0
-          ? t("rides.undoNone", { notBack: ridesText(t, rideCount(notBack)), reason: why(reason, loaded) })
-          : t("rides.undoPartly", { back: ridesText(t, rideCount(back)), notBack: ridesText(t, rideCount(notBack)), reason: why(reason, loaded) }),
+      // "1 rit teruggezet. Niet teruggezet: 1 rit op een ander toestel
+      // gewijzigd. Niet zeker voor 1 rit: er kwam geen antwoord. Probeer het
+      // opnieuw. Je ritten zijn opnieuw geladen." Without an answer a ride
+      // may be back: it is never counted as not back (rule 7).
+      notAllBack: (back, notBack, again, loaded) => {
+        const sure = (["notNow", "conflict", "gone", "refused"] as const).flatMap((reason) => {
+          const count = rideCount(notBack.get(reason));
+          return count === 0 ? [] : [t(`rides.notBackAs.${reason}`, { rides: ridesText(t, count) })];
+        });
+        const unsure = rideCount(notBack.get("unsure"));
+        return [
+          rideCount(back) > 0 ? t("rides.undoBack", { back: ridesText(t, rideCount(back)) }) : null,
+          sure.length > 0 ? t("rides.undoNotBack", { which: listed.format(sure) }) : null,
+          unsure > 0 ? t("rides.undoUnsureOf", { rides: ridesText(t, unsure) }) : null,
+          again ? t("rides.undoTail.again") : null,
+          loaded === true ? t("rides.undoTail.loaded") : loaded === false ? t("rides.undoTail.notLoaded") : null,
+        ]
+          .filter((part) => part !== null)
+          .join(" ");
+      },
     },
   });
 
