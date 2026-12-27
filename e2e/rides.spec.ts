@@ -115,7 +115,8 @@ test("offers an undo again when it got no answer, and brings the same ride back 
 
   api.hooks.before = (request) => (request.method === "PUT" ? "offline" : undefined);
   await page.getByRole("status").filter({ hasText: "Rit gewist" }).getByRole("button", { name: "Ongedaan maken" }).click();
-  const failed = page.getByRole("alert").filter({ hasText: "Het is niet zeker of de rit teruggezet is" });
+  // Not sure is a warning (orange), said politely.
+  const failed = page.getByRole("status").filter({ hasText: "Het is niet zeker of de rit teruggezet is" });
   await expect(failed).toBeVisible();
   await expect(page.getByRole("listitem")).toHaveCount(1);
   // Inside the screen, on a phone held either way as well.
@@ -155,6 +156,29 @@ test("wipes a ride and brings the same ride back", async ({ page }) => {
   expect(errors).toEqual([]);
 });
 
+// A wipe while the message of the last one stands counts along: one undo
+// brings both back.
+test("wipes two rides in a row and brings both back with one undo", async ({ page }) => {
+  const errors = errorsOf(page);
+  const api = await playApi(page, { ...network, rides: [rideOf(1), rideOf(2, { planned_departure: "17:05", planned_arrival: "17:20" })] });
+  await page.goto("/app/rides");
+  await expect(page.getByRole("listitem")).toHaveCount(2);
+
+  await row(page, "07:42").getByRole("button", { name: "Wis" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Rit gewist" })).toBeVisible();
+  await row(page, "17:05").getByRole("button", { name: "Wis" }).click();
+  const message = page.getByRole("status").filter({ hasText: "2 ritten gewist" });
+  await expect(message).toBeVisible();
+  await expect(page.locator(".toast")).toHaveCount(1);
+
+  await message.getByRole("button", { name: "Ongedaan maken" }).click();
+
+  await expect(page.getByRole("listitem")).toHaveCount(2);
+  await expect(page.getByRole("status").filter({ hasText: "2 ritten teruggezet" })).toBeVisible();
+  expect(api.state.rides.filter((ride) => !ride.deleted)).toHaveLength(2);
+  expect(errors).toEqual([]);
+});
+
 test("shows the message of a wiped ride for a few seconds only", async ({ page }) => {
   const errors = errorsOf(page);
   const api = await playApi(page, { ...network, rides: [rideOf(1)] });
@@ -168,6 +192,37 @@ test("shows the message of a wiped ride for a few seconds only", async ({ page }
   await expect(message).toBeHidden({ timeout: 10_000 });
   await expect(page.getByRole("heading", { name: "Nog geen ritten" })).toBeVisible();
   expect(api.state.rides[0]?.deleted).toBe(true);
+  expect(errors).toEqual([]);
+});
+
+// Once the list hears that nobody is signed in any more, sign-in takes its
+// place at the same address. A wipe that came through before, and whose
+// answer comes only then, says and draws nothing over sign-in.
+test("says nothing over sign-in of a wipe whose answer comes once the session is gone", async ({ page }) => {
+  // The browser writes the refusal to the console itself.
+  const errors = errorsOf(page, [/Failed to load resource/i]);
+  const api = await playApi(page, { ...network, rides: [rideOf(1), rideOf(2, { planned_departure: "17:05", planned_arrival: "17:20" })] });
+  await page.goto("/app/rides");
+  await expect(page.getByRole("listitem")).toHaveCount(2);
+  const answered: (() => void)[] = [];
+  api.hooks.answered = (request) => (request.method === "DELETE" ? new Promise<void>((resolve) => answered.push(resolve)) : undefined);
+  await row(page, "07:42").getByRole("button", { name: "Wis" }).click();
+  await expect.poll(() => answered.length).toBe(1);
+  delete api.hooks.answered;
+
+  api.state.signedIn = false;
+  await row(page, "17:05").getByRole("button", { name: "Wis" }).click();
+  await expect(page.getByRole("button", { name: "Aanmelden met Google" })).toBeVisible();
+  const late = page.waitForResponse((response) => response.request().method() === "DELETE" && response.status() === 200);
+  answered[0]?.();
+  await late;
+  // Time for the page to do what it would with the answer.
+  await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 200)));
+
+  expect(api.state.rides.find((ride) => ride.id === rideOf(1).id)?.deleted).toBe(true);
+  await expect(page.getByRole("button", { name: "Aanmelden met Google" })).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "Rit gewist" })).toHaveCount(0);
+  await expect(page.getByRole("listitem")).toHaveCount(0);
   expect(errors).toEqual([]);
 });
 

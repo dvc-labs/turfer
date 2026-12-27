@@ -739,14 +739,19 @@ function draw(app: App, still: Still, heading: string, start: Start): HTMLElemen
     };
     // Whether this try read what the server has. Reading may fail as the try
     // before it did; a write that is the same however often it is sent then
-    // goes all the same.
+    // goes all the same. Why it failed is kept: a session that is gone, or a
+    // newer build, is what the form says, never "check your connection"
+    // (step 0 of 3.9b).
     let read = !failedBefore;
+    let readFailed: FailureCode = "unreachable";
     if (failedBefore) {
       setBusy(save, true);
-      read = await client.load().then(
-        () => true,
-        () => false,
+      const failed = await client.load().then(
+        (): FailureCode | null => null,
+        (error: unknown) => failureOf(error),
       );
+      read = failed === null;
+      if (failed !== null) readFailed = failed;
       setBusy(save, false);
       if (!still()) return;
       // The lists offer the stops there are now.
@@ -817,8 +822,8 @@ function draw(app: App, still: Still, heading: string, start: Start): HTMLElemen
     try {
       // Whether a write without an answer came through, only what the server
       // has can tell: without a read this try sends nothing, and the next one
-      // looks again.
-      if (unknown && !read) throw new ApiFailure("unreachable");
+      // looks again. It fails with the reason of the read.
+      if (unknown && !read) throw new ApiFailure(readFailed);
       if (unknown && "colour" in unknown) {
         const sent = unknown.colour;
         const known = client.colour(sent.lineId);
@@ -861,7 +866,11 @@ function draw(app: App, still: Still, heading: string, start: Start): HTMLElemen
       const startsAt = await stop(at.from, opened.from);
       const endsAt = await stop(at.to, opened.to);
       if (at.colour !== null && at.colour !== book().colours.get(known.id)) {
-        const base = colourSeen.get(known.id) ?? client.colour(known.id)?.version ?? 0;
+        // The version of the colour row this form saw. A line it never
+        // showed, as one that is new at the click and found after a read,
+        // has a row it never saw: version 0, so that a colour another device
+        // gave the line meanwhile is a conflict, never overwritten.
+        const base = colourSeen.get(known.id) ?? 0;
         onItsWay = { colour: { lineId: known.id, color: at.colour } };
         colourSeen.set(known.id, (await client.paintLine(known.id, at.colour, base)).version);
         onItsWay = null;
@@ -936,8 +945,9 @@ function draw(app: App, still: Still, heading: string, start: Start): HTMLElemen
       // The server runs a newer build: this page cannot read what it kept,
       // and a new load of the page can (build.ts).
       else if (code === "outdated") ride.setError(t("app.outdated"));
-      // The ride itself got no answer: whether it is kept is not known.
-      else if (unknown && "ride" in unknown) ride.setError(t("rideForm.error.unknown"));
+      // The ride itself got no answer: whether it is kept is not known, also
+      // when the read before this try found the session gone.
+      else if (unknown && "ride" in unknown) ride.setError(t(code === "unauthenticated" ? "rideForm.error.unknownSignedOut" : "rideForm.error.unknown"));
       else ride.setError(way && "colour" in way && code === "version_conflict" ? t("rideForm.error.notSaved") : notSaved(code));
     }
   }

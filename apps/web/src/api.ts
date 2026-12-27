@@ -142,10 +142,10 @@ export interface Client {
   wipeSegment: (segment: Segment) => Promise<SegmentTombstone>;
   // The colour row of a line, also one that was wiped: one per line.
   colour: (lineId: string) => LineColor | LineColorTombstone | undefined;
-  // The colour of a line: one per line, written on the version a screen saw
-  // (baseVersion), or else on the row the account has. A screen that showed
-  // a colour passes its version, so that a change from another device
-  // meanwhile is a conflict and not overwritten.
+  // The colour of a line: one per line, written on the version of the colour
+  // row a screen saw (baseVersion). A screen that saw no row passes none:
+  // version 0, never the newest the client learnt since, so that a colour
+  // another device chose meanwhile is a conflict and not overwritten.
   paintLine: (lineId: string, color: string, baseVersion?: number) => Promise<LineColor | LineColorTombstone>;
   // The account's own data as an export file (step 3.8).
   exportFile: () => Promise<ExportFile>;
@@ -361,9 +361,8 @@ export function createClient(fetch: typeof window.fetch, outdated: () => boolean
       await this.load().catch(() => undefined);
       return result;
     },
-    async paintLine(lineId, color, baseVersion) {
-      const base_version = baseVersion ?? colours.get(lineId)?.version ?? 0;
-      return keep(colours, lineId, await call("PUT", `/v1/line-colors/${lineId}`, LineColor, { color, base_version }));
+    async paintLine(lineId, color, baseVersion = 0) {
+      return keep(colours, lineId, await call("PUT", `/v1/line-colors/${lineId}`, LineColor, { color, base_version: baseVersion }));
     },
   };
 }

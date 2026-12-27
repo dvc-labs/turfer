@@ -60,6 +60,8 @@ const drawsNothing = new Set([
   "themeColours",
   "region",
   "clearToast",
+  // Says whether a message is on show, for a list that counts its wipes.
+  "toastShown",
   "showThemeChoice",
   "isAppPath",
   "createRouter",
