@@ -925,8 +925,10 @@ function draw(app: App, still: Still, heading: string, start: Start): HTMLElemen
           () => false,
         );
         // The fields stayed open while it read: a line or a colour chosen
-        // meanwhile is newer than what was read, and stays.
-        const asAtTheClick = lineTyped() === at.number && colour === at.colour;
+        // meanwhile is newer than what was read, and stays. So does another
+        // line of the number, such as the tram answered for a bus and a
+        // tram of one number: the colour read is not that line's.
+        const asAtTheClick = lineTyped() === at.number && meant?.id === lineId && colour === at.colour;
         if (loaded && still() && asAtTheClick) {
           colourSeen.set(lineId, client.colour(lineId)?.version ?? 0);
           colour = book().colours.get(lineId) ?? null;

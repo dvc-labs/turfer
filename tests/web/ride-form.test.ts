@@ -355,6 +355,38 @@ describe("the line of a ride", () => {
       expect(quickColour("Lijn 3")).toBe("#0056A4");
     });
 
+    // The tram is answered while the form reads after a conflict on the
+    // colour of the bus. The tram is the line on show by then: the colour
+    // read for the bus is not put on it, nor on the badge of the number.
+    it("keeps the colour of the tram on show when the tram is answered while it reads after a conflict on the bus", async () => {
+      const colours = [
+        { line_id: lines.three.id, color: "#0056A4", version: 50, deleted: false },
+        { line_id: tram.id, color: "#E40521", version: 51, deleted: false },
+      ];
+      const { api } = await open({ ...both, lineColors: colours });
+      fill();
+      choose("Rood");
+      api.state.lineColors[0] = { line_id: lines.three.id, color: "#15882E", version: 500, deleted: false };
+      const { promise, resolve } = Promise.withResolvers<void>();
+      let waits = false;
+      api.hooks.wait = (request) => {
+        if (!request.url.startsWith("/v1/changes")) return undefined;
+        waits = true;
+        return promise;
+      };
+      submit();
+      await vi.waitFor(() => expect(waits).toBe(true));
+      choose("Tram");
+      delete api.hooks.wait;
+      resolve();
+      await vi.waitFor(() => expect(named("Rit opslaan").hasAttribute("disabled")).toBe(false));
+
+      expect(radio("Rood").checked).toBe(true);
+      expect(radio("Groen").checked).toBe(false);
+      expect(quickColour("Lijn 3")).toBe("#E40521");
+      expect(formError()).toBe(t("rideForm.error.notSaved"));
+    });
+
     it("opens a ride of the tram on the tram, and keeps it there", async () => {
       const ride = rideOf(6, { line_id: tram.id });
       const { api, went } = await open({ ...both, rides: [ride] }, `?id=${ride.id}`, showRideEdit);
@@ -571,8 +603,6 @@ describe("the line of a ride", () => {
     expect(api.state.rides).toMatchObject([{ line_id: playedId(901) }]);
   });
 
-  // A colour is picked for the line on show. Another line in the field is
-  // another line: the pick does not go with it.
   // A picked colour shows on the badge of its line in the quick choice at
   // once, so the visitor sees the pick take; it is written only when the
   // ride is kept. Another line puts the badge back to the colour it has.
@@ -598,6 +628,8 @@ describe("the line of a ride", () => {
     expect(api.state.lineColors).toMatchObject([{ line_id: lines.three.id, color: "#E40521" }]);
   });
 
+  // A colour is picked for the line on show. Another line in the field is
+  // another line: the pick does not go with it.
   it("forgets a picked colour when the line changes", async () => {
     const { api, went } = await open({ lineColors: [{ line_id: lines.seventy.id, color: "#E40521", version: 50, deleted: false }] });
     fill();
