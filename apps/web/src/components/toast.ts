@@ -33,6 +33,17 @@ export interface ToastOptions {
   // never shows. Once on show it is a message like any other. One at a time:
   // a later message that may wait takes the place of one that waits.
   waits?: { still: () => boolean };
+  // Offers the same write again, such as "Opnieuw proberen" after an undo
+  // that failed: the only way back to what it is about, such as the note of
+  // a wiped ride. A newer message takes its place on show, as ever, and it
+  // comes back once that one is gone, until it is closed, used, or another
+  // screen comes. Two of them come back in turn, the newest first. Before
+  // 3.9b the newer message took it for good.
+  returns?: boolean;
+  // A message about the same write that this one makes untrue, such as "not
+  // sure" from a try before: this one takes its place, wherever it is, on
+  // show, set aside or waiting for its turn, and it never comes back.
+  replaces?: HTMLElement | null;
 }
 
 const shownMs = 2_600;
@@ -45,6 +56,10 @@ let current: HTMLElement | null = null;
 let lastingOne: ToastOptions | null = null;
 // A message that may wait, made but waiting for its turn.
 let waiting: { toast: HTMLElement; still: () => boolean } | null = null;
+// The messages that come back (returns), set aside by a newer one: the
+// newest last.
+const aside: HTMLElement[] = [];
+const returning = new WeakSet<HTMLElement>();
 // How each message closes, as its cross does, and how it starts to count
 // its time once on show.
 const hides = new WeakMap<HTMLElement, () => void>();
@@ -54,9 +69,11 @@ const counts = new WeakMap<HTMLElement, () => void>();
 // page steps aside for it, as for any other.
 const holds = new WeakSet<HTMLElement>();
 
-// Puts a message on show, in the place of the one before.
+// Puts a message on show, in the place of the one before. One that comes
+// back is set aside, if it is still in the page.
 function put(toast: HTMLElement): void {
   clearTimeout(timer);
+  if (current && current !== toast && current.isConnected && returning.has(current)) aside.push(current);
   document.querySelector(".toast")?.remove();
   document.body.append(toast);
   toast.classList.add("toast--shown");
@@ -64,18 +81,37 @@ function put(toast: HTMLElement): void {
   counts.get(toast)?.();
 }
 
-// Once the message on show is gone: the one that waited for its turn, if it
-// still holds, or else the message about the page.
+// Once the message on show is gone: one that comes back, the one that waited
+// for its turn, if it still holds, or else the message about the page.
 function next(): void {
+  const back = aside.pop();
+  if (back) return put(back);
   const turn = waiting;
   waiting = null;
   if (turn?.still()) put(turn.toast);
   else if (lastingOne) showToast(lastingOne);
 }
 
+// Forgets a message wherever it waits to show: set aside, or waiting for its
+// turn.
+function forget(toast: HTMLElement): void {
+  const at = aside.indexOf(toast);
+  if (at >= 0) aside.splice(at, 1);
+  if (waiting?.toast === toast) waiting = null;
+}
+
 export function showToast(options: ToastOptions): HTMLElement {
-  const { text, kind = "info", action, close, lasting = false, waits } = options;
+  const { text, kind = "info", action, close, lasting = false, waits, returns = false, replaces = null } = options;
   if (lasting) lastingOne = options;
+  // The message it replaces goes for good: not set aside, and nothing else
+  // gets its turn in between.
+  if (replaces) {
+    forget(replaces);
+    if (current === replaces) {
+      replaces.remove();
+      current = null;
+    }
+  }
 
   const stays = lasting || kind === "warning" || kind === "error";
   const hide = () => {
@@ -121,6 +157,7 @@ export function showToast(options: ToastOptions): HTMLElement {
   );
   hides.set(toast, hide);
   if ((kind === "error" || action) && !lasting) holds.add(toast);
+  if (returns) returning.add(toast);
 
   if (!stays) {
     // Time to read it, or to reach its button with the keyboard: it waits
@@ -154,8 +191,9 @@ export function showToast(options: ToastOptions): HTMLElement {
   // A later message that may wait takes the place of one that waited, also
   // when it shows at once: closed, it must not bring back the older one. A
   // message no longer in the page holds nothing.
+  // So does one that comes back and is set aside.
   if (waits) waiting = null;
-  if (waits && current?.isConnected && holds.has(current)) waiting = { toast, still: waits.still };
+  if (waits && ((current?.isConnected && holds.has(current)) || aside.length > 0)) waiting = { toast, still: waits.still };
   else put(toast);
   return toast;
 }
@@ -163,18 +201,20 @@ export function showToast(options: ToastOptions): HTMLElement {
 // Closes one message, as its cross does, if it is still the one on show: a
 // message that a later event made untrue, such as "not kept" after a choice
 // that was kept after all. Never one that took its place. One that waits for
-// its turn no longer waits.
+// its turn, or to come back, no longer waits.
 export function closeToast(toast: HTMLElement): void {
-  if (waiting?.toast === toast) waiting = null;
-  else if (current === toast) hides.get(toast)?.();
+  if (current === toast) hides.get(toast)?.();
+  else forget(toast);
 }
 
 // Takes the message on show away, as when the visitor goes to another screen.
 // A message that waited for its turn gets it, if it still holds; a message
 // about the whole page stays, or comes back.
+// Messages that come back belong to the screen that said them: they go too.
 export function clearToast(): void {
   clearTimeout(timer);
   document.querySelector(".toast")?.remove();
   current = null;
+  aside.length = 0;
   next();
 }
