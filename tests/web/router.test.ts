@@ -341,6 +341,29 @@ describe("the router", () => {
     expect(kept.isConnected).toBe(true);
   });
 
+  // A message of a screen that waits for its turn, such as one that came
+  // late while an error was on show, belongs to that visit: once another
+  // screen comes, the screen it was about is left, and it never shows
+  // (review of Codex on #93). The router ends the visit before it takes the
+  // messages away; the other way round, the message got its turn while the
+  // old visit still said yes, and stayed on the new screen.
+  it("drops a message that waited for its turn on the screen that is left", () => {
+    router?.stop();
+    history.replaceState(null, "", "/app/rides");
+    const visits: Still[] = [];
+    router = createRouter({ screens: { "/app/rides": (still) => void visits.push(still), "/app/rides/new": (still) => void visits.push(still) }, notFound: () => undefined });
+    router.start();
+    const onShow = visits[0];
+    if (!onShow) throw new Error("No visit");
+    showToast({ kind: "error", text: "De rit is niet teruggezet.", action: { label: "Opnieuw proberen", onClick: () => undefined }, close: "Sluiten" });
+    const late = showToast({ kind: "warning", text: "Het is niet zeker of de rit gewist is.", close: "Sluiten", waits: { still: onShow } });
+
+    router?.go("/app/rides/new");
+
+    expect(late.isConnected).toBe(false);
+    expect(document.querySelector(".toast")).toBeNull();
+  });
+
   it("goes nowhere outside the app when a screen asks", () => {
     start("/app");
 

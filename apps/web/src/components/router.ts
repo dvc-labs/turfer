@@ -87,10 +87,12 @@ export function createRouter({
 
   const show = (moved: boolean) => {
     shown = here();
+    // The screen that is left hears so first: a message of it that waited
+    // for its turn then never gets it (review of Codex on #93).
+    const mine = ++visit;
     // A message is about what just happened on the screen that is left. What
     // the next screen says, stays.
     if (moved) clearToast();
-    const mine = ++visit;
     (known.get(window.location.pathname) ?? notFound)(() => mine === visit);
     if (!moved) return;
     // On another screen, the keyboard and a screen reader start at its
