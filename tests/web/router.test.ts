@@ -284,6 +284,22 @@ describe("the router", () => {
     expect(stillOn()).toEqual(["rides: false", "new ride: false", "rides: false", "rides: false", "not found: true"]);
   });
 
+  // Sign-in can take the place of a screen at the same address, once the
+  // session is gone (session.expired()). The screen is left all the same:
+  // what it still awaits must say and draw nothing over sign-in.
+  it("tells a visit that it is left once sign-in takes its place, without another screen", () => {
+    start("/app/rides");
+    expect(stillOn()).toEqual(["rides: true"]);
+
+    router?.leave();
+    expect(stillOn()).toEqual(["rides: false"]);
+    expect(location.pathname).toBe("/app/rides");
+
+    // The next screen is a visit of its own, on show as always.
+    click("/app/rides/new");
+    expect(stillOn()).toEqual(["rides: false", "new ride: true"]);
+  });
+
   it("goes to a screen when a screen asks, as after saving a ride", () => {
     const shown = start("/app/rides/new");
     router?.go("/app/rides");

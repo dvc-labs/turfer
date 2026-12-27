@@ -49,10 +49,15 @@ export interface AppPageDeps {
   // Tells the other tabs of this browser that this one starts a sign-in:
   // whoever signs in is then who they all are (other-tabs.ts).
   signingIn: () => void;
+  // Tells the router that the screen on show is left, as sign-in takes its
+  // place at the same address (the router's leave): what that screen still
+  // awaits then says and draws nothing over sign-in.
+  leave: () => void;
 }
 
-export const browserDeps = (tabs: Pick<OtherTabs, "signingIn" | "guarded">): AppPageDeps => ({
+export const browserDeps = (tabs: Pick<OtherTabs, "signingIn" | "guarded">, leave: () => void): AppPageDeps => ({
   signingIn: tabs.signingIn,
+  leave,
   fetch: (input, init) => window.fetch(input, init),
   accountFetch: tabs.guarded((input, init) => window.fetch(input, init)),
   navigate: (url) => {
@@ -332,7 +337,10 @@ export function createSession(t: T, deps: AppPageDeps): Session {
 
   const expired = () => {
     frame = undefined;
-    // A message of the screen, such as the undo of a wipe, goes with it.
+    // The screen is left: what it still awaits, such as a wipe on its way,
+    // says and draws nothing over sign-in. A message of the screen, such as
+    // the undo of a wipe, goes with it.
+    deps.leave();
     clearToast();
     showSignedOut(t, deps);
   };

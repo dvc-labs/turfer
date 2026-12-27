@@ -98,6 +98,20 @@ const rideTiles = () =>
     tile({ label: "Te laat", value: "3", detail: "van 12 ritten", progress: { value: 0.25, label: "Te laat", tone: "late" } }),
   ]);
 
+// Naar as the ride form offers it once a line is chosen: the stops after
+// the boarding stop in each direction, and every other stop when typed.
+function toStops() {
+  const to = combobox({ label: "Naar (halte)", name: "to", options: [...stops, ...twins], labels: { toggle: t("list.show") }, heading: "Je haltes" });
+  to.setShortlist({
+    groups: [
+      { heading: "Richting Zwijnaarde Dorp", options: ["Gent Sint-Pietersstation", "Zwijnaarde Dorp"] },
+      { heading: "Richting Gent Korenmarkt", options: ["Gent Zuid", "Gent Korenmarkt"] },
+    ],
+    others: "Andere haltes",
+  });
+  return to;
+}
+
 function rideForm() {
   const departure = timeField({
     label: "Gepland vertrek",
@@ -132,7 +146,7 @@ function rideForm() {
       combobox({ label: "Lijn", name: "line", options: lines.map((line) => line.value), labels: { toggle: t("list.show") }, heading: "Je lijnen" }).root,
       formWide(choiceGroup({ legend: "Lijn snel kiezen", name: "quick-line", options: lines, value: "34", onChange: nothing, look: "lines", legendShown: true })),
       combobox({ label: "Van (halte)", name: "from", options: stops, labels: { toggle: t("list.show") }, heading: "Je haltes" }).root,
-      combobox({ label: "Naar (halte)", name: "to", options: [...stops, ...twins], labels: { toggle: t("list.show") }, heading: "Je haltes" }).root,
+      toStops().root,
       departure.root,
       late.root,
       distance.root,

@@ -18,7 +18,7 @@ import { renderPage } from "./components/page.ts";
 import { region, sign, text } from "./components/text.ts";
 import { subheading } from "./components/section.ts";
 import { showToast } from "./components/toast.ts";
-import { counted, routeFacts } from "./route-text.ts";
+import { counted, routeFacts, routeOrder } from "./route-text.ts";
 
 export { routesAddress } from "./addresses.ts";
 export const newRouteAddress = "/app/routes/new";
@@ -484,11 +484,7 @@ function draw(app: App, still: Still, show: (content: (Node | null)[]) => void):
   function routeList(): HTMLElement {
     controls.clear();
     const book = client.book();
-    const numberOf = (route: Route) => book.lines.find((line) => line.id === route.line_id)?.public_number ?? "";
-    const firstStop = (route: Route) => book.stops.find((stop) => stop.id === route.stop_ids[0])?.name ?? "";
-    const shown = [...book.routes].sort(
-      (a, b) => numberOf(a).localeCompare(numberOf(b), locale, { numeric: true }) || firstStop(a).localeCompare(firstStop(b), locale) || a.id.localeCompare(b.id),
-    );
+    const shown = [...book.routes].sort(routeOrder(book, locale));
     return card({
       title: t("routes.all"),
       count: counted(t, "routes.count", shown.length),

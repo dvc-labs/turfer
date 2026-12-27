@@ -230,7 +230,7 @@ describe("a ride typed in a tab of the account that was signed in before", () =>
     const app: App = {
       t,
       locale: "nl",
-      session: createSession(t, { fetch, accountFetch: tabs.guarded(fetch), navigate: vi.fn(), path: () => "/app/rides/new", search: () => "", setSearch: vi.fn(), storage: () => sessionStorage, signingIn: tabs.signingIn }),
+      session: createSession(t, { fetch, accountFetch: tabs.guarded(fetch), navigate: vi.fn(), path: () => "/app/rides/new", search: () => "", setSearch: vi.fn(), storage: () => sessionStorage, signingIn: tabs.signingIn, leave: vi.fn() }),
       // As main.ts makes it.
       client: createClient(tabs.guarded(fetch)),
       go: vi.fn(),
