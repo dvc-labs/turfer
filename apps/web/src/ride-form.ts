@@ -17,6 +17,7 @@ import {
   firstRideDay,
   lineKey,
   linePalette,
+  lineStops,
   modes,
   nameKey,
   nameWithoutControls,
@@ -25,6 +26,7 @@ import {
   routeStretch,
   ruleOf,
   segmentsOnRoute,
+  stopsAhead,
   stretchAlong,
   travelMinutes,
   withoutControls,
@@ -35,7 +37,7 @@ import type { App, Still } from "./app.ts";
 import { button, buttonLink, setBusy } from "./components/button.ts";
 import { celebrate } from "./components/confetti.ts";
 import { choiceGroup, setChoice } from "./components/choice-group.ts";
-import { combobox } from "./components/combobox.ts";
+import { type ComboboxGroup, combobox } from "./components/combobox.ts";
 import { dateField } from "./components/date-field.ts";
 import { delayField, parseDelay } from "./components/delay-field.ts";
 import { disclosure } from "./components/disclosure.ts";
@@ -54,7 +56,7 @@ import { showNotFound } from "./not-found.ts";
 import { cheerText, milestoneOf } from "./payback-text.ts";
 import { clockAfter, explainRule, minutesText, rideRuleOf } from "./ride-text.ts";
 import { ridesAddress } from "./rides.ts";
-import { durationText, routeFacts } from "./route-text.ts";
+import { durationText, routeFacts, routeOrder } from "./route-text.ts";
 
 // What the form starts from: a ride to change, or a ride to go back from.
 interface Start {
@@ -311,10 +313,9 @@ function draw(app: App, still: Still, heading: string, start: Start): HTMLElemen
   });
 
   // Each stop by its name, with its municipality under it if it has one.
+  const stopOption = (stop: Stop) => ({ label: stop.name, value: stop.id, ...(stop.municipality === null ? {} : { detail: stop.municipality }) });
   const stopOptions = () =>
-    [...book().stops]
-      .sort((a, b) => a.name.localeCompare(b.name, locale) || (a.municipality ?? "").localeCompare(b.municipality ?? "", locale))
-      .map((stop) => ({ label: stop.name, value: stop.id, ...(stop.municipality === null ? {} : { detail: stop.municipality }) }));
+    [...book().stops].sort((a, b) => a.name.localeCompare(b.name, locale) || (a.municipality ?? "").localeCompare(b.municipality ?? "", locale)).map(stopOption);
   const stopField = (label: string, name: string, value: string, picked: string | undefined) =>
     combobox({
       label,
@@ -545,7 +546,43 @@ function draw(app: App, still: Still, heading: string, start: Start): HTMLElemen
     setHint(doubtHint, asked && routeInDoubt(book().routes, asked) ? t("rideForm.routesDiffer", { line: meant?.public_number ?? "" }) : "");
   }
 
+  // What the lists of the stops offer first once the line is known: the
+  // stops of its routes, in the order of the route that the screen of the
+  // routes shows first (lineStops), and at Naar the stops after the boarding
+  // stop, per direction (stopsAhead); with a boarding stop that is empty,
+  // new or on no route of the line, the stops of the line. Without a line
+  // with routes, every stop. Any other stop is found by typing, among the
+  // other stops, so a detour or a stop of another's name can still be picked
+  // (api/client.md, part 3). The lists choose nothing and fill nothing in:
+  // what stands in a field stays, also when it is not on offer (part 4).
+  function offerStops() {
+    const known = meant ?? undefined;
+    const routes = known ? book().routes.filter((route) => route.line_id === known.id).sort(routeOrder(book(), locale)) : [];
+    const along = known ? lineStops(routes, known.id) : [];
+    if (!known) {
+      for (const each of [fromStop, toStop]) each.setShortlist(null);
+      return;
+    }
+    const byId = new Map(book().stops.map((stop) => [stop.id, stop]));
+    const optionsOf = (ids: readonly string[]) => ids.flatMap((id) => byId.get(id) ?? []).map(stopOption);
+    const others = t("rideForm.otherStops");
+    const ofLine = (ids: readonly string[]) => ({ heading: t("rideForm.stopsOfLine", { line: known.public_number }), options: optionsOf(ids) });
+    // A list with no stop to offer first offers every stop, as without a line.
+    const shortlist = (groups: ComboboxGroup[]) => (groups.some((group) => group.options.length > 0) ? { groups, others } : null);
+    fromStop.setShortlist(shortlist([ofLine(along)]));
+    const boarding = stopNamed(fromStop.input.value, fromStop.picked(), opened.from);
+    const ahead = boarding ? stopsAhead(routes, known.id, boarding.id) : [];
+    toStop.setShortlist(
+      shortlist(
+        ahead.length > 0
+          ? ahead.map((direction) => ({ heading: t("rideForm.towards", { stop: stopName(direction.towards) }), options: optionsOf(direction.stop_ids) }))
+          : [ofLine(along.filter((id) => id !== boarding?.id))],
+      ),
+    );
+  }
+
   function tripChanged() {
+    offerStops();
     sayDoubt();
     fillDistance();
     fillArrival();
@@ -708,6 +745,7 @@ function draw(app: App, still: Still, heading: string, start: Start): HTMLElemen
       if (!still()) return;
       // The lists offer the stops there are now.
       for (const each of [fromStop, toStop]) each.setOptions(stopOptions());
+      offerStops();
       if (read) forgetWiped(client, made);
     }
 
@@ -927,8 +965,10 @@ function draw(app: App, still: Still, heading: string, start: Start): HTMLElemen
   ride.root.addEventListener("input", showTravelTime);
   ride.root.addEventListener("change", showTravelTime);
 
-  // A return starts with the distance of the way there.
+  // A return starts with the distance of the way there. A ride that is
+  // changed keeps what it has; its lists offer the stops of its line.
   if (!editing) tripChanged();
+  else offerStops();
   askMode(modeNeed(lineTyped()));
   showTravelTime();
   return columns([ride.root, overview.root], {

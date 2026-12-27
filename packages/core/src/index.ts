@@ -7,6 +7,7 @@ export * from "./export/export.ts";
 export * from "./export/format.ts";
 export * from "./export/import.ts";
 export * from "./network/line-palette.ts";
+export * from "./network/line-stops.ts";
 export * from "./network/lines.ts";
 export * from "./network/segments.ts";
 export * from "./network/stops.ts";
