@@ -154,7 +154,7 @@ describe("pre-commit secret scan", () => {
       git("add", "notes.txt");
       const result = spawnSync("/bin/sh", [join(repo, ".githooks", "pre-commit")], {
         cwd: repo,
-        env: { ...env, PATH: `${bin}:${env["PATH"] ?? ""}` },
+        env: { ...env, PATH: `${bin}:${process.env["PATH"] ?? ""}` },
         encoding: "utf8",
       });
 
