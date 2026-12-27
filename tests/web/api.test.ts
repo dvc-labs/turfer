@@ -254,19 +254,24 @@ describe("the client of the API", () => {
     ]);
   });
 
-  it("writes the colour of a line on the row the account has, or as a new one", async () => {
+  // A screen names the version of the colour row it saw. Without one it saw
+  // none: version 0, never the newest the client learnt since, or a colour
+  // that another device chose meanwhile would be overwritten without a word
+  // (api/client.md, rule 2). A new row comes on version 0 all the same.
+  it("writes the colour of a line on version 0 unless a screen names the version it saw", async () => {
     const { api, client } = start();
     await client.load();
+    const before = client.book().colours.get(lines.three.id);
 
-    await client.paintLine(lines.three.id, "#E40521");
+    expect(await codeOf(client.paintLine(lines.three.id, "#E40521"))).toBe("version_conflict");
     await client.paintLine(lines.seventy.id, "#15882E");
 
     expect(api.calls.filter((call) => call.method === "PUT").map((call) => call.body)).toEqual([
-      { color: "#E40521", base_version: 50 },
+      { color: "#E40521", base_version: 0 },
       { color: "#15882E", base_version: 0 },
     ]);
     expect([...client.book().colours]).toEqual([
-      [lines.three.id, "#E40521"],
+      [lines.three.id, before],
       [lines.seventy.id, "#15882E"],
     ]);
   });

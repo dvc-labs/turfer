@@ -171,6 +171,37 @@ test("shows the message of a wiped ride for a few seconds only", async ({ page }
   expect(errors).toEqual([]);
 });
 
+// Once the list hears that nobody is signed in any more, sign-in takes its
+// place at the same address. A wipe that came through before, and whose
+// answer comes only then, says and draws nothing over sign-in.
+test("says nothing over sign-in of a wipe whose answer comes once the session is gone", async ({ page }) => {
+  // The browser writes the refusal to the console itself.
+  const errors = errorsOf(page, [/Failed to load resource/i]);
+  const api = await playApi(page, { ...network, rides: [rideOf(1), rideOf(2, { planned_departure: "17:05", planned_arrival: "17:20" })] });
+  await page.goto("/app/rides");
+  await expect(page.getByRole("listitem")).toHaveCount(2);
+  const answered: (() => void)[] = [];
+  api.hooks.answered = (request) => (request.method === "DELETE" ? new Promise<void>((resolve) => answered.push(resolve)) : undefined);
+  await row(page, "07:42").getByRole("button", { name: "Wis" }).click();
+  await expect.poll(() => answered.length).toBe(1);
+  delete api.hooks.answered;
+
+  api.state.signedIn = false;
+  await row(page, "17:05").getByRole("button", { name: "Wis" }).click();
+  await expect(page.getByRole("button", { name: "Aanmelden met Google" })).toBeVisible();
+  const late = page.waitForResponse((response) => response.request().method() === "DELETE" && response.status() === 200);
+  answered[0]?.();
+  await late;
+  // Time for the page to do what it would with the answer.
+  await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 200)));
+
+  expect(api.state.rides.find((ride) => ride.id === rideOf(1).id)?.deleted).toBe(true);
+  await expect(page.getByRole("button", { name: "Aanmelden met Google" })).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "Rit gewist" })).toHaveCount(0);
+  await expect(page.getByRole("listitem")).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
 test("starts the return of a ride from the ride the other way round", async ({ page }) => {
   const errors = errorsOf(page);
   await playApi(page, { ...network, rides: [rideOf(1, { service_date: "2026-12-18" })] });

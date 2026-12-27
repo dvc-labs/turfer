@@ -13,15 +13,19 @@ export const { t } = createTranslator("nl");
 export * from "./invented.ts";
 
 // An app as main.ts makes it, around the played API. Where a screen goes
-// next is kept, not followed.
-export function appAround(api: PlayedApi, { search = "", now = "08:15", day = today }: { search?: string; now?: string; day?: string } = {}) {
+// next is kept, not followed. leave is what the router does once sign-in
+// takes the place of the screen on show.
+export function appAround(
+  api: PlayedApi,
+  { search = "", now = "08:15", day = today, leave = vi.fn() }: { search?: string; now?: string; day?: string; leave?: () => void } = {},
+) {
   const fetch = playedFetch(api);
   const went: string[] = [];
   let ids = 0;
   const app: App = {
     t,
     locale: "nl",
-    session: createSession(t, { fetch, accountFetch: fetch, navigate: vi.fn(), path: () => "/app/rides", search: () => "", setSearch: vi.fn(), storage: () => sessionStorage, signingIn: vi.fn() }),
+    session: createSession(t, { fetch, accountFetch: fetch, navigate: vi.fn(), path: () => "/app/rides", search: () => "", setSearch: vi.fn(), storage: () => sessionStorage, signingIn: vi.fn(), leave }),
     client: createClient(fetch),
     go: (address) => void went.push(address),
     search: () => search,

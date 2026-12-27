@@ -6,9 +6,10 @@
 // The rules of api/client.md each have a test here. The server is the
 // played API; e2e/routes.spec.ts drives the same screen in real browsers.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createClient } from "../../apps/web/src/api.ts";
 import { showNewRoute, showRouteEdit } from "../../apps/web/src/route-form.ts";
 import { appAround, fieldOf, lines, named, network, routeOf, segmentOf, still, stopOf, stops, t, texts, toast, today, type } from "./app-fixture.ts";
-import { type PlayedOptions, playedApi, playedId } from "./played-api.ts";
+import { type PlayedOptions, playedApi, playedFetch, playedId } from "./played-api.ts";
 
 beforeEach(() => {
   document.body.replaceChildren();
@@ -1104,6 +1105,100 @@ describe("keeping a route", () => {
     await vi.waitFor(() => expect(formError()).toBe(t("routeForm.error.unknown")));
     expect(api.writes()).toHaveLength(written);
     expect(went).toEqual([]);
+  });
+
+  // The read before a next try can fail for a reason of its own: the
+  // session is gone, or the server runs a newer build. The screen says that
+  // reason, on every try (api/client.md, parts 6 and 7), and not "check your
+  // connection", which never leads back to sign-in. What an earlier try left
+  // unknown, stays unknown: nothing is sent while the read fails.
+  describe("when the read before a next try fails for a reason of its own", () => {
+    // A try whose route got no answer, as the visitor sees it: the form
+    // says that it does not know. outdated: the server runs another build
+    // than this page (build.ts).
+    async function routeWithoutAnswer({ outdated = false }: { outdated?: boolean } = {}) {
+      const api = playedApi({ today, ...network, routes: [structuredClone(route)], segments: structuredClone(segments) });
+      const around = appAround(api, { search: `?id=${route.id}` });
+      await showRouteEdit({ ...around.app, client: createClient(playedFetch(api), () => outdated) }, still);
+      api.hooks.after = (request) => (request.url.startsWith("/v1/routes") ? "offline" : undefined);
+      named("Voorbeeldgem Kerk omhoog").click();
+      save();
+      await vi.waitFor(() => expect(formError()).toContain("Het is niet zeker of de route bewaard is"));
+      delete api.hooks.after;
+      document.querySelector(".form__error")?.replaceChildren();
+      return { api, went: around.went, written: api.writes().length };
+    }
+
+    it("says that the session is gone, and still not whether the route is kept", async () => {
+      const { api, went, written } = await routeWithoutAnswer();
+      api.state.signedIn = false;
+
+      save();
+      await vi.waitFor(() => expect(formError()).toBe(t("routeForm.error.unknownSignedOut")));
+      // The next try reads again, and hears the same.
+      document.querySelector(".form__error")?.replaceChildren();
+      save();
+      await vi.waitFor(() => expect(formError()).toBe(t("routeForm.error.unknownSignedOut")));
+
+      expect(formError()).not.toContain("verbinding");
+      expect(api.writes()).toHaveLength(written);
+      expect(went).toEqual([]);
+    });
+
+    it("says that Turfer was updated when this page cannot read what the server answers", async () => {
+      const { api, went, written } = await routeWithoutAnswer({ outdated: true });
+      api.hooks.before = (request) => (request.url.startsWith("/v1/changes") ? { status: 200, body: { shape: "of a newer build" } } : undefined);
+
+      save();
+
+      await vi.waitFor(() => expect(formError()).toBe(t("app.outdated")));
+      expect(api.writes()).toHaveLength(written);
+      expect(went).toEqual([]);
+    });
+
+    it("says that the route is kept and not whether all its segments are, once the session is gone", async () => {
+      const { api, went } = await openEdit();
+      api.hooks.after = (request) => (request.url.startsWith("/v1/segments") ? "offline" : undefined);
+      type(distanceOf("Teststad Station", "Teststad Markt"), "0,9");
+      save();
+      await vi.waitFor(() => expect(formError()).toBe(t("routeForm.error.keptUnknown")));
+      delete api.hooks.after;
+      document.querySelector(".form__error")?.replaceChildren();
+      const written = api.writes().length;
+      api.state.signedIn = false;
+
+      save();
+
+      await vi.waitFor(() => expect(formError()).toBe(t("routeForm.error.keptUnknownSignedOut")));
+      expect(api.writes()).toHaveLength(written);
+      expect(went).toEqual([]);
+    });
+  });
+
+  // A line the screen never showed has a colour row the screen never saw,
+  // so a picked colour goes on version 0, whatever the client learnt of the
+  // row since. A colour that another device gave the line meanwhile is then
+  // a conflict, never overwritten without a word (api/client.md, rule 2).
+  it("writes a picked colour on version 0 for a line it never showed, and keeps the colour of another device", async () => {
+    const { api } = await openNew();
+    type(inputOf("Lijn"), "44");
+    [...document.querySelectorAll<HTMLLabelElement>("fieldset label")].find((label) => label.textContent === "Rood")?.click();
+    addStop("Teststad Station");
+    // The server makes the line, and its answer gets lost.
+    api.hooks.after = (request) => (request.method === "PUT" && request.url.startsWith("/v1/lines/") ? "offline" : undefined);
+    save();
+    await vi.waitFor(() => expect(formError()).toBe(t("routeForm.error.notSaved")));
+    delete api.hooks.after;
+    // Another device gives the new line a colour meanwhile.
+    const made = api.state.lines.find((line) => line.public_number === "44");
+    api.handle({ method: "PUT", url: `/v1/line-colors/${made?.id ?? ""}`, body: { color: "#15882E", base_version: 0 } });
+
+    document.querySelector(".form__error")?.replaceChildren();
+    save();
+
+    await vi.waitFor(() => expect(formError()).toBe(t("routeForm.error.conflict")));
+    expect(api.state.lineColors.find((row) => row.line_id === made?.id)?.color).toBe("#15882E");
+    expect(api.state.routes).toEqual([]);
   });
 
   // A colour comes before the route: without an answer for it, the route
