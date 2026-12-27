@@ -86,6 +86,38 @@ async function send(count: number, method: string, path: string, body: string): 
   );
 }
 
+type Started = Awaited<ReturnType<typeof start>>;
+
+// The answers with this status that the server has logged.
+function answersLogged(server: Started, status: number) {
+  return server
+    .output()
+    .split("\n")
+    .filter((line) => {
+      try {
+        const entry = JSON.parse(line) as { msg?: unknown; res?: { statusCode?: unknown } };
+        return entry.msg === "request completed" && entry.res?.statusCode === status;
+      } catch {
+        return false;
+      }
+    }).length;
+}
+
+// Bodies refused before all of them arrived. The server answers and closes
+// the connection, since the sender may send more, and a sender that is still
+// sending may meet the closed connection before it reads the answer; no
+// sender is sure to read it. So each request ends in the refusal or in that
+// closed connection, and the server's own log shows that it answered each.
+async function expectRefusedEarly(server: Started, status: number, sending: () => Promise<string[]>) {
+  const before = answersLogged(server, status);
+  const outcomes = await sending();
+  expect(outcomes.filter((outcome) => ![String(status), "failed: EPIPE", "failed: ECONNRESET"].includes(outcome))).toEqual([]);
+  for (let waited = 0; answersLogged(server, status) - before < outcomes.length && waited < 5_000; waited += 50) {
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  expect(answersLogged(server, status) - before, server.output()).toBe(outcomes.length);
+}
+
 // Each {} counts twice: as an object and for its comma.
 const emptyObjects = (count: number) => Array.from({ length: count }, () => "{}").join(",");
 // A body of the given size: its own text, padded with a long text field.
@@ -107,18 +139,16 @@ describe("the real server under heavy bodies", () => {
     const ordinaryAtItsLimits = padded(`{"theme":"dark","base_version":0,"junk":[${emptyObjects(Math.floor(defaultBodyLimit.values / 2) - 10)}],`, `"x":0}`, defaultBodyLimit.bytes - 10);
 
     // Each kind refused before it is parsed, or parsed one large body at a
-    // time and then refused for its session.
-    expect(new Set(await send(6, "POST", "/v1/import/preview", fullOfObjects))).toEqual(new Set(["400"]));
+    // time and then refused for its session. The first is refused while it
+    // is read, once it holds more values than its route allows.
+    await expectRefusedEarly(s, 400, () => send(6, "POST", "/v1/import/preview", fullOfObjects));
     await alive();
     expect(new Set(await send(6, "POST", "/v1/import/preview", oneLongText))).toEqual(new Set(["401"]));
     await alive();
     expect(new Set(await send(6, "POST", "/v1/import", asManyObjectsAsAllowed))).toEqual(new Set(["401"]));
     await alive();
-    // Refused from its Content-Length alone, without being read: the server
-    // answers and closes while the sender may still be sending.
-    const tooLarge = await send(16, "PUT", "/v1/me", `{"junk":[${emptyObjects(349_500)}]}`);
-    expect(tooLarge.filter((outcome) => !["413", "failed: EPIPE", "failed: ECONNRESET"].includes(outcome))).toEqual([]);
-    expect(tooLarge).toContain("413");
+    // Refused from its Content-Length alone, without being read.
+    await expectRefusedEarly(s, 413, () => send(16, "PUT", "/v1/me", `{"junk":[${emptyObjects(349_500)}]}`));
     await alive();
     // As many at once as a Mac lets wait for a connection (128).
     expect(new Set(await send(100, "PUT", "/v1/me", ordinaryAtItsLimits))).toEqual(new Set(["401"]));
