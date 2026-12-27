@@ -191,6 +191,9 @@ function draw(app: App, still: Still, show: (content: (Node | null)[]) => void):
     const tombstone: Route = { ...route, version: gone.version, deleted: true };
     return {
       kind: "route",
+      // It comes back only on a live line and live stops: those of this undo
+      // that did not come back yet, it waits for.
+      needs: [tombstone.line_id, ...tombstone.stop_ids],
       bringBack: async () => {
         await client.putRoute(tombstone.id, { line_id: tombstone.line_id, stop_ids: tombstone.stop_ids, base_version: tombstone.version });
       },
@@ -387,7 +390,7 @@ function draw(app: App, still: Still, show: (content: (Node | null)[]) => void):
       const known = values.get(pairKey(segment.stop_a_id, segment.stop_b_id));
       return known ? [{ ...known, base: segment.version }] : [];
     });
-    return { kind: how.kind, bringBack: () => bringLooseBack(how, tombstone, taken, tookAlong.length - taken.length) };
+    return { kind: how.kind, id: tombstone.id, bringBack: () => bringLooseBack(how, tombstone, taken, tookAlong.length - taken.length) };
   }
 
   // A line or a stop that no route uses. One that a live ride uses has no

@@ -399,6 +399,34 @@ describe("lines and stops without a route", () => {
     expect(rows()).toHaveLength(2);
   });
 
+  // A route waits only for a line or a stop of its own in the same undo.
+  // Another route without an answer cannot bring back a line wiped
+  // elsewhere: the route is said as not back, and not offered again
+  // (Codex on #94).
+  it("says a route is not back once its line is wiped elsewhere, also beside a route without an answer", async () => {
+    const { api } = await open();
+    named("Wis", rows()[0]).click();
+    await vi.waitFor(() => expect(toast()?.querySelector(".toast__text")?.textContent).toBe("Route gewist"));
+    named("Wis", rows()[0]).click();
+    await vi.waitFor(() => expect(toast()?.querySelector(".toast__text")?.textContent).toBe("2 routes gewist"));
+    // The list showed line 3 first: its route is the one wiped first.
+    const [late, gone] = [routes[0]?.id ?? "", routes[1]?.id ?? ""];
+    Object.assign(api.state.lines.find((line) => line.id === lines.three.id)!, { deleted: true, version: 950 });
+    api.hooks.before = (request) => (request.method === "PUT" && request.url.endsWith(late) ? "offline" : undefined);
+
+    named("Ongedaan maken", toast() ?? document).click();
+
+    await vi.waitFor(() =>
+      expect(toast()?.querySelector(".toast__text")?.textContent).toBe(
+        "Niet teruggezet: 1 route met een gewiste lijn of halte. Niet zeker voor 1 route: er kwam geen antwoord. Probeer het opnieuw. Je routes zijn opnieuw geladen.",
+      ),
+    );
+    delete api.hooks.before;
+    named("Opnieuw proberen", toast() ?? document).click();
+    await vi.waitFor(() => expect(toast()?.querySelector(".toast__text")?.textContent).toBe("Route teruggezet"));
+    expect(api.calls.filter((call) => call.method === "PUT" && call.url.endsWith(gone))).toHaveLength(1);
+  });
+
   // Two stops wiped in a row that share a segment: the first one took it
   // along. Its undo writes the segment once both stops are back: when the
   // other stop got no answer, the segment waits for it and is offered again

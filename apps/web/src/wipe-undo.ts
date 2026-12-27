@@ -56,9 +56,13 @@ export class NotBrought extends Error {
 }
 
 // A row the list wiped, with the way to bring it back as the list had it, on
-// the version of its own wipe (part 2).
+// the version of its own wipe (part 2). A row that another row of the same
+// list may need back first, as a line or a stop under a route, gives its id;
+// a row that needs such rows names their ids.
 export interface Wiped<K extends string> {
   kind: K;
+  id?: string;
+  needs?: readonly string[];
   bringBack: () => Promise<Remark | void>;
 }
 
@@ -180,9 +184,12 @@ export function wipeUndo<K extends string>({ app, still, words, redraw, reload, 
         }
         // A row wiped before its line or a stop that did not come back in
         // this very try, but may: it waits for that one, and is offered again
-        // with it, never refused for good (Codex on #97). The last one comes
-        // back first, so what it waits for was tried before it.
-        const waits = notBackOf(code, outcome) === "gone" && failed.some((each) => mayGoThrough(each.outcome));
+        // with it, never refused for good (Codex on #97). Only a row it
+        // needs counts: another row cannot bring back a line wiped elsewhere
+        // (Codex on #94). The last one comes back first, so what it waits
+        // for was tried before it.
+        const needed = (each: Failure<K>) => each.row.id !== undefined && (row.needs?.includes(each.row.id) ?? false);
+        const waits = notBackOf(code, outcome) === "gone" && failed.some((each) => needed(each) && mayGoThrough(each.outcome));
         failed.push({ row, outcome: waits ? "refusedForNow" : outcome, why: waits ? "waits" : notBackOf(code, outcome), code, text: null });
       }
     }

@@ -843,6 +843,35 @@ describe("wiping more rides in a row", () => {
     expect(api.calls.filter((call) => call.method === "PUT" && call.url.endsWith(rides[2]?.id ?? "-"))).toHaveLength(1);
   });
 
+  // A ride whose line or stop is wiped elsewhere waits for nothing in this
+  // undo: the other ride cannot bring that line back. It is said as not
+  // back, and not offered again, also beside a ride without an answer
+  // (Codex on #94).
+  it("says a ride is not back once its stop is wiped elsewhere, also beside a ride without an answer", async () => {
+    // A stop of its own, so that the other ride can still come back.
+    const { api } = await open({ rides: structuredClone(rides).map((ride) => (ride.id === rides[1]?.id ? { ...ride, to_stop_id: stops.church.id } : ride)) });
+    named("Wis", rows()[1]).click();
+    await vi.waitFor(() => expect(toast()?.querySelector(".toast__text")?.textContent).toBe("Rit gewist"));
+    named("Wis", rows()[0]).click();
+    await vi.waitFor(() => expect(toast()?.querySelector(".toast__text")?.textContent).toBe("2 ritten gewist"));
+    const [late, gone] = [rides[2]?.id ?? "", rides[1]?.id ?? ""];
+    const wiped = api.state.rides.find((ride) => ride.id === gone)!;
+    Object.assign(api.state.stops.find((stop) => stop.id === wiped.to_stop_id)!, { deleted: true, version: 900 });
+    api.hooks.before = (request) => (request.method === "PUT" && request.url.endsWith(late) ? "offline" : undefined);
+
+    named("Ongedaan maken", toast() ?? document).click();
+
+    await vi.waitFor(() =>
+      expect(toast()?.querySelector(".toast__text")?.textContent).toBe(
+        "Niet teruggezet: 1 rit met een gewiste lijn of halte. Niet zeker voor 1 rit: er kwam geen antwoord. Probeer het opnieuw. Je ritten zijn opnieuw geladen.",
+      ),
+    );
+    delete api.hooks.before;
+    named("Opnieuw proberen", toast() ?? document).click();
+    await vi.waitFor(() => expect(toast()?.querySelector(".toast__text")?.textContent).toBe("Rit teruggezet"));
+    expect(api.calls.filter((call) => call.method === "PUT" && call.url.endsWith(gone))).toHaveLength(1);
+  });
+
   // The next try, too, brings the last one back first: with room for one
   // ride, that is the ride wiped last (Codex on #94).
   it("offers the rides again in the order they were wiped, the last one first", async () => {
