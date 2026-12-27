@@ -193,8 +193,19 @@ test("opens the month grid and the lists inside the screen, and takes what is pi
   await expect(from).toHaveValue("Gent Korenmarkt");
   await expect(list).toBeHidden();
 
-  // A tap on an option takes it too.
+  // A shorter list first, as the ride form offers the stops after the
+  // boarding stop: each direction a group of the list, under its heading.
   const to = page.getByRole("combobox", { name: "Naar (halte)" });
+  const directions = page.getByRole("listbox", { name: "Naar (halte)" });
+  await to.focus();
+  await page.keyboard.press("ArrowDown");
+  await expectInside(page, directions);
+  await expect(directions.getByRole("group", { name: "Richting Zwijnaarde Dorp" }).getByRole("option")).toHaveText(["Gent Sint-Pietersstation", "Zwijnaarde Dorp"]);
+  await expect(directions.getByRole("group", { name: "Richting Gent Korenmarkt" }).getByRole("option")).toHaveText(["Gent Zuid", "Gent Korenmarkt"]);
+  expect(await stickingOut(page)).toEqual([]);
+  await page.keyboard.press("Escape");
+
+  // A tap on an option takes it too.
   await to.fill("zw");
   await page.getByRole("listbox", { name: "Naar (halte)" }).getByRole("option", { name: "Zwijnaarde Dorp" }).click();
   await expect(to).toHaveValue("Zwijnaarde Dorp");
@@ -204,6 +215,8 @@ test("opens the month grid and the lists inside the screen, and takes what is pi
   const toList = page.getByRole("listbox", { name: "Naar (halte)" });
   await expectInside(page, toList);
   await expect(toList.getByRole("option")).toHaveText(["Gent Korenmarkt", "Markt, Melle", "Markt, Merelbeke"]);
+  // Found by typing, among the stops that are not in the shorter list.
+  await expect(toList.getByRole("group", { name: "Andere haltes" }).getByRole("option")).toHaveText(["Markt, Melle", "Markt, Merelbeke"]);
   await toList.getByRole("option").filter({ hasText: "Merelbeke" }).click();
   await expect(to).toHaveValue("Markt");
   expect(await stickingOut(page)).toEqual([]);

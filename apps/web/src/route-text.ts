@@ -3,8 +3,9 @@
 // when every segment knows them. Where a segment misses one, it says how
 // many still miss it: never the sum of a part, which would look like the
 // whole (api/client.md, part 4).
-import type { Locale, Stretch } from "@turfer/core";
+import type { Locale, Route, Stretch } from "@turfer/core";
 import { formatDistance } from "@turfer/i18n";
+import type { Book } from "./api.ts";
 import type { App } from "./app.ts";
 import { minutesText } from "./ride-text.ts";
 
@@ -33,4 +34,14 @@ export function routeFacts(t: T, locale: Locale, stops: number, stretch: Stretch
     );
   }
   return parts.join(" · ");
+}
+
+// The order of the routes on their screen: by the number of their line, then
+// by the name of their first stop. The ride form offers the stops of a line
+// in the order of the route that comes first here, so that its lists do not
+// jump when a route is changed (lineStops in packages/core).
+export function routeOrder(book: Pick<Book, "lines" | "stops">, locale: Locale): (a: Route, b: Route) => number {
+  const numberOf = (route: Route) => book.lines.find((line) => line.id === route.line_id)?.public_number ?? "";
+  const firstStop = (route: Route) => book.stops.find((stop) => stop.id === route.stop_ids[0])?.name ?? "";
+  return (a, b) => numberOf(a).localeCompare(numberOf(b), locale, { numeric: true }) || firstStop(a).localeCompare(firstStop(b), locale) || a.id.localeCompare(b.id);
 }
