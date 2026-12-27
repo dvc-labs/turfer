@@ -43,23 +43,39 @@ const along = (route: StretchRoute, trip: Trip): string[] => {
   return from < to ? route.stop_ids.slice(from, to + 1) : route.stop_ids.slice(to, from + 1).reverse();
 };
 
-// The route of the line of a ride that has both its stops. A line may have
-// several: when they go different ways between the two stops, nobody knows
-// which one the ride took, and there is no route. When they share the way,
-// as the two directions of a line do, it is the one that runs the way the
-// ride went.
+// The live routes of the line of a ride that have both its stops.
+const withBoth = <R extends StretchRoute>(routes: readonly R[], trip: Trip): R[] =>
+  trip.from_stop_id === trip.to_stop_id
+    ? []
+    : routes.filter(
+        (route) =>
+          !route.deleted && route.line_id === trip.line_id && route.stop_ids.includes(trip.from_stop_id) && route.stop_ids.includes(trip.to_stop_id),
+      );
+
+// The route a ride took: one of its line that has both its stops. A line may
+// have several. First count those that run the way the ride went, its first
+// stop before its last: the Turfer typed the stops of a route in the order
+// the bus or tram passes them, so the way back is no rival, also where it
+// runs along other stops, as through a one-way street. Only without such a
+// route does one that runs the other way count, as the way back of the ride.
+// When the routes that count go different ways between the two stops, nobody
+// knows which one the ride took, and there is no route.
 export function routeFor<R extends StretchRoute>(routes: readonly R[], trip: Trip): R | undefined {
-  if (trip.from_stop_id === trip.to_stop_id) return undefined;
-  const fitting = routes.filter(
-    (route) =>
-      !route.deleted && route.line_id === trip.line_id && route.stop_ids.includes(trip.from_stop_id) && route.stop_ids.includes(trip.to_stop_id),
-  );
-  if (new Set(fitting.map((route) => along(route, trip).join(" "))).size !== 1) return undefined;
-  return fitting.find((route) => route.stop_ids.indexOf(trip.from_stop_id) < route.stop_ids.indexOf(trip.to_stop_id)) ?? fitting[0];
+  const fitting = withBoth(routes, trip);
+  const ahead = fitting.filter((route) => route.stop_ids.indexOf(trip.from_stop_id) < route.stop_ids.indexOf(trip.to_stop_id));
+  const counting = ahead.length > 0 ? ahead : fitting;
+  if (new Set(counting.map((route) => along(route, trip).join(" "))).size !== 1) return undefined;
+  return counting[0];
+}
+
+// Whether the line has routes with both stops of a ride, and none that is
+// surely the one it took: then the form says why it fills nothing in.
+export function routeInDoubt(routes: readonly StretchRoute[], trip: Trip): boolean {
+  return withBoth(routes, trip).length > 0 && routeFor(routes, trip) === undefined;
 }
 
 // The ride along that route: the sum of its segments. Null when the line has
-// no route with both stops, or more than one way between them.
+// no route with both stops, or none that is surely the one it took.
 export function routeStretch(routes: readonly StretchRoute[], segments: readonly StretchSegment[], trip: Trip): Stretch | null {
   const route = routeFor(routes, trip);
   return route ? stretchAlong(along(route, trip), segments) : null;

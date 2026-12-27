@@ -538,11 +538,28 @@ describe("wiping a ride", () => {
     const { api } = await open();
     named("Wis", rows()[1]).click();
     await vi.waitFor(() => expect(rows()).toHaveLength(2));
-    api.hooks.before = (request) => (request.method === "PUT" ? { status: 400, body: { code: "reference_not_found" } } : undefined);
+    api.hooks.before = (request) => (request.method === "PUT" ? { status: 400, body: { code: "validation_failed" } } : undefined);
     named("Ongedaan maken", toast() ?? document).click();
 
     await vi.waitFor(() => expect(toast()?.querySelector(".toast__text")?.textContent).toBe(t("rides.undoFailed")));
     expect(named("Opnieuw proberen", toast() ?? document)).toBeTruthy();
+  });
+
+  // Rule 9 of the client: a ride comes back only on a live line and live
+  // stops. Once another device wiped one (since step 3.9 the list of routes
+  // can), the undo can never succeed: the list loads again and says so,
+  // without another try.
+  it("says that a ride cannot come back once its line or a stop is wiped, without another try", async () => {
+    const { api } = await open();
+    named("Wis", rows()[1]).click();
+    await vi.waitFor(() => expect(rows()).toHaveLength(2));
+    const wiped = api.state.rides.find((ride) => ride.id === rides[1]?.id)!;
+    Object.assign(api.state.stops.find((stop) => stop.id === wiped.to_stop_id)!, { deleted: true, version: 900 });
+    named("Ongedaan maken", toast() ?? document).click();
+
+    await vi.waitFor(() => expect(toast()?.querySelector(".toast__text")?.textContent).toBe("De rit is niet teruggezet: haar lijn of een halte is intussen gewist. Je ritten zijn opnieuw geladen."));
+    expect(toast()?.querySelectorAll("button")).toHaveLength(1);
+    expect(rows()).toHaveLength(2);
   });
 
   // Another device brought the ride back, and changed it: the undo on the

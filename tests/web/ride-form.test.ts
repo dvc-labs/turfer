@@ -7,7 +7,7 @@ import { stopPair } from "@turfer/core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createClient } from "../../apps/web/src/api.ts";
 import { showNewRide, showRideEdit } from "../../apps/web/src/ride-form.ts";
-import { appAround, dialog, fieldOf, lines, named, network, rideOf, routeOf, segmentOf, still, stops, submit, t, texts, toast, today, type } from "./app-fixture.ts";
+import { appAround, dialog, fieldOf, lines, named, network, rideOf, routeOf, segmentOf, still, stopOf, stops, submit, t, texts, toast, today, type } from "./app-fixture.ts";
 import { type PlayedOptions, playedApi, playedFetch, playedId } from "./played-api.ts";
 
 beforeEach(() => {
@@ -1150,6 +1150,271 @@ describe("what the form fills in by itself", () => {
     await vi.waitFor(() => expect(went).toEqual(["/app/rides"]));
     expect(rideWrites(api)[0]?.body).toMatchObject({ distance_m: 2400, planned_arrival: "07:49", route_id: route.id });
   });
+
+  // One route per direction, and the way back runs through a one-way street:
+  // the route that runs the way of the ride is the one it took (a report on
+  // staging in step 3.9; Beslissingen 2026-12-26).
+  describe("with a route each way, where the way back runs along other stops", () => {
+    const bridge = stopOf(4, "Teststad Brug");
+    const there = routeOf(1, lines.three.id, [stops.station.id, stops.market.id, stops.church.id]);
+    const back = routeOf(2, lines.three.id, [stops.church.id, bridge.id, stops.station.id]);
+    const segments = [
+      segmentOf(stops.station.id, stops.market.id, 800, 120, 61),
+      segmentOf(stops.market.id, stops.church.id, 1200, 180, 62),
+      segmentOf(stops.church.id, bridge.id, 700, 90, 63),
+      segmentOf(bridge.id, stops.station.id, 900, 150, 64),
+    ];
+    const both = { stops: [...network.stops, bridge], routes: [there, back], segments };
+
+    it("fills in the arrival and the distance from the route there, and sends that route", async () => {
+      const { api, went } = await open(both);
+      type(fieldOf("Lijn"), "3");
+      type(fieldOf("Van (halte)"), "Teststad Station");
+      type(fieldOf("Naar (halte)"), "Voorbeeldgem Kerk");
+      type(fieldOf("Gepland vertrek"), "7:42");
+
+      expect(fieldOf("Afstand in km (optioneel)").value).toBe("2");
+      expect(fieldOf("Geplande aankomst").value).toBe("07:47");
+      expect(hints()).toContain("Uit je route van lijn 3: 2 stukjes opgeteld.");
+      expect(hints().join(" ")).toContain("Aankomst ingevuld uit je route van lijn 3 (5 min).");
+
+      submit();
+      await vi.waitFor(() => expect(went).toEqual(["/app/rides"]));
+      expect(rideWrites(api)[0]?.body).toMatchObject({ distance_m: 2000, planned_arrival: "07:47", route_id: there.id });
+    });
+
+    it("fills in the arrival and the distance from the route back, and sends that route", async () => {
+      const { api, went } = await open(both);
+      type(fieldOf("Lijn"), "3");
+      type(fieldOf("Van (halte)"), "Voorbeeldgem Kerk");
+      type(fieldOf("Naar (halte)"), "Teststad Station");
+      type(fieldOf("Gepland vertrek"), "7:42");
+
+      expect(fieldOf("Afstand in km (optioneel)").value).toBe("1,6");
+      expect(fieldOf("Geplande aankomst").value).toBe("07:46");
+      expect(hints().join(" ")).toContain("Aankomst ingevuld uit je route van lijn 3 (4 min).");
+
+      submit();
+      await vi.waitFor(() => expect(went).toEqual(["/app/rides"]));
+      expect(rideWrites(api)[0]?.body).toMatchObject({ distance_m: 1600, planned_arrival: "07:46", route_id: back.id });
+    });
+
+    // A ride kept while the form filled in nothing, opened again to finish it.
+    it("fills in a ride that is changed, from the route that runs its way", async () => {
+      const kept = rideOf(1, { from_stop_id: stops.church.id, to_stop_id: stops.station.id, planned_arrival: null, distance_m: null });
+      await edit({ ...both, rides: [kept] }, `?id=${kept.id}`);
+      const departure = fieldOf("Gepland vertrek");
+      departure.value = "7:42";
+      departure.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertText" }));
+
+      expect(fieldOf("Afstand in km (optioneel)").value).toBe("1,6");
+      expect(fieldOf("Geplande aankomst").value).toBe("07:46");
+    });
+
+    it("fills in the way back of a ride from its route back", async () => {
+      const ride = rideOf(1, { from_stop_id: stops.station.id, to_stop_id: stops.church.id, distance_m: 2000, route_id: there.id });
+      await open({ ...both, rides: [ride] }, `?return=${ride.id}`);
+      type(fieldOf("Gepland vertrek"), "17:10");
+
+      expect(fieldOf("Afstand in km (optioneel)").value).toBe("1,6");
+      expect(fieldOf("Geplande aankomst").value).toBe("17:14");
+    });
+  });
+
+  describe("what it says when the routes give nothing", () => {
+    const bridge = stopOf(4, "Teststad Brug");
+    const viaMarket = routeOf(1, lines.three.id, [stops.station.id, stops.market.id, stops.church.id]);
+    const viaBridge = routeOf(2, lines.three.id, [stops.station.id, bridge.id, stops.church.id]);
+    const ride = () => {
+      type(fieldOf("Lijn"), "3");
+      type(fieldOf("Van (halte)"), "Teststad Station");
+      type(fieldOf("Naar (halte)"), "Voorbeeldgem Kerk");
+      type(fieldOf("Gepland vertrek"), "7:42");
+    };
+
+    it("says that two routes of the line run the way of the ride along different stops, and sends no route", async () => {
+      const segments = [
+        segmentOf(stops.station.id, stops.market.id, 800, 120, 61),
+        segmentOf(stops.market.id, stops.church.id, 1200, 180, 62),
+        segmentOf(stops.station.id, bridge.id, 700, 90, 63),
+        segmentOf(bridge.id, stops.church.id, 900, 150, 64),
+      ];
+      const { api, went } = await open({ stops: [...network.stops, bridge], routes: [viaMarket, viaBridge], segments });
+      ride();
+      const doubt = "Je routes van lijn 3 rijden anders tussen deze haltes: Turfer weet niet welke je nam en vult daaruit niets in.";
+
+      expect(fieldOf("Afstand in km (optioneel)").value).toBe("");
+      expect(fieldOf("Geplande aankomst").value).toBe("");
+      expect(hints().filter((said) => said === doubt)).toHaveLength(1);
+
+      // Said once, and kept: what is typed leaves it true.
+      type(fieldOf("Geplande aankomst"), "7:50");
+      expect(hints().filter((said) => said === doubt)).toHaveLength(1);
+      type(fieldOf("Afstand in km (optioneel)"), "2,2");
+      expect(hints().filter((said) => said === doubt)).toHaveLength(1);
+      // A detour takes no route.
+      fieldOf("Omleiding of extra route").click();
+      expect(hints()).not.toContain(doubt);
+      fieldOf("Omleiding of extra route").click();
+      expect(hints()).toContain(doubt);
+      type(fieldOf("Afstand in km (optioneel)"), "");
+
+      submit();
+      await vi.waitFor(() => expect(went).toEqual(["/app/rides"]));
+      expect(rideWrites(api)[0]?.body).toMatchObject({ distance_m: null, planned_arrival: "07:50", route_id: null });
+    });
+
+    it("names the segment of the route that misses a distance or a time", async () => {
+      await open({
+        routes: [viaMarket],
+        segments: [segmentOf(stops.station.id, stops.market.id, 800, null, 61), segmentOf(stops.market.id, stops.church.id, null, 180, 62)],
+      });
+      ride();
+
+      expect(fieldOf("Afstand in km (optioneel)").value).toBe("");
+      expect(fieldOf("Geplande aankomst").value).toBe("");
+      expect(hints()).toContain("Je route van lijn 3 kent de afstand tussen Teststad Markt en Voorbeeldgem Kerk nog niet.");
+      expect(hints()).toContain("Je route van lijn 3 kent de rittijd tussen Teststad Station en Teststad Markt nog niet.");
+    });
+
+    it("counts the segments between the stops of the ride that miss one, and names the first on the way", async () => {
+      const longer = routeOf(1, lines.three.id, [stops.station.id, stops.market.id, stops.church.id, bridge.id]);
+      await open({ stops: [...network.stops, bridge], routes: [longer], segments: [] });
+      ride();
+
+      expect(hints()).toContain("Tussen deze haltes kent je route van lijn 3 de afstand van 2 stukjes nog niet, het eerste tussen Teststad Station en Teststad Markt.");
+      expect(hints()).toContain("Tussen deze haltes kent je route van lijn 3 de rittijd van 2 stukjes nog niet, het eerste tussen Teststad Station en Teststad Markt.");
+    });
+
+    it("says nothing of the routes when no route of the line has both stops", async () => {
+      await open({ routes: [routeOf(1, lines.three.id, [stops.station.id, stops.market.id])], segments: [] });
+      ride();
+
+      expect(hints().join(" ")).not.toMatch(/route/);
+    });
+
+    it("takes the distance typed before on the same stops, and still says why there is no arrival", async () => {
+      const earlier = rideOf(1, { service_date: "2026-12-20", from_stop_id: stops.station.id, to_stop_id: stops.church.id, distance_m: 2300 });
+      await open({ rides: [earlier], routes: [viaMarket], segments: [] });
+      ride();
+
+      expect(fieldOf("Afstand in km (optioneel)").value).toBe("2,3");
+      expect(hints()).toContain("Eerder ingevuld op dit traject.");
+      expect(hints().join(" ")).not.toContain("de afstand van");
+      expect(hints()).toContain("Tussen deze haltes kent je route van lijn 3 de rittijd van 2 stukjes nog niet, het eerste tussen Teststad Station en Teststad Markt.");
+    });
+
+    it("says nothing of the routes for a detour, nor once an arrival is typed", async () => {
+      await open({ routes: [viaMarket], segments: [] });
+      ride();
+      fieldOf("Omleiding of extra route").click();
+
+      expect(hints().join(" ")).not.toContain("Je route");
+
+      fieldOf("Omleiding of extra route").click();
+      expect(hints().join(" ")).toContain("de rittijd van");
+      type(fieldOf("Geplande aankomst"), "7:50");
+      type(fieldOf("Van (halte)"), "Teststad Station");
+      expect(hints().join(" ")).not.toContain("de rittijd van");
+    });
+  });
+
+  // As in the prototype: the arrival follows each key of the departure, and
+  // does not wait for the field to be left.
+  describe("while the departure is typed", () => {
+    const route = routeOf(1, lines.three.id, [stops.station.id, stops.market.id]);
+    const segments = [segmentOf(stops.station.id, stops.market.id, 1500, 420, 61)];
+    // A key, without leaving the field: an input event, no change.
+    const key = (input: HTMLInputElement, value: string) => {
+      input.value = value;
+      input.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertText" }));
+    };
+    const trip = () => {
+      type(fieldOf("Lijn"), "3");
+      type(fieldOf("Van (halte)"), "Teststad Station");
+      type(fieldOf("Naar (halte)"), "Teststad Markt");
+    };
+
+    it("fills in the arrival before the field is left, and follows each key", async () => {
+      await open({ routes: [route], segments });
+      trip();
+      const departure = fieldOf("Gepland vertrek");
+
+      key(departure, "742");
+      expect(departure.value).toBe("7:42");
+      expect(fieldOf("Geplande aankomst").value).toBe("07:49");
+      expect(hints().join(" ")).toContain("Aankomst ingevuld uit je route van lijn 3 (7 min).");
+
+      key(departure, "7:4");
+      expect(fieldOf("Geplande aankomst").value).toBe("");
+      key(departure, "7:45");
+      expect(fieldOf("Geplande aankomst").value).toBe("07:52");
+    });
+
+    it("says no more where the arrival came from once it is filled in with now", async () => {
+      await open({ routes: [route], segments });
+      trip();
+      key(fieldOf("Gepland vertrek"), "742");
+      expect(hints().join(" ")).toContain("Aankomst ingevuld uit je route");
+
+      named("nu", fieldOf("Geplande aankomst").closest(".field") ?? document).click();
+      expect(fieldOf("Geplande aankomst").value).toBe("08:15");
+      expect(hints().join(" ")).not.toContain("Aankomst ingevuld uit je route");
+      key(fieldOf("Gepland vertrek"), "7:45");
+      expect(fieldOf("Geplande aankomst").value).toBe("08:15");
+    });
+
+    it("never replaces an arrival that was typed", async () => {
+      await open({ routes: [route], segments });
+      trip();
+      type(fieldOf("Geplande aankomst"), "8:05");
+
+      key(fieldOf("Gepland vertrek"), "742");
+      expect(fieldOf("Geplande aankomst").value).toBe("08:05");
+    });
+
+    it("takes the distance only from a ride before the departure as it is typed", async () => {
+      const later = rideOf(1, { planned_departure: "08:00", distance_m: 2300 });
+      await open({ rides: [later] });
+      trip();
+      const departure = fieldOf("Gepland vertrek");
+
+      key(departure, "742");
+      expect(fieldOf("Afstand in km (optioneel)").value).toBe("");
+      key(departure, "8:15");
+      expect(fieldOf("Afstand in km (optioneel)").value).toBe("2,3");
+    });
+  });
+});
+
+// A line or a stop this form made on a try that failed, wiped since under
+// the routes (step 3.9): the next try makes new ones, each with an id of its
+// own. The old ids would meet their tombstones, a conflict on every try.
+describe("a line or a stop that an earlier try made and that is wiped since", () => {
+  it("is made again with a new id on the next try", async () => {
+    const { api, went } = await open();
+    type(fieldOf("Lijn"), "44");
+    type(fieldOf("Van (halte)"), "Teststad Station");
+    type(fieldOf("Naar (halte)"), "Teststad Nieuwbouw");
+    type(fieldOf("Gepland vertrek"), "742");
+    api.hooks.before = (request) => (request.url.startsWith("/v1/rides/") ? { status: 400, body: { code: "validation_failed" } } : undefined);
+    submit();
+    await vi.waitFor(() => expect(formError()).toBe("De rit is niet bewaard: Turfer nam ze niet aan. Wat je invulde, blijft staan."));
+    delete api.hooks.before;
+    const line = api.state.lines.find((each) => each.public_number === "44")!;
+    const stop = api.state.stops.find((each) => each.name === "Teststad Nieuwbouw")!;
+    Object.assign(line, { deleted: true, version: 950 });
+    Object.assign(stop, { deleted: true, version: 951 });
+
+    submit();
+
+    await vi.waitFor(() => expect(went).toEqual(["/app/rides"]));
+    const writes = api.writes();
+    expect(new Set(writes.filter((write) => write.startsWith("PUT /v1/lines/")))).toHaveProperty("size", 2);
+    expect(new Set(writes.filter((write) => write.startsWith("PUT /v1/stops/")))).toHaveProperty("size", 2);
+    const sent = rideWrites(api).at(-1)?.body as { line_id: string; to_stop_id: string };
+    expect([sent.line_id === line.id, sent.to_stop_id === stop.id]).toEqual([false, false]);
+  });
 });
 
 describe("a ride that cannot be kept", () => {
@@ -1973,6 +2238,49 @@ describe("the stops of the line beside the form", () => {
     // Both routes share the way between the two stops: the one that runs
     // the way the ride goes.
     expect(texts(".route-stops__name")).toEqual(["Voorbeeldgem Kerk", "Teststad Markt"]);
+  });
+
+  it("shows the route back for a ride back, where the way back runs along other stops", async () => {
+    twoColumns();
+    const bridge = stopOf(4, "Teststad Brug");
+    const back = routeOf(2, lines.three.id, [stops.church.id, bridge.id, stops.station.id]);
+    await open({ stops: [...network.stops, bridge], routes: [route, back], segments });
+    await settled();
+
+    type(fieldOf("Lijn"), "3");
+    type(fieldOf("Van (halte)"), "Voorbeeldgem Kerk");
+    type(fieldOf("Naar (halte)"), "Teststad Station");
+
+    expect(texts(".route-stops__name")).toEqual(["Voorbeeldgem Kerk", "Teststad Brug", "Teststad Station"]);
+  });
+
+  it("shows the first route of the line when no route has both stops of the ride", async () => {
+    twoColumns();
+    const bridge = stopOf(4, "Teststad Brug");
+    await open({ stops: [...network.stops, bridge], routes: [route, routeOf(2, lines.three.id, [stops.church.id, stops.market.id])], segments });
+    await settled();
+
+    type(fieldOf("Lijn"), "3");
+    type(fieldOf("Van (halte)"), "Teststad Station");
+    type(fieldOf("Naar (halte)"), "Teststad Brug");
+
+    expect(texts(".route-stops__name")).toEqual(["Teststad Station", "Teststad Markt", "Voorbeeldgem Kerk"]);
+    expect(document.querySelector("main")?.textContent).not.toContain("rijden anders");
+  });
+
+  it("shows no route when two routes of the line run the way of the ride along different stops, and says so", async () => {
+    twoColumns();
+    const bridge = stopOf(4, "Teststad Brug");
+    const other = routeOf(2, lines.three.id, [stops.station.id, bridge.id, stops.church.id]);
+    await open({ stops: [...network.stops, bridge], routes: [route, other], segments });
+    await settled();
+
+    type(fieldOf("Lijn"), "3");
+    type(fieldOf("Van (halte)"), "Teststad Station");
+    type(fieldOf("Naar (halte)"), "Voorbeeldgem Kerk");
+
+    expect(overview()).toBeNull();
+    expect(document.querySelector("main")?.textContent).toContain("Je routes van lijn 3 rijden anders tussen deze haltes.");
   });
 
   it("is not there on a phone", async () => {
