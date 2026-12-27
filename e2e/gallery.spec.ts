@@ -71,9 +71,11 @@ for (const [theme, background] of [
 
     // For the eye: the page in this theme, kept with the test results. The
     // caret stays as it is: to hide it, Playwright adds a style to the page,
-    // which the Content Security Policy rightly refuses.
+    // which the Content Security Policy rightly refuses. One pixel per CSS
+    // pixel: at the three device pixels of an iPhone the whole gallery is
+    // taller than the 32,767 pixels a picture may have.
     const picture = testInfo.outputPath(`blocks-${theme}.png`);
-    await page.screenshot({ path: picture, fullPage: true, caret: "initial" });
+    await page.screenshot({ path: picture, fullPage: true, caret: "initial", scale: "css" });
     await testInfo.attach(`blocks-${theme}`, { path: picture, contentType: "image/png" });
   });
 }
