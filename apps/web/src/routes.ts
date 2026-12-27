@@ -4,7 +4,7 @@
 // route, not a new one. A ride that took it keeps it, also as a tombstone.
 // Under the routes, the lines and the stops that no route uses, often made by
 // the ride form: they are wiped the same way, once no ride uses them either.
-import { type Line, type Route, type Segment, type Stop, type Tombstone, lineKey, stretchAlong } from "@turfer/core";
+import { type Line, type Route, type Segment, type SegmentTombstone, type Stop, type Tombstone, lineKey, pairKey, stretchAlong } from "@turfer/core";
 import { ridesAddress } from "./rides.ts";
 import { failureOf } from "./api.ts";
 import type { App, Still } from "./app.ts";
@@ -159,7 +159,8 @@ function draw(app: App, still: Still, show: (content: (Node | null)[]) => void):
   // on the version of its tombstone, so that nothing new is made.
   interface Kind<R extends Line | Stop> {
     kind: "line" | "stop";
-    wipe: (row: R) => Promise<Tombstone>;
+    // The answer to the wipe of a stop names the segments it took along.
+    wipe: (row: R) => Promise<Tombstone & { segments?: SegmentTombstone[] }>;
     bringBack: (tombstone: R) => Promise<unknown>;
   }
   const lineKind: Kind<Line> = {
@@ -174,9 +175,9 @@ function draw(app: App, still: Still, show: (content: (Node | null)[]) => void):
   };
 
   // What a segment held when its stop was wiped with it: written back once
-  // the stop is back. Base is the version of its tombstone that the first
-  // write back went on: a next try goes on the same one, so that a change or
-  // a wipe from another device since stays a conflict (Codex on #88).
+  // the stop is back. Base is the version of its tombstone, from the answer
+  // to the wipe: every try goes on that one, so that a change or a wipe from
+  // another device since stays a conflict (Codex on #88).
   type Held = Pick<Segment, "stop_a_id" | "stop_b_id" | "distance_m" | "duration_s"> & { base?: number };
   const segmentsOf = (stopId: string): Held[] =>
     client
@@ -199,31 +200,21 @@ function draw(app: App, still: Still, show: (content: (Node | null)[]) => void):
   }
 
   // The segments a stop took along when it was wiped, written back once the
-  // stop is back, each on the version of its tombstone, which only a read
-  // tells. One that another device wrote since, or whose other stop is gone
+  // stop is back, each on the version of its tombstone that the answer to
+  // the wipe gave (base): only the server knows which segments it took. One
+  // that another device wrote since, or whose other stop is gone
   // (version_conflict, not_found), stays as it is: it can never come back as
   // it was. One without an answer, or refused for a reason that may pass, is
-  // offered again. Null when nothing more is to be said.
-  // Lost counts those that could not come back on earlier tries, so that a
-  // next try that brings the others back still says so (Codex on #88).
-  async function bringSegmentsBack(held: Held[], lostBefore = 0): Promise<{ lost: number; again: Held[] } | null> {
-    const loaded = await read();
-    if (loaded === null) return null;
-    if (!loaded) return { lost: lostBefore, again: held };
+  // offered again, on the same version. Lost counts those that could not
+  // come back on earlier tries, so that a next try that brings the others
+  // back still says so (Codex on #88). Null when nothing more is to be said.
+  async function bringSegmentsBack(held: Held[], lostBefore: number): Promise<{ lost: number; again: Held[] } | null> {
     let lost = lostBefore;
     const again: Held[] = [];
     for (const segment of held) {
-      const known = client.segment(segment.stop_a_id, segment.stop_b_id);
+      const { stop_a_id, stop_b_id, distance_m, duration_s, base } = segment;
       try {
-        // Written back already, by this list or another device, as it was.
-        if (known && !known.deleted && known.distance_m === segment.distance_m && known.duration_s === segment.duration_s) continue;
-        if (!known?.deleted) {
-          lost += 1;
-          continue;
-        }
-        segment.base ??= known.version;
-        const { distance_m, duration_s } = segment;
-        await client.putSegment(segment.stop_a_id, segment.stop_b_id, { distance_m, duration_s, base_version: segment.base });
+        await client.putSegment(stop_a_id, stop_b_id, { distance_m, duration_s, base_version: base ?? 0 });
         if (!still()) return null;
       } catch (error) {
         if (!still()) return null;
@@ -265,12 +256,14 @@ function draw(app: App, still: Still, show: (content: (Node | null)[]) => void):
   const twinOf = (line: Line) =>
     client.book().lines.some((other) => other.id !== line.id && lineKey(other.public_number) === lineKey(line.public_number) && other.mode === line.mode);
 
-  async function bringLooseBack<R extends Line | Stop>(how: Kind<R>, tombstone: R, held: Held[]) {
+  // Held are the segments the stop's wipe took along, with their versions;
+  // lost, those it took whose values this list never knew.
+  async function bringLooseBack<R extends Line | Stop>(how: Kind<R>, tombstone: R, held: Held[], lost: number) {
     const notBackLoose = (key: "undoFailed" | "undoUnknown" | "undoFull") =>
       showToast({
         kind: "error",
         text: t(`routes.loose.${how.kind}.${key}`),
-        action: { label: t("message.again"), onClick: () => void bringLooseBack(how, tombstone, held) },
+        action: { label: t("message.again"), onClick: () => void bringLooseBack(how, tombstone, held, lost) },
         close: t("message.close"),
       });
     if (how.kind === "line") {
@@ -290,8 +283,8 @@ function draw(app: App, still: Still, show: (content: (Node | null)[]) => void):
     try {
       await how.bringBack(tombstone);
       if (!still()) return;
-      if (held.length > 0) {
-        const result = await bringSegmentsBack(held);
+      if (held.length > 0 || lost > 0) {
+        const result = await bringSegmentsBack(held, lost);
         if (result) sayStopBack(result);
         return;
       }
@@ -361,11 +354,21 @@ function draw(app: App, still: Still, show: (content: (Node | null)[]) => void):
       // The answer holds nothing of the row: an undo writes it as this list
       // had it, on the version of its tombstone.
       const tombstone: R = { ...row, version: gone.version, deleted: true };
+      // The segments the server took along, by its answer, with what this
+      // list read they held: an undo brings back those and no other, on the
+      // versions of the answer (Beslissingen 2026-12-27). One it never knew,
+      // made on another device after the read, cannot come back as it was.
+      const values = new Map(held.map((segment) => [pairKey(segment.stop_a_id, segment.stop_b_id), segment]));
+      const taken = (gone.segments ?? []).flatMap((segment): Held[] => {
+        const known = values.get(pairKey(segment.stop_a_id, segment.stop_b_id));
+        return known ? [{ ...known, base: segment.version }] : [];
+      });
+      const unknown = (gone.segments?.length ?? 0) - taken.length;
       if (!still()) return;
       redraw();
       showToast({
         text: t(`routes.loose.${how.kind}.wiped`),
-        action: { label: t("routes.undo"), onClick: () => void bringLooseBack(how, tombstone, held) },
+        action: { label: t("routes.undo"), onClick: () => void bringLooseBack(how, tombstone, taken, unknown) },
         close: t("message.close"),
       });
     } catch (error) {

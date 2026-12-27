@@ -383,12 +383,23 @@ export function playedApi({ today, settings = {}, ...seed }: PlayedOptions) {
     });
   }
 
+  // As the deleted_at that a stop and the segments its wipe took along share
+  // on the server: by the pair of each such segment, and by the stop, the
+  // wipe that set it. A segment that is written or wiped since, or a stop
+  // that is written, no longer shares it.
+  const wipedWith = new Map<string, string>();
+  const stopWipes = new Map<string, string>();
+  const pairOf = (segment: Pick<Segment, "stop_a_id" | "stop_b_id">) => `${segment.stop_a_id} ${segment.stop_b_id}`;
+
   function putStop(id: string, { base_version, ...values }: StopWrite): Stop {
     // As requireFreeName: no other stop of the account is the same stop.
     const freeName = () => {
       if (state.stops.some((stop) => stop.id !== id && !stop.deleted && sameStop(stop, values))) throw refusal(409, "stop_name_taken");
     };
-    const write = (): Stop => replace(state.stops, (stop) => stop.id === id, { ...values, id, version: ++clock, deleted: false });
+    const write = (): Stop => {
+      stopWipes.delete(id);
+      return replace(state.stops, (stop) => stop.id === id, { ...values, id, version: ++clock, deleted: false });
+    };
     return put(
       state.stops.find((stop) => stop.id === id),
       base_version,
@@ -407,19 +418,29 @@ export function playedApi({ today, settings = {}, ...seed }: PlayedOptions) {
   }
 
   // As stops.ts: a stop that a live route or a live ride uses stays. Its
-  // live segments go with it, first, as the server wipes them first.
-  function wipeStop(id: string, baseVersion: number): Stop {
+  // live segments go with it, first, as the server wipes them first, and the
+  // answer names those (the response schema keeps their tombstones), also
+  // when the same wipe is sent again.
+  function wipeStop(id: string, baseVersion: number): Stop & { segments: Segment[] } {
     const stored = state.stops.find((stop) => stop.id === id);
-    return wipe(stored, baseVersion, () => {
+    const stop = wipe(stored, baseVersion, () => {
       const used =
         state.routes.some((route) => !route.deleted && route.stop_ids.includes(id)) ||
         state.rides.some((ride) => !ride.deleted && (ride.from_stop_id === id || ride.to_stop_id === id));
       if (used) throw refusal(409, "in_use");
+      const token = `${id} ${String(clock + 1)}`;
+      stopWipes.set(id, token);
       for (const segment of state.segments.filter((row) => !row.deleted && (row.stop_a_id === id || row.stop_b_id === id))) {
+        wipedWith.set(pairOf(segment), token);
         replace(state.segments, (row) => row === segment, { ...segment, version: ++clock, deleted: true });
       }
-      return replace(state.stops, (stop) => stop.id === id, { ...stored!, version: ++clock, deleted: true });
+      return replace(state.stops, (row) => row.id === id, { ...stored!, version: ++clock, deleted: true });
     });
+    const token = stopWipes.get(id);
+    const segments = state.segments
+      .filter((segment) => segment.deleted && token !== undefined && wipedWith.get(pairOf(segment)) === token)
+      .sort((a, b) => a.version - b.version);
+    return { ...stop, segments };
   }
 
   // As line-routes.ts: a route no longer than the setting, on a line and
@@ -464,7 +485,10 @@ export function playedApi({ today, settings = {}, ...seed }: PlayedOptions) {
     const pair = stopPair(stopId, otherStopId);
     // The stops are in the address: one that is gone is not found.
     if (!pair.every((stop) => live(state.stops, stop))) throw refusal(404, "not_found");
-    const write = (): Segment => replace(state.segments, ofPair(pair), { stop_a_id: pair[0], stop_b_id: pair[1], ...values, version: ++clock, deleted: false });
+    const write = (): Segment => {
+      wipedWith.delete(pair.join(" "));
+      return replace(state.segments, ofPair(pair), { stop_a_id: pair[0], stop_b_id: pair[1], ...values, version: ++clock, deleted: false });
+    };
     return put(
       state.segments.find(ofPair(pair)),
       base_version,
@@ -483,7 +507,10 @@ export function playedApi({ today, settings = {}, ...seed }: PlayedOptions) {
   function wipeSegment(stopId: string, otherStopId: string, baseVersion: number): Segment {
     const pair = stopPair(stopId, otherStopId);
     const stored = state.segments.find(ofPair(pair));
-    return wipe(stored, baseVersion, () => replace(state.segments, ofPair(pair), { ...stored!, version: ++clock, deleted: true }));
+    return wipe(stored, baseVersion, () => {
+      wipedWith.delete(pair.join(" "));
+      return replace(state.segments, ofPair(pair), { ...stored!, version: ++clock, deleted: true });
+    });
   }
 
   // A colour is written on the one row of its line, also after a wipe. The

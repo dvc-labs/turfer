@@ -160,6 +160,35 @@ describe("lines", () => {
 });
 
 describe("stops", () => {
+  // A stop takes its live segments along, in the one transaction of its
+  // wipe, and the answer names them, each only as its tombstone: an undo
+  // brings back those and no other (Beslissingen 2026-12-27). A segment wiped
+  // before is no part of it. A wipe sent again gives the same answer.
+  it("are wiped with their live segments, and the answer names those, also when sent again", async () => {
+    const t = await turfer();
+    const [stop, near, far, other] = await ownStops(t, "W-halte", "W-buur", "W-ver", "W-ander");
+    const along = [(await putSegment(t, stop!.id, near!.id)).row, (await putSegment(t, far!.id, stop!.id)).row];
+    const before = (await putSegment(t, stop!.id, other!.id)).row;
+    await wipe(t, segmentUrl(stop!.id, other!.id), before.version);
+    const elsewhere = (await putSegment(t, near!.id, far!.id)).row;
+
+    const answer = (await wipe(t, `/v1/stops/${stop!.id}`, stop!.version)).json<{ id: string; version: number; deleted: boolean; segments: Row[] }>();
+
+    const pairs = (rows: Row[]) => rows.map((row) => `${String(row["stop_a_id"])} ${String(row["stop_b_id"])}`).sort();
+    expect(Object.keys(answer).sort()).toEqual(["deleted", "id", "segments", "version"]);
+    expect(answer).toMatchObject({ id: stop!.id, deleted: true });
+    expect(pairs(answer.segments)).toEqual(pairs(along));
+    for (const segment of answer.segments) {
+      expect(Object.keys(segment).sort()).toEqual(["deleted", "stop_a_id", "stop_b_id", "version"]);
+      expect(segment).toMatchObject({ deleted: true });
+      expect(segment.version).toBeLessThan(answer.version);
+    }
+    expect(answer.segments.map((segment) => segment.version)).toEqual(answer.segments.map((segment) => segment.version).sort((a, b) => a - b));
+    expect((await wipe(t, `/v1/stops/${stop!.id}`, stop!.version)).json()).toEqual(answer);
+    const live = await list<Row>(t, "segments");
+    expect(pairs(live)).toEqual(pairs([elsewhere]));
+  });
+
   it("come back as written, and keep their id under another name, so that every route and ride follows", async () => {
     const t = await turfer();
     const made = await putStop(t, { name: " Teststad Brug ", municipality: "Teststad" });
@@ -488,11 +517,14 @@ describe("changes since a cursor", () => {
     const [from, to, gone] = await ownStops(t, "Kerk", "Brug", "Park");
     const route = (await putRoute(t, { line_id: ownLine.id, stop_ids: [from!.id, to!.id] })).row;
     const segment = (await putSegment(t, from!.id, to!.id)).row;
-    const wiped = (await wipe(t, `/v1/stops/${gone!.id}`, gone!.version)).json<Named>();
+    // The answer to the wipe of a stop also names the segments it took along;
+    // the list of changes has each row once, the stop as its tombstone.
+    const { segments: tookAlong, ...wiped } = (await wipe(t, `/v1/stops/${gone!.id}`, gone!.version)).json<Named & { segments: unknown[] }>();
 
     const changes = (await t.call("GET", `/v1/changes?since=${String(cursor)}`)).json<unknown>();
     expect(changes).toMatchObject({ lines: [ownLine], stops: [from, to, wiped], routes: [route], segments: [segment] });
     expect(wiped.deleted).toBe(true);
+    expect(tookAlong).toEqual([]);
   });
 
   // Review of phase 3: a wiped row came back whole with every full sync, its
@@ -520,14 +552,19 @@ describe("changes since a cursor", () => {
     expect(colourGone).toEqual({ line_id: ownLine.id, version: colourGone!.version, deleted: true });
     expect(segmentGone).toEqual({ stop_a_id: segment["stop_a_id"], stop_b_id: segment["stop_b_id"], version: segmentGone!.version, deleted: true });
     expect(routeGone).toEqual({ id: route.id, version: routeGone!.version, deleted: true });
-    expect(fromGone).toEqual({ id: from!.id, version: fromGone!.version, deleted: true });
+    // A stop names the segments its wipe took along: none here, the one it
+    // had was wiped before.
+    expect(fromGone).toEqual({ id: from!.id, version: fromGone!.version, deleted: true, segments: [] });
     expect(lineGone).toEqual({ id: ownLine.id, version: lineGone!.version, deleted: true });
     const all = (await t.call("GET", "/v1/changes?since=0")).json<Record<string, unknown>>();
     expect(all).toMatchObject({
       line_colors: [colourGone],
       segments: [segmentGone],
       routes: [routeGone],
-      stops: [fromGone, toGone],
+      stops: [
+        { id: from!.id, version: fromGone!.version, deleted: true },
+        { id: to!.id, version: toGone!.version, deleted: true },
+      ],
       lines: [lineGone],
     });
     expect(JSON.stringify(all)).not.toMatch(/B-halte|B-test|E40521/);

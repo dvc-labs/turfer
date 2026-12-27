@@ -621,6 +621,42 @@ describe("lines and stops without a route", () => {
     });
   });
 
+  // Codex on #88: the read before the wipe and the wipe are two requests.
+  // Only the server knows which segments its wipe took along, and its answer
+  // names them: an undo brings back those, on those versions, and no other.
+  it("brings back only the segments the server says its wipe took along", async () => {
+    const [toChurch, toMarket] = [segmentOf(bridge.id, stops.church.id, 400, 60, 410), segmentOf(bridge.id, stops.market.id, 300, 30, 411)];
+    const { api } = await open({ ...loose, segments: [...segments, toChurch, toMarket] });
+    const pair = (held: typeof toChurch) => api.state.segments.find((segment) => segment.stop_a_id === held.stop_a_id && segment.stop_b_id === held.stop_b_id)!;
+    // Between the read and the wipe, another device wipes one segment of
+    // the stop, and adds another that this list never read.
+    const park = stopOf(7, "Teststad Parking");
+    api.state.stops.push(park);
+    api.hooks.wait = (request) => {
+      if (request.method !== "DELETE") return undefined;
+      Object.assign(pair(toChurch), { deleted: true, version: 950 });
+      api.state.segments.push(segmentOf(bridge.id, park.id, 200, 20, 951));
+      return undefined;
+    };
+
+    named("Wis", stopRows()[0]).click();
+    await vi.waitFor(() => expect(toast()?.textContent).toContain("Halte gewist"));
+    delete api.hooks.wait;
+    named("Ongedaan maken").click();
+
+    await vi.waitFor(() =>
+      expect(toast()?.querySelector(".toast__text")?.textContent).toBe(
+        "De halte is teruggezet, maar 1 van haar stukjes niet: het is intussen op een ander toestel gewijzigd, of zijn andere halte is gewist.",
+      ),
+    );
+    expect(pair(toChurch)).toMatchObject({ deleted: true, version: 950 });
+    expect(pair(toMarket)).toMatchObject({ deleted: false, distance_m: 300 });
+    expect(api.calls.filter((call) => call.method === "PUT").map((call) => call.url)).toEqual([
+      `/v1/stops/${bridge.id}`,
+      `/v1/segments/${toMarket.stop_a_id}/${toMarket.stop_b_id}`,
+    ]);
+  });
+
   it("wipes no stop when it cannot read first, and says so", async () => {
     const { api } = await open(loose);
     api.hooks.before = (request) => (request.url.startsWith("/v1/changes") ? "offline" : undefined);

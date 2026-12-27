@@ -142,7 +142,17 @@ function given(rows: { url: string; body: unknown }[]): Partial<PlayedState> {
     }
     const [key, keyOf] = into[resource] ?? [];
     if (!key || !keyOf) throw new Error(`No played rows for ${url}`);
-    const row = body as Record<string, unknown>;
+    // The wipe of a stop names the segments it took along: those are wiped
+    // too, and the stop itself is its tombstone. The played API does not
+    // know them as taken along by that wipe, so a scenario wipes a stop with
+    // segments in its steps, never in what is given.
+    const { segments: tookAlong, ...row } = body as Record<string, unknown>;
+    if (key === "stops" && Array.isArray(tookAlong)) {
+      for (const segment of tookAlong as Record<string, unknown>[]) {
+        const at = state["segments"]!.findIndex((known) => known["stop_a_id"] === segment["stop_a_id"] && known["stop_b_id"] === segment["stop_b_id"]);
+        if (at >= 0) state["segments"]![at] = { ...state["segments"]![at], ...segment };
+      }
+    }
     const list = state[key]!;
     const at = list.findIndex((known) => keyOf(known) === keyOf(row));
     // A wipe answers with the tombstone only. The database keeps what the row
@@ -784,6 +794,8 @@ describe("routes and segments", () => {
         // Kerk takes its one live segment along, first. Undo: the stop on its
         // tombstone, then its segment on the tombstone the wipe gave it, the
         // version just before the stop's (the stop came back one after it).
+        wipe(`/v1/stops/${id("kerk")}`, () => seen("kerk")),
+        // Sent again: the same answer, the same segment named.
         wipe(`/v1/stops/${id("kerk")}`, () => seen("kerk")),
         put(`/v1/stops/${id("kerk")}`, () => stop("Teststad Kerk", null, seen("kerk"))),
         put(segmentUrl(id, "kerk", "brug"), () => segment(500, 60, seen("kerk") - 2)),

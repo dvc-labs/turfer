@@ -318,7 +318,8 @@ describe("the client of the API", () => {
       `DELETE /v1/stops/${stop.id}?base_version=${String(stop.version)}`,
     ]);
     expect(lineGone).toEqual({ id: line.id, version: stop.version + 1, deleted: true });
-    expect(stopGone).toEqual({ id: stop.id, version: stop.version + 2, deleted: true });
+    // A stop names the segments its wipe took along: none here.
+    expect(stopGone).toEqual({ id: stop.id, version: stop.version + 2, deleted: true, segments: [] });
     expect(client.book().lines.map((each) => each.id)).not.toContain(line.id);
     expect(client.book().stops.map((each) => each.id)).not.toContain(stop.id);
     // Brought back on the version of its tombstone: the same row.

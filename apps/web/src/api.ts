@@ -23,6 +23,7 @@ import {
   type RouteWrite,
   Segment,
   SegmentTombstone,
+  StopWipe,
   type SegmentWrite,
   Stop,
   type StopWrite,
@@ -129,7 +130,9 @@ export interface Client {
   // the next read.
   wipeLine: (line: Line) => Promise<Tombstone>;
   putStop: (id: string, write: StopWrite) => Promise<Stop | Tombstone>;
-  wipeStop: (stop: Stop) => Promise<Tombstone>;
+  // The answer names the segments the server wiped with the stop, as
+  // tombstones: the book keeps them, and an undo brings back those.
+  wipeStop: (stop: Stop) => Promise<StopWipe>;
   putRoute: (id: string, write: RouteWrite) => Promise<Route | Tombstone>;
   wipeRoute: (route: Route) => Promise<Tombstone>;
   putSegment: (stopId: string, otherStopId: string, write: SegmentWrite) => Promise<Segment | SegmentTombstone>;
@@ -326,7 +329,12 @@ export function createClient(fetch: typeof window.fetch, outdated: () => boolean
     putLine: async (id, write) => keep(lines, id, await call("PUT", `/v1/lines/${id}`, Line, write)),
     wipeLine: async (line) => kept(lines, line.id, await call("DELETE", `/v1/lines/${line.id}?base_version=${String(line.version)}`, Tombstone)),
     putStop: async (id, write) => keep(stops, id, await call("PUT", `/v1/stops/${id}`, Stop, write)),
-    wipeStop: async (stop) => kept(stops, stop.id, await call("DELETE", `/v1/stops/${stop.id}?base_version=${String(stop.version)}`, Tombstone)),
+    wipeStop: async (stop) => {
+      const answer = await call("DELETE", `/v1/stops/${stop.id}?base_version=${String(stop.version)}`, StopWipe);
+      for (const segment of answer.segments) keep(segments, pairKey(segment.stop_a_id, segment.stop_b_id), segment);
+      keep(stops, stop.id, { id: answer.id, version: answer.version, deleted: answer.deleted });
+      return answer;
+    },
     putRoute: async (id, write) => keep(routes, id, await call("PUT", `/v1/routes/${id}`, Route, write)),
     wipeRoute: async (route) => kept(routes, route.id, await call("DELETE", `/v1/routes/${route.id}?base_version=${String(route.version)}`, Tombstone)),
     putSegment: async (stopId, otherStopId, write) =>
