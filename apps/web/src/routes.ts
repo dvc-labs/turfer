@@ -17,7 +17,7 @@ import { loadingState } from "./components/loading-state.ts";
 import { renderPage } from "./components/page.ts";
 import { region, sign, text } from "./components/text.ts";
 import { subheading } from "./components/section.ts";
-import { outcomeOf } from "./outcome.ts";
+import { mayGoThrough, outcomeOf } from "./outcome.ts";
 import { counted, routeFacts } from "./route-text.ts";
 import { type Counts, NotBrought, type Remark, type Tell, type Wiped, wipeUndo } from "./wipe-undo.ts";
 
@@ -263,7 +263,11 @@ function draw(app: App, still: Still, show: (content: (Node | null)[]) => void):
       } catch (error) {
         const code = failureOf(error);
         if (code === "unauthenticated") throw new ApiFailure(code);
-        if (code === "version_conflict" || code === "not_found") lost += 1;
+        // Its other stop is one this list wiped and that did not come back
+        // yet, but may: the segment waits for it, and is offered again with
+        // it, never counted as lost (Codex on #97).
+        const waits = code === "not_found" && (stopsWaiting.has(stop_a_id) || stopsWaiting.has(stop_b_id));
+        if (!waits && (code === "version_conflict" || code === "not_found")) lost += 1;
         else again.push(segment);
       }
     }
@@ -279,6 +283,10 @@ function draw(app: App, still: Still, show: (content: (Node | null)[]) => void):
   const twinOf = (line: Line) =>
     client.book().lines.some((other) => other.id !== line.id && lineKey(other.public_number) === lineKey(line.public_number) && other.mode === line.mode);
 
+  // The stops this list wiped whose undo failed, and may still go through:
+  // a segment that needs one of them waits for it.
+  const stopsWaiting = new Set<string>();
+
   // Held are the segments the stop's wipe took along, with their versions;
   // lost, those it took whose values this list never knew.
   async function bringLooseBack<R extends Line | Stop>(how: Kind<R>, tombstone: R, held: Held[], lost: number): Promise<Remark | void> {
@@ -292,7 +300,14 @@ function draw(app: App, still: Still, show: (content: (Node | null)[]) => void):
       }
       if (twinOf(tombstone as Line)) throw new NotBrought(t("routes.loose.line.undoTwin"), false);
     }
-    await how.bringBack(tombstone);
+    try {
+      await how.bringBack(tombstone);
+      stopsWaiting.delete(tombstone.id);
+    } catch (error) {
+      if (how.kind === "stop" && mayGoThrough(outcomeOf(failureOf(error)))) stopsWaiting.add(tombstone.id);
+      else stopsWaiting.delete(tombstone.id);
+      throw error;
+    }
     // The segments of a stop come back also for someone who went elsewhere
     // meanwhile (Codex on #88); only what the list would say is left out.
     if (held.length > 0 || lost > 0) return bringSegmentsBack(held, lost);

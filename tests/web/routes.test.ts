@@ -399,6 +399,30 @@ describe("lines and stops without a route", () => {
     expect(rows()).toHaveLength(2);
   });
 
+  // Two stops wiped in a row that share a segment: the first one took it
+  // along. Its undo writes the segment once both stops are back: when the
+  // other stop got no answer, the segment waits for it and is offered again
+  // with it, never counted as lost (Codex on #97).
+  it("offers a segment again with the other stop it needs when that stop did not come back yet", async () => {
+    const [east, west] = [stopOf(6, "Teststad Oost"), stopOf(7, "Teststad West")];
+    const { api } = await open({ stops: [...network.stops, east, west], segments: [...structuredClone(segments), segmentOf(east.id, west.id, 500, 60)] });
+    const stopRow = (name: string) => stopRows().find((row) => row.textContent?.includes(name))!;
+    named("Wis", stopRow("Teststad Oost")).click();
+    await vi.waitFor(() => expect(toast()?.querySelector(".toast__text")?.textContent).toBe("Halte gewist"));
+    named("Wis", stopRow("Teststad West")).click();
+    await vi.waitFor(() => expect(toast()?.querySelector(".toast__text")?.textContent).toBe("2 haltes gewist"));
+    api.hooks.before = (request) => (request.method === "PUT" && request.url === `/v1/stops/${west.id}` ? "offline" : undefined);
+
+    named("Ongedaan maken", toast() ?? document).click();
+    await vi.waitFor(() => expect(named("Opnieuw proberen", toast() ?? document)).toBeTruthy());
+    delete api.hooks.before;
+    named("Opnieuw proberen", toast() ?? document).click();
+
+    await vi.waitFor(() => expect(toast()?.querySelector(".toast__text")?.textContent).toBe("2 haltes teruggezet"));
+    const [a, b] = [east.id, west.id].sort();
+    expect(api.state.segments.find((segment) => segment.stop_a_id === a && segment.stop_b_id === b)).toMatchObject({ deleted: false, distance_m: 500, duration_s: 60 });
+  });
+
   // A wipe that wrote nothing, as when its read failed, leaves the Wis of its
   // row ready for another try (Codex on #97).
   it("gives the Wis of a line back when it could not read first", async () => {
