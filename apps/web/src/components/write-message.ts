@@ -28,6 +28,9 @@ export interface WriteMessage {
   still: () => boolean;
   // The action of a write that went through, such as the undo of a wipe.
   action?: Action;
+  // A write that went through whose news is no good news, such as a wipe:
+  // a plain message, without the green check (Beslissingen 2026-12-27).
+  plain?: boolean;
   // The same write once more ("Opnieuw proberen"), offered only where it may
   // go through: without an answer, or after a refusal that may pass.
   again?: Action;
@@ -56,7 +59,7 @@ const kinds = {
 // Says what became of a write, and gives the message, or null when nothing
 // was shown.
 export function sayWrite(message: WriteMessage): HTMLElement | null {
-  const { outcome, text, close, still, action, again, signIn, waits = false, replaces = null } = message;
+  const { outcome, text, close, still, action, again, signIn, plain = false, waits = false, replaces = null } = message;
   if (!still()) return null;
   if (outcome === "signedOut" && signIn && !signIn.asked) {
     if (replaces) closeToast(replaces);
@@ -65,7 +68,7 @@ export function sayWrite(message: WriteMessage): HTMLElement | null {
   }
   const offered = outcome === "kept" ? action : outcome === "signedOut" ? signIn : again && mayGoThrough(outcome) ? again : undefined;
   return showToast({
-    kind: kinds[outcome],
+    kind: plain && outcome === "kept" ? "info" : kinds[outcome],
     text,
     close,
     ...(offered ? { action: { label: offered.label, onClick: offered.onClick } } : {}),

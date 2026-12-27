@@ -6,7 +6,7 @@ import { formatDay } from "@turfer/i18n";
 import { exportAddress, paybackAddress, routesAddress, statsAddress } from "./addresses.ts";
 import { failureOf, passName } from "./api.ts";
 import type { App, Still } from "./app.ts";
-import { button, buttonLink, setBusy } from "./components/button.ts";
+import { button, buttonLink } from "./components/button.ts";
 import { card } from "./components/card.ts";
 import { emptyState } from "./components/empty-state.ts";
 import { type Pager, keepingFocus, list, listRow, pager } from "./components/list.ts";
@@ -14,9 +14,9 @@ import { loadingState } from "./components/loading-state.ts";
 import { monthGrid } from "./components/month-grid.ts";
 import { renderPage } from "./components/page.ts";
 import { columns, link, region, row, text } from "./components/text.ts";
-import { showToast } from "./components/toast.ts";
 import { explainRule, rideFacts, rideRuleOf, rideTitle, rideValues, ridesText } from "./ride-text.ts";
 import type { Frame } from "./sign-in.ts";
+import { type Counts, type Wiped, wipeUndo } from "./wipe-undo.ts";
 
 export const ridesAddress = "/app/rides";
 export const newRideAddress = "/app/rides/new";
@@ -75,23 +75,6 @@ function draw(app: App, frame: Frame, still: Still): void {
   const lead = (day: string) =>
     [weekday.format(atNoon(day)).replace(".", ""), (day.slice(0, 4) === today.slice(0, 4) ? date : dated).format(atNoon(day))] as const;
 
-  const failed = (
-    key:
-      | "rides.wipeFailed"
-      | "rides.wipeConflict"
-      | "rides.wipeConflictNotLoaded"
-      | "rides.undoConflict"
-      | "rides.undoConflictNotLoaded"
-      | "rides.undoGone"
-      | "rides.undoGoneNotLoaded"
-      | "app.outdated",
-  ) =>
-    showToast({ kind: "error", text: t(key), close: t("message.close") });
-  // An undo that failed. No screen shows wiped rides, so the message that
-  // says so offers the same undo once more, and stays until it is closed.
-  const notBack = (tombstone: Ride, key: "rides.undoFailed" | "rides.undoUnknown") =>
-    showToast({ kind: "error", text: t(key), action: { label: t("message.again"), onClick: () => void bringBack(tombstone) }, close: t("message.close") });
-
   // After a ride went or came back: the list and the days of the calendar.
   // The list may follow a ride, to the part that holds it.
   const redraw = (follow: string | null = null) => {
@@ -134,79 +117,78 @@ function draw(app: App, frame: Frame, still: Still): void {
     return true;
   }
 
-  async function bringBack(tombstone: Ride) {
-    // The same ride on the version of its tombstone: nothing new is made.
-    try {
-      await client.putRide(tombstone.id, { ...rideValues(tombstone), base_version: tombstone.version });
-      // Someone who went to another screen meanwhile sees nothing of it.
-      if (!still()) return;
-      redraw();
-      showToast({ kind: "success", text: t("rides.restored"), close: t("message.close") });
-    } catch (error) {
-      if (!still()) return;
-      const code = failureOf(error);
+  // Wiping a ride and bringing it back, as every list does (wipe-undo.ts).
+  // No screen shows wiped rides: an undo that failed and may still go
+  // through is offered again from its message, the only way back to the
+  // note the wipe took (part 2).
+  const rideCount = (counts: Counts<"ride"> | undefined) => counts?.get("ride") ?? 0;
+  const listed = new Intl.ListFormat(locale, { type: "conjunction" });
+  const wipes = wipeUndo<"ride">({
+    app,
+    still,
+    redraw: () => redraw(),
+    reload,
+    // A full day or a departure that is taken, as in the form.
+    explain: async (code) => {
       const rule = rideRuleOf(code);
       if (rule) await explainRule(app, rule);
-      else if (code === "unauthenticated") app.session.expired();
-      // Another device changed the wiped ride, as by bringing it back in
-      // another form: an undo on the version of the tombstone stays refused.
-      // The list loads again and shows the ride as it is.
-      else if (code === "version_conflict" || code === "not_found") {
-        const loaded = await reload();
-        if (loaded !== null) failed(loaded ? "rides.undoConflict" : "rides.undoConflictNotLoaded");
-      }
-      // Its line or a stop is wiped since, on another device or in the list
-      // of routes: a ride comes back only on a live line and live stops, so
-      // the same undo never succeeds. The list loads again and says so.
-      else if (code === "reference_not_found") {
-        const loaded = await reload();
-        if (loaded !== null) failed(loaded ? "rides.undoGone" : "rides.undoGoneNotLoaded");
-      }
-      // No answer says nothing: the ride may be back. The same undo again
-      // gets the same answer from the server, and never a second ride.
-      // The server runs a newer build and answered: the ride is back, and
-      // this page cannot read it (build.ts).
-      else if (code === "outdated") failed("app.outdated");
-      else notBack(tombstone, code === "unreachable" || code === "internal_error" ? "rides.undoUnknown" : "rides.undoFailed");
-    }
-  }
+    },
+    words: {
+      undo: t("rides.undo"),
+      wiped: (counts) => (rideCount(counts) === 1 ? t("rides.wiped") : t("rides.wipedMany", { count: rideCount(counts) })),
+      restored: (counts) => (rideCount(counts) === 1 ? t("rides.restored") : t("rides.restoredMany", { count: rideCount(counts) })),
+      wipeUnsure: () => t("rides.wipeUnknown"),
+      wipeConflict: (_kind, loaded) => t(loaded ? "rides.wipeConflict" : "rides.wipeConflictNotLoaded"),
+      wipeFailed: () => t("rides.wipeFailed"),
+      notBack: (_kind, reason, loaded) => {
+        switch (reason) {
+          case "unsure":
+            return t("rides.undoUnknown");
+          case "notNow":
+            return t("rides.undoNotNow");
+          case "conflict":
+            return t(loaded ? "rides.undoConflict" : "rides.undoConflictNotLoaded");
+          case "gone":
+          case "waits":
+            return t(loaded ? "rides.undoGone" : "rides.undoGoneNotLoaded");
+          case "refused":
+            return t("rides.undoRefused");
+        }
+      },
+      // "1 rit teruggezet. Niet teruggezet: 1 rit op een ander toestel
+      // gewijzigd. Niet zeker voor 1 rit: er kwam geen antwoord. Probeer het
+      // opnieuw. Je ritten zijn opnieuw geladen." Without an answer a ride
+      // may be back: it is never counted as not back (rule 7).
+      notAllBack: (back, notBack, again, loaded) => {
+        const sure = (["notNow", "conflict", "gone", "refused"] as const).flatMap((reason) => {
+          const count = rideCount(notBack.get(reason));
+          return count === 0 ? [] : [t(`rides.notBackAs.${reason}`, { rides: ridesText(t, count) })];
+        });
+        const unsure = rideCount(notBack.get("unsure"));
+        return [
+          rideCount(back) > 0 ? t("rides.undoBack", { back: ridesText(t, rideCount(back)) }) : null,
+          sure.length > 0 ? t("rides.undoNotBack", { which: listed.format(sure) }) : null,
+          unsure > 0 ? t("rides.undoUnsureOf", { rides: ridesText(t, unsure) }) : null,
+          again ? t("rides.undoTail.again") : null,
+          loaded === true ? t("rides.undoTail.loaded") : loaded === false ? t("rides.undoTail.notLoaded") : null,
+        ]
+          .filter((part) => part !== null)
+          .join(" ");
+      },
+    },
+  });
 
-  async function wipe(ride: Ride, control: HTMLButtonElement) {
-    setBusy(control, true);
-    try {
-      const gone = await client.wipeRide(ride);
-      // The answer holds nothing of the ride, not even its note: an undo
-      // writes it as this list had it, on the version of its tombstone.
-      const tombstone: Ride = { ...ride, version: gone.version, deleted: true };
-      // The ride is wiped. Its message and its undo belong to this list:
-      // someone who went to another screen meanwhile sees nothing of it.
-      if (!still()) return;
-      redraw();
-      showToast({
-        text: t("rides.wiped"),
-        action: { label: t("rides.undo"), onClick: () => void bringBack(tombstone) },
-        close: t("message.close"),
-      });
-    } catch (error) {
-      setBusy(control, false);
-      if (!still()) return;
-      const code = failureOf(error);
-      // Nobody is signed in any more: sign-in takes the place of the list.
-      if (code === "unauthenticated") app.session.expired();
-      // Another device changed the ride, or wiped it, since the list loaded.
-      // A wipe on the version this list saw stays refused: the list loads
-      // again, and the next wipe goes on the version it then shows. The
-      // message comes once that is done, and says the list was loaded again
-      // only when it was.
-      else if (code === "version_conflict" || code === "not_found") {
-        const loaded = await reload();
-        if (loaded !== null) failed(loaded ? "rides.wipeConflict" : "rides.wipeConflictNotLoaded");
-      }
-      // The server runs a newer build and answered: the ride is wiped, and
-      // this page cannot read it (build.ts). Never "not wiped".
-      else if (code === "outdated") failed("app.outdated");
-      else failed("rides.wipeFailed");
-    }
+  // The answer holds nothing of the ride, not even its note: an undo writes
+  // it as this list had it, on the version of its own wipe (Codex on #77).
+  async function wipeRide(ride: Ride): Promise<Wiped<"ride">> {
+    const gone = await client.wipeRide(ride);
+    const tombstone: Ride = { ...ride, version: gone.version, deleted: true };
+    return {
+      kind: "ride",
+      bringBack: async () => {
+        await client.putRide(tombstone.id, { ...rideValues(tombstone), base_version: tombstone.version });
+      },
+    };
   }
 
   function rideRow(ride: Ride): HTMLLIElement {
@@ -216,7 +198,7 @@ function draw(app: App, frame: Frame, still: Still): void {
     // A ride keeps the product it was logged with, also once that is wiped.
     const product = ride.wallet_item_id === null ? undefined : passName(client.product(ride.wallet_item_id));
     const meta = rideFacts(app, ride, product);
-    const wipeButton = button({ label: t("rides.wipe"), kind: "text", size: "compact", onClick: () => void wipe(ride, wipeButton) });
+    const wipeButton = button({ label: t("rides.wipe"), kind: "text", size: "compact", onClick: () => void wipes.wipe("ride", ride.id, () => wipeRide(ride), wipeButton) });
     const [back, edit] = [
       buttonLink({ label: t("rides.return"), href: `${newRideAddress}?return=${ride.id}`, kind: "text", size: "compact" }),
       buttonLink({ label: t("rides.edit"), href: `${editRideAddress}?id=${ride.id}`, kind: "text", size: "compact" }),
