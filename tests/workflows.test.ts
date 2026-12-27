@@ -192,6 +192,42 @@ describe("GitHub workflows", () => {
     expect(checkout?.with).toMatchObject({ "fetch-depth": 0 });
   });
 
+  // gitleaks gives up when the git it runs writes to stderr, and still says
+  // it found nothing and exits 0. An error in its log fails the job. The
+  // script runs as the runner runs it, with a stand-in for docker that
+  // writes the given log and exits with the given code.
+  describe("the scan of the history", () => {
+    const scan = (log: string, exit: number) => {
+      const script = stepsOf("ci.yml", "secrets").find((step) => step.name === "Scan the whole history")?.run ?? "exit 99";
+      const bin = mkdtempSync(join(tmpdir(), "turfer-ci-"));
+      try {
+        writeFileSync(join(bin, "docker"), `#!/bin/sh\nprintf '%s\\n' '${log}' >&2\nexit ${String(exit)}\n`, { mode: 0o755 });
+        return spawnSync("bash", ["-e", "-c", script], {
+          cwd: fileURLToPath(new URL("..", import.meta.url)),
+          env: { PATH: `${bin}:/usr/bin:/bin` },
+          encoding: "utf8",
+        });
+      } finally {
+        rmSync(bin, { recursive: true });
+      }
+    };
+
+    it("passes when gitleaks found nothing", () => {
+      expect(scan("2:46AM INF no leaks found", 0).status).toBe(0);
+    });
+
+    it("fails when gitleaks found a leak", () => {
+      expect(scan("2:46AM WRN leaks found: 1", 1).status).not.toBe(0);
+    });
+
+    it("fails when the scan stopped on an error, though gitleaks exits 0", () => {
+      const result = scan(`2:46AM ERR error="stderr is not empty"\n2:46AM INF no leaks found`, 0);
+
+      expect(result.status).not.toBe(0);
+      expect(result.stdout).toContain("The scan stopped on an error");
+    });
+  });
+
   it("builds, tries and scans the images of the app and the backup service", () => {
     const script = stepsOf("ci.yml", "image")
       .map((step) => step.run ?? "")
