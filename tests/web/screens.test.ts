@@ -204,11 +204,17 @@ describe("a write that ends once its form was left", () => {
 
     router?.go("/app/stops");
     await loaded("Haltes");
-    type(fieldOf("Halte zoeken"), "nieuw");
+    const search = fieldOf("Halte zoeken");
+    search.focus();
+    type(search, "nieuw");
     expect(document.querySelectorAll("main .list-row")).toHaveLength(0);
     writes.release();
 
     await vi.waitFor(() => expect([...document.querySelectorAll("main .list-row__title")].map((title) => title.textContent)).toEqual(["Teststad Nieuw"]));
+    // The search field is not drawn anew: the keyboard stays in it, with
+    // what was typed.
+    expect(document.activeElement).toBe(search);
+    expect(search.value).toBe("nieuw");
   });
 
   // The list is drawn anew for a change the visitor did not make. Every

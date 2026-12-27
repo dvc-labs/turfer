@@ -15,7 +15,7 @@ import { monthGrid } from "./components/month-grid.ts";
 import { renderPage } from "./components/page.ts";
 import { columns, link, region, row, text } from "./components/text.ts";
 import { showToast } from "./components/toast.ts";
-import { explainRule, rideFacts, rideRuleOf, rideTitle, rideValues, ridesText } from "./ride-text.ts";
+import { dayLead, explainRule, latestFirst, rideFacts, rideRuleOf, rideTitle, rideValues, ridesText } from "./ride-text.ts";
 import type { Frame } from "./sign-in.ts";
 
 export const ridesAddress = "/app/rides";
@@ -28,9 +28,6 @@ const perPageOnPhone = 5;
 const perPageSideBySide = 8;
 
 // The latest first: by day, then by departure.
-const latestFirst = (a: Ride, b: Ride) =>
-  b.service_date.localeCompare(a.service_date) || (b.planned_departure ?? "").localeCompare(a.planned_departure ?? "") || b.version - a.version;
-
 export async function showRides(app: App, still: Still): Promise<void> {
   const { t, client } = app;
   await app.session.open(still, async (frame) => {
@@ -67,13 +64,8 @@ function draw(app: App, frame: Frame, still: Still): void {
   let perPage = perPageOnPhone;
   let book = client.book();
 
-  const format = (options: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat(`${locale}-BE`, { ...options, timeZone: "UTC" });
-  const [weekday, date, dated] = [format({ weekday: "short" }), format({ day: "2-digit", month: "2-digit" }), format({ day: "2-digit", month: "2-digit", year: "2-digit" })];
-  const atNoon = (day: string) => new Date(`${day}T12:00:00Z`);
-  // The day of the week above the date, as in the prototype. In another year
-  // than this one, the year belongs with the day.
-  const lead = (day: string) =>
-    [weekday.format(atNoon(day)).replace(".", ""), (day.slice(0, 4) === today.slice(0, 4) ? date : dated).format(atNoon(day))] as const;
+  // The day of the week above the date, as in the prototype.
+  const lead = dayLead(locale, today);
 
   const failed = (
     key:

@@ -35,8 +35,9 @@ test("finds a stop by part of its name, shows which lines stop there, and fits t
   await expect(station).toContainText("Lijn 3");
   await expect(station).toContainText("Lijn 70a");
   await expect(station.locator(".line-badge").first()).toHaveCSS("background-color", "rgb(0, 86, 164)");
-  // Only to read: nothing in the list to press.
-  await expect(page.getByRole("list", { name: "Gevonden haltes" }).locator("a, button")).toHaveCount(0);
+  // Only to read: nothing in the list to press but the name of each stop.
+  await expect(page.getByRole("list", { name: "Gevonden haltes" }).locator("button")).toHaveCount(0);
+  await expect(page.getByRole("list", { name: "Gevonden haltes" }).getByRole("link")).toHaveText([longStop, "Teststad Markt", "Teststad Station"]);
   await page.evaluate(() => document.fonts.ready);
 
   const layout = await page.evaluate(() => ({
@@ -62,5 +63,59 @@ test("finds a stop by part of its name, shows which lines stop there, and fits t
   await page.getByRole("textbox", { name: "Halte zoeken" }).fill("Zwijnaarde");
   await expect(said).toHaveText("Geen halte gevonden met “Zwijnaarde”.");
   await expect(found).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+// The screen of one stop: its lines with their directions, the rides from
+// and to it, and a new ride from there, which opens the ride form with the
+// stop at Van. It fits every device, upright and sideways.
+test("opens the screen of a stop, and starts a ride from there", async ({ page }) => {
+  const errors = errorsOf(page);
+  const long = stopOf(4, longStop);
+  const api = await playApi(page, {
+    ...network,
+    stops: [...network.stops, long],
+    routes: [routeOf(1, lines.three.id, [stops.station.id, long.id, stops.market.id])],
+    rides: [rideOf(1, { line_id: lines.seventy.id, from_stop_id: long.id, to_stop_id: stops.church.id })],
+  });
+  await page.goto("/app/stops");
+  await page.getByRole("textbox", { name: "Halte zoeken" }).fill("jubileum");
+  await page.getByRole("link", { name: longStop }).click();
+  await expect(page).toHaveURL(new RegExp(`/app/stops/stop\\?id=${long.id}$`));
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(longStop);
+  const lineList = page.getByRole("list", { name: "Lijnen aan deze halte" }).getByRole("listitem");
+  await expect(lineList).toHaveCount(2);
+  await expect(lineList.first()).toContainText("Richting Teststad Markt");
+  await expect(lineList.first()).toContainText("Volgende halte: Teststad Markt");
+  await expect(lineList.last()).toContainText("Uit je ritten: geen route met deze halte");
+  await expect(page.getByRole("list", { name: "Je ritten van en naar deze halte" }).getByRole("listitem")).toHaveCount(1);
+  await page.evaluate(() => document.fonts.ready);
+
+  const layout = await page.evaluate(() => ({
+    width: window.innerWidth,
+    height: window.innerHeight,
+    scrollWidth: document.documentElement.scrollWidth,
+    title: document.querySelector("h1")?.getBoundingClientRect().height ?? Infinity,
+  }));
+  expect(layout.scrollWidth).toBeLessThanOrEqual(layout.width);
+  expect(layout.title).toBeLessThanOrEqual(layout.height / 3);
+  const end = await page.evaluate(() => {
+    window.scrollTo(0, document.documentElement.scrollHeight);
+    const footnote = document.querySelector("footer")?.getBoundingClientRect();
+    return { top: footnote?.top ?? -1, bottom: footnote?.bottom ?? Infinity, height: window.innerHeight };
+  });
+  expect(end.top).toBeGreaterThanOrEqual(0);
+  expect(end.bottom).toBeLessThanOrEqual(end.height + 1);
+
+  await page.getByRole("link", { name: "Nieuwe rit vanaf hier" }).click();
+  await expect(page).toHaveURL(/\/app\/rides\/new\?from=/);
+  const field = (label: string) => page.locator("input").and(page.getByLabel(label, { exact: true }));
+  await expect(field("Van (halte)")).toHaveValue(longStop);
+  await field("Lijn").fill("3");
+  await field("Naar (halte)").fill("Teststad Markt");
+  await field("Gepland vertrek").fill("1715");
+  await page.getByRole("button", { name: "Rit opslaan" }).click();
+  await expect(page).toHaveURL(/\/app\/rides$/);
+  expect(api.state.rides.at(-1)).toMatchObject({ line_id: lines.three.id, from_stop_id: long.id, to_stop_id: stops.market.id });
   expect(errors).toEqual([]);
 });

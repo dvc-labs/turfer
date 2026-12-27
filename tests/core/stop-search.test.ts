@@ -31,6 +31,19 @@ describe("finding a stop", () => {
     expect(findStops([baptist, jan], "sint jan", byName)).toEqual([jan, baptist]);
   });
 
+  // Where the order by name says otherwise, the order of the kinds of
+  // match wins: a name that starts with it before a word that starts with
+  // it, and a name that holds it before a municipality that does.
+  it("puts a name that starts with it before a word that does, and a name that holds it before a municipality", () => {
+    const avelgem = stop(11, "Avelgem Markt");
+    const plein = stop(12, "Marktplein");
+    const abdij = stop(13, "Abdij", "Melle");
+    const zwemellen = stop(14, "Zwemellen");
+
+    expect(findStops([avelgem, plein], "markt", byName)).toEqual([plein, avelgem]);
+    expect(findStops([abdij, zwemellen], "melle", byName)).toEqual([zwemellen, abdij]);
+  });
+
   it("finds a name whatever the capitals, accents, spaces and punctuation", () => {
     expect(findStops(stops, "SINT jans", byName)).toEqual([sintJan]);
     expect(findStops([stop(7, "Gent Café Théâtre")], "cafe theatre", byName)).toHaveLength(1);

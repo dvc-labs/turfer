@@ -634,6 +634,22 @@
     "notFound": "Geen halte gevonden met “{{typed}}”.",
     "noLine": "Geen lijn bekend"
   },
+  "stop": {
+    "title": "Turfer · halte",
+    "label": "Haltes",
+    "newRide": "Nieuwe rit vanaf hier",
+    "lines": "Lijnen",
+    "linesLabel": "Lijnen aan deze halte",
+    "towards": "Richting {{stop}}",
+    "next": "Volgende halte: {{stop}}",
+    "onlyRides": "Uit je ritten: geen route met deze halte",
+    "noDirection": "Geen richting bekend uit je routes",
+    "noLines": "Nog geen lijn bekend aan deze halte.",
+    "rides": "Je ritten hier",
+    "ridesLabel": "Je ritten van en naar deze halte",
+    "lastRides": "De laatste {{shown}} staan hier; alle ritten staan bij Ritten.",
+    "noRides": "Nog geen ritten van of naar deze halte."
+  },
   "export": {
     "title": "Turfer · export en import",
     "heading": "Export en import",

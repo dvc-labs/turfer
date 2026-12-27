@@ -58,10 +58,12 @@ import { clockAfter, explainRule, minutesText, rideRuleOf } from "./ride-text.ts
 import { ridesAddress } from "./rides.ts";
 import { durationText, routeFacts, routeOrder } from "./route-text.ts";
 
-// What the form starts from: a ride to change, or a ride to go back from.
+// What the form starts from: a ride to change, a ride to go back from, or
+// the stop of a new ride, picked on the screen of that stop.
 interface Start {
   ride?: Ride | undefined;
   returnOf?: Ride | undefined;
+  boardsAt?: Stop | undefined;
 }
 
 export const showNewRide = (app: App, still: Still) => open(app, still, false);
@@ -92,7 +94,11 @@ async function open(app: App, still: Still, editing: boolean): Promise<void> {
       return ride && !ride.deleted ? ride : undefined;
     };
     if (!editing) {
-      page(draw(app, still, heading, { returnOf: rideAt("return") }));
+      // "Nieuwe rit vanaf hier" on the screen of a stop: that stop, by its
+      // id, as long as it is there.
+      const stopId = Uuid.safeParse(query.get("from"));
+      const boardsAt = stopId.success ? client.book().stops.find((stop) => stop.id === stopId.data) : undefined;
+      page(draw(app, still, heading, { returnOf: rideAt("return"), boardsAt }));
       return;
     }
     const ride = rideAt("id");
@@ -173,7 +179,7 @@ function draw(app: App, still: Still, heading: string, start: Start): HTMLElemen
     if (alike.length > 1) return alike.find((stop) => stop.id === opened) ?? null;
     return alike[0];
   };
-  const opened = { from: editing?.from_stop_id ?? from?.to_stop_id, to: editing?.to_stop_id ?? from?.from_stop_id };
+  const opened = { from: editing?.from_stop_id ?? from?.to_stop_id ?? start.boardsAt?.id, to: editing?.to_stop_id ?? from?.from_stop_id };
   const lineOf = (id: string | undefined) => book().lines.find((line) => line.id === id);
   // The line the form shows for the number in its field: looked up when the
   // form opens and when the visitor changes the line or answers bus or tram,
@@ -189,7 +195,7 @@ function draw(app: App, still: Still, heading: string, start: Start): HTMLElemen
   // The ride the form opens with.
   const first = {
     line: lineOf(editing?.line_id ?? from?.line_id),
-    from: stopOf(editing?.from_stop_id ?? from?.to_stop_id),
+    from: stopOf(editing?.from_stop_id ?? from?.to_stop_id ?? start.boardsAt?.id),
     to: stopOf(editing?.to_stop_id ?? from?.from_stop_id),
     // A ride that is changed keeps its product, also one that was wiped
     // since. A return is a new ride: it starts on the pass of the way there
