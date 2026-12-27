@@ -856,6 +856,33 @@ describe("lines and stops without a route", () => {
     expect(toast()?.classList.contains("toast--shown")).not.toBe(true);
   });
 
+  // Codex on #88: an undo that was clicked is done, also for someone who
+  // went elsewhere meanwhile, as a ride is kept when its form is left. Only
+  // what the screen would show is left out.
+  it("brings the segments of a stop back also when the visitor went elsewhere while the undo was on its way", async () => {
+    let onShow = true;
+    const kept = segmentOf(bridge.id, stops.church.id, 400, 60, 410);
+    const { api } = await open({ ...loose, segments: [...segments, kept] }, () => onShow);
+    named("Wis", stopRows()[0]).click();
+    await vi.waitFor(() => expect(toast()?.textContent).toContain("Halte gewist"));
+    const held: (() => void)[] = [];
+    api.hooks.wait = (request) => (request.method === "PUT" && request.url.startsWith("/v1/stops/") ? new Promise<void>((resolve) => held.push(resolve)) : undefined);
+
+    named("Ongedaan maken").click();
+    await vi.waitFor(() => expect(held).toHaveLength(1));
+    onShow = false;
+    held[0]?.();
+
+    await vi.waitFor(() =>
+      expect(api.state.segments.find((segment) => segment.stop_a_id === kept.stop_a_id && segment.stop_b_id === kept.stop_b_id)).toMatchObject({
+        deleted: false,
+        distance_m: 400,
+      }),
+    );
+    await settle();
+    expect(toast()?.textContent).not.toContain("teruggezet");
+  });
+
   // Rule 9 of the client: an undo that can never succeed is not offered
   // again. A route or a ride comes back only on a live line and live stops.
   it("says that a route cannot come back once its line is wiped, without another try", async () => {

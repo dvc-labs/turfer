@@ -207,7 +207,10 @@ function draw(app: App, still: Still, show: (content: (Node | null)[]) => void):
   // it was. One without an answer, or refused for a reason that may pass, is
   // offered again, on the same version. Lost counts those that could not
   // come back on earlier tries, so that a next try that brings the others
-  // back still says so (Codex on #88). Null when nothing more is to be said.
+  // back still says so (Codex on #88). The writes go on for someone who went
+  // elsewhere meanwhile: an undo that was clicked is done, and only what the
+  // screen would say is left out (the caller asks still()). Null once the
+  // session is gone.
   async function bringSegmentsBack(held: Held[], lostBefore: number): Promise<{ lost: number; again: Held[] } | null> {
     let lost = lostBefore;
     const again: Held[] = [];
@@ -215,12 +218,10 @@ function draw(app: App, still: Still, show: (content: (Node | null)[]) => void):
       const { stop_a_id, stop_b_id, distance_m, duration_s, base } = segment;
       try {
         await client.putSegment(stop_a_id, stop_b_id, { distance_m, duration_s, base_version: base ?? 0 });
-        if (!still()) return null;
       } catch (error) {
-        if (!still()) return null;
         const code = failureOf(error);
         if (code === "unauthenticated") {
-          app.session.expired();
+          if (still()) app.session.expired();
           return null;
         }
         if (code === "version_conflict" || code === "not_found") lost += 1;
@@ -247,7 +248,7 @@ function draw(app: App, still: Still, show: (content: (Node | null)[]) => void):
 
   async function retrySegments(held: Held[], lostBefore: number) {
     const result = await bringSegmentsBack(held, lostBefore);
-    if (result) sayStopBack(result);
+    if (result && still()) sayStopBack(result);
   }
 
   // Another line of the same number and kind, made since the wipe, as by a
@@ -282,12 +283,14 @@ function draw(app: App, still: Still, show: (content: (Node | null)[]) => void):
     }
     try {
       await how.bringBack(tombstone);
-      if (!still()) return;
+      // The segments of a stop come back also for someone who went elsewhere
+      // meanwhile (Codex on #88); only what the list would say is left out.
       if (held.length > 0 || lost > 0) {
         const result = await bringSegmentsBack(held, lost);
-        if (result) sayStopBack(result);
+        if (result && still()) sayStopBack(result);
         return;
       }
+      if (!still()) return;
       redraw();
       showToast({ kind: "success", text: t(`routes.loose.${how.kind}.restored`), close: t("message.close") });
     } catch (error) {
