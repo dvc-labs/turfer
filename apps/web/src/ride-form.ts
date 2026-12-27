@@ -21,6 +21,7 @@ import {
   nameKey,
   nameWithoutControls,
   routeFor,
+  routeInDoubt,
   routeStretch,
   ruleOf,
   segmentsOnRoute,
@@ -346,12 +347,25 @@ function draw(app: App, still: Still, heading: string, start: Start): HTMLElemen
     fillDistance();
     fillArrival();
   });
+  // As in the prototype, the arrival follows each key of the departure, not
+  // only a departure that was left: what the form proposes it may replace as
+  // often as it likes, and what was typed it never touches. The field's own
+  // listener, which puts in the colon, comes first.
+  departure.input.addEventListener("input", () => {
+    fillDistance();
+    fillArrival();
+  });
+  // An arrival that was typed, or filled in with "nu", is the Turfer's: what
+  // the form said about its own proposal, or about why it had none, no
+  // longer holds.
   const arrival = clockField(t("rideForm.arrival"), "planned_arrival", editing?.planned_arrival ?? null, () => {
     arrivalFilled = false;
+    if (arrival.input.value.trim() !== "") setHint(arrivalHint, "");
     showTravelTime();
   });
   arrival.input.addEventListener("input", () => {
     arrivalFilled = false;
+    setHint(arrivalHint, "");
   });
   const arrivalHint = hint("", { live: true });
 
@@ -419,6 +433,23 @@ function draw(app: App, still: Still, heading: string, start: Start): HTMLElemen
     onChange: () => tripChanged(),
   });
   const travelTime = hint(t("rideForm.travelTimeEmpty"), { live: true });
+  // Why the routes fill in nothing at all: they go different ways between
+  // the stops. Said once, and kept whatever the Turfer types in the fields,
+  // which leaves it true.
+  const doubtHint = hint("", { live: true });
+
+  // A stop by its name, as a hint says it.
+  const stopName = (id: string) => book().stops.find((stop) => stop.id === id)?.name ?? "?";
+  // Why the route of the ride gives no distance or no time: the segments on
+  // the way that miss one, counted, and the first of them by its stops.
+  // Empty when none misses it.
+  const lacking = (what: "distance" | "duration", pairs: readonly [string, string][]): string => {
+    const [first] = pairs;
+    if (!first) return "";
+    const values = { line: meant?.public_number ?? "", count: pairs.length, from: stopName(first[0]), to: stopName(first[1]) };
+    if (what === "distance") return t(pairs.length === 1 ? "rideForm.routeWithoutDistance.one" : "rideForm.routeWithoutDistance.other", values);
+    return t(pairs.length === 1 ? "rideForm.routeWithoutDuration.one" : "rideForm.routeWithoutDuration.other", values);
+  };
 
   // The ride as far as its line and both stops exist already.
   const trip = (): Trip | null => {
@@ -432,10 +463,10 @@ function draw(app: App, still: Still, heading: string, start: Start): HTMLElemen
 
   function fillDistance() {
     if (distance.input.value.trim() !== "" && !distanceFilled) return;
-    const clear = () => {
+    const clear = (why = "") => {
       if (distanceFilled) distance.setValue("");
       distanceFilled = false;
-      setHint(distanceHint, "");
+      setHint(distanceHint, why);
     };
     const asked = trip();
     // A detour is longer than the way itself.
@@ -445,7 +476,9 @@ function draw(app: App, still: Still, heading: string, start: Start): HTMLElemen
     // earlier on its day.
     const before = { service_date: date.value() ?? today, planned_departure: parseClockTime(departure.input.value) };
     const metres = stretch?.distance_m ?? earlierDistance(book().rides, asked, { exceptId: editing?.id, before });
-    if (metres === null) return clear();
+    // Nothing to fill in from: say which segment of the route misses its
+    // distance. Routes in doubt have a hint of their own (sayDoubt).
+    if (metres === null) return clear(stretch ? lacking("distance", stretch.withoutDistance) : "");
     distance.setValue(kilometres.format(metres / 1000));
     distanceFilled = true;
     const number = meant?.public_number ?? "";
@@ -463,9 +496,10 @@ function draw(app: App, still: Still, heading: string, start: Start): HTMLElemen
   // arrival. It can be typed over: that is no delay, which has its own field.
   function fillArrival() {
     const typed = arrival.input.value.trim() !== "" && !arrivalFilled;
-    const asked = trip();
     // A detour goes another way than the route, so it takes another time.
-    const seconds = asked && !detour.input.checked ? (routeStretch(book().routes, book().segments, asked)?.duration_s ?? null) : null;
+    const asked = detour.input.checked ? null : trip();
+    const stretch = asked ? routeStretch(book().routes, book().segments, asked) : null;
+    const seconds = stretch?.duration_s ?? null;
     const leaves = parseClockTime(departure.input.value);
     if (!typed && seconds !== null && leaves !== null) {
       const minutes = Math.round(seconds / 60);
@@ -475,7 +509,9 @@ function draw(app: App, still: Still, heading: string, start: Start): HTMLElemen
     } else if (!typed) {
       if (arrivalFilled) arrival.setValue("");
       arrivalFilled = false;
-      setHint(arrivalHint, "");
+      // Why the route gives no arrival: a segment on the way without its
+      // time. Routes in doubt have a hint of their own (sayDoubt).
+      setHint(arrivalHint, stretch ? lacking("duration", stretch.withoutDuration) : "");
     }
     showTravelTime();
   }
@@ -501,7 +537,16 @@ function draw(app: App, still: Still, heading: string, start: Start): HTMLElemen
     );
   }
 
+  // Whether the routes that count for this ride go different ways between
+  // its stops (routeInDoubt), so that the form fills in nothing from them.
+  // Not for a detour, which takes no route.
+  function sayDoubt() {
+    const asked = detour.input.checked ? null : trip();
+    setHint(doubtHint, asked && routeInDoubt(book().routes, asked) ? t("rideForm.routesDiffer", { line: meant?.public_number ?? "" }) : "");
+  }
+
   function tripChanged() {
+    sayDoubt();
     fillDistance();
     fillArrival();
     showOverview();
@@ -510,6 +555,8 @@ function draw(app: App, still: Still, heading: string, start: Start): HTMLElemen
   // Beside the form on a wide screen, never on a phone: the stops of the
   // route of the line, only to read, with what lies between them. The route
   // the ride takes, when its stops tell; else the first route of the line.
+  // When the routes that count for the ride (routeFor) go different ways
+  // between its stops, none: the first could be the one it did not take.
   let wide = false;
   const overview = region();
   function showOverview() {
@@ -519,12 +566,13 @@ function draw(app: App, still: Still, heading: string, start: Start): HTMLElemen
     const ofLine = known ? book().routes.filter((route) => route.line_id === known.id) : [];
     const from = stopNamed(fromStop.input.value, fromStop.picked());
     const to = stopNamed(toStop.input.value, toStop.picked());
-    const route = (known && from && to ? routeFor(ofLine, { line_id: known.id, from_stop_id: from.id, to_stop_id: to.id }) : undefined) ?? ofLine[0];
+    const asked = known && from && to ? { line_id: known.id, from_stop_id: from.id, to_stop_id: to.id } : null;
+    const doubt = asked !== null && routeInDoubt(ofLine, asked);
+    const route = doubt ? undefined : ((asked ? routeFor(ofLine, asked) : undefined) ?? ofLine[0]);
     const said = (seconds: number | null, metres: number | null) =>
       metres === null && seconds === null
         ? t("routeForm.toFill")
         : [metres === null ? t("routeForm.distanceToFill") : formatDistance(metres, locale), seconds === null ? t("routeForm.durationToFill") : durationText(t, seconds)].join(" · ");
-    const name = (id: string) => book().stops.find((stop) => stop.id === id)?.name ?? "?";
     const parts = route ? segmentsOnRoute(route.stop_ids, book().segments) : [];
     overview.show([
       card({
@@ -536,11 +584,16 @@ function draw(app: App, still: Still, heading: string, start: Start): HTMLElemen
                 label: t("routeForm.stopsOf", { line: number }),
                 stops: route.stop_ids.map((id, at) => {
                   const segment = parts[at]?.segment ?? null;
-                  return { name: name(id), segment: [said(segment?.duration_s ?? null, segment?.distance_m ?? null)] };
+                  return { name: stopName(id), segment: [said(segment?.duration_s ?? null, segment?.distance_m ?? null)] };
                 }),
               }),
             ]
-          : [text(number === "" ? t("rideForm.overviewPick") : t("rideForm.overviewNone", { line: number }), { soft: true })],
+          : [
+              text(
+                number === "" ? t("rideForm.overviewPick") : doubt ? t("rideForm.overviewDoubt", { line: number }) : t("rideForm.overviewNone", { line: number }),
+                { soft: true },
+              ),
+            ],
       }),
     ]);
   }
@@ -865,7 +918,7 @@ function draw(app: App, still: Still, heading: string, start: Start): HTMLElemen
       vehicle.root,
       note.root,
       // What the form filled in or worked out, said in one place.
-      formWide(detour.root, distanceHint, arrivalHint, travelTime),
+      formWide(detour.root, doubtHint, distanceHint, arrivalHint, travelTime),
     ],
     actions: [save, buttonLink({ label: t("rideForm.cancel"), href: ridesAddress, kind: "secondary" })],
     onSubmit: () => void submitted(),

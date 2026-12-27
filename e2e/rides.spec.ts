@@ -5,7 +5,7 @@
 // the API is played per test (e2e/played.ts).
 import type { Page } from "@playwright/test";
 import { expect, test } from "./test.ts";
-import { lines, network, rideOf, stops, today } from "../tests/web/invented.ts";
+import { lines, network, rideOf, routeOf, segmentOf, stopOf, stops, today } from "../tests/web/invented.ts";
 import type { PlayedOptions } from "../tests/web/played-api.ts";
 import { errorsOf, playApi } from "./played.ts";
 
@@ -182,6 +182,45 @@ test("starts the return of a ride from the ride the other way round", async ({ p
   await expect(field(page, "Naar (halte)")).toHaveValue("Teststad Station");
   await expect(field(page, "Afstand in km (optioneel)")).toHaveValue("2,1");
   await expect(page.getByText("Eerder ingevuld op dit traject.")).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+// A route each way, and the way back runs along other stops, as through a
+// one-way street: the arrival is there as soon as the departure is typed,
+// and the distance with it, from the route that runs the way of the ride (a
+// report on staging in step 3.9).
+test("fills in the arrival and the distance from the route that runs the way of the ride, while the departure is typed", async ({ page }) => {
+  const errors = errorsOf(page);
+  const bridge = stopOf(4, "Teststad Brug");
+  const there = routeOf(1, lines.three.id, [stops.station.id, stops.market.id, stops.church.id]);
+  const back = routeOf(2, lines.three.id, [stops.church.id, bridge.id, stops.station.id]);
+  const api = await playApi(page, {
+    ...network,
+    stops: [...network.stops, bridge],
+    routes: [there, back],
+    segments: [
+      segmentOf(stops.station.id, stops.market.id, 800, 120, 61),
+      segmentOf(stops.market.id, stops.church.id, 1200, 180, 62),
+      segmentOf(stops.church.id, bridge.id, 700, 90, 63),
+      segmentOf(bridge.id, stops.station.id, 900, 150, 64),
+    ],
+  });
+  await page.goto("/app/rides/new");
+  await fill(page, "Lijn", "3");
+  await fill(page, "Van (halte)", "Voorbeeldgem Kerk");
+  await fill(page, "Naar (halte)", "Teststad Station");
+
+  // Typed, and not left.
+  await field(page, "Gepland vertrek").pressSequentially("742");
+  await expect(field(page, "Gepland vertrek")).toBeFocused();
+  await expect(field(page, "Geplande aankomst")).toHaveValue("07:46");
+  await expect(field(page, "Afstand in km (optioneel)")).toHaveValue("1,6");
+  await expect(page.getByText("Aankomst ingevuld uit je route van lijn 3 (4 min).")).toBeVisible();
+  await expect(page.getByText("Uit je route van lijn 3: 2 stukjes opgeteld.")).toBeVisible();
+
+  await page.getByRole("button", { name: "Rit opslaan" }).click();
+  await expect(page).toHaveURL(/\/app\/rides$/);
+  expect(api.state.rides).toMatchObject([{ planned_departure: "07:42", planned_arrival: "07:46", distance_m: 1600, route_id: back.id }]);
   expect(errors).toEqual([]);
 });
 

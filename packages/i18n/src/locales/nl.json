@@ -164,6 +164,15 @@
       "other": "Uit je route van lijn {{line}}: {{count}} stukjes opgeteld."
     },
     "arrivalFromRoute": "Aankomst ingevuld uit je route van lijn {{line}} ({{time}}). Wijkt de dienstregeling af, pas dan het uur aan: dat telt niet als vertraging.",
+    "routesDiffer": "Je routes van lijn {{line}} rijden anders tussen deze haltes: Turfer weet niet welke je nam en vult daaruit niets in.",
+    "routeWithoutDistance": {
+      "one": "Je route van lijn {{line}} kent de afstand tussen {{from}} en {{to}} nog niet.",
+      "other": "Tussen deze haltes kent je route van lijn {{line}} de afstand van {{count}} stukjes nog niet, het eerste tussen {{from}} en {{to}}."
+    },
+    "routeWithoutDuration": {
+      "one": "Je route van lijn {{line}} kent de rittijd tussen {{from}} en {{to}} nog niet.",
+      "other": "Tussen deze haltes kent je route van lijn {{line}} de rittijd van {{count}} stukjes nog niet, het eerste tussen {{from}} en {{to}}."
+    },
     "product": "Product",
     "singleTicket": "Los ticket",
     "productWiped": "{{name}} (gewist)",
@@ -205,7 +214,8 @@
     "overview": "Route van lijn {{line}}",
     "overviewHeading": "Route",
     "overviewPick": "Kies een lijn met een route, en haar haltes staan hier.",
-    "overviewNone": "Lijn {{line}} heeft nog geen route."
+    "overviewNone": "Lijn {{line}} heeft nog geen route.",
+    "overviewDoubt": "Je routes van lijn {{line}} rijden anders tussen deze haltes."
   },
   "duration": {
     "minutes": "{{minutes}} min",
