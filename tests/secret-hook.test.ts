@@ -46,6 +46,8 @@ function commitCount() {
 beforeEach(() => {
   repo = mkdtempSync(join(tmpdir(), "turfer-hook-"));
   git("init", "--quiet");
+  // See "starts no Git maintenance after a commit".
+  git("config", "maintenance.auto", "false");
   cpSync(join(root, ".githooks"), join(repo, ".githooks"), { recursive: true });
   copyFileSync(join(root, ".gitleaks.toml"), join(repo, ".gitleaks.toml"));
 
@@ -58,6 +60,26 @@ beforeEach(() => {
 
 afterEach(() => {
   rmSync(repo, { recursive: true, force: true });
+});
+
+describe("the repository of these tests", () => {
+  // A commit starts Git's maintenance in the background, unless the
+  // repository turns it off. After a commit of many new objects, such as the
+  // history test makes, it may repack them, and it then writes into .git
+  // while afterEach removes the repository, which fails with ENOTEMPTY.
+  it("starts no Git maintenance after a commit", () => {
+    writeFileSync(join(repo, "notes.txt"), "A bus ride from here to there.\n");
+    git("add", "notes.txt");
+    const traced = spawnSync("git", ["-c", "core.hooksPath=/dev/null", "commit", "--quiet", "-m", "probe"], {
+      cwd: repo,
+      env: { ...env, GIT_TRACE: "1" },
+      encoding: "utf8",
+    });
+
+    expect(traced.status).toBe(0);
+    expect(traced.stderr).toContain("built-in: git commit");
+    expect(traced.stderr).not.toContain("maintenance");
+  });
 });
 
 describe("pre-commit secret scan", () => {
