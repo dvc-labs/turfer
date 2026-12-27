@@ -813,6 +813,36 @@ describe("the line of a ride", () => {
   // The server wrote the colour and its answer got lost. The next try reads
   // first and finds the colour it sent: another colour that is picked then
   // goes on the version of that write, not on the one the form opened with.
+  // A line that is new: the first try makes it and paints it, and the ride
+  // itself gets no answer. Another device paints the line meanwhile. The
+  // next try meets the conflict on the colour, shows the colour of the
+  // other device, and the try after that keeps the ride. (Review of Codex:
+  // the line meant stayed none for a line made by the form, and every try
+  // kept meeting the conflict.)
+  it("shows the colour of another device for a line it made, after a conflict, and keeps the ride after that", async () => {
+    const { api, went } = await open();
+    fill();
+    type(fieldOf("Lijn"), "99");
+    choose("Rood");
+    api.hooks.before = (request) => (request.url.startsWith("/v1/rides/") ? { status: 500, body: { code: "internal_error" } } : undefined);
+    submit();
+    await vi.waitFor(() => expect(formError()).toBe(t("rideForm.error.unknown")));
+    delete api.hooks.before;
+    const made = api.state.lines.find((line) => line.public_number === "99");
+    const painted = api.state.lineColors.findIndex((row) => row.line_id === made?.id);
+    expect(painted).toBeGreaterThanOrEqual(0);
+    api.state.lineColors[painted] = { line_id: made?.id ?? "", color: "#15882E", version: 900, deleted: false };
+
+    submit();
+    await vi.waitFor(() => expect(formError()).toBe(t("rideForm.error.colourConflict", { line: "99" })));
+    expect(radio("Groen").checked).toBe(true);
+
+    submit();
+    await vi.waitFor(() => expect(went).toEqual(["/app/rides"]));
+    expect(api.state.rides).toMatchObject([{ line_id: made?.id }]);
+    expect(api.state.lineColors[painted]).toMatchObject({ color: "#15882E", version: 900 });
+  });
+
   it("builds the next try on a colour whose answer got lost", async () => {
     const { api, went } = await open({ lineColors: [{ line_id: lines.three.id, color: "#E40521", version: 50, deleted: false }] });
     fill();
