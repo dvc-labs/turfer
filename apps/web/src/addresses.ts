@@ -3,4 +3,5 @@
 export const statsAddress = "/app/stats";
 export const paybackAddress = "/app/payback";
 export const routesAddress = "/app/routes";
+export const stopsAddress = "/app/stops";
 export const exportAddress = "/app/export";

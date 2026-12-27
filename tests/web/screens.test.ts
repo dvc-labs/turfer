@@ -192,6 +192,25 @@ describe("a write that ends once its form was left", () => {
     expect(toast()).toBeNull();
   });
 
+  it("shows in the stops on show by then, for what is typed in their search", async () => {
+    const api = start("/app/rides/new");
+    await loaded("Nieuwe rit");
+    type(fieldOf("Lijn"), "3");
+    type(fieldOf("Van (halte)"), "Teststad Station");
+    type(fieldOf("Naar (halte)"), "Teststad Nieuw");
+    const writes = hold(api, (request) => request.method === "PUT");
+    named("Rit opslaan").click();
+    await vi.waitFor(() => expect(writes.held).toHaveLength(1));
+
+    router?.go("/app/stops");
+    await loaded("Haltes");
+    type(fieldOf("Halte zoeken"), "nieuw");
+    expect(document.querySelectorAll("main .list-row")).toHaveLength(0);
+    writes.release();
+
+    await vi.waitFor(() => expect([...document.querySelectorAll("main .list-row__title")].map((title) => title.textContent)).toEqual(["Teststad Nieuw"]));
+  });
+
   // The list is drawn anew for a change the visitor did not make. Every
   // control of it is a new element then: the keyboard must stay where it
   // was, on the same control of the same ride, or a late answer takes the

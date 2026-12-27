@@ -3,7 +3,7 @@
 // for a few seconds to bring it back: the same ride, not a new one.
 import { type Ride, firstRideDay } from "@turfer/core";
 import { formatDay } from "@turfer/i18n";
-import { exportAddress, paybackAddress, routesAddress, statsAddress } from "./addresses.ts";
+import { exportAddress, paybackAddress, routesAddress, statsAddress, stopsAddress } from "./addresses.ts";
 import { failureOf, passName } from "./api.ts";
 import type { App, Still } from "./app.ts";
 import { button, buttonLink, setBusy } from "./components/button.ts";
@@ -326,6 +326,7 @@ function draw(app: App, frame: Frame, still: Still): void {
         link({ label: t("rides.stats"), href: statsAddress }),
         link({ label: t("rides.payback"), href: paybackAddress }),
         link({ label: t("rides.routes"), href: routesAddress }),
+        link({ label: t("rides.stops"), href: stopsAddress }),
         link({ label: t("rides.export"), href: exportAddress }),
       ]),
       columns([rides.root, card({ title: t("rides.calendar"), children: [grid.root] })], {

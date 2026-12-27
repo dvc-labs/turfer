@@ -87,6 +87,10 @@ test("keeps the theme, sign out, back, the title and the main action in their pl
   await page.goto("/app/export");
   await expect(page.getByRole("button", { name: "Bestand bewaren" })).toBeVisible();
   screens["export"] = await measure(page);
+  // The stops (step 3.9d): only to read, so no main action.
+  await page.goto("/app/stops");
+  await expect(page.getByRole("textbox", { name: "Halte zoeken" })).toBeVisible();
+  screens["stops"] = await measure(page);
   // The statistics and the payback of a pass (step 3.6), on the made-up
   // rides of the golden test.
   await page.unrouteAll();
@@ -118,6 +122,7 @@ test("keeps the theme, sign out, back, the title and the main action in their pl
     "routes",
     "route form",
     "export",
+    "stops",
     "stats",
     "payback",
   ]);
@@ -134,6 +139,7 @@ test("keeps the theme, sign out, back, the title and the main action in their pl
     "routes",
     "route form",
     "export",
+    "stops",
     "stats",
     "payback",
   ]);
@@ -143,7 +149,7 @@ test("keeps the theme, sign out, back, the title and the main action in their pl
   // screen sits in the middle, as wide as a line of text; a screen of the
   // app uses the width of the screen. Under back it has the same height.
   const short = ["coming soon", "sign in", "not found", "sample: short", "sample: not found"];
-  const full = ["sample: list", "sample: form", "sample: stats", "sample: blocks", "ride form", "ride edit form", "routes", "route form", "export", "stats", "payback"];
+  const full = ["sample: list", "sample: form", "sample: stats", "sample: blocks", "ride form", "ride edit form", "routes", "route form", "export", "stops", "stats", "payback"];
   for (const kind of [short, full]) {
     expect(new Set(kind.map((name) => screens[name]?.title?.x)).size, kind.join()).toBe(1);
   }

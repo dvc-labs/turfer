@@ -355,7 +355,22 @@ function blocks(): Node[] {
   // A long list shows a part at a time, with a pager under it.
   const ridePages = () =>
     pager({ label: "Bladeren door de ritten", position: "1 tot 3 van 23", previous: { label: "Vorige" }, next: { label: "Volgende", onClick: nothing } }).root;
-  const rides = card({ title: "Lijst", count: "23", children: [list({ label: "Ritten", ordered: true, items: rideRows() }), ridePages()] });
+  // A stop with the badges of the lines that stop there, as on the screen of
+  // the stops: the detail of the row in parts.
+  const stopRows = () =>
+    list({
+      label: "Gevonden haltes",
+      items: [
+        listRow({ title: "Gent Zuid", meta: lines.slice(0, 3).map((line) => lineBadge({ line: line.value, name: line.label, colour: line.colour })) }),
+        listRow({ title: "Markt", meta: ["Melle", lineBadge({ line: "N70a", name: "Lijn N70a", colour: "#E40521" })] }),
+        listRow({ title: "Melle Leeuw", meta: ["Geen lijn bekend"] }),
+      ],
+    });
+  const rides = card({
+    title: "Lijst",
+    count: "23",
+    children: [list({ label: "Ritten", ordered: true, items: rideRows() }), ridePages(), subheading("Haltes met hun lijnen"), stopRows()],
+  });
   const month = card({
     title: "Maandrooster",
     children: [
