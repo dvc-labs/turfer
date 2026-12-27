@@ -342,13 +342,15 @@ function draw(app: App, still: Still, show: (content: (Node | null)[]) => void):
     // tried again.
     const loaded = await read();
     if (loaded === null) return;
+    const before = triedBefore.get(row.id);
     if (!loaded) {
       setBusy(control, false);
-      again("wipeFailed");
+      // Nothing was written by this try. But a try before it that got no
+      // answer may have wiped the row: then it stays not sure (Codex on #88).
+      again(before ? "wipeUnknown" : "wipeFailed");
       return;
     }
     const now = how.kind === "line" ? client.line(row.id) : client.stop(row.id);
-    const before = triedBefore.get(row.id);
     let held: Held[];
     let readAt: number;
     if (now && !now.deleted && now.version === row.version) [held, readAt] = [how.kind === "stop" ? segmentsOf(row.id) : [], client.cursor()];

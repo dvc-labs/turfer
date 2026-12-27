@@ -692,6 +692,26 @@ describe("lines and stops without a route", () => {
     expect(pair()).toMatchObject({ deleted: true, distance_m: 450 });
   });
 
+  // Codex on #88: a retry that cannot read first, after a wipe that may
+  // have come through, says that it is not sure, never that nothing is wiped.
+  it("stays not sure when a retry of a wipe without an answer cannot read first", async () => {
+    const { api } = await open(loose);
+    api.hooks.after = (request) => (request.method === "DELETE" ? "offline" : undefined);
+    named("Wis", stopRows()[0]).click();
+    await vi.waitFor(() => expect(toast()?.querySelector(".toast__text")?.textContent).toContain("Het is niet zeker of de halte gewist is"));
+    delete api.hooks.after;
+    api.hooks.before = (request) => (request.url.startsWith("/v1/changes") ? "offline" : undefined);
+
+    named("Opnieuw proberen").click();
+
+    await vi.waitFor(() => expect(api.calls.filter((call) => call.url.startsWith("/v1/changes")).length).toBeGreaterThan(1));
+    await settle();
+    expect(toast()?.querySelector(".toast__text")?.textContent).toBe("Het is niet zeker of de halte gewist is: er kwam geen antwoord. Probeer het opnieuw.");
+    delete api.hooks.before;
+    named("Opnieuw proberen").click();
+    await vi.waitFor(() => expect(toast()?.textContent).toContain("Halte gewist"));
+  });
+
   it("wipes no stop when it cannot read first, and says so", async () => {
     const { api } = await open(loose);
     api.hooks.before = (request) => (request.url.startsWith("/v1/changes") ? "offline" : undefined);
