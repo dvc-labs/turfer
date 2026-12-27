@@ -657,6 +657,37 @@ describe("lines and stops without a route", () => {
     ]);
   });
 
+  // Codex on #88: the values of a segment are those the list read only if
+  // nothing was written to the account between the read and the wipe. A
+  // change from another device in between is not written over with the old
+  // values: the segment counts as one that cannot come back.
+  it("brings back no segment whose values another device changed between the read and the wipe", async () => {
+    const kept = segmentOf(bridge.id, stops.church.id, 400, 60, 410);
+    const { api } = await open({ ...loose, segments: [...segments, kept] });
+    const pair = () => api.state.segments.find((segment) => segment.stop_a_id === kept.stop_a_id && segment.stop_b_id === kept.stop_b_id)!;
+    api.hooks.wait = (request) => {
+      if (request.method !== "DELETE") return undefined;
+      delete api.hooks.wait;
+      api.handle({ method: "PUT", url: `/v1/segments/${kept.stop_a_id}/${kept.stop_b_id}`, body: { distance_m: 450, duration_s: 60, base_version: pair().version } });
+      return undefined;
+    };
+
+    named("Wis", stopRows()[0]).click();
+    await vi.waitFor(() => expect(toast()?.textContent).toContain("Halte gewist"));
+    named("Ongedaan maken").click();
+
+    await vi.waitFor(() =>
+      expect(toast()?.querySelector(".toast__text")?.textContent).toBe(
+        "De halte is teruggezet, maar 1 van haar stukjes niet: het is intussen op een ander toestel gewijzigd, of zijn andere halte is gewist.",
+      ),
+    );
+    expect(api.calls.filter((call) => call.method === "PUT").map((call) => call.url)).toEqual([
+      `/v1/segments/${kept.stop_a_id}/${kept.stop_b_id}`,
+      `/v1/stops/${bridge.id}`,
+    ]);
+    expect(pair()).toMatchObject({ deleted: true, distance_m: 450 });
+  });
+
   it("wipes no stop when it cannot read first, and says so", async () => {
     const { api } = await open(loose);
     api.hooks.before = (request) => (request.url.startsWith("/v1/changes") ? "offline" : undefined);

@@ -111,6 +111,9 @@ export interface Client {
   product: (id: string) => WalletItem | Tombstone | undefined;
   // A line or a stop by its id, also one that was wiped.
   line: (id: string) => Line | Tombstone | undefined;
+  // The number of the account's clock up to which the book is read: every
+  // write of the account takes the next one.
+  cursor: () => number;
   stop: (id: string) => Stop | Tombstone | undefined;
   // The segment of two stops, in either order, also one that was wiped: a
   // pair keeps its one row, so a new write builds on the version of its
@@ -322,6 +325,7 @@ export function createClient(fetch: typeof window.fetch, outdated: () => boolean
     ride: (id) => rides.get(id),
     product: (id) => wallet.get(id),
     line: (id) => lines.get(id),
+    cursor: () => cursor,
     stop: (id) => stops.get(id),
     segment: (stopId, otherStopId) => segments.get(pairKey(stopId, otherStopId)),
     putRide: async (id, write) => keep(rides, id, await call("PUT", `/v1/rides/${id}`, Ride, write)),

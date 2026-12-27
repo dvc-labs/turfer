@@ -316,10 +316,11 @@ function draw(app: App, still: Still, show: (content: (Node | null)[]) => void):
     }
   }
 
-  // The segments of a stop whose wipe got no answer, by the id of the stop:
-  // if that wipe came through, it took these along, and the next try finds
-  // them wiped already (Codex on #88).
-  const heldBefore = new Map<string, Held[]>();
+  // The segments of a stop whose wipe got no answer, by the id of the stop,
+  // and the number of the clock they were read at: if that wipe came
+  // through, it took these along, and the next try finds them wiped already
+  // (Codex on #88).
+  const heldBefore = new Map<string, { held: Held[]; readAt: number }>();
 
   async function wipeLoose<R extends Line | Stop>(how: Kind<R>, row: R, control: HTMLButtonElement) {
     // A wipe that may have come through is tried again from its message, with
@@ -340,6 +341,7 @@ function draw(app: App, still: Still, show: (content: (Node | null)[]) => void):
     // on #88). Without that read nothing is wiped: the same Wis may be tried
     // again.
     let held: Held[] = [];
+    let readAt = -1;
     if (how.kind === "stop") {
       const loaded = await read();
       if (loaded === null) return;
@@ -349,7 +351,8 @@ function draw(app: App, still: Still, show: (content: (Node | null)[]) => void):
         return;
       }
       // A stop that is wiped already was wiped by a try without an answer.
-      held = client.stop(row.id)?.deleted ? (heldBefore.get(row.id) ?? []) : segmentsOf(row.id);
+      if (client.stop(row.id)?.deleted) ({ held, readAt } = heldBefore.get(row.id) ?? { held: [], readAt: -1 });
+      else [held, readAt] = [segmentsOf(row.id), client.cursor()];
     }
     try {
       const gone = await how.wipe(row);
@@ -361,12 +364,23 @@ function draw(app: App, still: Still, show: (content: (Node | null)[]) => void):
       // list read they held: an undo brings back those and no other, on the
       // versions of the answer (Beslissingen 2026-12-27). One it never knew,
       // made on another device after the read, cannot come back as it was.
+      // The values it read are what those segments held when they were wiped
+      // only if nothing was written to the account in between: one clock
+      // numbers every write, and the wipe takes the numbers right after the
+      // read, its segments first and the stop last. Else another device may
+      // have changed one meanwhile, and its old values are not written back
+      // over that change (Codex on #88): it counts as one that cannot come
+      // back.
+      const tookAlong = gone.segments ?? [];
+      const current = gone.version - tookAlong.length === readAt + 1;
       const values = new Map(held.map((segment) => [pairKey(segment.stop_a_id, segment.stop_b_id), segment]));
-      const taken = (gone.segments ?? []).flatMap((segment): Held[] => {
-        const known = values.get(pairKey(segment.stop_a_id, segment.stop_b_id));
-        return known ? [{ ...known, base: segment.version }] : [];
-      });
-      const unknown = (gone.segments?.length ?? 0) - taken.length;
+      const taken = current
+        ? tookAlong.flatMap((segment): Held[] => {
+            const known = values.get(pairKey(segment.stop_a_id, segment.stop_b_id));
+            return known ? [{ ...known, base: segment.version }] : [];
+          })
+        : [];
+      const unknown = tookAlong.length - taken.length;
       if (!still()) return;
       redraw();
       showToast({
@@ -391,7 +405,7 @@ function draw(app: App, still: Still, show: (content: (Node | null)[]) => void):
       // segments of a stop with it. The same wipe again gets the same
       // tombstone, and its undo brings back what this one held.
       else if (code === "unreachable" || code === "internal_error") {
-        if (how.kind === "stop") heldBefore.set(row.id, held);
+        if (how.kind === "stop") heldBefore.set(row.id, { held, readAt });
         again("wipeUnknown");
       } else failed(t(`routes.loose.${how.kind}.wipeFailed`));
     }

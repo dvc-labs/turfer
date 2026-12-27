@@ -171,8 +171,15 @@ describe("stops", () => {
     const before = (await putSegment(t, stop!.id, other!.id)).row;
     await wipe(t, segmentUrl(stop!.id, other!.id), before.version);
     const elsewhere = (await putSegment(t, near!.id, far!.id)).row;
+    const { cursor } = (await t.call("GET", "/v1/changes?since=0")).json<{ cursor: number }>();
 
     const answer = (await wipe(t, `/v1/stops/${stop!.id}`, stop!.version)).json<{ id: string; version: number; deleted: boolean; segments: Row[] }>();
+
+    // With nothing written in between, the wipe takes the numbers right
+    // after the cursor of a read, its segments first and the stop last: the
+    // list relies on that to know that the values it read are still those
+    // the segments held (apps/web/src/routes.ts).
+    expect(answer.version - answer.segments.length).toBe(cursor + 1);
 
     const pairs = (rows: Row[]) => rows.map((row) => `${String(row["stop_a_id"])} ${String(row["stop_b_id"])}`).sort();
     expect(Object.keys(answer).sort()).toEqual(["deleted", "id", "segments", "version"]);
