@@ -88,18 +88,37 @@
     "edit": "Bewerk",
     "wipe": "Wis",
     "wiped": "Rit gewist",
+    "wipedMany": "{{count}} ritten gewist",
     "undo": "Ongedaan maken",
     "restored": "Rit teruggezet",
+    "restoredMany": "{{count}} ritten teruggezet",
     "saved": "Rit bewaard",
     "wipeFailed": "De rit is niet gewist. Probeer het opnieuw.",
+    "wipeUnknown": "Het is niet zeker of de rit gewist is: er kwam geen antwoord. Probeer het opnieuw.",
     "wipeConflict": "De rit is niet gewist: ze is intussen op een ander toestel gewijzigd. Je ritten zijn opnieuw geladen.",
     "wipeConflictNotLoaded": "De rit is niet gewist: ze is intussen op een ander toestel gewijzigd. Je ritten konden niet opnieuw geladen worden.",
     "undoFailed": "De rit is niet teruggezet. Probeer het opnieuw.",
     "undoUnknown": "Het is niet zeker of de rit teruggezet is: er kwam geen antwoord. Probeer het opnieuw.",
+    "undoNotNow": "De rit is niet teruggezet: er is nog geen plaats voor. Maak plaats en probeer het opnieuw.",
+    "undoRefused": "De rit is niet teruggezet: Turfer nam ze niet aan.",
     "undoConflict": "De rit is niet teruggezet: ze is intussen op een ander toestel gewijzigd. Je ritten zijn opnieuw geladen.",
     "undoConflictNotLoaded": "De rit is niet teruggezet: ze is intussen op een ander toestel gewijzigd. Je ritten konden niet opnieuw geladen worden.",
     "undoGone": "De rit is niet teruggezet: haar lijn of een halte is intussen gewist. Je ritten zijn opnieuw geladen.",
     "undoGoneNotLoaded": "De rit is niet teruggezet: haar lijn of een halte is intussen gewist. Je ritten konden niet opnieuw geladen worden.",
+    "undoBack": "{{back}} teruggezet.",
+    "undoNotBack": "Niet teruggezet: {{which}}.",
+    "undoUnsureOf": "Niet zeker voor {{rides}}: er kwam geen antwoord.",
+    "notBackAs": {
+      "notNow": "{{rides}} zonder plaats",
+      "conflict": "{{rides}} op een ander toestel gewijzigd",
+      "gone": "{{rides}} met een gewiste lijn of halte",
+      "refused": "{{rides}} die Turfer niet aannam"
+    },
+    "undoTail": {
+      "again": "Probeer het opnieuw.",
+      "loaded": "Je ritten zijn opnieuw geladen.",
+      "notLoaded": "Je ritten konden niet opnieuw geladen worden."
+    },
     "refused": {
       "close": "Begrepen",
       "beforeFirstDay": {
@@ -208,6 +227,7 @@
       "notSaved": "De rit is niet bewaard. Controleer je verbinding en probeer het opnieuw. Wat je invulde, blijft staan.",
       "refused": "De rit is niet bewaard: Turfer nam ze niet aan. Wat je invulde, blijft staan.",
       "unknown": "Het is niet zeker of de rit bewaard is: er kwam geen antwoord. Controleer je verbinding en probeer het opnieuw: er komt geen tweede rit bij. Wat je invulde, blijft staan.",
+      "unknownSignedOut": "Het is niet zeker of de rit bewaard is, en je bent niet meer aangemeld. Meld je opnieuw aan.",
       "conflict": "De rit is niet bewaard: ze is intussen op een ander toestel gewijzigd. Ga terug naar je ritten en open ze opnieuw.",
       "colourConflict": "De rit is niet bewaard: de kleur van lijn {{line}} is intussen op een ander toestel gewijzigd. Je ziet nu die kleur. Bewaar opnieuw, of kies eerst een andere kleur.",
       "gone": "De rit is niet bewaard: de lijn of een halte bestaat niet meer. Kies ze opnieuw.",
@@ -460,19 +480,52 @@
     "edit": "Bewerk",
     "wipe": "Wis",
     "wiped": "Route gewist",
+    "wipedMany": "{{what}} gewist",
     "undo": "Ongedaan maken",
     "restored": "Route teruggezet",
+    "restoredMany": "{{what}} teruggezet",
     "saved": "Route bewaard",
     "wipeFailed": "De route is niet gewist. Probeer het opnieuw.",
+    "wipeUnknown": "Het is niet zeker of de route gewist is: er kwam geen antwoord. Probeer het opnieuw.",
     "wipeConflict": "De route is niet gewist: ze is intussen op een ander toestel gewijzigd. Je routes zijn opnieuw geladen.",
     "wipeConflictNotLoaded": "De route is niet gewist: ze is intussen op een ander toestel gewijzigd. Je routes konden niet opnieuw geladen worden.",
     "undoFailed": "De route is niet teruggezet. Probeer het opnieuw.",
     "undoUnknown": "Het is niet zeker of de route teruggezet is: er kwam geen antwoord. Probeer het opnieuw.",
+    "undoRefused": "De route is niet teruggezet: Turfer nam ze niet aan.",
     "undoConflict": "De route is niet teruggezet: ze is intussen op een ander toestel gewijzigd. Je routes zijn opnieuw geladen.",
     "undoConflictNotLoaded": "De route is niet teruggezet: ze is intussen op een ander toestel gewijzigd. Je routes konden niet opnieuw geladen worden.",
     "undoFull": "De route is niet teruggezet: je hebt het hoogste aantal routes bereikt.",
     "undoGone": "De route is niet teruggezet: haar lijn of een halte is intussen gewist. Je routes zijn opnieuw geladen.",
     "undoGoneNotLoaded": "De route is niet teruggezet: haar lijn of een halte is intussen gewist. Je routes konden niet opnieuw geladen worden.",
+    "undoBack": "{{back}} teruggezet.",
+    "undoNotBack": "Niet teruggezet: {{which}}.",
+    "undoUnsureOf": "Niet zeker voor {{what}}: er kwam geen antwoord.",
+    "notBackAs": {
+      "notNow": "{{what}} zonder plaats",
+      "waits": "{{what}} die wacht op een lijn of halte die nog terug moet",
+      "conflict": "{{what}} op een ander toestel gewijzigd",
+      "gone": "{{what}} met een gewiste lijn of halte",
+      "refused": "{{what}} die Turfer niet aannam"
+    },
+    "undoTail": {
+      "again": "Probeer het opnieuw.",
+      "loaded": "Je routes zijn opnieuw geladen.",
+      "notLoaded": "Je routes konden niet opnieuw geladen worden."
+    },
+    "many": {
+      "route": {
+        "one": "{{count}} route",
+        "other": "{{count}} routes"
+      },
+      "line": {
+        "one": "{{count}} lijn",
+        "other": "{{count}} lijnen"
+      },
+      "stop": {
+        "one": "{{count}} halte",
+        "other": "{{count}} haltes"
+      }
+    },
     "loose": {
       "title": "Lijnen en haltes zonder route",
       "lines": "Lijnen",
@@ -496,6 +549,7 @@
         "wipeInUseNotLoaded": "De lijn is niet gewist: ze zit intussen in een rit of een route. Je routes konden niet opnieuw geladen worden.",
         "undoFailed": "De lijn is niet teruggezet. Probeer het opnieuw.",
         "undoUnknown": "Het is niet zeker of de lijn teruggezet is: er kwam geen antwoord. Probeer het opnieuw.",
+        "undoRefused": "De lijn is niet teruggezet: Turfer nam ze niet aan.",
         "undoConflict": "De lijn is niet teruggezet: ze is intussen op een ander toestel gewijzigd. Je routes zijn opnieuw geladen.",
         "undoConflictNotLoaded": "De lijn is niet teruggezet: ze is intussen op een ander toestel gewijzigd. Je routes konden niet opnieuw geladen worden.",
         "undoFull": "De lijn is niet teruggezet: je hebt het hoogste aantal eigen lijnen bereikt.",
@@ -514,6 +568,7 @@
         "wipeInUseNotLoaded": "De halte is niet gewist: ze zit intussen in een rit of een route. Je routes konden niet opnieuw geladen worden.",
         "undoFailed": "De halte is niet teruggezet. Probeer het opnieuw.",
         "undoUnknown": "Het is niet zeker of de halte teruggezet is: er kwam geen antwoord. Probeer het opnieuw.",
+        "undoRefused": "De halte is niet teruggezet: Turfer nam ze niet aan.",
         "undoConflict": "De halte is niet teruggezet: ze is intussen op een ander toestel gewijzigd. Je routes zijn opnieuw geladen.",
         "undoConflictNotLoaded": "De halte is niet teruggezet: ze is intussen op een ander toestel gewijzigd. Je routes konden niet opnieuw geladen worden.",
         "undoFull": "De halte is niet teruggezet: je hebt het hoogste aantal eigen haltes bereikt.",
@@ -596,7 +651,9 @@
       "notSaved": "De route is niet bewaard. Controleer je verbinding en probeer het opnieuw. Wat je invulde, blijft staan.",
       "refused": "De route is niet bewaard: Turfer nam ze niet aan. Wat je invulde, blijft staan.",
       "unknown": "Het is niet zeker of de route bewaard is: er kwam geen antwoord. Controleer je verbinding en probeer het opnieuw: er komt geen tweede route bij. Wat je invulde, blijft staan.",
+      "unknownSignedOut": "Het is niet zeker of de route bewaard is, en je bent niet meer aangemeld. Meld je opnieuw aan.",
       "keptUnknown": "De route is bewaard, maar het is niet zeker of al haar stukjes bewaard zijn: er kwam geen antwoord. Controleer je verbinding en probeer het opnieuw. Wat je invulde, blijft staan.",
+      "keptUnknownSignedOut": "De route is bewaard, maar het is niet zeker of al haar stukjes bewaard zijn, en je bent niet meer aangemeld. Meld je opnieuw aan.",
       "keptConflict": "De route is bewaard, maar niet al haar stukjes: een stukje is intussen op een ander toestel gewijzigd. Ga terug naar je routes en open ze opnieuw.",
       "keptSegmentLimit": "De route is bewaard, maar niet al haar stukjes: je hebt het hoogste aantal stukjes bereikt.",
       "keptSignedOut": "De route is bewaard, maar niet al haar stukjes: je bent niet meer aangemeld. Meld je opnieuw aan.",

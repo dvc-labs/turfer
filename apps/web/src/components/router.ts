@@ -54,6 +54,11 @@ export interface Router {
   // With replace it takes the place of the address it leaves, for an address
   // that only sends on: back then does not return there.
   go(address: string, options?: { replace?: boolean }): void;
+  // The screen on show is left, and no other screen takes its place: sign-in
+  // takes it, at the same address, once the session is gone. Its still says
+  // no from then on, so that what it still awaits, such as a wipe on its way,
+  // says and draws nothing over sign-in.
+  leave(): void;
   stop(): void;
 }
 
@@ -82,10 +87,12 @@ export function createRouter({
 
   const show = (moved: boolean) => {
     shown = here();
+    // The screen that is left hears so first: a message of it that waited
+    // for its turn then never gets it (review of Codex on #93).
+    const mine = ++visit;
     // A message is about what just happened on the screen that is left. What
     // the next screen says, stays.
     if (moved) clearToast();
-    const mine = ++visit;
     (known.get(window.location.pathname) ?? notFound)(() => mine === visit);
     if (!moved) return;
     // On another screen, the keyboard and a screen reader start at its
@@ -143,6 +150,9 @@ export function createRouter({
       show(false);
     },
     go,
+    leave() {
+      ++visit;
+    },
     stop() {
       document.removeEventListener("click", onClick);
       window.removeEventListener("popstate", onHistory);

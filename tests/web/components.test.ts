@@ -12,7 +12,7 @@ import { confirmDialog } from "../../apps/web/src/components/dialog.ts";
 import { emptyState } from "../../apps/web/src/components/empty-state.ts";
 import { loadingState } from "../../apps/web/src/components/loading-state.ts";
 import { field } from "../../apps/web/src/components/field.ts";
-import { clearToast, closeToast, showToast } from "../../apps/web/src/components/toast.ts";
+import { clearToast, closeToast, showToast, toastShown } from "../../apps/web/src/components/toast.ts";
 import { renderPage, showThemeChoice } from "../../apps/web/src/components/page.ts";
 import { text } from "../../apps/web/src/components/text.ts";
 import { createTranslator } from "@turfer/i18n";
@@ -306,6 +306,127 @@ describe("message", () => {
     vi.advanceTimersByTime(3_000);
     expect(shown()).toEqual([]);
     expect(reload).not.toHaveBeenCalled();
+  });
+
+  // A message that offers the same write again, such as "Opnieuw proberen"
+  // after an undo that failed, is the only way back to what it is about: the
+  // note of a wiped ride. A newer message takes its place on show, as ever,
+  // and it comes back once that one is gone, until it is closed, used, or
+  // another screen comes (3.9b). Before, the newer message took it for good.
+  it("brings a message that offers the same write again back after a newer one, until it is closed, used or the screen changes", () => {
+    clearToast();
+    const texts = () => toasts().map((toast) => toast.querySelector(".toast__text")?.textContent);
+    const again = vi.fn();
+    showToast({ kind: "error", text: "Niet teruggezet.", action: { label: "Opnieuw proberen", onClick: again }, returns: true, close: "Sluiten" });
+    showToast({ text: "Rit gewist", action: { label: "Ongedaan maken", onClick: () => undefined }, close: "Sluiten" });
+    expect(texts()).toEqual(["Rit gewist"]);
+    vi.advanceTimersByTime(7_000);
+    expect(shown().map((toast) => toast.querySelector(".toast__text")?.textContent)).toEqual(["Niet teruggezet."]);
+
+    // Two of them come back in turn, the newest first.
+    showToast({ kind: "warning", text: "Niet zeker of de rit gewist is.", action: { label: "Opnieuw proberen", onClick: () => undefined }, returns: true, close: "Sluiten" });
+    showToast({ kind: "success", text: "Rit bewaard", close: "Sluiten" });
+    vi.advanceTimersByTime(3_000);
+    expect(texts()).toEqual(["Niet zeker of de rit gewist is."]);
+    cross()?.click();
+    expect(texts()).toEqual(["Niet teruggezet."]);
+
+    // A message about the whole page steps aside for it, and after it.
+    showToast({ kind: "warning", lasting: true, text: "Turfer is bijgewerkt.", close: "Sluiten" });
+    expect(texts()).toEqual(["Turfer is bijgewerkt."]);
+    cross()?.click();
+    expect(texts()).toEqual(["Niet teruggezet."]);
+
+    // A message that may wait keeps waiting while it is set aside.
+    showToast({ text: "Je bent afgemeld.", close: "Sluiten" });
+    showToast({ kind: "warning", text: "Thema niet zeker.", close: "Sluiten", waits: { still: () => true } });
+    expect(texts()).toEqual(["Je bent afgemeld."]);
+    vi.advanceTimersByTime(3_000);
+    expect(texts()).toEqual(["Niet teruggezet."]);
+
+    // Used, it is gone; the one that waited gets its turn.
+    toasts()[0]?.querySelector<HTMLButtonElement>(".toast__body button")?.click();
+    expect(again).toHaveBeenCalledOnce();
+    expect(texts()).toEqual(["Thema niet zeker."]);
+    cross()?.click();
+
+    // Another screen takes it away for good.
+    showToast({ kind: "error", text: "Niet teruggezet.", action: { label: "Opnieuw proberen", onClick: () => undefined }, returns: true, close: "Sluiten" });
+    showToast({ text: "Rit bewaard", close: "Sluiten" });
+    clearToast();
+    expect(toasts()).toEqual([]);
+    vi.advanceTimersByTime(60_000);
+    expect(toasts()).toEqual([]);
+  });
+
+  // A message that a later try made untrue closes also while it is set
+  // aside: it never comes back.
+  it("closes a message that offers the same write again also while it is set aside", () => {
+    clearToast();
+    const earlier = showToast({ kind: "error", text: "Niet teruggezet.", action: { label: "Opnieuw proberen", onClick: () => undefined }, returns: true, close: "Sluiten" });
+    showToast({ text: "Rit bewaard", close: "Sluiten" });
+    closeToast(earlier);
+    vi.advanceTimersByTime(3_000);
+
+    expect(shown()).toEqual([]);
+  });
+
+  // A new message about the same write takes the place of the one before,
+  // wherever that one is: on show, set aside or waiting. The older one never
+  // comes back, and closing it gives no message its turn in between.
+  it("takes the place of the message it replaces, which never comes back", () => {
+    clearToast();
+    const texts = () => toasts().map((toast) => toast.querySelector(".toast__text")?.textContent);
+    const first = showToast({ kind: "warning", text: "Niet zeker.", action: { label: "Opnieuw proberen", onClick: () => undefined }, returns: true, close: "Sluiten" });
+    showToast({ kind: "warning", text: "Thema niet zeker.", close: "Sluiten", waits: { still: () => true } });
+    const second = showToast({ kind: "error", text: "Niet gewist.", replaces: first, close: "Sluiten" });
+    expect(texts()).toEqual(["Niet gewist."]);
+    cross()?.click();
+    expect(texts()).toEqual(["Thema niet zeker."]);
+    cross()?.click();
+    expect(toasts()).toEqual([]);
+
+    const set = showToast({ kind: "warning", text: "Niet zeker.", action: { label: "Opnieuw proberen", onClick: () => undefined }, returns: true, close: "Sluiten" });
+    showToast({ text: "Je bent afgemeld.", close: "Sluiten" });
+    showToast({ kind: "success", text: "Rit gewist", replaces: set, close: "Sluiten" });
+    vi.advanceTimersByTime(3_000);
+    expect(shown()).toEqual([]);
+    expect(second.isConnected).toBe(false);
+  });
+
+  // A message that offers the same write again is set aside by another. When
+  // that other is replaced by a message that must wait, nothing stays on
+  // show: the one set aside comes back at once, and the one that waits keeps
+  // waiting (review of Codex on #93).
+  it("brings back a message that is set aside when the one on show is replaced by one that must wait", () => {
+    clearToast();
+    const texts = () => toasts().map((toast) => toast.querySelector(".toast__text")?.textContent);
+    showToast({ kind: "error", text: "Niet teruggezet.", action: { label: "Opnieuw proberen", onClick: () => undefined }, returns: true, close: "Sluiten" });
+    const shownNow = showToast({ kind: "warning", text: "Thema niet zeker.", close: "Sluiten" });
+    showToast({ kind: "error", text: "Thema niet bewaard.", close: "Sluiten", replaces: shownNow, waits: { still: () => true } });
+
+    expect(texts()).toEqual(["Niet teruggezet."]);
+    cross()?.click();
+    expect(texts()).toEqual(["Thema niet bewaard."]);
+    cross()?.click();
+    expect(toasts()).toEqual([]);
+  });
+
+  // A list counts a wipe in the message of the last one only while that
+  // message is on show.
+  it("says whether a message is on show", () => {
+    clearToast();
+    const first = showToast({ text: "Rit gewist", action: { label: "Ongedaan maken", onClick: () => undefined }, close: "Sluiten" });
+    expect(toastShown(first)).toBe(true);
+    const second = showToast({ kind: "error", text: "Dat lukte niet.", close: "Sluiten" });
+    expect(toastShown(first)).toBe(false);
+    expect(toastShown(second)).toBe(true);
+    cross()?.click();
+    expect(toastShown(second)).toBe(false);
+    expect(toastShown(null)).toBe(false);
+    const timed = showToast({ text: "Rit gewist", close: "Sluiten" });
+    vi.advanceTimersByTime(3_000);
+    expect(toastShown(timed)).toBe(false);
   });
 
   it("says its text politely, and goes away after a few seconds", () => {
