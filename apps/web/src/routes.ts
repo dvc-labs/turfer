@@ -142,6 +142,7 @@ function draw(app: App, still: Still, show: (content: (Node | null)[]) => void):
             // Its line or a stop is wiped since, as under these routes: a
             // route comes back only on a live line and live stops.
             case "gone":
+            case "waits":
               return t(loaded ? "routes.undoGone" : "routes.undoGoneNotLoaded");
             case "refused":
               return t("routes.undoRefused");
@@ -157,6 +158,7 @@ function draw(app: App, still: Still, show: (content: (Node | null)[]) => void):
             if (kind === "stop" && code === "stop_name_taken") return t(loaded ? "routes.loose.stop.undoNameTaken" : "routes.loose.stop.undoNameTakenNotLoaded");
             return t(`routes.loose.${kind}.${loaded ? "undoConflict" : "undoConflictNotLoaded"}`);
           case "gone":
+          case "waits":
           case "refused":
             return t(`routes.loose.${kind}.undoRefused`);
         }
@@ -164,7 +166,7 @@ function draw(app: App, still: Still, show: (content: (Node | null)[]) => void):
       // As the list of rides: without an answer a row may be back, and is
       // never counted as not back (rule 7).
       notAllBack: (back, notBack, again, loaded) => {
-        const sure = (["notNow", "conflict", "gone", "refused"] as const).flatMap((reason) => {
+        const sure = (["notNow", "waits", "conflict", "gone", "refused"] as const).flatMap((reason) => {
           const counts = notBack.get(reason);
           return counts ? [t(`routes.notBackAs.${reason}`, { what: many(counts) })] : [];
         });

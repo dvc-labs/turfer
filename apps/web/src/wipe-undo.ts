@@ -27,8 +27,9 @@ import { toastShown } from "./components/toast.ts";
 import { writeMessages } from "./components/write-message.ts";
 import { type Outcome, mayGoThrough, outcomeOf } from "./outcome.ts";
 
-// Why a row did not come back, as a list says it.
-export type NotBack = "unsure" | "notNow" | "conflict" | "gone" | "refused";
+// Why a row did not come back, as a list says it. waits: its line or a stop
+// did not come back yet in this very undo, and it may once that one does.
+export type NotBack = "unsure" | "notNow" | "conflict" | "gone" | "waits" | "refused";
 
 // What a list has to add once a row is back, such as the segments of a stop
 // that could not all come back: its words, the kind of message, and the
@@ -150,6 +151,9 @@ export function wipeUndo<K extends string>({ app, still, words, redraw, reload, 
     const back: Wiped<K>[] = [];
     const failed: Failure<K>[] = [];
     const remarks = new Map<Wiped<K>, Remark>();
+    // Whether a server of a newer build answered a write: it went through,
+    // and this page cannot read the answer (build.ts).
+    let updated = false;
     // The last one first: what a later row needs comes back before it.
     for (const row of [...rows].reverse()) {
       try {
@@ -167,13 +171,26 @@ export function wipeUndo<K extends string>({ app, still, words, redraw, reload, 
           if (still()) app.session.expired();
           return;
         }
-        failed.push({ row, outcome, why: notBackOf(code, outcome), code, text: null });
+        // It went through; the others of the undo still say what became of
+        // them, and may still be offered again (Codex on #97).
+        if (outcome === "updated") {
+          updated = true;
+          back.push(row);
+          continue;
+        }
+        // A row wiped before its line or a stop that did not come back in
+        // this very try, but may: it waits for that one, and is offered again
+        // with it, never refused for good (Codex on #97). The last one comes
+        // back first, so what it waits for was tried before it.
+        const waits = notBackOf(code, outcome) === "gone" && failed.some((each) => mayGoThrough(each.outcome));
+        failed.push({ row, outcome: waits ? "refusedForNow" : outcome, why: waits ? "waits" : notBackOf(code, outcome), code, text: null });
       }
     }
     if (!still()) return;
     if (failed.length === 0 && remarks.size === 0) {
       redraw();
-      about.say({ outcome: "kept", text: words.restored(countsOf(back)), close, still });
+      if (!updated) about.say({ outcome: "kept", text: words.restored(countsOf(back)), close, still });
+      else about.say({ outcome: "updated", text: rows.length === 1 ? t("app.outdated") : `${words.restored(countsOf(back))} ${t("app.outdated")}`, close, still });
       return;
     }
     // The kind of message: that of a failure or a remark that may still go
@@ -181,11 +198,6 @@ export function wipeUndo<K extends string>({ app, still, words, redraw, reload, 
     // the first.
     const leads = [...failed.map((each) => each.outcome), ...[...remarks.values()].map((remark) => remark.outcome)];
     const outcome = leads.find((each) => mayGoThrough(each)) ?? leads[0]!;
-    if (failed.some((each) => each.outcome === "updated")) {
-      redraw();
-      about.say({ outcome: "updated", text: t("app.outdated"), close, still });
-      return;
-    }
     // A refusal that may pass, such as a full day, is explained first.
     const notNow = failed.find((each) => each.why === "notNow" && each.code !== null);
     if (notNow?.code && explain) {
@@ -212,7 +224,7 @@ export function wipeUndo<K extends string>({ app, still, words, redraw, reload, 
     const single = rows.length === 1 ? failed[0] : undefined;
     const reasons = new Map<NotBack, Wiped<K>[]>();
     for (const each of failed) reasons.set(each.why, [...(reasons.get(each.why) ?? []), each.row]);
-    const notes = [...remarks.values()].map((remark) => remark.text);
+    const notes = [...[...remarks.values()].map((remark) => remark.text), ...(updated ? [t("app.outdated")] : [])];
     const text =
       failed.length === 0
         ? rows.length === 1
@@ -271,8 +283,10 @@ export function wipeUndo<K extends string>({ app, still, words, redraw, reload, 
       about.say({ outcome, text: outcome === "unsure" ? words.wipeUnsure(kind) : words.wipeFailed(kind), close, still, again: tryAgain });
       return;
     }
-    // Its message and its undo belong to this list. A row the list said
-    // itself what became of has nothing to undo.
+    // A wipe the list said itself what became of has nothing to undo; its
+    // row, if still there, gets its Wis back (Codex on #97).
+    if (wiped === null) setBusy(control, false);
+    // Its message and its undo belong to this list.
     if (!still() || wiped === null) return;
     about.done();
     redraw();

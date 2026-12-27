@@ -868,6 +868,26 @@ describe("wiping more rides in a row", () => {
     expect(api.state.rides.find((ride) => ride.id === rides[1]?.id)?.deleted).toBe(true);
   });
 
+  // An answer of a newer build says the write went through; it takes no
+  // other try from a ride that may still come back (Codex on #97).
+  it("still offers a ride again when another ride of the undo was answered by a newer build", async () => {
+    const api = playedApi({ today, ...network, rides: structuredClone(rides) });
+    const { app } = appAround(api);
+    await showRides({ ...app, client: createClient(playedFetch(api), () => true) }, still);
+    named("Wis", rows()[1]).click();
+    await vi.waitFor(() => expect(toast()?.querySelector(".toast__text")?.textContent).toBe("Rit gewist"));
+    named("Wis", rows()[0]).click();
+    await vi.waitFor(() => expect(toast()?.querySelector(".toast__text")?.textContent).toBe("2 ritten gewist"));
+    const [newer, late] = [rides[2]?.id ?? "", rides[1]?.id ?? ""];
+    api.hooks.after = (request) => (request.method === "PUT" && request.url.endsWith(newer) ? { status: 200, body: { shape: "of a newer build" } } : undefined);
+    api.hooks.before = (request) => (request.method === "PUT" && request.url.endsWith(late) ? "offline" : undefined);
+
+    named("Ongedaan maken", toast() ?? document).click();
+
+    await vi.waitFor(() => expect(toast()?.querySelector(".toast__text")?.textContent).toContain(t("app.outdated")));
+    expect(named("Opnieuw proberen", toast() ?? document)).toBeTruthy();
+  });
+
   it("says so when none came back, and loads the list again when another device was first", async () => {
     const { api } = await open();
     named("Wis", rows()[1]).click();

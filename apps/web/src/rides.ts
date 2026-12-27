@@ -149,6 +149,7 @@ function draw(app: App, frame: Frame, still: Still): void {
           case "conflict":
             return t(loaded ? "rides.undoConflict" : "rides.undoConflictNotLoaded");
           case "gone":
+          case "waits":
             return t(loaded ? "rides.undoGone" : "rides.undoGoneNotLoaded");
           case "refused":
             return t("rides.undoRefused");

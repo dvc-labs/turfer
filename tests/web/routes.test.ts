@@ -375,6 +375,41 @@ describe("lines and stops without a route", () => {
     expect(rows()).toHaveLength(2);
   });
 
+  // A route wiped before its line needs that line back first. When the line
+  // gets no answer, the route is refused for now, not for good: it is offered
+  // again with the line, and comes back once the line does (Codex on #97).
+  it("offers a route again with its line when the line did not come back yet", async () => {
+    const { api } = await open();
+    named("Wis", rows()[0]).click();
+    await vi.waitFor(() => expect(toast()?.querySelector(".toast__text")?.textContent).toBe("Route gewist"));
+    named("Wis", lineRows()[0]).click();
+    await vi.waitFor(() => expect(toast()?.querySelector(".toast__text")?.textContent).toBe("1 route en 1 lijn gewist"));
+    api.hooks.before = (request) => (request.method === "PUT" && request.url.startsWith("/v1/lines/") ? "offline" : undefined);
+
+    named("Ongedaan maken", toast() ?? document).click();
+    await vi.waitFor(() => expect(named("Opnieuw proberen", toast() ?? document)).toBeTruthy());
+    // The list shows line 3 first: its route is the one wiped.
+    expect(api.state.routes.find((route) => route.id === routes[1]?.id)?.deleted).toBe(true);
+
+    delete api.hooks.before;
+    named("Opnieuw proberen", toast() ?? document).click();
+
+    await vi.waitFor(() => expect(toast()?.querySelector(".toast__text")?.textContent).toBe("1 route en 1 lijn teruggezet"));
+    expect(api.state.routes.find((route) => route.id === routes[1]?.id)?.deleted).toBe(false);
+    expect(rows()).toHaveLength(2);
+  });
+
+  // A wipe that wrote nothing, as when its read failed, leaves the Wis of its
+  // row ready for another try (Codex on #97).
+  it("gives the Wis of a line back when it could not read first", async () => {
+    const { api } = await open(loose);
+    api.hooks.before = (request) => (request.url.startsWith("/v1/changes") ? "offline" : undefined);
+    named("Wis", lineRows()[0]).click();
+
+    await vi.waitFor(() => expect(toast()?.querySelector(".toast__text")?.textContent).toBe(t("routes.loose.line.wipeFailed")));
+    expect(named("Wis", lineRows()[0]).hasAttribute("disabled")).toBe(false);
+  });
+
   it("is not there while every line and stop is on a route", async () => {
     await open();
 

@@ -497,6 +497,7 @@
     "undoUnsureOf": "Niet zeker voor {{what}}: er kwam geen antwoord.",
     "notBackAs": {
       "notNow": "{{what}} zonder plaats",
+      "waits": "{{what}} die wacht op een lijn of halte die nog terug moet",
       "conflict": "{{what}} op een ander toestel gewijzigd",
       "gone": "{{what}} met een gewiste lijn of halte",
       "refused": "{{what}} die Turfer niet aannam"
