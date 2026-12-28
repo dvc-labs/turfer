@@ -114,6 +114,57 @@ describe("pre-commit secret scan", () => {
     expect(result.status).toBe(1);
     expect(result.stderr).toContain("gitleaks is not installed");
   });
+
+  // gitleaks gives up when the git it runs writes to stderr, as git does
+  // with a trace on, and still says it found nothing and exits 0. So the
+  // hook runs git without traces, and refuses when the scan stops on an
+  // error.
+  it.each(["GIT_TRACE", "GIT_TRACE2", "GIT_TRACE2_EVENT", "GIT_TRACE2_PERF", "GIT_TRACE_PERFORMANCE", "GIT_TRACE_REFS"])(
+    "refuses a key while %s is on",
+    (name) => {
+      writeFileSync(join(repo, "config.txt"), `const value = "${vendorShaped}";\n`);
+      git("add", "config.txt");
+      const result = spawnSync("git", ["commit", "-m", "probe"], { cwd: repo, env: { ...env, [name]: "1" }, encoding: "utf8" });
+
+      expect(result.status).not.toBe(0);
+      expect(result.stderr).toMatch(/leaks found: 1/);
+      expect(result.stdout + result.stderr).toContain("config.txt");
+      expect(commitCount()).toBe("0");
+    },
+  );
+
+  it("lets an ordinary commit through while a trace is on", () => {
+    writeFileSync(join(repo, "notes.txt"), "A bus ride from here to there.\n");
+    git("add", "notes.txt");
+    const result = spawnSync("git", ["commit", "-m", "probe"], { cwd: repo, env: { ...env, GIT_TRACE: "1" }, encoding: "utf8" });
+
+    expect(result.status).toBe(0);
+    expect(commitCount()).toBe("1");
+  });
+
+  it("refuses to commit when the scan stops on an error", () => {
+    // A git that writes a line to stderr first, as git does for a warning.
+    // The hook runs on its own: a hook that git runs finds the folder of
+    // git's own programs first on its PATH.
+    const realGit = execFileSync("/bin/sh", ["-c", "command -v git"], { env, encoding: "utf8" }).trim();
+    const bin = mkdtempSync(join(tmpdir(), "turfer-bin-"));
+    try {
+      writeFileSync(join(bin, "git"), `#!/bin/sh\necho "warning: made up for a test" >&2\nexec "${realGit}" "$@"\n`, { mode: 0o755 });
+      writeFileSync(join(repo, "notes.txt"), "A bus ride from here to there.\n");
+      git("add", "notes.txt");
+      const result = spawnSync("/bin/sh", [join(repo, ".githooks", "pre-commit")], {
+        cwd: repo,
+        env: { ...env, PATH: `${bin}:${process.env["PATH"] ?? ""}` },
+        encoding: "utf8",
+      });
+
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain("[git] warning: made up for a test");
+      expect(result.stderr).toContain("the scan stopped on an error");
+    } finally {
+      rmSync(bin, { recursive: true, force: true });
+    }
+  });
 });
 
 // Every kind of key in keys.md, made up at runtime: random bytes in the shape
@@ -668,10 +719,11 @@ describe("ways around the scan", () => {
     const ci = readFileSync(join(root, ".github", "workflows", "ci.yml"), "utf8");
     const attributes = Object.entries(withoutTreeAttributes);
 
-    expect(hook).toMatch(/gitleaks git --pre-commit .*--config "\$top\/\.gitleaks\.toml" --ignore-gitleaks-allow/);
+    // Without colours, so that an error in the log is found.
+    expect(hook).toMatch(/gitleaks git --pre-commit .*--no-color --config "\$top\/\.gitleaks\.toml" --ignore-gitleaks-allow/);
     for (const [name, value] of attributes) expect(hook).toContain(`${name}=${value}`);
     expect(hook).toContain(".gitleaksignore");
-    expect(ci).toMatch(/git --redact --no-banner --config \/repo\/\.gitleaks\.toml --ignore-gitleaks-allow \/repo/);
+    expect(ci).toMatch(/git --redact --no-banner --no-color --config \/repo\/\.gitleaks\.toml --ignore-gitleaks-allow \/repo/);
     for (const [name, value] of attributes) expect(ci).toContain(`--env ${name}=${value}`);
     expect(ci).toContain("test ! -e .gitleaksignore");
   });
