@@ -16,7 +16,8 @@ import { lineBadge } from "../../apps/web/src/components/line-badge.ts";
 import { keepingFocus, list, listRow, pager } from "../../apps/web/src/components/list.ts";
 import { loadingState } from "../../apps/web/src/components/loading-state.ts";
 import { palette, themeColours } from "../../apps/web/src/components/palette.ts";
-import { badge, pill } from "../../apps/web/src/components/pill.ts";
+import { badge, badgeShelf, pill } from "../../apps/web/src/components/pill.ts";
+import { ranking } from "../../apps/web/src/components/ranking.ts";
 import { sectionHeader, subheading } from "../../apps/web/src/components/section.ts";
 import { columns, hint, label, link, region, row, setHint, sign, stack, text } from "../../apps/web/src/components/text.ts";
 import { progressBar, tile, tileGrid } from "../../apps/web/src/components/tile.ts";
@@ -430,6 +431,80 @@ describe("pill and reward badge", () => {
     expect(earned.textContent).toBe("Vroege vogel, behaald");
     expect(open.className).toBe("badge");
     expect(open.querySelector(".visually-hidden")?.textContent).toBe(", nog niet behaald");
+  });
+});
+
+// Badges side by side, such as the rewards, with what each means only when
+// asked: the shelf stays short, and the text is one tap away.
+describe("badge shelf", () => {
+  const items = [
+    { label: "Eerste halte", earned: true, status: "behaald", detail: "Je eerste rit" },
+    { label: "Vijf ritten", earned: false, status: "nog niet behaald", detail: "5 ritten" },
+  ];
+  const build = () => {
+    const shelf = badgeShelf({ label: "Beloningen", items });
+    document.body.append(shelf);
+    return shelf;
+  };
+  const buttons = (shelf: HTMLElement) => [...shelf.querySelectorAll<HTMLButtonElement>("button")];
+  const detail = (shelf: HTMLElement) => shelf.querySelector(".badge-shelf__detail");
+
+  it("shows the badges side by side, each a button named by its badge, with no text yet", () => {
+    const shelf = build();
+
+    expect(shelf.querySelector("ul")?.getAttribute("aria-label")).toBe("Beloningen");
+    expect(buttons(shelf).map((each) => [each.textContent, each.type, each.getAttribute("aria-expanded")])).toEqual([
+      ["Eerste halte, behaald", "button", "false"],
+      ["Vijf ritten, nog niet behaald", "button", "false"],
+    ]);
+    expect(buttons(shelf).map((each) => each.querySelector(".badge")?.className)).toEqual(["badge badge--earned", "badge"]);
+    expect(detail(shelf)?.textContent).toBe("");
+    // The text a tap opens is where each button says it is, and is read out.
+    expect(buttons(shelf).every((each) => each.getAttribute("aria-controls") === detail(shelf)?.id)).toBe(true);
+    expect(detail(shelf)?.getAttribute("aria-live")).toBe("polite");
+  });
+
+  it("shows the text of a badge on a tap, another on a tap on that one, and none on a second tap", () => {
+    const shelf = build();
+    const [first, second] = buttons(shelf);
+
+    first?.click();
+    expect(detail(shelf)?.textContent).toBe("Eerste halte: Je eerste rit");
+    expect(buttons(shelf).map((each) => each.getAttribute("aria-expanded"))).toEqual(["true", "false"]);
+
+    second?.click();
+    expect(detail(shelf)?.textContent).toBe("Vijf ritten: 5 ritten");
+    expect(buttons(shelf).map((each) => each.getAttribute("aria-expanded"))).toEqual(["false", "true"]);
+
+    second?.click();
+    expect(detail(shelf)?.textContent).toBe("");
+    expect(buttons(shelf).map((each) => each.getAttribute("aria-expanded"))).toEqual(["false", "false"]);
+  });
+});
+
+// The first few things of a list, each with its place, its name and its
+// value on one line, such as the stops visited most.
+describe("ranking", () => {
+  it("is an ordered list with a place, a name and a value on each row", () => {
+    const list = ranking({
+      label: "Meest bezochte haltes",
+      rows: [
+        { name: "Marktplein", value: "12×" },
+        { name: link({ label: "Station Zuid", href: "/app/stops/stop?id=x" }), value: "10×" },
+      ],
+    });
+    const rows = [...list.querySelectorAll("li")];
+
+    expect(list.tagName).toBe("OL");
+    expect(list.getAttribute("aria-label")).toBe("Meest bezochte haltes");
+    expect(rows.map((row) => [...row.children].map((part) => part.className))).toEqual([
+      ["ranking__place", "ranking__name", "ranking__value"],
+      ["ranking__place", "ranking__name", "ranking__value"],
+    ]);
+    expect(rows.map((row) => row.textContent)).toEqual(["1Marktplein12×", "2Station Zuid10×"]);
+    // The list itself tells a screen reader the place: the number is for the eye.
+    expect(rows.map((row) => row.querySelector(".ranking__place")?.getAttribute("aria-hidden"))).toEqual(["true", "true"]);
+    expect(rows[1]?.querySelector(".ranking__name a")?.getAttribute("href")).toBe("/app/stops/stop?id=x");
   });
 });
 

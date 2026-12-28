@@ -3,17 +3,18 @@
 // the rewards. Over every ride of the account; the figures come from
 // packages/core, the screen only rounds and words them.
 import { inLanguage, passState, punctuality, rewardEarned, rideStatistics } from "@turfer/core";
+import { stopAddress } from "./addresses.ts";
 import { type Book, type Shared, failureOf } from "./api.ts";
 import type { App, Still } from "./app.ts";
 import { bars } from "./components/bars.ts";
 import { card } from "./components/card.ts";
 import { emptyState } from "./components/empty-state.ts";
 import { lineBadge } from "./components/line-badge.ts";
-import { list, listRow } from "./components/list.ts";
 import { loadingState } from "./components/loading-state.ts";
 import { renderPage } from "./components/page.ts";
-import { badge } from "./components/pill.ts";
-import { columns, sign, text } from "./components/text.ts";
+import { badgeShelf } from "./components/pill.ts";
+import { ranking } from "./components/ranking.ts";
+import { columns, link, sign, text } from "./components/text.ts";
 import { tile, tileGrid } from "./components/tile.ts";
 import { conditionText } from "./reward-text.ts";
 import { ridesAddress } from "./rides.ts";
@@ -91,8 +92,16 @@ function draw(app: App, book: Book, shared: Shared): Node[] {
       })
     : text(t("stats.noPunctuality"), { soft: true });
   const stops = stats.stops.slice(0, 5);
+  // A ranking: the place, the stop and how often, on one line; the stop
+  // opens its own screen.
   const visited = stops.length
-    ? list({ label: t("stats.stops"), items: stops.map((stop) => listRow({ title: stopName(stop.stopId), meta: t("stats.detail.times", { count: stop.visits }) })) })
+    ? ranking({
+        label: t("stats.stops"),
+        rows: stops.map((stop) => ({
+          name: link({ label: stopName(stop.stopId), href: `${stopAddress}?id=${stop.stopId}` }),
+          value: t("stats.detail.times", { count: stop.visits }),
+        })),
+      })
     : text(t("stats.noStops"), { soft: true });
 
   return [
@@ -102,7 +111,8 @@ function draw(app: App, book: Book, shared: Shared): Node[] {
   ];
 }
 
-// The rewards of Turfer, earned or not yet, with the condition of each.
+// The rewards of Turfer, earned or not yet, as badges side by side; the
+// condition of each shows once its badge is tapped.
 function rewardList(app: App, book: Book, shared: Shared): HTMLElement {
   const { t, locale } = app;
   const passes = book.wallet.map((pass) => passState(pass, book.rides, shared.tariffs, book.ageGroups, app.today()).progress);
@@ -112,14 +122,14 @@ function rewardList(app: App, book: Book, shared: Shared): HTMLElement {
     title: t("stats.rewards"),
     count: t("stats.rewardsCount", { earned, total: shown.length }),
     children: [
-      list({
+      badgeShelf({
         label: t("stats.rewards"),
-        items: shown.map(({ reward, earned: has }) =>
-          listRow({
-            title: [badge({ label: inLanguage(reward.name, locale), earned: has, status: t(has ? "reward.earned" : "reward.notEarned") })],
-            meta: [conditionText(t, reward.rule), reward.explanation && inLanguage(reward.explanation, locale)].filter(Boolean).join(" · "),
-          }),
-        ),
+        items: shown.map(({ reward, earned: has }) => ({
+          label: inLanguage(reward.name, locale),
+          earned: has,
+          status: t(has ? "reward.earned" : "reward.notEarned"),
+          detail: [conditionText(t, reward.rule), reward.explanation && inLanguage(reward.explanation, locale)].filter(Boolean).join(" · "),
+        })),
       }),
     ],
   });

@@ -29,7 +29,8 @@ import { renderPage } from "../src/components/page.ts";
 import { routeLine } from "../src/components/route-line.ts";
 import { routeStops } from "../src/components/route-stops.ts";
 import { palette } from "../src/components/palette.ts";
-import { badge, pill } from "../src/components/pill.ts";
+import { badge, badgeShelf, pill } from "../src/components/pill.ts";
+import { ranking } from "../src/components/ranking.ts";
 import { subheading } from "../src/components/section.ts";
 import { segmentFields } from "../src/components/segment-fields.ts";
 import { select } from "../src/components/select.ts";
@@ -158,6 +159,28 @@ function rideForm() {
   return ride.root;
 }
 
+// The stops visited most, as a ranking: the place, the stop and how often.
+const visitedStops = () =>
+  ranking({
+    label: "Meest bezochte haltes",
+    rows: [
+      { name: link({ label: "Gent Zuid", href: "/" }), value: "12×" },
+      { name: link({ label: "Gent Jubileumlaan (Verenigde-Natieslaan)", href: "/" }), value: "9×" },
+      { name: link({ label: "Melle Leeuw", href: "/" }), value: "4×" },
+    ],
+  });
+
+// Rewards as badges side by side: a tap shows what one means under them.
+const rewardShelf = () =>
+  badgeShelf({
+    label: "Beloningen",
+    items: [
+      { label: "Eerste halte", earned: true, status: "behaald", detail: "Je eerste rit" },
+      { label: "Vijf ritten", earned: true, status: "behaald", detail: "5 ritten" },
+      { label: "Slimmer dan losse tickets", earned: false, status: "nog niet behaald", detail: "Een pas goedkoper dan losse tickets, vóór ze zich terugverdient" },
+    ],
+  });
+
 // The line of the payback screen, with the bus at the ninth stop of fifteen.
 const payback = () =>
   routeLine({
@@ -247,6 +270,9 @@ function blocks(): Node[] {
       text([link({ label: "Een link naar de startpagina", href: "/" })]),
       subheading("Een tussenkop"),
       row([pill("12 dagen"), badge({ label: "Vroege vogel", earned: true, status: "behaald" }), badge({ label: "Nachtbraker", earned: false, status: "nog niet behaald" })]),
+      // Badges that open what they mean, and a ranking.
+      rewardShelf(),
+      visitedStops(),
       row(lines.map((line) => lineBadge({ line: line.value, name: line.label, colour: line.colour }))),
     ],
   });
@@ -612,6 +638,7 @@ if (screen === "short") {
       card({ title: "Minimumdoel gehaald", count: "9", children: [text("Nog 1 rit tot je pas goedkoper is dan losse tickets."), payback(), hint("Elke halte is een rit.")] }),
       rideTiles(),
       columns([card({ title: "Lijnen", children: [lineBars()] }), card({ title: "Stiptheid per lijn", children: [lateBars()] })]),
+      columns([card({ title: "Meest bezochte haltes", children: [visitedStops()] }), card({ title: "Beloningen", count: "2 van 3", children: [rewardShelf()] })]),
     ],
     back: overview,
     signOut: nothing,
