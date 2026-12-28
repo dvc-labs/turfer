@@ -860,6 +860,26 @@ describe("keeping a route", () => {
     expect(api.state.segments.map((segment) => segment.distance_m).sort()).toEqual([1000, 2000]);
   });
 
+  // A picked colour shows on the badge of the line at once, so the visitor
+  // sees the pick take. It is written only when the route is kept: leaving
+  // without keeping it leaves the colour the line has.
+  it("shows a picked colour on the badge of its line at once, and writes it only when the route is kept", async () => {
+    const colour = { line_id: lines.three.id, color: "#0056A4", version: 50, deleted: false };
+    const { api, went } = await openEdit({ lineColors: [colour] });
+    const badge = () => document.querySelector<HTMLElement>("main .line-badge");
+    expect(badge()?.style.getPropertyValue("--line-colour")).toBe("#0056A4");
+
+    [...document.querySelectorAll<HTMLLabelElement>("fieldset label")].find((label) => label.textContent === "Rood")?.click();
+    expect(badge()?.style.getPropertyValue("--line-colour")).toBe("#E40521");
+    expect(badge()?.style.getPropertyValue("--on-line-colour")).toBe("var(--on-signal)");
+    expect(api.writes()).toEqual([]);
+
+    save();
+    await vi.waitFor(() => expect(went).toEqual(["/app/routes"]));
+    expect(api.writes()).toEqual([`PUT /v1/line-colors/${lines.three.id}`]);
+    expect(api.state.lineColors[0]).toMatchObject({ color: "#E40521" });
+  });
+
   // What the visitor did not change is not written: also not the colour of
   // the line, when another device changed it meanwhile (review of Codex on
   // turfer#58).

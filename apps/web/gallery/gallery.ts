@@ -11,7 +11,7 @@ import { bars } from "../src/components/bars.ts";
 import { button, buttonLink, buttonRow, setBusy, setKind } from "../src/components/button.ts";
 import { fileButton, setFileBusy } from "../src/components/file-button.ts";
 import { card } from "../src/components/card.ts";
-import { choiceGroup } from "../src/components/choice-group.ts";
+import { choiceGroup, setChoiceColour } from "../src/components/choice-group.ts";
 import { combobox } from "../src/components/combobox.ts";
 import { dateField } from "../src/components/date-field.ts";
 import { delayField } from "../src/components/delay-field.ts";
@@ -114,6 +114,8 @@ function toStops() {
 }
 
 function rideForm() {
+  const quick = choiceGroup({ legend: "Lijn snel kiezen", name: "quick-line", options: lines, value: "34", onChange: nothing, look: "lines", legendShown: true });
+  setChoiceColour(quick, "34", "#19A070");
   const departure = timeField({
     label: "Gepland vertrek",
     name: "departure",
@@ -145,7 +147,24 @@ function rideForm() {
         placeholder: t("date.placeholder"),
       }).root,
       combobox({ label: "Lijn", name: "line", options: lines.map((line) => line.value), labels: { toggle: t("list.show") }, heading: "Je lijnen" }).root,
-      formWide(choiceGroup({ legend: "Lijn snel kiezen", name: "quick-line", options: lines, value: "34", onChange: nothing, look: "lines", legendShown: true })),
+      formWide(quick),
+      // A colour picked for the chosen line shows on its badge at once.
+      formWide(
+        choiceGroup({
+          legend: "Kleur van de lijn",
+          name: "colour",
+          options: [
+            { value: "#0056A4", label: "Blauw", colour: "#0056A4" },
+            { value: "#19A070", label: "Groen", colour: "#19A070" },
+            { value: "#E40521", label: "Rood", colour: "#E40521" },
+            { value: "#FFD800", label: "Geel", colour: "#FFD800" },
+          ],
+          value: "#19A070",
+          onChange: (colour) => setChoiceColour(quick, "34", colour),
+          look: "swatches",
+          legendShown: true,
+        }),
+      ),
       combobox({ label: "Van (halte)", name: "from", options: stops, labels: { toggle: t("list.show") }, heading: "Je haltes" }).root,
       toStops().root,
       departure.root,
@@ -351,20 +370,6 @@ function blocks(): Node[] {
         ],
         value: "last",
       }).root,
-      choiceGroup({
-        legend: "Kleur van de lijn",
-        name: "colour",
-        options: [
-          { value: "#0056A4", label: "Blauw", colour: "#0056A4" },
-          { value: "#19A070", label: "Groen", colour: "#19A070" },
-          { value: "#E40521", label: "Rood", colour: "#E40521" },
-          { value: "#FFD800", label: "Geel", colour: "#FFD800" },
-        ],
-        value: "#19A070",
-        onChange: nothing,
-        look: "swatches",
-        legendShown: true,
-      }),
       toggle({ label: "Een schakelaar die aan staat", name: "on", checked: true }).root,
     ],
   });

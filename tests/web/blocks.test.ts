@@ -12,7 +12,7 @@ import { card } from "../../apps/web/src/components/card.ts";
 import { messageDialog } from "../../apps/web/src/components/dialog.ts";
 import { disclosure } from "../../apps/web/src/components/disclosure.ts";
 import { form, formWide } from "../../apps/web/src/components/form.ts";
-import { lineBadge } from "../../apps/web/src/components/line-badge.ts";
+import { lineBadge, setLineColour } from "../../apps/web/src/components/line-badge.ts";
 import { keepingFocus, list, listRow, pager } from "../../apps/web/src/components/list.ts";
 import { loadingState } from "../../apps/web/src/components/loading-state.ts";
 import { palette, themeColours } from "../../apps/web/src/components/palette.ts";
@@ -385,6 +385,23 @@ describe("line badge", () => {
   it("refuses a colour that is not one", () => {
     const line = lineBadge({ line: "3", name: "Lijn 3", colour: "red; background: url(x)" });
 
+    expect(line.style.getPropertyValue("--line-colour")).toBe("");
+  });
+
+  // A colour picked on a screen shows at once, before it is kept.
+  it("takes another colour from the screen, and Turfer's yellow again without one", () => {
+    const line = lineBadge({ line: "3", name: "Lijn 3", colour: "#0056A4" });
+
+    setLineColour(line, "#FFD800");
+    expect(line.style.getPropertyValue("--line-colour")).toBe("#FFD800");
+    expect(line.style.getPropertyValue("--on-line-colour")).toBe("var(--on-accent)");
+
+    setLineColour(line, null);
+    expect(line.style.getPropertyValue("--line-colour")).toBe("");
+    expect(line.style.getPropertyValue("--on-line-colour")).toBe("");
+
+    setLineColour(line, "#E40521");
+    setLineColour(line, "red; background: url(x)");
     expect(line.style.getPropertyValue("--line-colour")).toBe("");
   });
 

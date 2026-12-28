@@ -39,7 +39,7 @@ import { card } from "./components/card.ts";
 import { choiceGroup, setChoice } from "./components/choice-group.ts";
 import { combobox } from "./components/combobox.ts";
 import { form, formWide } from "./components/form.ts";
-import { lineBadge } from "./components/line-badge.ts";
+import { lineBadge, setLineColour } from "./components/line-badge.ts";
 import { loadingState } from "./components/loading-state.ts";
 import { renderPage } from "./components/page.ts";
 import { routeStops } from "./components/route-stops.ts";
@@ -197,6 +197,12 @@ function draw(app: App, still: Still, editing: { route: Route; line: Line } | un
     if (line && !colourSeen.has(line.id)) colourSeen.set(line.id, client.colour(line.id)?.version ?? 0);
   };
   seeColour(editing?.line);
+  // The badge of the line of a route that is edited. It shows the colour on
+  // show, also one just picked and not kept yet, so the pick shows at once;
+  // only keeping the route writes it.
+  const routeBadge = editing
+    ? lineBadge({ line: editing.line.public_number, name: t("routes.line", { line: editing.line.public_number }), colour: colour ?? undefined })
+    : null;
   const colours = choiceGroup<string>({
     legend: t("routeForm.colour"),
     name: "line_colour",
@@ -205,6 +211,7 @@ function draw(app: App, still: Still, editing: { route: Route; line: Line } | un
     onChange: (value) => {
       colour = value;
       colourPicked = true;
+      if (routeBadge) setLineColour(routeBadge, colour);
     },
     look: "swatches",
     legendShown: true,
@@ -433,10 +440,7 @@ function draw(app: App, still: Still, editing: { route: Route; line: Line } | un
     children: [
       lineField
         ? lineField.root
-        : formWide(
-            row([lineBadge({ line: editing!.line.public_number, name: t("routes.line", { line: editing!.line.public_number }), colour: colourOf(editing!.line) ?? undefined }), text(t("routes.line", { line: editing!.line.public_number }))]),
-            hint(t("routeForm.lineKept")),
-          ),
+        : formWide(row([routeBadge, text(t("routes.line", { line: editing?.line.public_number ?? "" }))]), hint(t("routeForm.lineKept"))),
       modePlace.root,
       formWide(colours, hint(t("routeForm.colourHint"))),
       formWide(stopField.root),

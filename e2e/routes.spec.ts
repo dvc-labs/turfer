@@ -94,6 +94,36 @@ test("moves a stop with up and down, and changes a segment", async ({ page }) =>
   expect(errors).toEqual([]);
 });
 
+// A colour picked for the line shows on its badge at once, in the route
+// maker and in the quick choice of the ride form; only keeping writes it.
+test("shows a picked colour on the badge of the line at once, and keeps it only on save", async ({ page }) => {
+  const errors = errorsOf(page);
+  const blue = { line_id: lines.three.id, color: "#0056A4", version: 50, deleted: false };
+  const api = await playApi(page, { ...network, routes: [structuredClone(route)], segments: structuredClone(segments), lineColors: [blue] });
+  await page.goto(`/app/routes/edit?id=${route.id}`);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Route van lijn 3");
+  const badge = page.locator("main .line-badge");
+  await expect(badge).toHaveCSS("background-color", "rgb(0, 86, 164)");
+
+  await page.getByRole("group", { name: "Kleur van de lijn" }).locator("label").filter({ hasText: "Rood" }).click();
+  await expect(badge).toHaveCSS("background-color", "rgb(228, 5, 33)");
+  expect(api.state.lineColors).toMatchObject([{ color: "#0056A4" }]);
+  await page.getByRole("button", { name: "Route opslaan" }).click();
+  await expect(page).toHaveURL(/\/app\/routes$/);
+  expect(api.state.lineColors).toMatchObject([{ color: "#E40521" }]);
+
+  // The ride form: the badge of line 3 in the quick choice follows a pick.
+  await page.goto("/app/rides/new");
+  const quick = page.getByRole("group", { name: "Lijn snel kiezen" }).locator(".line-badge", { hasText: /^3Lijn 3$/ });
+  await expect(quick).toHaveCSS("background-color", "rgb(228, 5, 33)");
+  await page.getByRole("group", { name: "Lijn snel kiezen" }).locator("label").filter({ hasText: /^3Lijn 3$/ }).click();
+  await page.locator("summary").filter({ hasText: "Kleur van de lijn" }).click();
+  await page.getByRole("group", { name: "Kleur van de lijn" }).locator("label").filter({ hasText: "Donkerblauw" }).click();
+  await expect(quick).toHaveCSS("background-color", "rgb(0, 86, 164)");
+  expect(api.state.lineColors).toMatchObject([{ color: "#E40521" }]);
+  expect(errors).toEqual([]);
+});
+
 test("wipes a route at once, and brings the same route back", async ({ page }) => {
   const errors = errorsOf(page);
   const api = await playApi(page, { ...network, routes: [structuredClone(route)], segments });

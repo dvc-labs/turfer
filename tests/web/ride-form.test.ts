@@ -38,6 +38,9 @@ const choose = (name: string) => {
   choice.dispatchEvent(new Event("change", { bubbles: true }));
 };
 const hints = () => texts("form [role=status]").filter(Boolean);
+// The colour of a line's badge in the quick choice, as it is on show.
+const quickColour = (name: string) =>
+  document.querySelector<HTMLElement>(`label[for="${radio(name).id}"] .line-badge`)?.style.getPropertyValue("--line-colour");
 const formError = () => document.querySelector(".form__error")?.textContent;
 const errorOf = (label: string) => document.getElementById(`${fieldOf(label).id}-error`)?.textContent;
 // The options of the list under a field, as they are on show.
@@ -327,12 +330,61 @@ describe("the line of a ride", () => {
       expect(radio("Rood").checked).toBe(false);
       choose("Tram");
       expect(radio("Rood").checked).toBe(true);
+      expect(quickColour("Lijn 3")).toBe("#E40521");
       choose("Bus");
       expect(radio("Rood").checked).toBe(false);
+      expect(quickColour("Lijn 3")).toBe("");
 
       submit();
       await vi.waitFor(() => expect(went).toEqual(["/app/rides"]));
       expect(rideWrites(api)[0]?.body).toMatchObject({ line_id: lines.three.id });
+    });
+
+    // The quick choice shows each number once: its badge shows the colour
+    // of the line the form means, from the start.
+    it("opens a ride of the tram with the colour of the tram on the badge of its number", async () => {
+      const ride = rideOf(6, { line_id: tram.id });
+      const colours = [
+        { line_id: lines.three.id, color: "#0056A4", version: 50, deleted: false },
+        { line_id: tram.id, color: "#E40521", version: 51, deleted: false },
+      ];
+      await open({ ...both, rides: [ride], lineColors: colours }, `?id=${ride.id}`, showRideEdit);
+
+      expect(quickColour("Lijn 3")).toBe("#E40521");
+      choose("Bus");
+      expect(quickColour("Lijn 3")).toBe("#0056A4");
+    });
+
+    // The tram is answered while the form reads after a conflict on the
+    // colour of the bus. The tram is the line on show by then: the colour
+    // read for the bus is not put on it, nor on the badge of the number.
+    it("keeps the colour of the tram on show when the tram is answered while it reads after a conflict on the bus", async () => {
+      const colours = [
+        { line_id: lines.three.id, color: "#0056A4", version: 50, deleted: false },
+        { line_id: tram.id, color: "#E40521", version: 51, deleted: false },
+      ];
+      const { api } = await open({ ...both, lineColors: colours });
+      fill();
+      choose("Rood");
+      api.state.lineColors[0] = { line_id: lines.three.id, color: "#15882E", version: 500, deleted: false };
+      const { promise, resolve } = Promise.withResolvers<void>();
+      let waits = false;
+      api.hooks.wait = (request) => {
+        if (!request.url.startsWith("/v1/changes")) return undefined;
+        waits = true;
+        return promise;
+      };
+      submit();
+      await vi.waitFor(() => expect(waits).toBe(true));
+      choose("Tram");
+      delete api.hooks.wait;
+      resolve();
+      await vi.waitFor(() => expect(named("Rit opslaan").hasAttribute("disabled")).toBe(false));
+
+      expect(radio("Rood").checked).toBe(true);
+      expect(radio("Groen").checked).toBe(false);
+      expect(quickColour("Lijn 3")).toBe("#E40521");
+      expect(formError()).toBe(t("rideForm.error.notSaved"));
     });
 
     it("opens a ride of the tram on the tram, and keeps it there", async () => {
@@ -551,6 +603,31 @@ describe("the line of a ride", () => {
     expect(api.state.rides).toMatchObject([{ line_id: playedId(901) }]);
   });
 
+  // A picked colour shows on the badge of its line in the quick choice at
+  // once, so the visitor sees the pick take; it is written only when the
+  // ride is kept. Another line puts the badge back to the colour it has.
+  it("shows a picked colour on the quick badge of its line at once, and writes it only when the ride is kept", async () => {
+    const { api, went } = await open({ lineColors: [{ line_id: lines.three.id, color: "#0056A4", version: 50, deleted: false }] });
+    fill();
+    expect([quickColour("Lijn 3"), quickColour("Lijn 70a")]).toEqual(["#0056A4", ""]);
+
+    choose("Rood");
+    expect([quickColour("Lijn 3"), quickColour("Lijn 70a")]).toEqual(["#E40521", ""]);
+    expect(api.writes()).toEqual([]);
+
+    type(fieldOf("Lijn"), "70a");
+    choose("Groen");
+    expect([quickColour("Lijn 3"), quickColour("Lijn 70a")]).toEqual(["#0056A4", "#15882E"]);
+    choose("Lijn 3");
+    expect([quickColour("Lijn 3"), quickColour("Lijn 70a")]).toEqual(["#0056A4", ""]);
+
+    choose("Rood");
+    submit();
+    await vi.waitFor(() => expect(went).toEqual(["/app/rides"]));
+    expect(api.writes()).toEqual([`PUT /v1/line-colors/${lines.three.id}`, `PUT /v1/rides/${playedId(901)}`]);
+    expect(api.state.lineColors).toMatchObject([{ line_id: lines.three.id, color: "#E40521" }]);
+  });
+
   // A colour is picked for the line on show. Another line in the field is
   // another line: the pick does not go with it.
   it("forgets a picked colour when the line changes", async () => {
@@ -615,9 +692,10 @@ describe("the line of a ride", () => {
     expect(api.state.lineColors).toMatchObject([{ color: "#15882E", version: 500 }]);
     expect(api.state.rides).toEqual([]);
     expect(went).toEqual([]);
-    // The colour of the other device is on show, and the next try keeps the
-    // ride without writing a colour.
+    // The colour of the other device is on show, also on the badge of the
+    // line, and the next try keeps the ride without writing a colour.
     expect(radio("Groen").checked).toBe(true);
+    expect(quickColour("Lijn 3")).toBe("#15882E");
     submit();
     await vi.waitFor(() => expect(went).toEqual(["/app/rides"]));
     expect(api.state.lineColors).toMatchObject([{ color: "#15882E", version: 500 }]);
@@ -735,6 +813,36 @@ describe("the line of a ride", () => {
   // The server wrote the colour and its answer got lost. The next try reads
   // first and finds the colour it sent: another colour that is picked then
   // goes on the version of that write, not on the one the form opened with.
+  // A line that is new: the first try makes it and paints it, and the ride
+  // itself gets no answer. Another device paints the line meanwhile. The
+  // next try meets the conflict on the colour, shows the colour of the
+  // other device, and the try after that keeps the ride. (Review of Codex:
+  // the line meant stayed none for a line made by the form, and every try
+  // kept meeting the conflict.)
+  it("shows the colour of another device for a line it made, after a conflict, and keeps the ride after that", async () => {
+    const { api, went } = await open();
+    fill();
+    type(fieldOf("Lijn"), "99");
+    choose("Rood");
+    api.hooks.before = (request) => (request.url.startsWith("/v1/rides/") ? { status: 500, body: { code: "internal_error" } } : undefined);
+    submit();
+    await vi.waitFor(() => expect(formError()).toBe(t("rideForm.error.unknown")));
+    delete api.hooks.before;
+    const made = api.state.lines.find((line) => line.public_number === "99");
+    const painted = api.state.lineColors.findIndex((row) => row.line_id === made?.id);
+    expect(painted).toBeGreaterThanOrEqual(0);
+    api.state.lineColors[painted] = { line_id: made?.id ?? "", color: "#15882E", version: 900, deleted: false };
+
+    submit();
+    await vi.waitFor(() => expect(formError()).toBe(t("rideForm.error.colourConflict", { line: "99" })));
+    expect(radio("Groen").checked).toBe(true);
+
+    submit();
+    await vi.waitFor(() => expect(went).toEqual(["/app/rides"]));
+    expect(api.state.rides).toMatchObject([{ line_id: made?.id }]);
+    expect(api.state.lineColors[painted]).toMatchObject({ color: "#15882E", version: 900 });
+  });
+
   it("builds the next try on a colour whose answer got lost", async () => {
     const { api, went } = await open({ lineColors: [{ line_id: lines.three.id, color: "#E40521", version: 50, deleted: false }] });
     fill();
