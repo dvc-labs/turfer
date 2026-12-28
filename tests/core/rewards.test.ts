@@ -215,6 +215,15 @@ describe("how far a reward is", () => {
     expect(progress(milestone("bonus"), [], [after(5, { ...terms, ride_card_cents: 0 })])).toEqual({ missing: "no_goal" });
   });
 
+  // A pass without prices may still reach it once its prices are known:
+  // that is not known yet, so never "no goal".
+  it("says that prices are missing, not that no pass can reach it, while a pass has no prices", () => {
+    expect(progress(milestone("paid_back"), [], [unpriced(4), after(5, { ...terms, ride_card_cents: 0 })])).toEqual({ missing: "tariff" });
+    expect(progress(milestone("cheaper_than_single"), [], [after(5, { ...terms, single_cents: 200 }), unpriced(4)])).toEqual({ missing: "tariff" });
+    // A pass with a figure gives it, whatever another pass lacks.
+    expect(progress(milestone("paid_back"), [], [unpriced(4), after(5)])).toEqual({ done: 5, needed: 12 });
+  });
+
   it("takes the pass nearest to a milestone", () => {
     expect(progress(milestone("paid_back"), [], [after(3), after(11), unpriced(30)])).toEqual({ done: 11, needed: 12 });
     expect(progress(milestone("minimum"), [], [unpriced(4, 5), unpriced(7, 10)])).toEqual({ done: 4, needed: 5 });

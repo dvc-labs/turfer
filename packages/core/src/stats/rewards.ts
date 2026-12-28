@@ -98,8 +98,8 @@ export function rewardEarned(rule: RewardRule, { rides, passes }: RewardFacts): 
 // says the reward is earned. A milestone of a pass has no honest figure
 // without a pass, or, but for the goal of the pass, without the prices of
 // its days; nor where no pass can reach it, as single tickets that do not
-// win before the ride card, or a free ride card. Then it says what is
-// missing, and never guesses.
+// win before the ride card, or a free ride card, as long as every pass
+// has its prices. Then it says what is missing, and never guesses.
 export type RewardProgress = { done: number; needed: number } | { missing: "pass" | "tariff" | "no_goal" };
 
 export function rewardProgress(rule: RewardRule, { rides, passes }: RewardFacts): RewardProgress {
@@ -140,7 +140,10 @@ export function rewardProgress(rule: RewardRule, { rides, passes }: RewardFacts)
         (best, goal) => (best === null || goal.done / goal.needed > best.done / best.needed ? goal : best),
         null,
       );
-      return nearest ?? { missing: "no_goal" };
+      if (nearest !== null) return nearest;
+      // A pass without prices may reach it once they are known: that is not
+      // known yet, so it is no goal only when every pass has its prices.
+      return priced.length < passes.length ? { missing: "tariff" } : { missing: "no_goal" };
     }
   }
 }
