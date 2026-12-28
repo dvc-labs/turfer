@@ -20,7 +20,10 @@
 // statistics for a stop opened there. That screen is kept with the step in
 // the history of the tab (history.state), so it holds over a reload, as the
 // back button of the browser does, and Back to it is a step back in the
-// history, so both go to the same place. A step back, and a step a screen
+// history, so both go to the same place. A jump within the screen, such as
+// the skip link to the content, is a step of its own that the browser keeps
+// without it: the router keeps the way back there too, one step further,
+// and Back goes back as many steps. A step back, and a step a screen
 // takes by itself (as after saving), keep none: Back then goes to the
 // screen's own place, as for a screen opened from elsewhere, a bookmark or a
 // new tab. Only the address of a screen of Turfer can be a way back.
@@ -53,8 +56,8 @@ export interface RouterOptions {
   // browser's own.
   load?: (address: string, replace: boolean) => void;
   reload?: () => void;
-  // A step back in the history of the tab. The browser's own.
-  back?: () => void;
+  // So many steps back in the history of the tab. The browser's own.
+  back?: (steps: number) => void;
 }
 
 export interface Router {
@@ -94,7 +97,7 @@ export function createRouter({
   busy = () => false,
   load = (address, replace) => (replace ? window.location.replace(address) : window.location.assign(address)),
   reload = () => window.location.reload(),
-  back = () => window.history.back(),
+  back = (steps) => window.history.go(-steps),
 }: RouterOptions): Router {
   const anew = () => outdated() && !busy();
   for (const address of Object.keys(screens)) {
@@ -109,21 +112,28 @@ export function createRouter({
   // Each visit to a screen has a number; only the latest is on show.
   let visit = 0;
 
-  // The screen the step on show came from, as the history keeps it: the
-  // path and query of a screen this router knows, at this site, and not the
-  // screen itself. Anything else is no way back.
-  const from = (): string | null => {
+  // The way back of the step on show, as the history keeps it: the screen
+  // it came from (the path and query of a screen this router knows, at this
+  // site, and not the screen itself), and how many steps back that screen
+  // is, a whole number from 1 to 100. Anything else is no way back.
+  const keptBack = (): { from: string; steps: number } | null => {
     const state: unknown = window.history.state;
-    const kept = typeof state === "object" && state !== null && "from" in state ? state.from : undefined;
+    if (typeof state !== "object" || state === null || !("from" in state) || !("steps" in state)) return null;
+    const { from: kept, steps } = state;
     if (typeof kept !== "string" || !kept.startsWith("/") || kept.startsWith("//")) return null;
+    if (typeof steps !== "number" || !Number.isInteger(steps) || steps < 1 || steps > 100) return null;
     const url = new URL(kept, window.location.href);
     const screen = `${url.pathname}${url.search}`;
     if (url.origin !== window.location.origin || screen !== kept || !known.has(url.pathname) || screen === here()) return null;
-    return kept;
+    return { from: kept, steps };
   };
+  const from = () => keptBack()?.from ?? null;
+  // The way back of the screen on show, for a jump within it.
+  let shownBack: { from: string; steps: number } | null = null;
 
   const show = (moved: boolean) => {
     shown = here();
+    shownBack = keptBack();
     // The screen that is left hears so first: a message of it that waited
     // for its turn then never gets it (review of Codex on #93).
     const mine = ++visit;
@@ -152,9 +162,9 @@ export function createRouter({
       return load(target, replace);
     }
     if (target !== `${window.location.pathname}${window.location.search}${window.location.hash}`) {
-      const kept = from();
-      if (replace) window.history.replaceState(kept === null ? null : { from: kept }, "", target);
-      else window.history.pushState(cameBy ? { from: here() } : null, "", target);
+      const kept = keptBack();
+      if (replace) window.history.replaceState(kept, "", target);
+      else window.history.pushState(cameBy ? { from: here(), steps: 1 } : null, "", target);
     }
     show(true);
   };
@@ -174,16 +184,29 @@ export function createRouter({
     // Back: a step back in the history to the screen the visitor came
     // from; else a step to the screen's own place, which keeps nothing.
     if (anchor.hasAttribute("data-back")) {
-      if (from() === target) back();
-      else go(target);
+      const kept = keptBack();
+      if (kept?.from !== target) return go(target);
+      // The screen is left now: what it still awaits, such as a ride on
+      // its way, goes nowhere before the step back comes.
+      ++visit;
+      back(kept.steps);
       return;
     }
     go(target, { cameBy: true });
   };
 
+  // A jump within the screen keeps the way back of the screen, one step
+  // further: the browser made it a step without it. A step back within the
+  // screen has its own.
+  const withinScreen = () => {
+    const kept = keptBack();
+    if (kept === null && shownBack !== null) window.history.replaceState({ from: shownBack.from, steps: shownBack.steps + 1 }, "", window.location.href);
+    shownBack = keptBack();
+  };
+
   // Back from a jump within the screen stays on the same screen.
   const onHistory = () => {
-    if (here() === shown) return;
+    if (here() === shown) return withinScreen();
     // The browser has set the address of the entry already, with its hash.
     if (anew()) {
       ++visit;
@@ -191,10 +214,16 @@ export function createRouter({
     } else show(true);
   };
 
+  // Some browsers say a jump to a fragment only by hashchange.
+  const onJump = () => {
+    if (here() === shown) withinScreen();
+  };
+
   return {
     start() {
       document.addEventListener("click", onClick);
       window.addEventListener("popstate", onHistory);
+      window.addEventListener("hashchange", onJump);
       cameFrom = from;
       show(false);
     },
@@ -205,6 +234,7 @@ export function createRouter({
     stop() {
       document.removeEventListener("click", onClick);
       window.removeEventListener("popstate", onHistory);
+      window.removeEventListener("hashchange", onJump);
       if (cameFrom === from) cameFrom = null;
     },
   };

@@ -438,10 +438,10 @@ describe("the way back", () => {
   const stopPage = `/app/stops/stop?id=${stops.market.id}`;
   const backLink = () => document.querySelector<HTMLAnchorElement>(".page-back a");
   const linkNamed = (name: string) => [...document.querySelectorAll<HTMLAnchorElement>("main a")].find((link) => link.textContent === name);
-  // The back button of the browser, as the test browser has none: the
-  // address of the step before, with what the tab kept for it.
+  // Steps back in the history, as the test browser takes none: the address
+  // of the step it lands on, with what the tab kept for it.
   const backTo = (address: string, state: unknown = null) =>
-    vi.spyOn(history, "back").mockImplementation(() => {
+    vi.spyOn(history, "go").mockImplementation(() => {
       history.replaceState(state, "", address);
       window.dispatchEvent(new PopStateEvent("popstate"));
     });
@@ -458,7 +458,7 @@ describe("the way back", () => {
 
     const back = backTo("/app/stats");
     backLink()?.click();
-    expect(back).toHaveBeenCalledOnce();
+    expect(back).toHaveBeenCalledExactlyOnceWith(-1);
     await loaded("Statistieken");
     expect(backLink()?.getAttribute("href")).toBe("/app/rides");
   });
@@ -497,7 +497,7 @@ describe("the way back", () => {
 
     const back = backTo(stopPage);
     linkNamed("Annuleren")?.click();
-    expect(back).toHaveBeenCalledOnce();
+    expect(back).toHaveBeenCalledExactlyOnceWith(-1);
     await loaded("Teststad Markt");
   });
 

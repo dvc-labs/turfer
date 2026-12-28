@@ -136,6 +136,11 @@ test("goes back from a stop to the screen it was opened from, also after a reloa
   await page.getByRole("list", { name: "Meest bezochte haltes" }).getByRole("link", { name: "Teststad Markt" }).click();
   await expect(title).toHaveText("Teststad Markt");
   await expect(back).toHaveAttribute("href", "/app/stats");
+  // The skip link to the content is a step of its own in the history; the
+  // way back stays, one step further.
+  await page.locator(".skip-link").focus();
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/#main$/);
 
   await page.evaluate(() => document.fonts.ready);
   await page.reload();
@@ -144,7 +149,7 @@ test("goes back from a stop to the screen it was opened from, also after a reloa
   await back.click();
   await expect(page).toHaveURL(/\/app\/stats$/);
   await expect(title).toHaveText("Statistieken");
-  // A step back in the history: forward is the stop again.
+  // Steps back in the history: forward is the stop again.
   await page.goForward();
   await expect(title).toHaveText("Teststad Markt");
 
