@@ -74,6 +74,18 @@ export function setChoiceColour(group: HTMLFieldSetElement, value: string, colou
   if (badge) setLineColour(badge, colour);
 }
 
+// Shows only the choices with these values, as the lines that stop where a
+// ride boards; null shows every choice again. A choice that is not shown
+// keeps whether it is on: the screen says which ones it shows, and keeps
+// the one that is on among them. A hidden choice is out of the way of the
+// keyboard and of a screen reader too.
+export function showChoices(group: HTMLFieldSetElement, values: ReadonlySet<string> | null): void {
+  for (const radio of group.querySelectorAll<HTMLInputElement>("input[type=radio]")) {
+    const option = radio.parentElement;
+    if (option) option.hidden = values !== null && !values.has(radio.value);
+  }
+}
+
 // Sets the choice from the screen, as when a field next to the group names
 // another line. Null, or a value the group does not offer, leaves none on.
 export function setChoice(group: HTMLFieldSetElement, value: string | null): void {

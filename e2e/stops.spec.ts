@@ -4,7 +4,7 @@
 // error may show, also none from the Content Security Policy; the API is
 // played per test (e2e/played.ts).
 import { expect, test } from "./test.ts";
-import { lines, network, rideOf, routeOf, stopOf, stops } from "../tests/web/invented.ts";
+import { lineOf, lines, network, rideOf, routeOf, stopOf, stops } from "../tests/web/invented.ts";
 import { errorsOf, playApi } from "./played.ts";
 
 const longStop = "Teststad Jubileumlaan (Verenigde-Natieslaan)";
@@ -68,12 +68,15 @@ test("finds a stop by part of its name, shows which lines stop there, and fits t
 
 // The screen of one stop: its lines with their directions, the rides from
 // and to it, and a new ride from there, which opens the ride form with the
-// stop at Van. It fits every device, upright and sideways.
+// stop at Van and only the lines that stop there to pick quickly. It fits
+// every device, upright and sideways.
 test("opens the screen of a stop, and starts a ride from there", async ({ page }) => {
   const errors = errorsOf(page);
   const long = stopOf(4, longStop);
   const api = await playApi(page, {
     ...network,
+    // A line that does not stop there, as a bus elsewhere in town.
+    lines: [...network.lines, lineOf(4, "44")],
     stops: [...network.stops, long],
     routes: [routeOf(1, lines.three.id, [stops.station.id, long.id, stops.market.id])],
     rides: [rideOf(1, { line_id: lines.seventy.id, from_stop_id: long.id, to_stop_id: stops.church.id })],
@@ -111,6 +114,11 @@ test("opens the screen of a stop, and starts a ride from there", async ({ page }
   await expect(page).toHaveURL(/\/app\/rides\/new\?from=/);
   const field = (label: string) => page.locator("input").and(page.getByLabel(label, { exact: true }));
   await expect(field("Van (halte)")).toHaveValue(longStop);
+  const quick = page.getByRole("group", { name: "Lijn snel kiezen" });
+  await expect(quick.getByRole("radio")).toHaveCount(2);
+  await expect(quick.getByRole("radio", { name: "Lijn 3" })).not.toBeChecked();
+  await expect(quick.getByRole("radio", { name: "Lijn 70a" })).toBeAttached();
+  await expect(field("Lijn")).toHaveValue("");
   await field("Lijn").fill("3");
   await field("Naar (halte)").fill("Teststad Markt");
   await field("Gepland vertrek").fill("1715");
