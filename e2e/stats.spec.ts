@@ -36,6 +36,40 @@ test("shows the figures of the artefact for the same rides", async ({ page }) =>
   expect(errors).toEqual([]);
 });
 
+// The stops visited most as a ranking, each a link to the screen of its
+// stop; the rewards as badges side by side, whose text shows on a tap.
+test("ranks the stops visited most, and shows what a reward means on a tap", async ({ page }) => {
+  const errors = errorsOf(page);
+  await playApi(page, account);
+  await page.goto("/app/stats");
+  const visited = page.getByRole("list", { name: "Meest bezochte haltes" });
+  await expect(visited.getByRole("listitem")).toHaveCount(golden.statistics.topStops.length);
+  const first = golden.statistics.topStops[0];
+  await expect(visited.getByRole("listitem").first()).toHaveText(`1${String(first?.name)}${String(first?.visits)}×`);
+
+  const rewards = page.getByRole("list", { name: "Beloningen" });
+  const firstReward = rewards.getByRole("button", { name: "Eerste halte" });
+  await expect(firstReward).toHaveAttribute("aria-expanded", "false");
+  await expect(page.getByText("Je eerste rit")).toHaveCount(0);
+  await firstReward.click();
+  await expect(firstReward).toHaveAttribute("aria-expanded", "true");
+  await expect(page.locator(".badge-shelf__detail")).toHaveText("Eerste halte: Je eerste rit");
+  await rewards.getByRole("button", { name: "Vijf ritten" }).click();
+  await expect(page.locator(".badge-shelf__detail")).toHaveText("Vijf ritten: 5 ritten");
+  // The keyboard reaches a badge as any button: Enter on the open one
+  // closes it. (Safari gives a button no focus on a click, so it is put on
+  // the button, as Tab would.)
+  await rewards.getByRole("button", { name: "Vijf ritten" }).focus();
+  await page.keyboard.press("Enter");
+  await expect(page.locator(".badge-shelf__detail")).toHaveText("");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+
+  await visited.getByRole("link", { name: String(first?.name) }).click();
+  await expect(page).toHaveURL(/\/app\/stops\/stop\?id=/);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(String(first?.name));
+  expect(errors).toEqual([]);
+});
+
 test("shows the payback of the pass with the figures of the artefact", async ({ page }) => {
   const errors = errorsOf(page);
   // The first twelve rides: the pass is paid back, as in golden.json.

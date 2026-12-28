@@ -32,6 +32,20 @@ const tiles = (): Record<string, string> =>
     [...document.querySelectorAll(".tile")].map((tile) => [tile.querySelector("dt")?.textContent ?? "", tile.querySelector(".tile__value")?.textContent ?? ""]),
   );
 
+// The text of each reward, as a tap on its badge shows it, one after the
+// other; the last tap shows the last one, so the shelf is closed again by
+// a second tap on it.
+function conditions(): string[] {
+  const shown: string[] = [];
+  const buttons = [...document.querySelectorAll<HTMLButtonElement>(".badge-shelf__badge")];
+  for (const button of buttons) {
+    button.click();
+    shown.push(document.querySelector(".badge-shelf__detail")?.textContent ?? "");
+  }
+  buttons.at(-1)?.click();
+  return shown;
+}
+
 describe("the statistics", () => {
   it("show the figures of the artefact for the same rides, in its order", async () => {
     await open();
@@ -84,8 +98,19 @@ describe("the statistics", () => {
     expect([...(late?.children ?? [])].map((row) => row.querySelector(".bars__count")?.textContent)).toEqual(
       golden.statistics.punctuality.map((line) => `${String(line.late)} van ${String(line.known)} te laat`),
     );
-    expect(texts(".list[aria-label='Meest bezochte haltes'] .list-row__title")).toEqual(golden.statistics.topStops.map((stop) => stop.name));
-    expect(texts(".list[aria-label='Meest bezochte haltes'] .list-row__meta")).toEqual(golden.statistics.topStops.map((stop) => `${String(stop.visits)}×`));
+    // A ranking: the place, the name and how often, on one line, each name
+    // a link to the screen of its stop.
+    const visited = "ol.ranking[aria-label='Meest bezochte haltes']";
+    expect(texts(`${visited} .ranking__place`)).toEqual(golden.statistics.topStops.map((_, at) => String(at + 1)));
+    expect(texts(`${visited} .ranking__name`)).toEqual(golden.statistics.topStops.map((stop) => stop.name));
+    expect(texts(`${visited} .ranking__value`)).toEqual(golden.statistics.topStops.map((stop) => `${String(stop.visits)}×`));
+    const links = [...document.querySelectorAll(`${visited} .ranking__name a`)];
+    expect(links.map((link) => link.textContent)).toEqual(golden.statistics.topStops.map((stop) => stop.name));
+    for (const link of links) {
+      const id = new URL(link.getAttribute("href") ?? "", "http://turfer.invalid").searchParams.get("id");
+      expect(link.getAttribute("href")).toBe(`/app/stops/stop?id=${String(id)}`);
+      expect(goldenAccount.stops.find((stop) => stop.id === id)?.name).toBe(link.textContent);
+    }
   });
 
   // 29 rides on the pass, with transfers, weekends and long rides: these
@@ -93,7 +118,7 @@ describe("the statistics", () => {
   // back at the 12th ride.
   it("show every reward with its condition, earned or not yet", async () => {
     await open();
-    const rewards = document.querySelector(".list[aria-label='Beloningen']");
+    const rewards = document.querySelector(".badge-shelf ul[aria-label='Beloningen']");
 
     expect(texts(".card h2").includes("Beloningen")).toBe(true);
     expect([...(rewards?.querySelectorAll(".badge") ?? [])].map((badge) => badge.textContent)).toEqual([
@@ -109,18 +134,20 @@ describe("the statistics", () => {
       "Rit van 30 min, behaald",
       "Overstapper, behaald",
     ]);
-    expect([...(rewards?.querySelectorAll(".list-row__meta") ?? [])].map((meta) => meta.textContent)).toEqual([
-      "Je eerste rit",
-      "5 ritten",
-      "Het minimumdoel van een pas",
-      "Een pas goedkoper dan losse tickets, vóór ze zich terugverdient",
-      "Een pas die zich terugverdient",
-      "Een rit voorbij terugverdiend",
-      "2 verschillende lijnen",
-      "2 ritten op één dag",
-      "Een rit op zaterdag of zondag",
-      "Een rit van minstens 30 minuten",
-      "Opnieuw opgestapt binnen 60 minuten",
+    // The condition shows under the badges only once a badge is tapped.
+    expect(document.querySelector(".badge-shelf__detail")?.textContent).toBe("");
+    expect(conditions()).toEqual([
+      "Eerste halte: Je eerste rit",
+      "Vijf ritten: 5 ritten",
+      "Minimumdoel: Het minimumdoel van een pas",
+      "Slimmer dan losse tickets: Een pas goedkoper dan losse tickets, vóór ze zich terugverdient",
+      "Terugverdiend: Een pas die zich terugverdient",
+      "Bonusrit: Een rit voorbij terugverdiend",
+      "Twee lijnen: 2 verschillende lijnen",
+      "Dubbele dag: 2 ritten op één dag",
+      "Weekendrit: Een rit op zaterdag of zondag",
+      "Rit van 30 min: Een rit van minstens 30 minuten",
+      "Overstapper: Opnieuw opgestapt binnen 60 minuten",
     ]);
     expect(rewards?.closest(".card")?.querySelector(".section-header__count")?.textContent).toBe("11 van 11");
   });
@@ -130,7 +157,7 @@ describe("the statistics", () => {
     rewards[0] = { ...rewards[0]!, name: { nl: "Eerste halte", fr: "Premier arrêt" }, explanation: { nl: "Welkom bij Turfer.", fr: "Bienvenue." } };
     await open({ rides: [], rewards });
     expect(texts(".badge")).toEqual(["Eerste halte, nog niet behaald", "Vijf ritten, nog niet behaald"]);
-    expect(texts(".list-row__meta")[0]).toBe("Je eerste rit · Welkom bij Turfer.");
+    expect(conditions()[0]).toBe("Eerste halte: Je eerste rit · Welkom bij Turfer.");
 
     // A screen in French: the French name where there is one, else Dutch.
     document.body.replaceChildren();
@@ -138,7 +165,7 @@ describe("the statistics", () => {
     const { app } = appAround(api, { day: goldenToday });
     await showStats({ ...app, locale: "fr" }, still);
     expect(texts(".badge")).toEqual(["Premier arrêt, nog niet behaald", "Vijf ritten, nog niet behaald"]);
-    expect(texts(".list-row__meta")[0]).toBe("Je eerste rit · Bienvenue.");
+    expect(conditions()[0]).toBe("Premier arrêt: Je eerste rit · Bienvenue.");
   });
 
   // Without prices the milestones that need money are not earned, but the

@@ -482,6 +482,16 @@
   overflow-wrap: anywhere;
 }
 
+/* Detail in parts, such as the badges of the lines at a stop: side by side,
+   wrapping with the gap of a row. */
+.list-row__meta--parts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-2);
+  align-items: center;
+  margin-block-start: var(--space-1);
+}
+
 /* The text of the first button lines up with the text above it. On a phone
    the actions take the whole width of the row, so that three of them stand
    on one line. */
@@ -732,6 +742,95 @@
   border-color: var(--accent);
   background: var(--accent);
   color: var(--on-accent);
+}
+
+/* Badges side by side, each a button that opens what it means under them,
+   with the ring of a chosen line badge around the one that is open. The
+   edge for the finger reaches past the badge, as for a line badge. */
+.badge-shelf__badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  margin: 0;
+  padding: var(--focus-ring);
+  list-style: none;
+}
+
+.badge-shelf__badge {
+  position: relative;
+  display: inline-flex;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-round);
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.badge-shelf__badge::after {
+  position: absolute;
+  inset: calc(-1 * var(--space-1));
+  content: "";
+}
+
+.badge-shelf__badge[aria-expanded="true"] {
+  outline: var(--focus-ring) solid var(--text);
+  outline-offset: var(--focus-gap);
+}
+
+.badge-shelf__badge:focus-visible {
+  outline: var(--focus-ring) solid var(--focus);
+  outline-offset: var(--focus-gap);
+}
+
+.badge-shelf__detail:not(:empty) {
+  margin-block-start: var(--space-3);
+  font-size: var(--text-s);
+}
+
+.badge-shelf__name {
+  font-weight: var(--weight-strong);
+}
+
+/* A ranking: the place, the name and the value of each row on one line. */
+.ranking {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ranking__row {
+  display: grid;
+  grid-template-columns: var(--space-5) minmax(0, 1fr) auto;
+  gap: var(--space-3);
+  align-items: baseline;
+  padding-block: var(--space-3);
+  border-top: var(--border) solid var(--line);
+}
+
+.ranking__row:first-child {
+  padding-block-start: 0;
+  border-top: 0;
+}
+
+.ranking__place {
+  color: var(--text-soft);
+  font-family: var(--font-title);
+  font-size: var(--text-l);
+  font-weight: var(--weight-display);
+}
+
+.ranking__name {
+  font-weight: var(--weight-strong);
+  overflow-wrap: anywhere;
+}
+
+.ranking__value {
+  color: var(--text-soft);
+  font-size: var(--text-s);
+  white-space: nowrap;
 }
 
 /* Palette: every colour of the blocks, with its value in each theme. */

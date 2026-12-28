@@ -990,6 +990,30 @@ describe("the stops of a ride", () => {
       expect(rideWrites(api)[0]?.body).toMatchObject({ to_stop_id: inVoorbeeldgem.id });
     });
 
+    // From the screen of a stop, "Nieuwe rit vanaf hier": the form opens
+    // with that stop at Van, by its id, also where another stop carries its
+    // name. A stop that is not there leaves Van empty.
+    it("opens at the stop it was opened from, by its id", async () => {
+      const { api, went } = await open(twins, `?from=${inVoorbeeldgem.id}`);
+      expect(fieldOf("Van (halte)").value).toBe("Markt");
+      type(fieldOf("Lijn"), "3");
+      type(fieldOf("Naar (halte)"), "Teststad Station");
+      type(fieldOf("Gepland vertrek"), "742");
+      submit();
+
+      await vi.waitFor(() => expect(went).toEqual(["/app/rides"]));
+      expect(rideWrites(api)[0]?.body).toMatchObject({ from_stop_id: inVoorbeeldgem.id, to_stop_id: stops.station.id });
+    });
+
+    it("opens with Van empty for a stop that is not there, or wiped", async () => {
+      await open({ ...twins, stops: [...twins.stops.filter((stop) => stop.id !== inTeststad.id), { ...inTeststad, deleted: true }] }, `?from=${inTeststad.id}`);
+      expect(fieldOf("Van (halte)").value).toBe("");
+
+      document.body.replaceChildren();
+      await open(twins, `?from=${playedId(990)}`);
+      expect(fieldOf("Van (halte)").value).toBe("");
+    });
+
     it("keeps a ride on its own stop while the stop is not changed", async () => {
       const ride = rideOf(8, { to_stop_id: inVoorbeeldgem.id });
       const { api, went } = await open({ ...twins, rides: [ride] }, `?id=${ride.id}`, showRideEdit);

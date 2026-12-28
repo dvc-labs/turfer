@@ -13,6 +13,20 @@ type T = App["t"];
 
 export const ridesText = (t: T, count: number) => (count === 1 ? t("rides.count.one", { count }) : t("rides.count.other", { count }));
 
+// The newest ride first: by day, then by departure, then the newer version.
+export const latestFirst = (a: Ride, b: Ride) =>
+  b.service_date.localeCompare(a.service_date) || (b.planned_departure ?? "").localeCompare(a.planned_departure ?? "") || b.version - a.version;
+
+// The day of a ride as a list shows it, the day of the week above the date,
+// as in the prototype: "ma" above "21/12". In another year than this one,
+// the year belongs with the day.
+export function dayLead(locale: App["locale"], today: string): (day: string) => readonly [string, string] {
+  const format = (options: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat(`${locale}-BE`, { ...options, timeZone: "UTC" });
+  const [weekday, date, dated] = [format({ weekday: "short" }), format({ day: "2-digit", month: "2-digit" }), format({ day: "2-digit", month: "2-digit", year: "2-digit" })];
+  const atNoon = (day: string) => new Date(`${day}T12:00:00Z`);
+  return (day) => [weekday.format(atNoon(day)).replace(".", ""), (day.slice(0, 4) === today.slice(0, 4) ? date : dated).format(atNoon(day))] as const;
+}
+
 // 9 min, or 1 u 15 min.
 export function minutesText(t: T, total: number): string {
   const minutes = Math.round(total);

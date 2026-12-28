@@ -141,6 +141,7 @@
     "stats": "Statistieken",
     "payback": "Terugverdienen",
     "routes": "Routes",
+    "stops": "Haltes",
     "export": "Export en import"
   },
   "rideForm": {
@@ -666,6 +667,45 @@
       "stopLimit": "De route is niet bewaard: je hebt het hoogste aantal eigen haltes bereikt.",
       "signedOut": "De route is niet bewaard: je bent niet meer aangemeld. Meld je opnieuw aan."
     }
+  },
+  "stops": {
+    "title": "Turfer · haltes",
+    "heading": "Haltes",
+    "label": "Ritten",
+    "loading": "Haltes laden…",
+    "unreachable": "Je haltes konden niet geladen worden. Probeer het later opnieuw.",
+    "search": "Halte zoeken",
+    "placeholder": "bv. Gent Zuid",
+    "searchHint": "Welke lijnen er stoppen, volgens je eigen routes en ritten.",
+    "none": "Nog geen haltes. Maak een route bij Routes of log een rit: dan zie je hier welke lijnen waar stoppen.",
+    "known": {
+      "one": "1 halte bekend. Typ een deel van haar naam.",
+      "other": "{{count}} haltes bekend. Typ een deel van een naam."
+    },
+    "found": {
+      "one": "1 halte gevonden.",
+      "other": "{{count}} haltes gevonden.",
+      "label": "Gevonden haltes"
+    },
+    "foundMany": "{{count}} haltes gevonden. De eerste {{shown}} staan hieronder: typ meer letters voor de andere.",
+    "notFound": "Geen halte gevonden met “{{typed}}”.",
+    "noLine": "Geen lijn bekend"
+  },
+  "stop": {
+    "title": "Turfer · halte",
+    "label": "Haltes",
+    "newRide": "Nieuwe rit vanaf hier",
+    "lines": "Lijnen",
+    "linesLabel": "Lijnen aan deze halte",
+    "towards": "Richting {{stop}}",
+    "next": "Volgende halte: {{stop}}",
+    "onlyRides": "Uit je ritten: geen route met deze halte",
+    "noDirection": "Geen richting bekend uit je routes",
+    "noLines": "Nog geen lijn bekend aan deze halte.",
+    "rides": "Je ritten hier",
+    "ridesLabel": "Je ritten van en naar deze halte",
+    "lastRides": "De laatste {{shown}} staan hier; alle ritten staan bij Ritten.",
+    "noRides": "Nog geen ritten van of naar deze halte."
   },
   "export": {
     "title": "Turfer · export en import",
