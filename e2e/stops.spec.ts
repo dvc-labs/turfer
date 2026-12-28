@@ -119,3 +119,47 @@ test("opens the screen of a stop, and starts a ride from there", async ({ page }
   expect(api.state.rides.at(-1)).toMatchObject({ line_id: lines.three.id, from_stop_id: long.id, to_stop_id: stops.market.id });
   expect(errors).toEqual([]);
 });
+
+// Back goes to the screen the visitor came from: a stop opened in the
+// statistics goes back to them, also after a reload, as the back button of
+// the browser does. A stop opened by its address goes back to the stops.
+test("goes back from a stop to the screen it was opened from, also after a reload", async ({ page }) => {
+  const errors = errorsOf(page);
+  await playApi(page, {
+    ...network,
+    routes: [routeOf(1, lines.three.id, [stops.station.id, stops.market.id, stops.church.id])],
+    rides: [rideOf(1, { from_stop_id: stops.station.id, to_stop_id: stops.market.id })],
+  });
+  const title = page.getByRole("heading", { level: 1 });
+  const back = page.getByRole("link", { name: "Terug" });
+  await page.goto("/app/stats");
+  await page.getByRole("list", { name: "Meest bezochte haltes" }).getByRole("link", { name: "Teststad Markt" }).click();
+  await expect(title).toHaveText("Teststad Markt");
+  await expect(back).toHaveAttribute("href", "/app/stats");
+
+  await page.evaluate(() => document.fonts.ready);
+  await page.reload();
+  await expect(title).toHaveText("Teststad Markt");
+  await expect(back).toHaveAttribute("href", "/app/stats");
+  await back.click();
+  await expect(page).toHaveURL(/\/app\/stats$/);
+  await expect(title).toHaveText("Statistieken");
+  // A step back in the history: forward is the stop again.
+  await page.goForward();
+  await expect(title).toHaveText("Teststad Markt");
+
+  // A new step at the address of the stop, as from a bookmark: first
+  // elsewhere, since a browser takes a load of the address on show as a
+  // reload, which keeps the step.
+  await page.evaluate(() => document.fonts.ready);
+  await page.goto("/app/rides");
+  await expect(title).toHaveText("Ritten");
+  await page.evaluate(() => document.fonts.ready);
+  await page.goto(`/app/stops/stop?id=${stops.market.id}`);
+  await expect(title).toHaveText("Teststad Markt");
+  await expect(back).toHaveAttribute("href", "/app/stops");
+  await back.click();
+  await expect(page).toHaveURL(/\/app\/stops$/);
+  await expect(back).toHaveAttribute("href", "/app/rides");
+  expect(errors).toEqual([]);
+});

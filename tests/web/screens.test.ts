@@ -429,3 +429,85 @@ describe("the keyboard on another screen", () => {
     expect(document.activeElement?.querySelector("form")).not.toBeNull();
   });
 });
+
+// Back goes to the screen the visitor came from by a link: a stop opened in
+// the statistics goes back to them, and a ride started at a stop back to
+// that stop. A screen opened otherwise goes back to its own place.
+describe("the way back", () => {
+  const ride = rideOf(1, { from_stop_id: stops.station.id, to_stop_id: stops.market.id });
+  const stopPage = `/app/stops/stop?id=${stops.market.id}`;
+  const backLink = () => document.querySelector<HTMLAnchorElement>(".page-back a");
+  const linkNamed = (name: string) => [...document.querySelectorAll<HTMLAnchorElement>("main a")].find((link) => link.textContent === name);
+  // The back button of the browser, as the test browser has none: the
+  // address of the step before, with what the tab kept for it.
+  const backTo = (address: string, state: unknown = null) =>
+    vi.spyOn(history, "back").mockImplementation(() => {
+      history.replaceState(state, "", address);
+      window.dispatchEvent(new PopStateEvent("popstate"));
+    });
+
+  afterEach(() => vi.restoreAllMocks());
+
+  it("leads from a stop opened in the statistics back to them, as a step back in the history", async () => {
+    start("/app/stats", { rides: [ride] });
+    await loaded("Statistieken");
+    linkNamed("Teststad Markt")?.click();
+    await loaded("Teststad Markt");
+    expect(`${location.pathname}${location.search}`).toBe(stopPage);
+    expect(backLink()?.getAttribute("href")).toBe("/app/stats");
+
+    const back = backTo("/app/stats");
+    backLink()?.click();
+    expect(back).toHaveBeenCalledOnce();
+    await loaded("Statistieken");
+    expect(backLink()?.getAttribute("href")).toBe("/app/rides");
+  });
+
+  it("leads from a stop opened otherwise back to the stops, and from there to the rides", async () => {
+    start(stopPage, { rides: [ride] });
+    await loaded("Teststad Markt");
+    expect(backLink()?.getAttribute("href")).toBe("/app/stops");
+
+    backLink()?.click();
+    await loaded("Haltes");
+    expect(backLink()?.getAttribute("href")).toBe("/app/rides");
+  });
+
+  it("leads Back and Annuleren of a ride started at a stop back to that stop, and a kept ride to the rides", async () => {
+    const api = start(stopPage, { rides: [ride] });
+    await loaded("Teststad Markt");
+    linkNamed("Nieuwe rit vanaf hier")?.click();
+    await loaded("Nieuwe rit");
+    expect(backLink()?.getAttribute("href")).toBe(stopPage);
+    expect(linkNamed("Annuleren")?.getAttribute("href")).toBe(stopPage);
+
+    type(fieldOf("Lijn"), "3");
+    type(fieldOf("Naar (halte)"), "Voorbeeldgem Kerk");
+    type(fieldOf("Gepland vertrek"), "1715");
+    submit();
+    await vi.waitFor(() => expect(location.pathname).toBe("/app/rides"));
+    expect(api.state.rides).toHaveLength(2);
+  });
+
+  it("leads Annuleren of a ride started at a stop back to it as a step back in the history", async () => {
+    start(stopPage, { rides: [ride] });
+    await loaded("Teststad Markt");
+    linkNamed("Nieuwe rit vanaf hier")?.click();
+    await loaded("Nieuwe rit");
+
+    const back = backTo(stopPage);
+    linkNamed("Annuleren")?.click();
+    expect(back).toHaveBeenCalledOnce();
+    await loaded("Teststad Markt");
+  });
+
+  it("leads Annuleren of a ride form opened from the rides back to the rides", async () => {
+    start("/app/rides");
+    await loaded("Ritten");
+    named("Nieuwe rit").click();
+    await loaded("Nieuwe rit");
+
+    expect(backLink()?.getAttribute("href")).toBe("/app/rides");
+    expect(linkNamed("Annuleren")?.getAttribute("href")).toBe("/app/rides");
+  });
+});

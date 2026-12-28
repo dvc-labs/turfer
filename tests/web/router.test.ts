@@ -5,7 +5,7 @@
 // case, with hyphens, and the same for every language. An address the app
 // does not know shows the not-found screen.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { type Router, type Still, createRouter, isAppPath } from "../../apps/web/src/components/router.ts";
+import { type Router, type Still, createRouter, isAppPath, wayBack } from "../../apps/web/src/components/router.ts";
 import { showToast } from "../../apps/web/src/components/toast.ts";
 import { el } from "../../apps/web/src/dom.ts";
 
@@ -393,6 +393,125 @@ describe("the router", () => {
       expect(() => createRouter({ screens: { [address]: () => undefined }, notFound: () => undefined })).toThrow(/address of a screen/);
     },
   );
+});
+
+// Back goes to the screen the visitor came from by a link, kept with that
+// step in the history of the tab, so it holds over a reload as the back
+// button of the browser does. A screen opened otherwise goes back to its
+// own place. A step back, and a step a screen takes by itself, keep none.
+describe("the way back", () => {
+  // The app as a page that loads at an address with what the history of the
+  // tab kept for it, as after a reload; and a back button the test sees.
+  function reload(address: string, state: unknown) {
+    router?.stop();
+    history.replaceState(state, "", address);
+    const made = screens();
+    const back = vi.fn();
+    router = createRouter({ ...made.options, back });
+    router.start();
+    return back;
+  }
+  const backLink = (href: string) => click(href, {}, { "data-back": "" });
+
+  it("is the screen a link was clicked on", () => {
+    start("/app/rides");
+    click("/app/rides/new?from=x");
+
+    expect(wayBack("/app")).toBe("/app/rides");
+    expect(history.state).toEqual({ from: "/app/rides" });
+  });
+
+  it("keeps the query of the screen a link was clicked on", () => {
+    start("/app/rides?month=2026-11");
+    click("/app/rides/new");
+
+    expect(wayBack("/app")).toBe("/app/rides?month=2026-11");
+  });
+
+  it("is the screen's own place for a screen opened otherwise, as from a bookmark or a new tab", () => {
+    start("/app/rides/new");
+
+    expect(wayBack("/app/rides")).toBe("/app/rides");
+  });
+
+  it("holds over a reload, as the tab keeps its history", () => {
+    reload("/app/rides/new", { from: "/app" });
+
+    expect(wayBack("/app/rides")).toBe("/app");
+  });
+
+  // Only a screen of Turfer at this site can be a way back: never another
+  // site, an address the app does not know, or the screen itself.
+  it.each([
+    ["another site", "https://example.com/app"],
+    ["another site without its scheme", "//example.com/app"],
+    ["a path with a backslash", "/\\example.com/app"],
+    ["a page outside the app", "/v1/session"],
+    ["an address the app does not know", "/app/nothing"],
+    ["a script", "javascript:alert(1)"],
+    ["the screen itself", "/app/rides/new"],
+    ["a path with a fragment", "/app/rides#main"],
+    ["no text", 42],
+  ])("is never %s", (_, from) => {
+    reload("/app/rides/new", { from });
+
+    expect(wayBack("/app/rides")).toBe("/app/rides");
+  });
+
+  it("goes back in the history to the screen the visitor came from", () => {
+    const back = reload("/app/rides/new", { from: "/app" });
+    const push = vi.spyOn(history, "pushState");
+
+    expect(backLink("/app")).toBe(false);
+    expect(back).toHaveBeenCalledOnce();
+    expect(push).not.toHaveBeenCalled();
+  });
+
+  // Without a screen to go back to, Back goes to its own place as a step of
+  // its own, which keeps nothing: Back there then goes to that screen's own
+  // place, never round in a circle.
+  it("goes to the screen's own place otherwise, and keeps no way back for that step", () => {
+    const back = reload("/app/rides/new", null);
+
+    expect(backLink("/app/rides")).toBe(false);
+    expect(back).not.toHaveBeenCalled();
+    expect(location.pathname).toBe("/app/rides");
+    expect(wayBack("/app")).toBe("/app");
+  });
+
+  it("keeps none for a step a screen takes by itself, as after saving", () => {
+    start("/app/rides");
+    click("/app/rides/new");
+    router?.go("/app");
+
+    expect(wayBack("/app/rides")).toBe("/app/rides");
+  });
+
+  // An address that only sends on keeps where the visitor came from.
+  it("stays when a screen takes the place of its address", () => {
+    start("/app/rides");
+    click("/app");
+    router?.go("/app/rides/new", { replace: true });
+
+    expect(wayBack("/app/rides/new")).toBe("/app/rides");
+  });
+
+  it("is the step's own after the back and forward buttons of the browser", () => {
+    start("/app");
+    click("/app/rides");
+    click("/app/rides/new");
+    history.replaceState({ from: "/app" }, "", "/app/rides");
+    window.dispatchEvent(new PopStateEvent("popstate"));
+
+    expect(wayBack("/app/x")).toBe("/app");
+  });
+
+  it("is the screen's own place once the router is stopped", () => {
+    reload("/app/rides/new", { from: "/app" });
+    router?.stop();
+
+    expect(wayBack("/app/rides")).toBe("/app/rides");
+  });
 });
 
 // What lies under /app is the app's; a path that only starts with the same

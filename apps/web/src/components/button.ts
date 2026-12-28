@@ -44,6 +44,10 @@ export interface ButtonLinkOptions {
   href: string;
   kind?: "primary" | "secondary" | "text";
   size?: "regular" | "compact";
+  // A link that goes back, as Back and a link that leaves a form unsaved:
+  // the router takes it as a step back in the history where the visitor
+  // came from there (wayBack in router.ts).
+  back?: boolean;
 }
 
 // Only an address of this site: a path that starts with one slash. Two
@@ -53,10 +57,10 @@ const ownAddress = /^\/(?![/\\])[^\s\\]*$/;
 // A link that looks like a button: for going to another screen, where a
 // button does something on this one. It stays a real link, so it can be
 // opened in a new tab, and the router shows the screen without a reload.
-export function buttonLink({ label, href, kind = "primary", size = "regular" }: ButtonLinkOptions): HTMLAnchorElement {
+export function buttonLink({ label, href, kind = "primary", size = "regular", back = false }: ButtonLinkOptions): HTMLAnchorElement {
   if (!ownAddress.test(href)) throw new Error(`A button link goes to an address of this site, not ${href}`);
   const classes = ["button", `button--${kind}`, size === "compact" && "button--compact"];
-  return el("a", { class: classes.filter(Boolean).join(" "), attrs: { href } }, label);
+  return el("a", { class: classes.filter(Boolean).join(" "), attrs: { href, ...(back ? { "data-back": "" } : {}) } }, label);
 }
 
 // While a button waits for the server it says so and takes no second click.

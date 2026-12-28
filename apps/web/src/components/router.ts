@@ -15,6 +15,15 @@
 
 // What the address of a screen is, says one rule in packages/core: sign-in
 // on the server sends a browser back only to such an address.
+//
+// Back goes to the screen the visitor came from by a link, such as the
+// statistics for a stop opened there. That screen is kept with the step in
+// the history of the tab (history.state), so it holds over a reload, as the
+// back button of the browser does, and Back to it is a step back in the
+// history, so both go to the same place. A step back, and a step a screen
+// takes by itself (as after saving), keep none: Back then goes to the
+// screen's own place, as for a screen opened from elsewhere, a bookmark or a
+// new tab. Only the address of a screen of Turfer can be a way back.
 
 import { appBase, isScreenAddress } from "@turfer/core";
 import { clearToast } from "./toast.ts";
@@ -44,6 +53,8 @@ export interface RouterOptions {
   // browser's own.
   load?: (address: string, replace: boolean) => void;
   reload?: () => void;
+  // A step back in the history of the tab. The browser's own.
+  back?: () => void;
 }
 
 export interface Router {
@@ -64,6 +75,18 @@ export interface Router {
 
 export const isAppPath = (path: string): boolean => path === appBase || path.startsWith(`${appBase}/`);
 
+// The way back of the screen on show, while a router runs: the screen the
+// visitor came from by a link, or null.
+let cameFrom: (() => string | null) | null = null;
+
+// Where Back of the screen on show goes: the screen the visitor came from by
+// a link, or else the screen's own place, such as the stops for a stop. The
+// zone Back of every page asks this (renderPage), and so does a link that
+// leaves a form unsaved.
+export function wayBack(ownPlace: string): string {
+  return cameFrom?.() ?? ownPlace;
+}
+
 export function createRouter({
   screens,
   notFound,
@@ -71,6 +94,7 @@ export function createRouter({
   busy = () => false,
   load = (address, replace) => (replace ? window.location.replace(address) : window.location.assign(address)),
   reload = () => window.location.reload(),
+  back = () => window.history.back(),
 }: RouterOptions): Router {
   const anew = () => outdated() && !busy();
   for (const address of Object.keys(screens)) {
@@ -84,6 +108,19 @@ export function createRouter({
   let shown = "";
   // Each visit to a screen has a number; only the latest is on show.
   let visit = 0;
+
+  // The screen the step on show came from, as the history keeps it: the
+  // path and query of a screen this router knows, at this site, and not the
+  // screen itself. Anything else is no way back.
+  const from = (): string | null => {
+    const state: unknown = window.history.state;
+    const kept = typeof state === "object" && state !== null && "from" in state ? state.from : undefined;
+    if (typeof kept !== "string" || !kept.startsWith("/") || kept.startsWith("//")) return null;
+    const url = new URL(kept, window.location.href);
+    const screen = `${url.pathname}${url.search}`;
+    if (url.origin !== window.location.origin || screen !== kept || !known.has(url.pathname) || screen === here()) return null;
+    return kept;
+  };
 
   const show = (moved: boolean) => {
     shown = here();
@@ -101,7 +138,9 @@ export function createRouter({
     document.getElementById("main")?.focus();
   };
 
-  const go = (address: string, { replace = false }: { replace?: boolean } = {}) => {
+  // A step by a link keeps the screen it came from; a step that takes the
+  // place of an address keeps what that address kept.
+  const go = (address: string, { replace = false, cameBy = false }: { replace?: boolean; cameBy?: boolean } = {}) => {
     const url = new URL(address, window.location.href);
     if (url.origin !== window.location.origin || !isAppPath(url.pathname) || !address.startsWith("/") || address.startsWith("//")) {
       throw new Error(`A screen goes to an address under /app, not ${address}`);
@@ -113,8 +152,9 @@ export function createRouter({
       return load(target, replace);
     }
     if (target !== `${window.location.pathname}${window.location.search}${window.location.hash}`) {
-      if (replace) window.history.replaceState(null, "", target);
-      else window.history.pushState(null, "", target);
+      const kept = from();
+      if (replace) window.history.replaceState(kept === null ? null : { from: kept }, "", target);
+      else window.history.pushState(cameBy ? { from: here() } : null, "", target);
     }
     show(true);
   };
@@ -130,7 +170,15 @@ export function createRouter({
     // A jump within this screen, such as the skip link to the content.
     if (`${url.pathname}${url.search}` === here() && url.hash !== "") return;
     event.preventDefault();
-    go(`${url.pathname}${url.search}${url.hash}`);
+    const target = `${url.pathname}${url.search}${url.hash}`;
+    // Back: a step back in the history to the screen the visitor came
+    // from; else a step to the screen's own place, which keeps nothing.
+    if (anchor.hasAttribute("data-back")) {
+      if (from() === target) back();
+      else go(target);
+      return;
+    }
+    go(target, { cameBy: true });
   };
 
   // Back from a jump within the screen stays on the same screen.
@@ -147,6 +195,7 @@ export function createRouter({
     start() {
       document.addEventListener("click", onClick);
       window.addEventListener("popstate", onHistory);
+      cameFrom = from;
       show(false);
     },
     go,
@@ -156,6 +205,7 @@ export function createRouter({
     stop() {
       document.removeEventListener("click", onClick);
       window.removeEventListener("popstate", onHistory);
+      if (cameFrom === from) cameFrom = null;
     },
   };
 }

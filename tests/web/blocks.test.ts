@@ -566,6 +566,13 @@ describe("button link", () => {
     expect(back.className).toBe("button button--text button--compact");
   });
 
+  // Back, and a link that leaves a form unsaved: the router takes such a
+  // link as a step back in the history where it can.
+  it("says when it goes back, and only then", () => {
+    expect(buttonLink({ label: "Terug", href: "/app/stats", kind: "text", size: "compact", back: true }).hasAttribute("data-back")).toBe(true);
+    expect(buttonLink({ label: "Naar de startpagina", href: "/" }).hasAttribute("data-back")).toBe(false);
+  });
+
   it("only goes to an address of this site", () => {
     for (const href of ["https://example.com/", "//example.com/app", "javascript:alert(1)", "app", " /app"]) {
       expect(() => buttonLink({ label: "Weg", href }), href).toThrow(/address of this site/);

@@ -48,6 +48,7 @@ import { renderPage } from "./components/page.ts";
 import { select } from "./components/select.ts";
 import { card } from "./components/card.ts";
 import { routeStops } from "./components/route-stops.ts";
+import { wayBack } from "./components/router.ts";
 import { columns, hint, region, setHint, text } from "./components/text.ts";
 import { timeField } from "./components/time-field.ts";
 import { showToast } from "./components/toast.ts";
@@ -991,7 +992,9 @@ function draw(app: App, still: Still, heading: string, start: Start): HTMLElemen
       // What the form filled in or worked out, said in one place.
       formWide(detour.root, doubtHint, distanceHint, arrivalHint, travelTime),
     ],
-    actions: [save, buttonLink({ label: t("rideForm.cancel"), href: ridesAddress, kind: "secondary" })],
+    // Leaving unsaved goes back as Back does: to a stop a ride was started
+    // at, else to the rides.
+    actions: [save, buttonLink({ label: t("rideForm.cancel"), href: wayBack(ridesAddress), kind: "secondary", back: true })],
     onSubmit: () => void submitted(),
   });
   // Whatever changes, the travel time follows.
