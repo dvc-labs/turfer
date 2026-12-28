@@ -3,7 +3,7 @@
 // ride cannot be kept. The page, its files and its headers come from the real
 // server, so no error may show, also none from the Content Security Policy;
 // the API is played per test (e2e/played.ts).
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "./test.ts";
 import { lines, network, rideOf, routeOf, segmentOf, stopOf, stops, today } from "../tests/web/invented.ts";
 import type { PlayedOptions } from "../tests/web/played-api.ts";
@@ -115,7 +115,8 @@ test("offers an undo again when it got no answer, and brings the same ride back 
 
   api.hooks.before = (request) => (request.method === "PUT" ? "offline" : undefined);
   await page.getByRole("status").filter({ hasText: "Rit gewist" }).getByRole("button", { name: "Ongedaan maken" }).click();
-  const failed = page.getByRole("alert").filter({ hasText: "Het is niet zeker of de rit teruggezet is" });
+  // Not sure is a warning (orange), said politely.
+  const failed = page.getByRole("status").filter({ hasText: "Het is niet zeker of de rit teruggezet is" });
   await expect(failed).toBeVisible();
   await expect(page.getByRole("listitem")).toHaveCount(1);
   // Inside the screen, on a phone held either way as well.
@@ -155,6 +156,29 @@ test("wipes a ride and brings the same ride back", async ({ page }) => {
   expect(errors).toEqual([]);
 });
 
+// A wipe while the message of the last one stands counts along: one undo
+// brings both back.
+test("wipes two rides in a row and brings both back with one undo", async ({ page }) => {
+  const errors = errorsOf(page);
+  const api = await playApi(page, { ...network, rides: [rideOf(1), rideOf(2, { planned_departure: "17:05", planned_arrival: "17:20" })] });
+  await page.goto("/app/rides");
+  await expect(page.getByRole("listitem")).toHaveCount(2);
+
+  await row(page, "07:42").getByRole("button", { name: "Wis" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Rit gewist" })).toBeVisible();
+  await row(page, "17:05").getByRole("button", { name: "Wis" }).click();
+  const message = page.getByRole("status").filter({ hasText: "2 ritten gewist" });
+  await expect(message).toBeVisible();
+  await expect(page.locator(".toast")).toHaveCount(1);
+
+  await message.getByRole("button", { name: "Ongedaan maken" }).click();
+
+  await expect(page.getByRole("listitem")).toHaveCount(2);
+  await expect(page.getByRole("status").filter({ hasText: "2 ritten teruggezet" })).toBeVisible();
+  expect(api.state.rides.filter((ride) => !ride.deleted)).toHaveLength(2);
+  expect(errors).toEqual([]);
+});
+
 test("shows the message of a wiped ride for a few seconds only", async ({ page }) => {
   const errors = errorsOf(page);
   const api = await playApi(page, { ...network, rides: [rideOf(1)] });
@@ -168,6 +192,37 @@ test("shows the message of a wiped ride for a few seconds only", async ({ page }
   await expect(message).toBeHidden({ timeout: 10_000 });
   await expect(page.getByRole("heading", { name: "Nog geen ritten" })).toBeVisible();
   expect(api.state.rides[0]?.deleted).toBe(true);
+  expect(errors).toEqual([]);
+});
+
+// Once the list hears that nobody is signed in any more, sign-in takes its
+// place at the same address. A wipe that came through before, and whose
+// answer comes only then, says and draws nothing over sign-in.
+test("says nothing over sign-in of a wipe whose answer comes once the session is gone", async ({ page }) => {
+  // The browser writes the refusal to the console itself.
+  const errors = errorsOf(page, [/Failed to load resource/i]);
+  const api = await playApi(page, { ...network, rides: [rideOf(1), rideOf(2, { planned_departure: "17:05", planned_arrival: "17:20" })] });
+  await page.goto("/app/rides");
+  await expect(page.getByRole("listitem")).toHaveCount(2);
+  const answered: (() => void)[] = [];
+  api.hooks.answered = (request) => (request.method === "DELETE" ? new Promise<void>((resolve) => answered.push(resolve)) : undefined);
+  await row(page, "07:42").getByRole("button", { name: "Wis" }).click();
+  await expect.poll(() => answered.length).toBe(1);
+  delete api.hooks.answered;
+
+  api.state.signedIn = false;
+  await row(page, "17:05").getByRole("button", { name: "Wis" }).click();
+  await expect(page.getByRole("button", { name: "Aanmelden met Google" })).toBeVisible();
+  const late = page.waitForResponse((response) => response.request().method() === "DELETE" && response.status() === 200);
+  answered[0]?.();
+  await late;
+  // Time for the page to do what it would with the answer.
+  await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 200)));
+
+  expect(api.state.rides.find((ride) => ride.id === rideOf(1).id)?.deleted).toBe(true);
+  await expect(page.getByRole("button", { name: "Aanmelden met Google" })).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "Rit gewist" })).toHaveCount(0);
+  await expect(page.getByRole("listitem")).toHaveCount(0);
   expect(errors).toEqual([]);
 });
 
@@ -221,6 +276,70 @@ test("fills in the arrival and the distance from the route that runs the way of 
   await page.getByRole("button", { name: "Rit opslaan" }).click();
   await expect(page).toHaveURL(/\/app\/rides$/);
   expect(api.state.rides).toMatchObject([{ planned_departure: "07:42", planned_arrival: "07:46", distance_m: 1600, route_id: back.id }]);
+  expect(errors).toEqual([]);
+});
+
+// Once a line is chosen, the lists offer the stops of its routes in the
+// order of the route, and at Naar the stops after the boarding stop, each
+// direction under the stop it ends at. Another stop, such as a detour, is
+// found by typing. The open lists stay inside the screen on every device,
+// also on a phone held sideways.
+test("offers the stops of the line in the order of its routes, and the stops after the boarding stop each way", async ({ page }) => {
+  const errors = errorsOf(page);
+  const bridge = stopOf(4, "Teststad Brug");
+  const mill = stopOf(5, "Teststad Molenstraat");
+  const detour = stopOf(6, longStop);
+  // The bridge lies only on the way there, the mill only on the way back.
+  // The route back comes first in the book; the list follows the routes as
+  // their screen shows them, by the name of their first stop.
+  const there = routeOf(1, lines.three.id, [stops.station.id, stops.market.id, bridge.id, stops.church.id]);
+  const back = routeOf(2, lines.three.id, [stops.church.id, mill.id, stops.market.id, stops.station.id], { version: 290 });
+  const api = await playApi(page, { ...network, stops: [...network.stops, bridge, mill, detour], routes: [back, there] });
+  const inside = async (list: Locator) => {
+    const box = await list.boundingBox();
+    expect(box?.x ?? -1).toBeGreaterThanOrEqual(0);
+    expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(page.viewportSize()?.width ?? 0);
+  };
+  await page.goto("/app/rides/new");
+  await page.getByRole("group", { name: "Lijn snel kiezen" }).locator("label").filter({ hasText: "Lijn 3" }).click();
+
+  const from = field(page, "Van (halte)");
+  const fromList = page.getByRole("listbox", { name: "Van (halte)" });
+  await from.focus();
+  await page.keyboard.press("ArrowDown");
+  await expect(fromList.getByRole("group", { name: "Haltes van lijn 3" }).getByRole("option")).toHaveText([
+    "Teststad Station",
+    "Teststad Markt",
+    "Teststad Molenstraat",
+    "Teststad Brug",
+    "Voorbeeldgem Kerk",
+  ]);
+  await inside(fromList);
+  await fromList.getByRole("option", { name: "Teststad Markt" }).click();
+  await expect(from).toHaveValue("Teststad Markt");
+
+  const to = field(page, "Naar (halte)");
+  const toList = page.getByRole("listbox", { name: "Naar (halte)" });
+  await to.focus();
+  await page.keyboard.press("ArrowDown");
+  await expect(toList.getByRole("group", { name: "Richting Voorbeeldgem Kerk" }).getByRole("option")).toHaveText(["Teststad Brug", "Voorbeeldgem Kerk"]);
+  await expect(toList.getByRole("group", { name: "Richting Teststad Station" }).getByRole("option")).toHaveText(["Teststad Station"]);
+  await inside(toList);
+  // Nothing is filled in by the list: the field stays empty until a pick.
+  await expect(to).toHaveValue("");
+
+  // A detour: another stop, found by typing among the other stops.
+  await to.fill("jubileum");
+  await expect(toList.getByRole("group", { name: "Andere haltes" }).getByRole("option")).toHaveText([longStop]);
+  await inside(toList);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await toList.getByRole("option", { name: longStop }).click();
+  await expect(to).toHaveValue(longStop);
+  await fill(page, "Gepland vertrek", "742");
+  await page.getByRole("button", { name: "Rit opslaan" }).click();
+
+  await expect(page).toHaveURL(/\/app\/rides$/);
+  expect(api.state.rides).toMatchObject([{ line_id: lines.three.id, from_stop_id: stops.market.id, to_stop_id: detour.id, route_id: null }]);
   expect(errors).toEqual([]);
 });
 

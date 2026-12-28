@@ -193,8 +193,19 @@ test("opens the month grid and the lists inside the screen, and takes what is pi
   await expect(from).toHaveValue("Gent Korenmarkt");
   await expect(list).toBeHidden();
 
-  // A tap on an option takes it too.
+  // A shorter list first, as the ride form offers the stops after the
+  // boarding stop: each direction a group of the list, under its heading.
   const to = page.getByRole("combobox", { name: "Naar (halte)" });
+  const directions = page.getByRole("listbox", { name: "Naar (halte)" });
+  await to.focus();
+  await page.keyboard.press("ArrowDown");
+  await expectInside(page, directions);
+  await expect(directions.getByRole("group", { name: "Richting Zwijnaarde Dorp" }).getByRole("option")).toHaveText(["Gent Sint-Pietersstation", "Zwijnaarde Dorp"]);
+  await expect(directions.getByRole("group", { name: "Richting Gent Korenmarkt" }).getByRole("option")).toHaveText(["Gent Zuid", "Gent Korenmarkt"]);
+  expect(await stickingOut(page)).toEqual([]);
+  await page.keyboard.press("Escape");
+
+  // A tap on an option takes it too.
   await to.fill("zw");
   await page.getByRole("listbox", { name: "Naar (halte)" }).getByRole("option", { name: "Zwijnaarde Dorp" }).click();
   await expect(to).toHaveValue("Zwijnaarde Dorp");
@@ -204,6 +215,8 @@ test("opens the month grid and the lists inside the screen, and takes what is pi
   const toList = page.getByRole("listbox", { name: "Naar (halte)" });
   await expectInside(page, toList);
   await expect(toList.getByRole("option")).toHaveText(["Gent Korenmarkt", "Markt, Melle", "Markt, Merelbeke"]);
+  // Found by typing, among the stops that are not in the shorter list.
+  await expect(toList.getByRole("group", { name: "Andere haltes" }).getByRole("option")).toHaveText(["Markt, Melle", "Markt, Merelbeke"]);
   await toList.getByRole("option").filter({ hasText: "Merelbeke" }).click();
   await expect(to).toHaveValue("Markt");
   expect(await stickingOut(page)).toEqual([]);
@@ -213,6 +226,12 @@ test("opens the month grid and the lists inside the screen, and takes what is pi
   await departure.fill("742");
   await departure.blur();
   await expect(departure).toHaveValue("07:42");
+
+  // A colour picked for the chosen line shows on its badge at once.
+  const badge34 = page.getByRole("group", { name: "Lijn snel kiezen" }).locator(".line-badge", { hasText: /^34Lijn 34$/ });
+  await expect(badge34).toHaveCSS("background-color", "rgb(25, 160, 112)");
+  await page.getByRole("group", { name: "Kleur van de lijn" }).locator("label").filter({ hasText: "Rood" }).click();
+  await expect(badge34).toHaveCSS("background-color", "rgb(228, 5, 33)");
 
   // A line from its badge, and the switch.
   await page.getByRole("group", { name: "Lijn snel kiezen" }).locator("label", { hasText: /^70aLijn 70a$/ }).click();
@@ -408,6 +427,10 @@ for (const [name, opener] of [
   ["message-action", "Toon een melding met actie"],
   ["message-warning", "Toon een waarschuwing"],
   ["message-error", "Toon een fout"],
+  // What became of a write (write-message.ts): a warning that offers the
+  // same write again, and an error that offers sign-in.
+  ["message-unsure", "Uitkomst: niet zeker"],
+  ["message-signed-out", "Uitkomst: afgemeld"],
 ] as const) {
   test(`shows a message: ${name}`, async ({ page }, testInfo) => {
     const errors = errorsOf(page);
@@ -465,6 +488,24 @@ for (const [name, opener] of [
     await testInfo.attach(name, { path, contentType: "image/png" });
   });
 }
+
+// The offer of the same write is the only way back to what it was about: a
+// newer message takes its place on show, and it comes back once that one is
+// gone (3.9b).
+test("brings the offer of the same write back once a newer message is gone", async ({ page }) => {
+  const errors = errorsOf(page);
+  await page.goto(galleryUrl);
+  await page.getByRole("button", { name: "Toon een melding die terugkomt", exact: true }).click();
+  const toast = page.locator(".toast");
+  await expect(toast).toContainText("Het is niet zeker of de rit teruggezet is");
+  await expect(toast).toHaveText("Rit bewaard");
+  await expect(toast).toContainText("Het is niet zeker of de rit teruggezet is", { timeout: 10_000 });
+  await expect(toast.getByRole("button", { name: "Opnieuw proberen" })).toBeVisible();
+  await expectInside(page, toast);
+  await toast.getByRole("button", { name: "Sluiten" }).click();
+  await expect(toast).toBeHidden();
+  expect(errors).toEqual([]);
+});
 
 // Flat, and the same in both themes: what is chosen is a block of Turfer's
 // yellow with dark letters, in the theme choice as in any list.

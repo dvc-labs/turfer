@@ -21,6 +21,8 @@ export async function playApi(page: Page, options: Partial<PlayedOptions> = {}):
     const played = { method: request.method(), url: `${pathname}${search}`, ...(body ? { body: JSON.parse(body) as unknown } : {}) };
     await api.hooks.wait?.(played);
     const answer = api.handle(played);
+    // Done on the server, with its answer still to come, as in playedFetch.
+    await api.hooks.answered?.(played);
     if (answer === "offline") await route.abort("connectionfailed");
     else if (answer.html) await route.fulfill({ status: answer.status, contentType: "text/html", body: String(answer.body) });
     else await route.fulfill({ status: answer.status, json: answer.body });

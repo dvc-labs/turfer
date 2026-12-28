@@ -7,7 +7,7 @@ import { stopPair } from "@turfer/core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createClient } from "../../apps/web/src/api.ts";
 import { showNewRide, showRideEdit } from "../../apps/web/src/ride-form.ts";
-import { appAround, dialog, fieldOf, lines, named, network, rideOf, routeOf, segmentOf, still, stopOf, stops, submit, t, texts, toast, today, type } from "./app-fixture.ts";
+import { appAround, dialog, fieldOf, lineOf, lines, named, network, rideOf, routeOf, segmentOf, still, stopOf, stops, submit, t, texts, toast, today, type } from "./app-fixture.ts";
 import { type PlayedOptions, playedApi, playedFetch, playedId } from "./played-api.ts";
 
 beforeEach(() => {
@@ -38,6 +38,9 @@ const choose = (name: string) => {
   choice.dispatchEvent(new Event("change", { bubbles: true }));
 };
 const hints = () => texts("form [role=status]").filter(Boolean);
+// The colour of a line's badge in the quick choice, as it is on show.
+const quickColour = (name: string) =>
+  document.querySelector<HTMLElement>(`label[for="${radio(name).id}"] .line-badge`)?.style.getPropertyValue("--line-colour");
 const formError = () => document.querySelector(".form__error")?.textContent;
 const errorOf = (label: string) => document.getElementById(`${fieldOf(label).id}-error`)?.textContent;
 // The options of the list under a field, as they are on show.
@@ -327,12 +330,61 @@ describe("the line of a ride", () => {
       expect(radio("Rood").checked).toBe(false);
       choose("Tram");
       expect(radio("Rood").checked).toBe(true);
+      expect(quickColour("Lijn 3")).toBe("#E40521");
       choose("Bus");
       expect(radio("Rood").checked).toBe(false);
+      expect(quickColour("Lijn 3")).toBe("");
 
       submit();
       await vi.waitFor(() => expect(went).toEqual(["/app/rides"]));
       expect(rideWrites(api)[0]?.body).toMatchObject({ line_id: lines.three.id });
+    });
+
+    // The quick choice shows each number once: its badge shows the colour
+    // of the line the form means, from the start.
+    it("opens a ride of the tram with the colour of the tram on the badge of its number", async () => {
+      const ride = rideOf(6, { line_id: tram.id });
+      const colours = [
+        { line_id: lines.three.id, color: "#0056A4", version: 50, deleted: false },
+        { line_id: tram.id, color: "#E40521", version: 51, deleted: false },
+      ];
+      await open({ ...both, rides: [ride], lineColors: colours }, `?id=${ride.id}`, showRideEdit);
+
+      expect(quickColour("Lijn 3")).toBe("#E40521");
+      choose("Bus");
+      expect(quickColour("Lijn 3")).toBe("#0056A4");
+    });
+
+    // The tram is answered while the form reads after a conflict on the
+    // colour of the bus. The tram is the line on show by then: the colour
+    // read for the bus is not put on it, nor on the badge of the number.
+    it("keeps the colour of the tram on show when the tram is answered while it reads after a conflict on the bus", async () => {
+      const colours = [
+        { line_id: lines.three.id, color: "#0056A4", version: 50, deleted: false },
+        { line_id: tram.id, color: "#E40521", version: 51, deleted: false },
+      ];
+      const { api } = await open({ ...both, lineColors: colours });
+      fill();
+      choose("Rood");
+      api.state.lineColors[0] = { line_id: lines.three.id, color: "#15882E", version: 500, deleted: false };
+      const { promise, resolve } = Promise.withResolvers<void>();
+      let waits = false;
+      api.hooks.wait = (request) => {
+        if (!request.url.startsWith("/v1/changes")) return undefined;
+        waits = true;
+        return promise;
+      };
+      submit();
+      await vi.waitFor(() => expect(waits).toBe(true));
+      choose("Tram");
+      delete api.hooks.wait;
+      resolve();
+      await vi.waitFor(() => expect(named("Rit opslaan").hasAttribute("disabled")).toBe(false));
+
+      expect(radio("Rood").checked).toBe(true);
+      expect(radio("Groen").checked).toBe(false);
+      expect(quickColour("Lijn 3")).toBe("#E40521");
+      expect(formError()).toBe(t("rideForm.error.notSaved"));
     });
 
     it("opens a ride of the tram on the tram, and keeps it there", async () => {
@@ -551,6 +603,31 @@ describe("the line of a ride", () => {
     expect(api.state.rides).toMatchObject([{ line_id: playedId(901) }]);
   });
 
+  // A picked colour shows on the badge of its line in the quick choice at
+  // once, so the visitor sees the pick take; it is written only when the
+  // ride is kept. Another line puts the badge back to the colour it has.
+  it("shows a picked colour on the quick badge of its line at once, and writes it only when the ride is kept", async () => {
+    const { api, went } = await open({ lineColors: [{ line_id: lines.three.id, color: "#0056A4", version: 50, deleted: false }] });
+    fill();
+    expect([quickColour("Lijn 3"), quickColour("Lijn 70a")]).toEqual(["#0056A4", ""]);
+
+    choose("Rood");
+    expect([quickColour("Lijn 3"), quickColour("Lijn 70a")]).toEqual(["#E40521", ""]);
+    expect(api.writes()).toEqual([]);
+
+    type(fieldOf("Lijn"), "70a");
+    choose("Groen");
+    expect([quickColour("Lijn 3"), quickColour("Lijn 70a")]).toEqual(["#0056A4", "#15882E"]);
+    choose("Lijn 3");
+    expect([quickColour("Lijn 3"), quickColour("Lijn 70a")]).toEqual(["#0056A4", ""]);
+
+    choose("Rood");
+    submit();
+    await vi.waitFor(() => expect(went).toEqual(["/app/rides"]));
+    expect(api.writes()).toEqual([`PUT /v1/line-colors/${lines.three.id}`, `PUT /v1/rides/${playedId(901)}`]);
+    expect(api.state.lineColors).toMatchObject([{ line_id: lines.three.id, color: "#E40521" }]);
+  });
+
   // A colour is picked for the line on show. Another line in the field is
   // another line: the pick does not go with it.
   it("forgets a picked colour when the line changes", async () => {
@@ -615,9 +692,10 @@ describe("the line of a ride", () => {
     expect(api.state.lineColors).toMatchObject([{ color: "#15882E", version: 500 }]);
     expect(api.state.rides).toEqual([]);
     expect(went).toEqual([]);
-    // The colour of the other device is on show, and the next try keeps the
-    // ride without writing a colour.
+    // The colour of the other device is on show, also on the badge of the
+    // line, and the next try keeps the ride without writing a colour.
     expect(radio("Groen").checked).toBe(true);
+    expect(quickColour("Lijn 3")).toBe("#15882E");
     submit();
     await vi.waitFor(() => expect(went).toEqual(["/app/rides"]));
     expect(api.state.lineColors).toMatchObject([{ color: "#15882E", version: 500 }]);
@@ -735,6 +813,36 @@ describe("the line of a ride", () => {
   // The server wrote the colour and its answer got lost. The next try reads
   // first and finds the colour it sent: another colour that is picked then
   // goes on the version of that write, not on the one the form opened with.
+  // A line that is new: the first try makes it and paints it, and the ride
+  // itself gets no answer. Another device paints the line meanwhile. The
+  // next try meets the conflict on the colour, shows the colour of the
+  // other device, and the try after that keeps the ride. (Review of Codex:
+  // the line meant stayed none for a line made by the form, and every try
+  // kept meeting the conflict.)
+  it("shows the colour of another device for a line it made, after a conflict, and keeps the ride after that", async () => {
+    const { api, went } = await open();
+    fill();
+    type(fieldOf("Lijn"), "99");
+    choose("Rood");
+    api.hooks.before = (request) => (request.url.startsWith("/v1/rides/") ? { status: 500, body: { code: "internal_error" } } : undefined);
+    submit();
+    await vi.waitFor(() => expect(formError()).toBe(t("rideForm.error.unknown")));
+    delete api.hooks.before;
+    const made = api.state.lines.find((line) => line.public_number === "99");
+    const painted = api.state.lineColors.findIndex((row) => row.line_id === made?.id);
+    expect(painted).toBeGreaterThanOrEqual(0);
+    api.state.lineColors[painted] = { line_id: made?.id ?? "", color: "#15882E", version: 900, deleted: false };
+
+    submit();
+    await vi.waitFor(() => expect(formError()).toBe(t("rideForm.error.colourConflict", { line: "99" })));
+    expect(radio("Groen").checked).toBe(true);
+
+    submit();
+    await vi.waitFor(() => expect(went).toEqual(["/app/rides"]));
+    expect(api.state.rides).toMatchObject([{ line_id: made?.id }]);
+    expect(api.state.lineColors[painted]).toMatchObject({ color: "#15882E", version: 900 });
+  });
+
   it("builds the next try on a colour whose answer got lost", async () => {
     const { api, went } = await open({ lineColors: [{ line_id: lines.three.id, color: "#E40521", version: 50, deleted: false }] });
     fill();
@@ -882,6 +990,30 @@ describe("the stops of a ride", () => {
       expect(rideWrites(api)[0]?.body).toMatchObject({ to_stop_id: inVoorbeeldgem.id });
     });
 
+    // From the screen of a stop, "Nieuwe rit vanaf hier": the form opens
+    // with that stop at Van, by its id, also where another stop carries its
+    // name. A stop that is not there leaves Van empty.
+    it("opens at the stop it was opened from, by its id", async () => {
+      const { api, went } = await open(twins, `?from=${inVoorbeeldgem.id}`);
+      expect(fieldOf("Van (halte)").value).toBe("Markt");
+      type(fieldOf("Lijn"), "3");
+      type(fieldOf("Naar (halte)"), "Teststad Station");
+      type(fieldOf("Gepland vertrek"), "742");
+      submit();
+
+      await vi.waitFor(() => expect(went).toEqual(["/app/rides"]));
+      expect(rideWrites(api)[0]?.body).toMatchObject({ from_stop_id: inVoorbeeldgem.id, to_stop_id: stops.station.id });
+    });
+
+    it("opens with Van empty for a stop that is not there, or wiped", async () => {
+      await open({ ...twins, stops: [...twins.stops.filter((stop) => stop.id !== inTeststad.id), { ...inTeststad, deleted: true }] }, `?from=${inTeststad.id}`);
+      expect(fieldOf("Van (halte)").value).toBe("");
+
+      document.body.replaceChildren();
+      await open(twins, `?from=${playedId(990)}`);
+      expect(fieldOf("Van (halte)").value).toBe("");
+    });
+
     it("keeps a ride on its own stop while the stop is not changed", async () => {
       const ride = rideOf(8, { to_stop_id: inVoorbeeldgem.id });
       const { api, went } = await open({ ...twins, rides: [ride] }, `?id=${ride.id}`, showRideEdit);
@@ -969,6 +1101,253 @@ describe("the stops of a ride", () => {
       expect(errorOf("Naar (halte)")).toBe(t("rideForm.error.stopUnclear"));
       expect(api.writes()).toEqual([]);
     });
+  });
+});
+
+// Once a line is chosen, the lists offer the stops of its routes, in the
+// order of the route, and at Naar the stops after the boarding stop in each
+// direction. Another stop can always be typed: a detour, or a stop that is
+// new. The lists choose nothing and fill nothing in.
+describe("the stops on offer once a line is chosen", () => {
+  const bridge = stopOf(4, "Teststad Brug");
+  const mill = stopOf(5, "Teststad Molenstraat");
+  const park = stopOf(6, "Teststad Park");
+  // A route each way: the bridge only on the way there, the mill only on
+  // the way back, as with a one-way street. The route back comes first in
+  // the book, changed before the route there; the lists follow the routes
+  // as their screen shows them, by the name of their first stop.
+  const there = routeOf(1, lines.three.id, [stops.station.id, stops.market.id, bridge.id, stops.church.id]);
+  const back = routeOf(2, lines.three.id, [stops.church.id, mill.id, stops.market.id, stops.station.id], { version: 290 });
+  const both = { stops: [...network.stops, bridge, mill, park], routes: [back, there] };
+  const everyStop = ["Teststad Brug", "Teststad Markt", "Teststad Molenstraat", "Teststad Park", "Teststad Station", "Voorbeeldgem Kerk"];
+  const ofLine3 = ["Teststad Station", "Teststad Markt", "Teststad Molenstraat", "Teststad Brug", "Voorbeeldgem Kerk"];
+
+  const key = (input: HTMLInputElement, name: string) => input.dispatchEvent(new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true }));
+  // The list under a field as it is on show: each group by its heading with
+  // its stops, or the heading of the field over every stop.
+  const groupsOf = (label: string) => {
+    const list = document.getElementById(fieldOf(label).getAttribute("aria-controls") ?? "");
+    const optionsIn = (scope: Element) => [...scope.querySelectorAll("[role=option]")].map((option) => option.textContent);
+    const groups = [...(list?.querySelectorAll("[role=group]") ?? [])];
+    if (groups.length > 0) return groups.map((group) => [document.getElementById(group.getAttribute("aria-labelledby") ?? "")?.textContent, ...optionsIn(group)]);
+    const heading = list?.parentElement?.querySelector<HTMLElement>(":scope > .popup__heading");
+    return list && optionsIn(list).length > 0 ? [[heading && !heading.hidden ? heading.textContent : null, ...optionsIn(list)]] : [];
+  };
+  // The whole list, as its button opens it, whatever stands in the field.
+  const offered = (label: string) => {
+    const input = fieldOf(label);
+    key(input, "Escape");
+    input.closest(".field")?.querySelector<HTMLButtonElement>(".field__toggle")?.click();
+    const shown = groupsOf(label);
+    key(input, "Escape");
+    return shown;
+  };
+  const pick = (label: string, text: string) => {
+    const option = listOf(label).find((candidate) => candidate.textContent === text);
+    if (!option) throw new Error(`No option ${text}`);
+    option.click();
+  };
+
+  it("offers every stop of the account while no line is chosen", async () => {
+    await open(both);
+
+    expect(offered("Van (halte)")).toEqual([["Je haltes", ...everyStop]]);
+    expect(offered("Naar (halte)")).toEqual([["Je haltes", ...everyStop]]);
+  });
+
+  it("offers at Van the stops of the line in the order of its routes, once its number is typed or picked quickly", async () => {
+    await open(both);
+    type(fieldOf("Lijn"), "3");
+    expect(offered("Van (halte)")).toEqual([["Haltes van lijn 3", ...ofLine3]]);
+
+    type(fieldOf("Lijn"), "");
+    expect(offered("Van (halte)")).toEqual([["Je haltes", ...everyStop]]);
+
+    choose("Lijn 3");
+    expect(offered("Van (halte)")).toEqual([["Haltes van lijn 3", ...ofLine3]]);
+  });
+
+  it("offers at Naar the stops after the boarding stop, in each direction under the stop it ends at", async () => {
+    await open(both);
+    type(fieldOf("Lijn"), "3");
+    type(fieldOf("Van (halte)"), "Teststad Markt");
+
+    expect(offered("Naar (halte)")).toEqual([
+      ["Richting Voorbeeldgem Kerk", "Teststad Brug", "Voorbeeldgem Kerk"],
+      ["Richting Teststad Station", "Teststad Station"],
+    ]);
+
+    type(fieldOf("Van (halte)"), "voorbeeldgem kerk");
+    expect(offered("Naar (halte)")).toEqual([["Richting Teststad Station", "Teststad Molenstraat", "Teststad Markt", "Teststad Station"]]);
+  });
+
+  // Only one direction typed in: the way back is a ride all the same.
+  it("offers the way back from a stop that is the last of every route it is on", async () => {
+    await open({ ...both, routes: [there] });
+    type(fieldOf("Lijn"), "3");
+    type(fieldOf("Van (halte)"), "Voorbeeldgem Kerk");
+
+    expect(offered("Naar (halte)")).toEqual([["Richting Teststad Station", "Teststad Brug", "Teststad Markt", "Teststad Station"]]);
+  });
+
+  it("offers at Naar the stops of the line while the boarding stop is empty, new, or on no route of the line", async () => {
+    await open(both);
+    type(fieldOf("Lijn"), "3");
+    expect(offered("Naar (halte)")).toEqual([["Haltes van lijn 3", ...ofLine3]]);
+
+    for (const boarding of ["Teststad Park", "Teststad Nieuw"]) {
+      type(fieldOf("Van (halte)"), boarding);
+      expect(offered("Naar (halte)")).toEqual([["Haltes van lijn 3", ...ofLine3]]);
+    }
+  });
+
+  // A route of that one stop leads nowhere from it.
+  it("offers at Naar the other stops of the line from a stop whose only route is that stop", async () => {
+    await open({ ...both, routes: [back, there, routeOf(3, lines.three.id, [park.id])] });
+    type(fieldOf("Lijn"), "3");
+    expect(offered("Van (halte)")).toEqual([["Haltes van lijn 3", "Teststad Park", ...ofLine3]]);
+
+    type(fieldOf("Van (halte)"), "Teststad Park");
+    expect(offered("Naar (halte)")).toEqual([["Haltes van lijn 3", ...ofLine3]]);
+  });
+
+  it("offers every stop at Naar from a stop whose only route of the line is that stop alone", async () => {
+    await open({ ...both, routes: [routeOf(3, lines.three.id, [park.id])] });
+    type(fieldOf("Lijn"), "3");
+    type(fieldOf("Van (halte)"), "Teststad Park");
+
+    expect(offered("Naar (halte)")).toEqual([["Je haltes", ...everyStop]]);
+    type(fieldOf("Naar (halte)"), "station");
+    expect(groupsOf("Naar (halte)")).toEqual([["Je haltes", "Teststad Station"]]);
+  });
+
+  it("offers every stop for a line without a route, and for a line that is new", async () => {
+    await open(both);
+    for (const number of ["70a", "99"]) {
+      type(fieldOf("Lijn"), number);
+      expect(offered("Van (halte)")).toEqual([["Je haltes", ...everyStop]]);
+      expect(offered("Naar (halte)")).toEqual([["Je haltes", ...everyStop]]);
+    }
+  });
+
+  // Bus or tram shows the bus until the tram is chosen: the line the form
+  // means, as its colour and the overview beside it follow.
+  it("follows bus or tram for a number that a bus and a tram carry", async () => {
+    await open({ ...both, lines: [...network.lines, lineOf(3, "3", "tram")] });
+    type(fieldOf("Lijn"), "3");
+    expect(offered("Van (halte)")).toEqual([["Haltes van lijn 3", ...ofLine3]]);
+
+    choose("Tram");
+    expect(offered("Van (halte)")).toEqual([["Je haltes", ...everyStop]]);
+    choose("Bus");
+    expect(offered("Van (halte)")).toEqual([["Haltes van lijn 3", ...ofLine3]]);
+  });
+
+  it("offers every stop when two lines of one number and kind leave the line unclear", async () => {
+    await open({ ...both, lines: [...network.lines, lineOf(3, "3")] });
+    type(fieldOf("Lijn"), "3");
+
+    expect(offered("Van (halte)")).toEqual([["Je haltes", ...everyStop]]);
+  });
+
+  it("finds a stop on no route of the line by typing, among the other stops, and takes it", async () => {
+    const { api, went } = await open(both);
+    type(fieldOf("Lijn"), "3");
+    type(fieldOf("Van (halte)"), "teststad m");
+    expect(groupsOf("Van (halte)")).toEqual([["Haltes van lijn 3", "Teststad Markt", "Teststad Molenstraat"]]);
+
+    type(fieldOf("Van (halte)"), "park");
+    expect(groupsOf("Van (halte)")).toEqual([["Andere haltes", "Teststad Park"]]);
+    pick("Van (halte)", "Teststad Park");
+    type(fieldOf("Naar (halte)"), "Teststad Markt");
+    type(fieldOf("Gepland vertrek"), "742");
+    submit();
+
+    await vi.waitFor(() => expect(went).toEqual(["/app/rides"]));
+    expect(api.writes()).toEqual([`PUT /v1/rides/${playedId(901)}`]);
+    expect(rideWrites(api)[0]?.body).toMatchObject({ line_id: lines.three.id, from_stop_id: park.id, to_stop_id: stops.market.id, route_id: null });
+  });
+
+  // api/client.md, part 4: the form fills in only what was typed before,
+  // and never replaces what was typed.
+  it("fills in no stop, also when one is left on offer, and keeps what is typed when the line changes", async () => {
+    await open({ ...both, routes: [routeOf(3, lines.three.id, [stops.station.id, stops.market.id])] });
+    type(fieldOf("Lijn"), "3");
+    type(fieldOf("Van (halte)"), "Teststad Station");
+
+    expect(offered("Naar (halte)")).toEqual([["Richting Teststad Markt", "Teststad Markt"]]);
+    expect(fieldOf("Naar (halte)").value).toBe("");
+
+    type(fieldOf("Naar (halte)"), "Teststad Park");
+    type(fieldOf("Lijn"), "70a");
+    expect([fieldOf("Van (halte)").value, fieldOf("Naar (halte)").value]).toEqual(["Teststad Station", "Teststad Park"]);
+  });
+
+  describe("with stops that carry one name, on no route of the line", () => {
+    const market = (n: number, municipality: string) => ({ id: playedId(30 + n), name: "Markt", municipality, version: 30 + n, deleted: false });
+    const [inTeststad, inVoorbeeldgem] = [market(1, "Teststad"), market(2, "Voorbeeldgem")];
+    const twins = { ...both, stops: [...both.stops, inTeststad, inVoorbeeldgem] };
+
+    it("keeps a stop picked among the other stops when the line changes", async () => {
+      const { api, went } = await open(twins);
+      fill();
+      type(fieldOf("Naar (halte)"), "markt");
+      expect(groupsOf("Naar (halte)")).toEqual([
+        ["Richting Voorbeeldgem Kerk", "Teststad Markt"],
+        ["Andere haltes", "Markt, Teststad", "Markt, Voorbeeldgem"],
+      ]);
+      pick("Naar (halte)", "Markt, Voorbeeldgem");
+      type(fieldOf("Lijn"), "70a");
+      type(fieldOf("Lijn"), "3");
+      submit();
+
+      await vi.waitFor(() => expect(went).toEqual(["/app/rides"]));
+      expect(rideWrites(api)[0]?.body).toMatchObject({ line_id: lines.three.id, to_stop_id: inVoorbeeldgem.id });
+    });
+
+    // api/client.md, part 3: a change starts from the ids of the ride.
+    it("keeps the stops of a ride that is changed, also off the routes of its line, and offers the stops of its line", async () => {
+      const ride = rideOf(8, { from_stop_id: park.id, to_stop_id: inVoorbeeldgem.id });
+      const { api, went } = await edit({ ...twins, rides: [ride] }, `?id=${ride.id}`);
+
+      expect([fieldOf("Van (halte)").value, fieldOf("Naar (halte)").value]).toEqual(["Teststad Park", "Markt"]);
+      expect(offered("Van (halte)")).toEqual([["Haltes van lijn 3", ...ofLine3]]);
+      expect(offered("Naar (halte)")).toEqual([["Haltes van lijn 3", ...ofLine3]]);
+      type(fieldOf("Notitie (optioneel)"), "Omgeleid");
+      submit();
+
+      await vi.waitFor(() => expect(went).toEqual(["/app/rides"]));
+      expect(rideWrites(api)[0]?.body).toMatchObject({ from_stop_id: park.id, to_stop_id: inVoorbeeldgem.id, note: "Omgeleid" });
+    });
+  });
+
+  // A next try reads what changed on the server first: a route that another
+  // device made meanwhile is on offer from then on.
+  it("offers the stops of a route that another device made while a try failed", async () => {
+    const { api } = await open(both);
+    fill();
+    type(fieldOf("Lijn"), "70a");
+    api.hooks.before = (request) => (request.method === "PUT" ? "offline" : undefined);
+    submit();
+    await vi.waitFor(() => expect(formError()).toBe(t("rideForm.error.unknown")));
+    expect(offered("Van (halte)")).toEqual([["Je haltes", ...everyStop]]);
+
+    api.state.routes.push(routeOf(5, lines.seventy.id, [stops.church.id, stops.market.id], { version: 500 }));
+    submit();
+    await vi.waitFor(() => expect(rideWrites(api)).toHaveLength(2));
+    await vi.waitFor(() => expect(named("Rit opslaan").hasAttribute("disabled")).toBe(false));
+
+    expect(offered("Van (halte)")).toEqual([["Haltes van lijn 70a", "Voorbeeldgem Kerk", "Teststad Markt"]]);
+    expect(offered("Naar (halte)")).toEqual([["Haltes van lijn 70a", "Voorbeeldgem Kerk", "Teststad Markt"]]);
+  });
+
+  it("offers a return the stops after where it starts", async () => {
+    const ride = rideOf(1, { from_stop_id: stops.station.id, to_stop_id: stops.church.id, route_id: there.id });
+    await open({ ...both, rides: [ride] }, `?return=${ride.id}`);
+
+    expect(fieldOf("Van (halte)").value).toBe("Voorbeeldgem Kerk");
+    expect(offered("Van (halte)")).toEqual([["Haltes van lijn 3", ...ofLine3]]);
+    expect(offered("Naar (halte)")).toEqual([["Richting Teststad Station", "Teststad Molenstraat", "Teststad Markt", "Teststad Station"]]);
   });
 });
 
@@ -1773,6 +2152,79 @@ describe("a ride that cannot be kept", () => {
     submit();
     await vi.waitFor(() => expect(went).toEqual(["/app/rides"]));
     expect(api.state.rides).toMatchObject([{ note: "Druk" }]);
+  });
+
+  // The read before a next try can fail for a reason of its own: the
+  // session is gone, or the server runs a newer build. The form says that
+  // reason, on every try (api/client.md, parts 6 and 7), and not "check your
+  // connection", which never leads back to sign-in. The ride of the earlier
+  // try stays not known, and nothing is sent (step 0 of 3.9b).
+  it("says that the session is gone, and still not whether the ride is kept, when the read before a next try is refused", async () => {
+    const { api, went } = await open();
+    fill();
+    api.hooks.after = (request) => (request.method === "PUT" ? "offline" : undefined);
+    submit();
+    await vi.waitFor(() => expect(formError()).toBe(t("rideForm.error.unknown")));
+    delete api.hooks.after;
+    api.state.signedIn = false;
+
+    submit();
+    await vi.waitFor(() => expect(formError()).toBe(t("rideForm.error.unknownSignedOut")));
+    // The next try reads again, and hears the same.
+    document.querySelector(".form__error")?.replaceChildren();
+    submit();
+    await vi.waitFor(() => expect(formError()).toBe(t("rideForm.error.unknownSignedOut")));
+
+    expect(formError()).not.toContain("verbinding");
+    expect(rideWrites(api)).toHaveLength(1);
+    expect(went).toEqual([]);
+  });
+
+  it("says that Turfer was updated when this page cannot read what the read before a next try answers", async () => {
+    const api = playedApi({ today, ...network });
+    const { app, went } = appAround(api);
+    await showNewRide({ ...app, client: createClient(playedFetch(api), () => true) }, still);
+    fill();
+    api.hooks.after = (request) => (request.method === "PUT" ? "offline" : undefined);
+    submit();
+    await vi.waitFor(() => expect(formError()).toBe(t("rideForm.error.unknown")));
+    delete api.hooks.after;
+    api.hooks.before = (request) => (request.url.startsWith("/v1/changes") ? { status: 200, body: { shape: "of a newer build" } } : undefined);
+
+    submit();
+
+    await vi.waitFor(() => expect(formError()).toBe(t("app.outdated")));
+    expect(rideWrites(api)).toHaveLength(1);
+    expect(went).toEqual([]);
+  });
+
+  // A line the form never showed has a colour row the form never saw, so a
+  // picked colour goes on version 0, whatever the client learnt of the row
+  // since. A colour that another device gave the line meanwhile is then a
+  // conflict, which the form shows, never overwritten without a word
+  // (api/client.md, rule 2; step 0 of 3.9b).
+  it("writes a picked colour on version 0 for a line it never showed, and keeps the colour of another device", async () => {
+    const { api, went } = await open();
+    type(fieldOf("Lijn"), "44");
+    type(fieldOf("Van (halte)"), "Teststad Station");
+    type(fieldOf("Naar (halte)"), "Teststad Markt");
+    type(fieldOf("Gepland vertrek"), "742");
+    choose("Rood");
+    // The server makes the line, and its answer gets lost.
+    api.hooks.after = (request) => (request.method === "PUT" && request.url.startsWith("/v1/lines/") ? "offline" : undefined);
+    submit();
+    await vi.waitFor(() => expect(formError()).toBe(t("rideForm.error.notSaved")));
+    delete api.hooks.after;
+    // Another device gives the new line a colour meanwhile.
+    const made = api.state.lines.find((line) => line.public_number === "44");
+    api.handle({ method: "PUT", url: `/v1/line-colors/${made?.id ?? ""}`, body: { color: "#15882E", base_version: 0 } });
+
+    submit();
+
+    await vi.waitFor(() => expect(formError()).toBe(t("rideForm.error.colourConflict", { line: "44" })));
+    expect(api.state.lineColors.find((row) => row.line_id === made?.id)?.color).toBe("#15882E");
+    expect(rideWrites(api)).toEqual([]);
+    expect(went).toEqual([]);
   });
 
   // Someone who left the form while the ride was on its way is on another

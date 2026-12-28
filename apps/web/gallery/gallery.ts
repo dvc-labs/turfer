@@ -11,7 +11,7 @@ import { bars } from "../src/components/bars.ts";
 import { button, buttonLink, buttonRow, setBusy, setKind } from "../src/components/button.ts";
 import { fileButton, setFileBusy } from "../src/components/file-button.ts";
 import { card } from "../src/components/card.ts";
-import { choiceGroup } from "../src/components/choice-group.ts";
+import { choiceGroup, setChoiceColour } from "../src/components/choice-group.ts";
 import { combobox } from "../src/components/combobox.ts";
 import { dateField } from "../src/components/date-field.ts";
 import { delayField } from "../src/components/delay-field.ts";
@@ -29,7 +29,8 @@ import { renderPage } from "../src/components/page.ts";
 import { routeLine } from "../src/components/route-line.ts";
 import { routeStops } from "../src/components/route-stops.ts";
 import { palette } from "../src/components/palette.ts";
-import { badge, pill } from "../src/components/pill.ts";
+import { badge, badgeShelf, pill } from "../src/components/pill.ts";
+import { ranking } from "../src/components/ranking.ts";
 import { subheading } from "../src/components/section.ts";
 import { segmentFields } from "../src/components/segment-fields.ts";
 import { select } from "../src/components/select.ts";
@@ -38,6 +39,7 @@ import { tile, tileGrid } from "../src/components/tile.ts";
 import { timeField } from "../src/components/time-field.ts";
 import { closeToast, showToast } from "../src/components/toast.ts";
 import { toggle } from "../src/components/toggle.ts";
+import { sayWrite, writeMessages } from "../src/components/write-message.ts";
 import { colourTokens } from "../src/components/tokens.ts";
 import { showNotFound } from "../src/not-found.ts";
 import { applyTheme, followSystem } from "../src/theme.ts";
@@ -97,7 +99,23 @@ const rideTiles = () =>
     tile({ label: "Te laat", value: "3", detail: "van 12 ritten", progress: { value: 0.25, label: "Te laat", tone: "late" } }),
   ]);
 
+// Naar as the ride form offers it once a line is chosen: the stops after
+// the boarding stop in each direction, and every other stop when typed.
+function toStops() {
+  const to = combobox({ label: "Naar (halte)", name: "to", options: [...stops, ...twins], labels: { toggle: t("list.show") }, heading: "Je haltes" });
+  to.setShortlist({
+    groups: [
+      { heading: "Richting Zwijnaarde Dorp", options: ["Gent Sint-Pietersstation", "Zwijnaarde Dorp"] },
+      { heading: "Richting Gent Korenmarkt", options: ["Gent Zuid", "Gent Korenmarkt"] },
+    ],
+    others: "Andere haltes",
+  });
+  return to;
+}
+
 function rideForm() {
+  const quick = choiceGroup({ legend: "Lijn snel kiezen", name: "quick-line", options: lines, value: "34", onChange: nothing, look: "lines", legendShown: true });
+  setChoiceColour(quick, "34", "#19A070");
   const departure = timeField({
     label: "Gepland vertrek",
     name: "departure",
@@ -129,9 +147,26 @@ function rideForm() {
         placeholder: t("date.placeholder"),
       }).root,
       combobox({ label: "Lijn", name: "line", options: lines.map((line) => line.value), labels: { toggle: t("list.show") }, heading: "Je lijnen" }).root,
-      formWide(choiceGroup({ legend: "Lijn snel kiezen", name: "quick-line", options: lines, value: "34", onChange: nothing, look: "lines", legendShown: true })),
+      formWide(quick),
+      // A colour picked for the chosen line shows on its badge at once.
+      formWide(
+        choiceGroup({
+          legend: "Kleur van de lijn",
+          name: "colour",
+          options: [
+            { value: "#0056A4", label: "Blauw", colour: "#0056A4" },
+            { value: "#19A070", label: "Groen", colour: "#19A070" },
+            { value: "#E40521", label: "Rood", colour: "#E40521" },
+            { value: "#FFD800", label: "Geel", colour: "#FFD800" },
+          ],
+          value: "#19A070",
+          onChange: (colour) => setChoiceColour(quick, "34", colour),
+          look: "swatches",
+          legendShown: true,
+        }),
+      ),
       combobox({ label: "Van (halte)", name: "from", options: stops, labels: { toggle: t("list.show") }, heading: "Je haltes" }).root,
-      combobox({ label: "Naar (halte)", name: "to", options: [...stops, ...twins], labels: { toggle: t("list.show") }, heading: "Je haltes" }).root,
+      toStops().root,
       departure.root,
       late.root,
       distance.root,
@@ -142,6 +177,28 @@ function rideForm() {
   });
   return ride.root;
 }
+
+// The stops visited most, as a ranking: the place, the stop and how often.
+const visitedStops = () =>
+  ranking({
+    label: "Meest bezochte haltes",
+    rows: [
+      { name: link({ label: "Gent Zuid", href: "/" }), value: "12×" },
+      { name: link({ label: "Gent Jubileumlaan (Verenigde-Natieslaan)", href: "/" }), value: "9×" },
+      { name: link({ label: "Melle Leeuw", href: "/" }), value: "4×" },
+    ],
+  });
+
+// Rewards as badges side by side: a tap shows what one means under them.
+const rewardShelf = () =>
+  badgeShelf({
+    label: "Beloningen",
+    items: [
+      { label: "Eerste halte", earned: true, status: "behaald", detail: "Je eerste rit" },
+      { label: "Vijf ritten", earned: true, status: "behaald", detail: "5 ritten" },
+      { label: "Slimmer dan losse tickets", earned: false, status: "nog niet behaald", detail: "Een pas goedkoper dan losse tickets, vóór ze zich terugverdient" },
+    ],
+  });
 
 // The line of the payback screen, with the bus at the ninth stop of fifteen.
 const payback = () =>
@@ -232,6 +289,9 @@ function blocks(): Node[] {
       text([link({ label: "Een link naar de startpagina", href: "/" })]),
       subheading("Een tussenkop"),
       row([pill("12 dagen"), badge({ label: "Vroege vogel", earned: true, status: "behaald" }), badge({ label: "Nachtbraker", earned: false, status: "nog niet behaald" })]),
+      // Badges that open what they mean, and a ranking.
+      rewardShelf(),
+      visitedStops(),
       row(lines.map((line) => lineBadge({ line: line.value, name: line.label, colour: line.colour }))),
     ],
   });
@@ -310,20 +370,6 @@ function blocks(): Node[] {
         ],
         value: "last",
       }).root,
-      choiceGroup({
-        legend: "Kleur van de lijn",
-        name: "colour",
-        options: [
-          { value: "#0056A4", label: "Blauw", colour: "#0056A4" },
-          { value: "#19A070", label: "Groen", colour: "#19A070" },
-          { value: "#E40521", label: "Rood", colour: "#E40521" },
-          { value: "#FFD800", label: "Geel", colour: "#FFD800" },
-        ],
-        value: "#19A070",
-        onChange: nothing,
-        look: "swatches",
-        legendShown: true,
-      }),
       toggle({ label: "Een schakelaar die aan staat", name: "on", checked: true }).root,
     ],
   });
@@ -341,7 +387,22 @@ function blocks(): Node[] {
   // A long list shows a part at a time, with a pager under it.
   const ridePages = () =>
     pager({ label: "Bladeren door de ritten", position: "1 tot 3 van 23", previous: { label: "Vorige" }, next: { label: "Volgende", onClick: nothing } }).root;
-  const rides = card({ title: "Lijst", count: "23", children: [list({ label: "Ritten", ordered: true, items: rideRows() }), ridePages()] });
+  // A stop with the badges of the lines that stop there, as on the screen of
+  // the stops: the detail of the row in parts.
+  const stopRows = () =>
+    list({
+      label: "Gevonden haltes",
+      items: [
+        listRow({ title: "Gent Zuid", meta: lines.slice(0, 3).map((line) => lineBadge({ line: line.value, name: line.label, colour: line.colour })) }),
+        listRow({ title: "Markt", meta: ["Melle", lineBadge({ line: "N70a", name: "Lijn N70a", colour: "#E40521" })] }),
+        listRow({ title: "Melle Leeuw", meta: ["Geen lijn bekend"] }),
+      ],
+    });
+  const rides = card({
+    title: "Lijst",
+    count: "23",
+    children: [list({ label: "Ritten", ordered: true, items: rideRows() }), ridePages(), subheading("Haltes met hun lijnen"), stopRows()],
+  });
   const month = card({
     title: "Maandrooster",
     children: [
@@ -413,6 +474,64 @@ function blocks(): Node[] {
           onClick: () => {
             showToast({ kind: "error", text: t("rides.undoFailed"), action: { label: t("message.again"), onClick: nothing }, close });
             showToast({ kind: "warning", text: "Het is niet zeker of je thema in je account bewaard is.", close, waits: { still: () => true } });
+          },
+        }),
+      ]),
+      // What became of a write: one kind of message per outcome, from the
+      // table in outcome.ts. The same write is offered again only where it
+      // may go through, and that message comes back after a newer one.
+      subheading("Wat een schrijfactie werd"),
+      text("Eén soort melding per uitkomst: groen voor bewaard, oranje voor niet zeker, rood voor wat niet geschreven is. Opnieuw proberen staat er alleen waar het kan lukken."),
+      row([
+        ...(
+          [
+            ["Bewaard", "kept", "Rit bewaard"],
+            ["Niet zeker", "unsure", "Het is niet zeker of de rit gewist is: er kwam geen antwoord."],
+            ["Bijgewerkt", "updated", t("app.outdated")],
+            ["Afgemeld", "signedOut", "De rit is niet bewaard: je bent niet meer aangemeld. Meld je opnieuw aan."],
+            ["Conflict", "conflict", "De rit is niet gewist: ze is intussen op een ander toestel gewijzigd."],
+            ["Geweigerd", "refused", "De rit is niet teruggezet: haar lijn of een halte is intussen gewist."],
+            ["Nu geweigerd", "refusedForNow", "De rit is niet teruggezet: die dag heeft al het hoogste aantal ritten."],
+          ] as const
+        ).map(([name, outcome, words]) =>
+          button({
+            label: `Uitkomst: ${name.toLowerCase()}`,
+            kind: "secondary",
+            onClick: () =>
+              void sayWrite({
+                outcome,
+                text: words,
+                close,
+                still: () => true,
+                again: { label: t("message.again"), onClick: nothing },
+                signIn: { label: t("signIn.again"), onClick: nothing, asked: true },
+              }),
+          }),
+        ),
+        // The offer of the same write comes back once a newer message is
+        // gone, until it is closed, used or another screen comes.
+        button({
+          label: "Toon een melding die terugkomt",
+          kind: "secondary",
+          onClick: () => {
+            sayWrite({
+              outcome: "unsure",
+              text: "Het is niet zeker of de rit teruggezet is: er kwam geen antwoord.",
+              close,
+              still: () => true,
+              again: { label: t("message.again"), onClick: nothing },
+            });
+            setTimeout(() => void showToast({ kind: "success", text: "Rit bewaard", close }), 1_000);
+          },
+        }),
+        // What was said of a write goes once a later try went through.
+        button({
+          label: "Toon een melding die een latere poging sluit",
+          kind: "secondary",
+          onClick: () => {
+            const about = writeMessages();
+            about.say({ outcome: "unsure", text: "Het is niet zeker of je thema in je account bewaard is.", close, still: () => true });
+            setTimeout(() => about.done(), 2_000);
           },
         }),
       ]),
@@ -524,6 +643,7 @@ if (screen === "short") {
       card({ title: "Minimumdoel gehaald", count: "9", children: [text("Nog 1 rit tot je pas goedkoper is dan losse tickets."), payback(), hint("Elke halte is een rit.")] }),
       rideTiles(),
       columns([card({ title: "Lijnen", children: [lineBars()] }), card({ title: "Stiptheid per lijn", children: [lateBars()] })]),
+      columns([card({ title: "Meest bezochte haltes", children: [visitedStops()] }), card({ title: "Beloningen", count: "2 van 3", children: [rewardShelf()] })]),
     ],
     back: overview,
     signOut: nothing,

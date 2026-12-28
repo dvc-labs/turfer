@@ -56,10 +56,15 @@ const drawsNothing = new Set([
   "setChoice",
   "setHint",
   "paintLine",
+  // Gives a badge on show the colour just picked; the catalogue shows it
+  // through setChoiceColour on the quick choice of the ride form.
+  "setLineColour",
   "lettersOn",
   "themeColours",
   "region",
   "clearToast",
+  // Says whether a message is on show, for a list that counts its wipes.
+  "toastShown",
   "showThemeChoice",
   "isAppPath",
   "createRouter",

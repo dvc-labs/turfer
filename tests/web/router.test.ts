@@ -284,6 +284,22 @@ describe("the router", () => {
     expect(stillOn()).toEqual(["rides: false", "new ride: false", "rides: false", "rides: false", "not found: true"]);
   });
 
+  // Sign-in can take the place of a screen at the same address, once the
+  // session is gone (session.expired()). The screen is left all the same:
+  // what it still awaits must say and draw nothing over sign-in.
+  it("tells a visit that it is left once sign-in takes its place, without another screen", () => {
+    start("/app/rides");
+    expect(stillOn()).toEqual(["rides: true"]);
+
+    router?.leave();
+    expect(stillOn()).toEqual(["rides: false"]);
+    expect(location.pathname).toBe("/app/rides");
+
+    // The next screen is a visit of its own, on show as always.
+    click("/app/rides/new");
+    expect(stillOn()).toEqual(["rides: false", "new ride: true"]);
+  });
+
   it("goes to a screen when a screen asks, as after saving a ride", () => {
     const shown = start("/app/rides/new");
     router?.go("/app/rides");
@@ -323,6 +339,29 @@ describe("the router", () => {
 
     const kept = showToast({ kind: "success", text: "Rit bewaard", close: "Sluiten" });
     expect(kept.isConnected).toBe(true);
+  });
+
+  // A message of a screen that waits for its turn, such as one that came
+  // late while an error was on show, belongs to that visit: once another
+  // screen comes, the screen it was about is left, and it never shows
+  // (review of Codex on #93). The router ends the visit before it takes the
+  // messages away; the other way round, the message got its turn while the
+  // old visit still said yes, and stayed on the new screen.
+  it("drops a message that waited for its turn on the screen that is left", () => {
+    router?.stop();
+    history.replaceState(null, "", "/app/rides");
+    const visits: Still[] = [];
+    router = createRouter({ screens: { "/app/rides": (still) => void visits.push(still), "/app/rides/new": (still) => void visits.push(still) }, notFound: () => undefined });
+    router.start();
+    const onShow = visits[0];
+    if (!onShow) throw new Error("No visit");
+    showToast({ kind: "error", text: "De rit is niet teruggezet.", action: { label: "Opnieuw proberen", onClick: () => undefined }, close: "Sluiten" });
+    const late = showToast({ kind: "warning", text: "Het is niet zeker of de rit gewist is.", close: "Sluiten", waits: { still: onShow } });
+
+    router?.go("/app/rides/new");
+
+    expect(late.isConnected).toBe(false);
+    expect(document.querySelector(".toast")).toBeNull();
   });
 
   it("goes nowhere outside the app when a screen asks", () => {

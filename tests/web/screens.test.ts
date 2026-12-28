@@ -30,7 +30,8 @@ function start(address: string, options: Partial<PlayedOptions> = {}, first: (ap
   history.replaceState(null, "", address);
   const api = playedApi({ today, ...network, ...options });
   first(api);
-  const { app } = appAround(api);
+  // As main.ts does: sign-in that takes the place of a screen leaves it.
+  const { app } = appAround(api, { leave: () => router?.leave() });
   // How many screens hear the client now.
   const hear = app.client.onChange;
   app.client.onChange = (listener) => {
@@ -192,6 +193,31 @@ describe("a write that ends once its form was left", () => {
     expect(toast()).toBeNull();
   });
 
+  it("shows in the stops on show by then, for what is typed in their search", async () => {
+    const api = start("/app/rides/new");
+    await loaded("Nieuwe rit");
+    type(fieldOf("Lijn"), "3");
+    type(fieldOf("Van (halte)"), "Teststad Station");
+    type(fieldOf("Naar (halte)"), "Teststad Nieuw");
+    const writes = hold(api, (request) => request.method === "PUT");
+    named("Rit opslaan").click();
+    await vi.waitFor(() => expect(writes.held).toHaveLength(1));
+
+    router?.go("/app/stops");
+    await loaded("Haltes");
+    const search = fieldOf("Halte zoeken");
+    search.focus();
+    type(search, "nieuw");
+    expect(document.querySelectorAll("main .list-row")).toHaveLength(0);
+    writes.release();
+
+    await vi.waitFor(() => expect([...document.querySelectorAll("main .list-row__title")].map((title) => title.textContent)).toEqual(["Teststad Nieuw"]));
+    // The search field is not drawn anew: the keyboard stays in it, with
+    // what was typed.
+    expect(document.activeElement).toBe(search);
+    expect(search.value).toBe("nieuw");
+  });
+
   // The list is drawn anew for a change the visitor did not make. Every
   // control of it is a new element then: the keyboard must stay where it
   // was, on the same control of the same ride, or a late answer takes the
@@ -350,6 +376,39 @@ describe("a write that ends once its form was left", () => {
     expect(heading()).toBe("Niet gevonden");
     expect(document.querySelector(".list-row")).toBeNull();
     // And it stopped listening: a list that was left holds on to nothing.
+    expect(hearing).toBe(0);
+  });
+});
+
+// Once a screen hears that nobody is signed in any more, sign-in takes its
+// place at the same address (session.expired()). The screen is left: what it
+// still awaited, such as a wipe that came through later, says and draws
+// nothing over sign-in (api/client.md, part 6).
+describe("a screen whose session is gone", () => {
+  it("says and draws nothing over sign-in of what it still awaited", async () => {
+    const api = start("/app/rides", { rides: [rideOf(1), rideOf(2)] });
+    await loaded("Ritten");
+    const rows = () => document.querySelectorAll<HTMLElement>(".list-row");
+    // The first wipe comes through on the server, and its answer waits.
+    const answered: (() => void)[] = [];
+    api.hooks.answered = (request) => (request.method === "DELETE" ? new Promise<void>((resolve) => answered.push(resolve)) : undefined);
+    named("Wis", rows()[0]).click();
+    await vi.waitFor(() => expect(answered).toHaveLength(1));
+    delete api.hooks.answered;
+    // The session ends, and the second wipe hears so.
+    api.state.signedIn = false;
+    named("Wis", rows()[1]).click();
+    await vi.waitFor(() => expect(named("Aanmelden met Google")).toBeTruthy());
+    expect(hearing).toBe(1);
+
+    answered[0]?.();
+    await settle();
+
+    expect(api.state.rides.filter((ride) => ride.deleted)).toHaveLength(1);
+    expect(named("Aanmelden met Google")).toBeTruthy();
+    expect(document.querySelector(".list-row")).toBeNull();
+    expect(toast()).toBeNull();
+    // And the list stopped listening at the change the wipe brought.
     expect(hearing).toBe(0);
   });
 });
