@@ -16,7 +16,8 @@ import { lineBadge, setLineColour } from "../../apps/web/src/components/line-bad
 import { keepingFocus, list, listRow, pager } from "../../apps/web/src/components/list.ts";
 import { loadingState } from "../../apps/web/src/components/loading-state.ts";
 import { palette, themeColours } from "../../apps/web/src/components/palette.ts";
-import { badge, badgeShelf, pill } from "../../apps/web/src/components/pill.ts";
+import { pill } from "../../apps/web/src/components/pill.ts";
+import { progressList } from "../../apps/web/src/components/progress-list.ts";
 import { ranking } from "../../apps/web/src/components/ranking.ts";
 import { sectionHeader, subheading } from "../../apps/web/src/components/section.ts";
 import { columns, hint, label, link, region, row, setHint, sign, stack, text } from "../../apps/web/src/components/text.ts";
@@ -435,67 +436,76 @@ describe("line badge", () => {
   });
 });
 
-describe("pill and reward badge", () => {
+describe("pill", () => {
   it("shows a short fact", () => {
     expect(pill("12 dagen").className).toBe("pill");
   });
-
-  it("says whether a reward is earned, not only by its colour", () => {
-    const earned = badge({ label: "Vroege vogel", earned: true, status: "behaald" });
-    const open = badge({ label: "Nachtbraker", earned: false, status: "nog niet behaald" });
-
-    expect(earned.className).toBe("badge badge--earned");
-    expect(earned.textContent).toBe("Vroege vogel, behaald");
-    expect(open.className).toBe("badge");
-    expect(open.querySelector(".visually-hidden")?.textContent).toBe(", nog niet behaald");
-  });
 });
 
-// Badges side by side, such as the rewards, with what each means only when
-// asked: the shelf stays short, and the text is one tap away.
-describe("badge shelf", () => {
+// Goals with how far each is, such as the rewards: a bar under each name, or
+// the reason where there is no honest figure, and what a goal means only
+// when asked, under the goal itself.
+describe("progress list", () => {
   const items = [
-    { label: "Eerste halte", earned: true, status: "behaald", detail: "Je eerste rit" },
-    { label: "Vijf ritten", earned: false, status: "nog niet behaald", detail: "5 ritten" },
+    { label: "Eerste halte", value: "Behaald", reached: true, progress: 1, detail: ["Je eerste rit"] },
+    { label: "Vijf ritten", value: "3 van 5", reached: false, progress: 0.6, detail: ["5 ritten", "Nog 2 ritten."] },
+    { label: "Minimumdoel", value: "", reached: false, progress: null, reason: "Nog geen pas", detail: ["Het minimumdoel van een pas", "Je hebt nog geen pas in Turfer."] },
   ];
   const build = () => {
-    const shelf = badgeShelf({ label: "Beloningen", items });
-    document.body.append(shelf);
-    return shelf;
+    const list = progressList({ label: "Beloningen", items });
+    document.body.append(list);
+    return list;
   };
-  const buttons = (shelf: HTMLElement) => [...shelf.querySelectorAll<HTMLButtonElement>("button")];
-  const detail = (shelf: HTMLElement) => shelf.querySelector(".badge-shelf__detail");
+  const buttons = (list: HTMLElement) => [...list.querySelectorAll<HTMLButtonElement>("button")];
+  const details = (list: HTMLElement) => [...list.querySelectorAll<HTMLElement>(".progress-list__detail")];
+  const open = (list: HTMLElement) => details(list).map((detail) => !detail.hidden);
 
-  it("shows the badges side by side, each a button named by its badge, with no text yet", () => {
-    const shelf = build();
+  it("lists each goal as a button with its name and how far, and a bar, or the reason in its place", () => {
+    const list = build();
 
-    expect(shelf.querySelector("ul")?.getAttribute("aria-label")).toBe("Beloningen");
-    expect(buttons(shelf).map((each) => [each.textContent, each.type, each.getAttribute("aria-expanded")])).toEqual([
-      ["Eerste halte, behaald", "button", "false"],
-      ["Vijf ritten, nog niet behaald", "button", "false"],
+    expect(list.querySelector("ul")?.getAttribute("aria-label")).toBe("Beloningen");
+    expect(buttons(list).map((each) => [each.textContent, each.type, each.getAttribute("aria-expanded")])).toEqual([
+      ["Eerste halte Behaald", "button", "false"],
+      ["Vijf ritten 3 van 5", "button", "false"],
+      ["Minimumdoel Nog geen pas", "button", "false"],
     ]);
-    expect(buttons(shelf).map((each) => each.querySelector(".badge")?.className)).toEqual(["badge badge--earned", "badge"]);
-    expect(detail(shelf)?.textContent).toBe("");
-    // The text a tap opens is where each button says it is, and is read out.
-    expect(buttons(shelf).every((each) => each.getAttribute("aria-controls") === detail(shelf)?.id)).toBe(true);
-    expect(detail(shelf)?.getAttribute("aria-live")).toBe("polite");
+    const bars = buttons(list).map((each) => each.querySelector<HTMLElement>(".progress"));
+    expect(bars.map((bar) => bar?.style.getPropertyValue("--progress") ?? null)).toEqual(["100%", "60%", null]);
+    // The bar is for the eye: its words say the same.
+    expect(bars.slice(0, 2).every((bar) => bar?.getAttribute("aria-hidden") === "true")).toBe(true);
+    expect(buttons(list)[2]?.querySelector(".progress-list__reason")?.textContent).toBe("Nog geen pas");
+    expect([...list.querySelectorAll("li")].map((item) => item.className)).toEqual([
+      "progress-list__item progress-list__item--reached",
+      "progress-list__item",
+      "progress-list__item",
+    ]);
   });
 
-  it("shows the text of a badge on a tap, another on a tap on that one, and none on a second tap", () => {
-    const shelf = build();
-    const [first, second] = buttons(shelf);
+  it("opens what a goal means under it on a tap, one at a time, and closes it on a second tap", () => {
+    const list = build();
+    const [first, second] = buttons(list);
+    expect(open(list)).toEqual([false, false, false]);
+    // Each button says which text it opens.
+    expect(buttons(list).map((each) => each.getAttribute("aria-controls"))).toEqual(details(list).map((detail) => detail.id));
+
+    second?.click();
+    expect(open(list)).toEqual([false, true, false]);
+    expect([...(details(list)[1]?.querySelectorAll("p") ?? [])].map((line) => line.textContent)).toEqual(["5 ritten", "Nog 2 ritten."]);
+    expect(buttons(list).map((each) => each.getAttribute("aria-expanded"))).toEqual(["false", "true", "false"]);
 
     first?.click();
-    expect(detail(shelf)?.textContent).toBe("Eerste halte: Je eerste rit");
-    expect(buttons(shelf).map((each) => each.getAttribute("aria-expanded"))).toEqual(["true", "false"]);
+    expect(open(list)).toEqual([true, false, false]);
+    expect(buttons(list).map((each) => each.getAttribute("aria-expanded"))).toEqual(["true", "false", "false"]);
 
-    second?.click();
-    expect(detail(shelf)?.textContent).toBe("Vijf ritten: 5 ritten");
-    expect(buttons(shelf).map((each) => each.getAttribute("aria-expanded"))).toEqual(["false", "true"]);
+    first?.click();
+    expect(open(list)).toEqual([false, false, false]);
+    expect(buttons(list).map((each) => each.getAttribute("aria-expanded"))).toEqual(["false", "false", "false"]);
+  });
 
-    second?.click();
-    expect(detail(shelf)?.textContent).toBe("");
-    expect(buttons(shelf).map((each) => each.getAttribute("aria-expanded"))).toEqual(["false", "false"]);
+  it("keeps a bar within its track", () => {
+    const list = progressList({ label: "Beloningen", items: [{ label: "Rit van 30 min", value: "Behaald", reached: true, progress: 1.5, detail: [] }] });
+
+    expect(list.querySelector<HTMLElement>(".progress")?.style.getPropertyValue("--progress")).toBe("100%");
   });
 });
 

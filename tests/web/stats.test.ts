@@ -9,7 +9,7 @@ import { showStats } from "../../apps/web/src/stats.ts";
 import golden from "../core/golden.json" with { type: "json" };
 import { appAround, named, still, texts } from "./app-fixture.ts";
 import { goldenAccount, goldenToday } from "./golden-account.ts";
-import { type PlayedOptions, playedApi } from "./played-api.ts";
+import { type PlayedOptions, playedApi, playedId } from "./played-api.ts";
 
 beforeEach(() => {
   document.body.replaceChildren();
@@ -32,17 +32,20 @@ const tiles = (): Record<string, string> =>
     [...document.querySelectorAll(".tile")].map((tile) => [tile.querySelector("dt")?.textContent ?? "", tile.querySelector(".tile__value")?.textContent ?? ""]),
   );
 
-// The text of each reward, as a tap on its badge shows it, one after the
-// other; the last tap shows the last one, so the shelf is closed again by
-// a second tap on it.
-function conditions(): string[] {
-  const shown: string[] = [];
-  const buttons = [...document.querySelectorAll<HTMLButtonElement>(".badge-shelf__badge")];
-  for (const button of buttons) {
+// The rewards as their list shows them: each button with its name and how
+// far it is, in the order of the list.
+const rewardButtons = () => [...document.querySelectorAll<HTMLButtonElement>("ul[aria-label='Beloningen'] button")];
+const rewardRows = () => rewardButtons().map((button) => button.textContent);
+// What each reward says under it once tapped, one after the other: a tap
+// on the next closes the one before, and a last tap closes the last.
+function meanings(): string[][] {
+  const shown: string[][] = [];
+  for (const button of rewardButtons()) {
     button.click();
-    shown.push(document.querySelector(".badge-shelf__detail")?.textContent ?? "");
+    const open = [...document.querySelectorAll<HTMLElement>(".progress-list__detail")].filter((detail) => !detail.hidden);
+    shown.push(open.flatMap((detail) => [...detail.querySelectorAll("p")].map((line) => line.textContent ?? "")));
   }
-  buttons.at(-1)?.click();
+  rewardButtons().at(-1)?.click();
   return shown;
 }
 
@@ -116,66 +119,116 @@ describe("the statistics", () => {
   // 29 rides on the pass, with transfers, weekends and long rides: these
   // rides earn every reward of the artefact, as the pass of € 27,50 is paid
   // back at the 12th ride.
-  it("show every reward with its condition, earned or not yet", async () => {
+  it("show every reward in one list, earned, with its condition under it on a tap", async () => {
     await open();
-    const rewards = document.querySelector(".badge-shelf ul[aria-label='Beloningen']");
+    const rewards = document.querySelector("ul[aria-label='Beloningen']");
 
     expect(texts(".card h2").includes("Beloningen")).toBe(true);
-    expect([...(rewards?.querySelectorAll(".badge") ?? [])].map((badge) => badge.textContent)).toEqual([
-      "Eerste halte, behaald",
-      "Vijf ritten, behaald",
-      "Minimumdoel, behaald",
-      "Slimmer dan losse tickets, behaald",
-      "Terugverdiend, behaald",
-      "Bonusrit, behaald",
-      "Twee lijnen, behaald",
-      "Dubbele dag, behaald",
-      "Weekendrit, behaald",
-      "Rit van 30 min, behaald",
-      "Overstapper, behaald",
-    ]);
-    // The condition shows under the badges only once a badge is tapped.
-    expect(document.querySelector(".badge-shelf__detail")?.textContent).toBe("");
-    expect(conditions()).toEqual([
-      "Eerste halte: Je eerste rit",
-      "Vijf ritten: 5 ritten",
-      "Minimumdoel: Het minimumdoel van een pas",
-      "Slimmer dan losse tickets: Een pas goedkoper dan losse tickets, vóór ze zich terugverdient",
-      "Terugverdiend: Een pas die zich terugverdient",
-      "Bonusrit: Een rit voorbij terugverdiend",
-      "Twee lijnen: 2 verschillende lijnen",
-      "Dubbele dag: 2 ritten op één dag",
-      "Weekendrit: Een rit op zaterdag of zondag",
-      "Rit van 30 min: Een rit van minstens 30 minuten",
-      "Overstapper: Opnieuw opgestapt binnen 60 minuten",
+    expect(rewards?.closest(".progress-list")).not.toBeNull();
+    expect(rewardRows()).toEqual(
+      ["Eerste halte", "Vijf ritten", "Minimumdoel", "Slimmer dan losse tickets", "Terugverdiend", "Bonusrit", "Twee lijnen", "Dubbele dag", "Weekendrit", "Rit van 30 min", "Overstapper"].map(
+        (name) => `${name} Behaald`,
+      ),
+    );
+    // What a reward means shows under it only once it is tapped.
+    expect(document.querySelectorAll(".progress-list__detail:not([hidden])")).toHaveLength(0);
+    expect(meanings()).toEqual([
+      ["Je eerste rit"],
+      ["5 ritten"],
+      ["Het minimumdoel van een pas"],
+      ["Een pas goedkoper dan losse tickets, vóór ze zich terugverdient"],
+      ["Een pas die zich terugverdient"],
+      ["Een rit voorbij terugverdiend"],
+      ["2 verschillende lijnen"],
+      ["2 ritten op één dag"],
+      ["Een rit op zaterdag of zondag"],
+      ["Een rit van minstens 30 minuten"],
+      ["Opnieuw opgestapt binnen 60 minuten"],
     ]);
     expect(rewards?.closest(".card")?.querySelector(".section-header__count")?.textContent).toBe("11 van 11");
+  });
+
+  // Three rides of twenty minutes on one line, on three weekdays, without a
+  // pass: the earned first, then from the nearest to the farthest, and the
+  // milestones of a pass last, with the reason in the place of a bar.
+  it("show how far each reward is, the earned first, then the nearest, and those without a pass last", async () => {
+    const weekday = (n: number) => ({
+      ...goldenAccount.rides[0]!,
+      id: playedId(900 + n),
+      version: 900 + n,
+      service_date: `2026-12-1${String(3 + n)}`,
+      planned_departure: "07:00",
+      planned_arrival: "07:20",
+      departure_delay_min: null,
+      arrival_delay_min: null,
+      wallet_item_id: null,
+    });
+    await open({ rides: [weekday(1), weekday(2), weekday(3)], wallet: [] });
+
+    expect(rewardRows()).toEqual([
+      "Eerste halte Behaald",
+      "Rit van 30 min 20 van 30 min",
+      "Vijf ritten 3 van 5",
+      "Twee lijnen 1 van 2",
+      "Dubbele dag 1 van 2",
+      "Weekendrit 0 van 1",
+      "Overstapper 0 van 1",
+      "Minimumdoel Nog geen pas",
+      "Slimmer dan losse tickets Nog geen pas",
+      "Terugverdiend Nog geen pas",
+      "Bonusrit Nog geen pas",
+    ]);
+    const bars = rewardButtons().map((button) => button.querySelector<HTMLElement>(".progress")?.style.getPropertyValue("--progress") ?? null);
+    expect(bars).toEqual(["100%", "67%", "60%", "50%", "50%", "0%", "0%", null, null, null, null]);
+    expect(meanings()).toEqual([
+      ["Je eerste rit"],
+      ["Een rit van minstens 30 minuten", "Je langste rit tot nu toe duurde 20 minuten."],
+      ["5 ritten", "Nog 2 ritten."],
+      ["2 verschillende lijnen", "Nog 1 lijn die je nog niet nam."],
+      ["2 ritten op één dag", "Op je beste dag nam je 1 van de 2 ritten."],
+      ["Een rit op zaterdag of zondag", "Nog geen rit op zaterdag of zondag."],
+      ["Opnieuw opgestapt binnen 60 minuten", "Nog geen rit binnen 60 minuten na een andere."],
+      ["Het minimumdoel van een pas", "Deze beloning hoort bij een pas, en je hebt nog geen pas in Turfer."],
+      ["Een pas goedkoper dan losse tickets, vóór ze zich terugverdient", "Deze beloning hoort bij een pas, en je hebt nog geen pas in Turfer."],
+      ["Een pas die zich terugverdient", "Deze beloning hoort bij een pas, en je hebt nog geen pas in Turfer."],
+      ["Een rit voorbij terugverdiend", "Deze beloning hoort bij een pas, en je hebt nog geen pas in Turfer."],
+    ]);
+    expect(document.querySelector("ul[aria-label='Beloningen']")?.closest(".card")?.querySelector(".section-header__count")?.textContent).toBe("1 van 11");
   });
 
   it("show a reward in the language of the screen, and Dutch where it has none, with its explanation", async () => {
     const rewards = structuredClone(goldenAccount.rewards).slice(0, 2);
     rewards[0] = { ...rewards[0]!, name: { nl: "Eerste halte", fr: "Premier arrêt" }, explanation: { nl: "Welkom bij Turfer.", fr: "Bienvenue." } };
     await open({ rides: [], rewards });
-    expect(texts(".badge")).toEqual(["Eerste halte, nog niet behaald", "Vijf ritten, nog niet behaald"]);
-    expect(conditions()[0]).toBe("Eerste halte: Je eerste rit · Welkom bij Turfer.");
+    expect(rewardRows()).toEqual(["Eerste halte 0 van 1", "Vijf ritten 0 van 5"]);
+    expect(meanings()[0]).toEqual(["Je eerste rit · Welkom bij Turfer.", "Nog 1 rit."]);
 
     // A screen in French: the French name where there is one, else Dutch.
     document.body.replaceChildren();
     const api = playedApi({ today: goldenToday, ...structuredClone(goldenAccount), rides: [], rewards });
     const { app } = appAround(api, { day: goldenToday });
     await showStats({ ...app, locale: "fr" }, still);
-    expect(texts(".badge")).toEqual(["Premier arrêt, nog niet behaald", "Vijf ritten, nog niet behaald"]);
-    expect(conditions()[0]).toBe("Premier arrêt: Je eerste rit · Bienvenue.");
+    expect(rewardRows()).toEqual(["Premier arrêt 0 van 1", "Vijf ritten 0 van 5"]);
+    expect(meanings()[0]).toEqual(["Je eerste rit · Bienvenue.", "Nog 1 rit."]);
   });
 
-  // Without prices the milestones that need money are not earned, but the
-  // minimum still counts.
-  it("count the minimum of a pass without prices, and nothing that needs money", async () => {
+  // Without prices the milestones that need money have no figure, but the
+  // minimum still counts: never a guess.
+  it("count the minimum of a pass without prices, and say that the others need prices", async () => {
     await open({ ageGroups: [] });
-    const earned = texts(".badge--earned");
+    const rows = rewardRows();
 
-    expect(earned).toContain("Minimumdoel, behaald");
-    expect(earned).not.toContain("Terugverdiend, behaald");
+    expect(rows).toContain("Minimumdoel Behaald");
+    expect(rows.slice(-3)).toEqual(["Slimmer dan losse tickets Nog geen bedrag", "Terugverdiend Nog geen bedrag", "Bonusrit Nog geen bedrag"]);
+    expect(meanings().at(-1)).toEqual(["Een rit voorbij terugverdiend", "Turfer kent de prijzen voor je pas nog niet, dus rekent het hier niets uit."]);
+  });
+
+  it("say how far a pass is from its milestones, on the rides on the pass", async () => {
+    await open({ rides: goldenAccount.rides.slice(0, 5) });
+
+    expect(rewardRows()).toEqual(expect.arrayContaining(["Minimumdoel 5 van 8", "Slimmer dan losse tickets 5 van 10", "Terugverdiend 5 van 12", "Bonusrit 5 van 13"]));
+    const meaning = meanings()[rewardRows().indexOf("Terugverdiend 5 van 12")];
+    expect(meaning).toEqual(["Een pas die zich terugverdient", "Nog 7 ritten op je pas tot ze zich terugverdiend heeft."]);
   });
 
   it("say that there are no rides yet, and still show the rewards", async () => {
@@ -183,7 +236,8 @@ describe("the statistics", () => {
 
     expect(texts(".empty-state h2")).toEqual(["Nog geen ritten"]);
     expect(document.querySelector(".tile")).toBeNull();
-    expect(texts(".badge--earned")).toEqual([]);
+    expect(rewardRows()).toHaveLength(11);
+    expect(rewardRows().filter((row) => row?.endsWith("Behaald"))).toEqual([]);
   });
 });
 

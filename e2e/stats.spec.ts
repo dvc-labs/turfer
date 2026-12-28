@@ -37,7 +37,8 @@ test("shows the figures of the artefact for the same rides", async ({ page }) =>
 });
 
 // The stops visited most as a ranking, each a link to the screen of its
-// stop; the rewards as badges side by side, whose text shows on a tap.
+// stop; the rewards as one list, whose condition shows under a reward on a
+// tap.
 test("ranks the stops visited most, and shows what a reward means on a tap", async ({ page }) => {
   const errors = errorsOf(page);
   await playApi(page, account);
@@ -48,25 +49,87 @@ test("ranks the stops visited most, and shows what a reward means on a tap", asy
   await expect(visited.getByRole("listitem").first()).toHaveText(`1${String(first?.name)}${String(first?.visits)}×`);
 
   const rewards = page.getByRole("list", { name: "Beloningen" });
-  const firstReward = rewards.getByRole("button", { name: "Eerste halte" });
+  const firstReward = rewards.getByRole("button", { name: "Eerste halte Behaald" });
+  const five = rewards.getByRole("button", { name: "Vijf ritten Behaald" });
   await expect(firstReward).toHaveAttribute("aria-expanded", "false");
-  await expect(page.getByText("Je eerste rit")).toHaveCount(0);
+  await expect(page.getByText("Je eerste rit")).toBeHidden();
   await firstReward.click();
   await expect(firstReward).toHaveAttribute("aria-expanded", "true");
-  await expect(page.locator(".badge-shelf__detail")).toHaveText("Eerste halte: Je eerste rit");
-  await rewards.getByRole("button", { name: "Vijf ritten" }).click();
-  await expect(page.locator(".badge-shelf__detail")).toHaveText("Vijf ritten: 5 ritten");
-  // The keyboard reaches a badge as any button: Enter on the open one
+  await expect(page.getByText("Je eerste rit")).toBeVisible();
+  await five.click();
+  await expect(page.getByText("Je eerste rit")).toBeHidden();
+  await expect(rewards.getByText("5 ritten", { exact: true })).toBeVisible();
+  // The keyboard reaches a reward as any button: Enter on the open one
   // closes it. (Safari gives a button no focus on a click, so it is put on
   // the button, as Tab would.)
-  await rewards.getByRole("button", { name: "Vijf ritten" }).focus();
+  await five.focus();
   await page.keyboard.press("Enter");
-  await expect(page.locator(".badge-shelf__detail")).toHaveText("");
+  await expect(five).toHaveAttribute("aria-expanded", "false");
+  await expect(rewards.getByText("5 ritten", { exact: true })).toBeHidden();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 
   await visited.getByRole("link", { name: String(first?.name) }).click();
   await expect(page).toHaveURL(/\/app\/stops\/stop\?id=/);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(String(first?.name));
+  expect(errors).toEqual([]);
+});
+
+// The rewards as one list that scrolls in its card: beside the stops
+// visited most it is as tall as that card, and alone about five rewards
+// high, never fewer in sight. The earned first, then from the nearest to
+// the farthest, and the milestones of a pass last without a pass, with the
+// reason in the place of a bar.
+test("shows how far each reward is, in one list that scrolls in its card", async ({ page }) => {
+  const errors = errorsOf(page);
+  const rides = goldenAccount.rides.slice(0, 3).map((ride) => ({ ...ride, wallet_item_id: null }));
+  await playApi(page, { ...account, rides, wallet: [] });
+  await page.goto("/app/stats");
+  const rewards = page.getByRole("list", { name: "Beloningen" });
+  await expect(rewards.getByRole("button")).toHaveCount(11);
+  await page.evaluate(() => document.fonts.ready);
+
+  const names = await rewards.getByRole("button").allTextContents();
+  const earned = names.filter((name) => name.endsWith("Behaald"));
+  expect(earned.length).toBeGreaterThan(0);
+  expect(names.slice(0, earned.length)).toEqual(earned);
+  expect(names.slice(-4)).toEqual(["Minimumdoel Nog geen pas", "Slimmer dan losse tickets Nog geen pas", "Terugverdiend Nog geen pas", "Bonusrit Nog geen pas"]);
+  await expect(rewards.locator(".progress")).toHaveCount(7);
+
+  const measured = await page.evaluate(() => {
+    const list = document.querySelector(".progress-list");
+    const card = list?.closest(".card");
+    const stops = document.querySelector("ol[aria-label='Meest bezochte haltes']")?.closest(".card");
+    if (!(list instanceof HTMLElement) || !card || !stops) throw new Error("No list of rewards beside the stops");
+    const box = list.getBoundingClientRect();
+    const rows = [...list.querySelectorAll("li")].map((row) => row.getBoundingClientRect());
+    return {
+      side: Math.abs(card.getBoundingClientRect().top - stops.getBoundingClientRect().top) < 1,
+      card: card.getBoundingClientRect().height,
+      stops: stops.getBoundingClientRect().height,
+      list: box.height,
+      room: parseFloat(getComputedStyle(list).minHeight),
+      // The inside of the card ends above its padding and its line.
+      cardBottom: card.getBoundingClientRect().bottom - parseFloat(getComputedStyle(card).paddingBottom) - parseFloat(getComputedStyle(card).borderBottomWidth),
+      // The list reaches past its goals by the room of the focus ring.
+      listBottom: box.bottom - parseFloat(getComputedStyle(list).paddingBottom),
+      scrolls: list.scrollHeight > list.clientHeight,
+      inSight: rows.filter((row) => row.top >= box.top - 1 && row.bottom <= box.bottom + 1).length,
+    };
+  });
+  // It scrolls, and shows at least five rewards whole.
+  expect(measured.scrolls).toBe(true);
+  expect(measured.inSight).toBeGreaterThanOrEqual(5);
+  // The list fills its card to the end.
+  expect(measured.listBottom).toBeCloseTo(measured.cardBottom, 0);
+  if (measured.side) expect(measured.card).toBeCloseTo(measured.stops, 0);
+  else expect(measured.list).toBeCloseTo(measured.room, 0);
+
+  // The last reward is reached by scrolling the list, and opens there.
+  const last = rewards.getByRole("button", { name: "Bonusrit Nog geen pas" });
+  await last.scrollIntoViewIfNeeded();
+  await last.click();
+  await expect(rewards.getByText("Deze beloning hoort bij een pas, en je hebt nog geen pas in Turfer.").last()).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   expect(errors).toEqual([]);
 });
 

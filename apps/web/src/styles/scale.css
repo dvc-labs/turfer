@@ -103,6 +103,11 @@
   /* How long a wait lasts before the page shows that it waits. */
   --wait: 0.3s;
 
+  /* A list of goals that scrolls, such as the rewards: five goals, and a
+     sliver of the next to show there is more; about as tall as a ranking
+     of five beside it. */
+  --progress-list: 18rem;
+
   /* The bus on the line of the payback screen, as large as in the artefact. */
   --bus-width: 44px;
   --bus-height: 26px;
