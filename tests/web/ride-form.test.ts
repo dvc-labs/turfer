@@ -1351,6 +1351,155 @@ describe("the stops on offer once a line is chosen", () => {
   });
 });
 
+// The quick choice offers the lines that stop where the ride boards, once
+// Van names a stop: by the routes of the account and the rides from and to
+// that stop, as the screen of the stop lists them. It chooses nothing, and
+// a line can always be typed.
+describe("the lines on offer at the boarding stop", () => {
+  const fortyFour = lineOf(4, "44");
+  const park = stopOf(6, "Teststad Park");
+  const three = routeOf(1, lines.three.id, [stops.station.id, stops.market.id, stops.church.id]);
+  const express = routeOf(2, fortyFour.id, [stops.station.id, stops.church.id]);
+  const around = { lines: [...network.lines, fortyFour], stops: [...network.stops, park], routes: [three, express] };
+  // The numbers of the quick choice on show, and the words under it.
+  const quickLines = () =>
+    [...document.querySelectorAll<HTMLElement>(".choice-group--lines .choice-group__option")].filter((option) => !option.hidden).map((option) => option.querySelector("input")?.value);
+  const quickHint = () => document.querySelector(".choice-group--lines")?.nextElementSibling?.textContent;
+  const pickStop = (label: string, text: string) => {
+    const option = listOf(label).find((candidate) => candidate.textContent === text);
+    if (!option) throw new Error(`No option ${text}`);
+    option.click();
+  };
+
+  it("offers every line while Van names no stop the account knows", async () => {
+    await open(around);
+    expect(quickLines()).toEqual(["3", "44", "70a"]);
+    expect(quickHint()).toBe(t("rideForm.quickHint"));
+
+    for (const typed of ["Teststad Nieuw", "Teststad M"]) {
+      type(fieldOf("Van (halte)"), typed);
+      expect(quickLines()).toEqual(["3", "44", "70a"]);
+    }
+  });
+
+  it("offers only the lines that stop at the stop a ride opens from, and fills nothing in", async () => {
+    await open(around, `?from=${stops.market.id}`);
+
+    expect(quickLines()).toEqual(["3"]);
+    expect(quickHint()).toBe(t("rideForm.quickHint"));
+    expect(fieldOf("Lijn").value).toBe("");
+    expect(radio("Lijn 3").checked).toBe(false);
+  });
+
+  it("follows Van to another stop, and offers every line again once Van is empty", async () => {
+    await open(around, `?from=${stops.market.id}`);
+
+    type(fieldOf("Van (halte)"), "Teststad Station");
+    expect(quickLines()).toEqual(["3", "44"]);
+    type(fieldOf("Van (halte)"), "");
+    expect(quickLines()).toEqual(["3", "44", "70a"]);
+  });
+
+  // Typed, a name that two stops carry is neither of them; picked, it is the
+  // one that was picked (api/client.md, part 3).
+  it("offers the lines of a stop picked by its id where two stops carry its name", async () => {
+    const market = (n: number, municipality: string) => ({ id: playedId(30 + n), name: "Markt", municipality, version: 30 + n, deleted: false });
+    const [inTeststad, inVoorbeeldgem] = [market(1, "Teststad"), market(2, "Voorbeeldgem")];
+    await open({ ...around, stops: [...around.stops, inTeststad, inVoorbeeldgem], routes: [...around.routes, routeOf(3, fortyFour.id, [inVoorbeeldgem.id, stops.church.id])] });
+
+    type(fieldOf("Van (halte)"), "markt");
+    expect(quickLines()).toEqual(["3", "44", "70a"]);
+    pickStop("Van (halte)", "Markt, Voorbeeldgem");
+    expect(quickLines()).toEqual(["44"]);
+  });
+
+  // As the card Lijnen on the screen of the stop: a line that only rides
+  // know there counts as well.
+  it("counts a line that a ride took from or to the stop", async () => {
+    const ride = rideOf(8, { line_id: lines.seventy.id, from_stop_id: stops.church.id, to_stop_id: stops.market.id });
+    await open({ ...around, rides: [ride] }, `?from=${stops.market.id}`);
+
+    expect(quickLines()).toEqual(["3", "70a"]);
+  });
+
+  it("says so at a stop where no line stops yet, and a line can still be typed", async () => {
+    const { api, went } = await open(around, `?from=${park.id}`);
+    expect(quickLines()).toEqual([]);
+    expect(quickHint()).toBe(t("rideForm.noLineAtStop"));
+    expect(texts("form legend")).toContain("Lijn snel kiezen");
+
+    type(fieldOf("Lijn"), "70a");
+    expect(quickLines()).toEqual(["70a"]);
+    type(fieldOf("Naar (halte)"), "Teststad Markt");
+    type(fieldOf("Gepland vertrek"), "742");
+    submit();
+
+    await vi.waitFor(() => expect(went).toEqual(["/app/rides"]));
+    expect(rideWrites(api)[0]?.body).toMatchObject({ line_id: lines.seventy.id, from_stop_id: park.id });
+  });
+
+  // What was picked or typed is never taken away (api/client.md, part 4).
+  it("keeps a picked line on offer and picked when Van moves to a stop it does not stop at", async () => {
+    const { api, went } = await open(around, `?from=${stops.station.id}`);
+    choose("Lijn 44");
+    type(fieldOf("Van (halte)"), "Teststad Markt");
+
+    expect(quickLines()).toEqual(["3", "44"]);
+    expect(radio("Lijn 44").checked).toBe(true);
+    expect(fieldOf("Lijn").value).toBe("44");
+    type(fieldOf("Naar (halte)"), "Voorbeeldgem Kerk");
+    type(fieldOf("Gepland vertrek"), "742");
+    submit();
+
+    await vi.waitFor(() => expect(went).toEqual(["/app/rides"]));
+    expect(rideWrites(api)[0]?.body).toMatchObject({ line_id: fortyFour.id, from_stop_id: stops.market.id });
+  });
+
+  // The quick choice offers numbers: bus or tram is asked as ever, and the
+  // form answers nothing by itself.
+  it("offers a number that a bus and a tram carry where one of them stops, and asks bus or tram as ever", async () => {
+    const tram3 = lineOf(5, "3", "tram");
+    await open({ ...around, lines: [...around.lines, tram3], routes: [routeOf(4, tram3.id, [park.id, stops.church.id])] }, `?from=${park.id}`);
+
+    expect(quickLines()).toEqual(["3"]);
+    choose("Lijn 3");
+    expect(texts("form legend")).toContain("Soort voertuig");
+    expect(radio("Bus").checked).toBe(true);
+  });
+
+  it("offers the lines at Van of a ride that is changed, and where a return starts", async () => {
+    const out = rideOf(8, { line_id: lines.three.id, from_stop_id: stops.station.id, to_stop_id: stops.market.id });
+    await edit({ ...around, rides: [out] }, `?id=${out.id}`);
+    expect(quickLines()).toEqual(["3", "44"]);
+    expect(radio("Lijn 3").checked).toBe(true);
+
+    document.body.replaceChildren();
+    await open({ ...around, rides: [out] }, `?return=${out.id}`);
+    expect(fieldOf("Van (halte)").value).toBe("Teststad Markt");
+    expect(quickLines()).toEqual(["3"]);
+  });
+
+  // A next try reads what changed on the server first: a route that another
+  // device made meanwhile counts from then on.
+  it("offers the lines of a route that another device made while a try failed", async () => {
+    const { api } = await open(around, `?from=${park.id}`);
+    type(fieldOf("Lijn"), "3");
+    type(fieldOf("Naar (halte)"), "Teststad Markt");
+    type(fieldOf("Gepland vertrek"), "742");
+    api.hooks.before = (request) => (request.method === "PUT" ? "offline" : undefined);
+    submit();
+    await vi.waitFor(() => expect(formError()).toBe(t("rideForm.error.unknown")));
+    expect(quickLines()).toEqual(["3"]);
+
+    api.state.routes.push(routeOf(5, fortyFour.id, [park.id, stops.church.id], { version: 500 }));
+    submit();
+    await vi.waitFor(() => expect(rideWrites(api)).toHaveLength(2));
+    await vi.waitFor(() => expect(named("Rit opslaan").hasAttribute("disabled")).toBe(false));
+
+    expect(quickLines()).toEqual(["3", "44"]);
+  });
+});
+
 describe("what the form fills in by itself", () => {
   it("works out the travel time from departure and arrival, with the delays", async () => {
     await open();
