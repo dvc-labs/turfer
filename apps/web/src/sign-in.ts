@@ -209,6 +209,9 @@ function keepInAccount(
       } catch (error) {
         throw outcomeOf(failureOf(error)) === "signedOut" ? error : refused;
       }
+      // The account's version is known from here on, also when the write
+      // that follows gets no answer: the next choice builds on it.
+      version = latest.version;
       return account.putMe({ theme, base_version: latest.version });
     }
   };

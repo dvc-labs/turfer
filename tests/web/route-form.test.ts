@@ -1383,6 +1383,21 @@ describe("keeping a route", () => {
     expect(api.state.segments.find((segment) => [segment.stop_a_id, segment.stop_b_id].sort().join() === [stops.station.id, stops.market.id].sort().join())?.distance_m).toBe(900);
   });
 
+  // What the screen read after the conflict says whether the route is still
+  // kept: one that another device wiped or changed meanwhile is not, and the
+  // screen never says it is (review of CodeRabbit on turfer#103).
+  it("says that the route is not kept when the read after a colour conflict finds it wiped", async () => {
+    const colour = { line_id: lines.three.id, color: "#0056A4", version: 50, deleted: false };
+    const { api } = await openEdit({ lineColors: [colour] });
+    pickColour("Rood");
+    api.state.lineColors[0] = { ...colour, color: "#15882E", version: 990 };
+    Object.assign(api.state.routes[0]!, { deleted: true, version: 991 });
+
+    save();
+
+    await vi.waitFor(() => expect(formError()).toBe(t("routeForm.error.colourConflict", { line: "3" })));
+  });
+
   // The route as it was opened stays kept, whatever stops its colour.
   it.each([
     ["the session is gone", 401, "unauthenticated", "routeForm.error.keptColourSignedOut"],

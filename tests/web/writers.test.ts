@@ -38,15 +38,15 @@ const writes = [
 ];
 
 // The block, as a file of the web app imports it.
-const block = /from "(?:\.\.?\/)+(?:components\/)?(?:outcome|pending-write|wipe-undo|write-message)\.ts"/;
+const block = /from\s*["'](?:\.\.?\/)+(?:components\/)?(?:outcome|pending-write|wipe-undo|write-message)\.ts["']/;
 
 // The writes a text calls on the client, when it imports nothing of the
-// block. A call is a method call, client.putRide( or app.client.wipeRide(:
-// a function of a block with the same name, such as paintLine of the line
-// badge, is no write.
+// block. A call is a method call, client.putRide( or app.client.wipeRide(,
+// also by its name as a string, client["putMe"](: a function of a block
+// with the same name, such as paintLine of the line badge, is no write.
 function writesWithoutBlock(text: string): string[] {
   if (block.test(text)) return [];
-  return writes.filter((write) => new RegExp(`\\.\\s*${write}\\s*\\(`).test(text));
+  return writes.filter((write) => new RegExp(`(?:\\.\\s*${write}|\\[\\s*["'\`]${write}["'\`]\\s*\\])\\s*\\(`).test(text));
 }
 
 function filesOf(dir: string): string[] {
@@ -74,11 +74,17 @@ describe("the safety net itself", () => {
   it("finds a write of a screen that leaves the block out", () => {
     expect(writesWithoutBlock('import { showToast } from "./components/toast.ts";\nawait app.client.putRide(id, write);')).toEqual(["putRide"]);
     expect(writesWithoutBlock("await client\n  .wipeStop(stop);")).toEqual(["wipeStop"]);
+    // By its name as a string, too (review of CodeRabbit on turfer#103).
+    expect(writesWithoutBlock('await client["putMe"](write);')).toEqual(["putMe"]);
+    expect(writesWithoutBlock("await client[ 'wipeRide' ]\n  (ride);")).toEqual(["wipeRide"]);
   });
 
   it("lets a screen that uses the block write", () => {
     expect(writesWithoutBlock('import { outcomeOf } from "./outcome.ts";\nawait client.putRide(id, write);')).toEqual([]);
     expect(writesWithoutBlock('import { sayWrite } from "../components/write-message.ts";\nawait client.putMe(write);')).toEqual([]);
+    // In single quotes, or with the address on its own line.
+    expect(writesWithoutBlock("import { outcomeOf } from './outcome.ts';\nawait client.putRide(id, write);")).toEqual([]);
+    expect(writesWithoutBlock('import { pendingWrite } from\n  "./pending-write.ts";\nawait client.putRide(id, write);')).toEqual([]);
   });
 
   it("takes a function of a block with the name of a write for no write", () => {

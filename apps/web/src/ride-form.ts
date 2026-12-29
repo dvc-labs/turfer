@@ -783,7 +783,7 @@ function draw(app: App, still: Still, heading: string, start: Start): HTMLElemen
     }
     const painted = colourKept === null ? undefined : client.colour(colourKept.lineId);
     const line = colourKept === null ? undefined : client.line(colourKept.lineId);
-    if (painted && !painted.deleted && painted.color === colourKept?.color && line && !line.deleted && colour === painted.color && lineKey(line.public_number) === lineKey(lineTyped())) {
+    if (painted && !painted.deleted && painted.color === colourKept?.color && line && !line.deleted && colour === painted.color && lineKey(line.public_number) === lineKey(lineTyped()) && line.mode === mode) {
       what.push(t("rideForm.kept.colour", { line: line.public_number }));
     }
     return what.length === 0 ? null : t("rideForm.error.keptAlready", { what: new Intl.ListFormat(app.locale, { type: "conjunction" }).format(what) });

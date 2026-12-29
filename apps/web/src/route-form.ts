@@ -550,6 +550,14 @@ function draw(app: App, still: Still, editing: { route: Route; line: Line } | un
         return t("routeForm.error.keptNotAll");
     }
   };
+  // Whether the route this screen holds is still the one on the server, as
+  // far as the last read tells: one that another device wiped or changed
+  // since is not kept as the screen shows it (review of CodeRabbit on
+  // turfer#103).
+  const routeStillHeld = () => {
+    const now = book().routes.find((route) => route.id === (editing?.route.id ?? idOf.get("route")));
+    return now !== undefined && routeHeld !== null && sameRoute(now, routeHeld);
+  };
   // Whether every segment on show holds what this screen last saw of it on
   // the server: no distance or time typed that is not written yet.
   const segmentsAsKept = () =>
@@ -818,7 +826,7 @@ function draw(app: App, still: Still, editing: { route: Route; line: Line } | un
       // colour, so a distance or time typed since was never sent: then the
       // route on show is not kept as it shows (review of Codex on
       // turfer#103).
-      const colourOnly = about !== null && "colour" in about && keptAsShown === onShow() && segmentsAsKept();
+      const colourOnly = about !== null && "colour" in about && keptAsShown === onShow() && segmentsAsKept() && routeStillHeld();
       const line = editing?.line.public_number ?? at.number;
       // The server runs a newer build: this page cannot read what it kept,
       // and a new load of the page can (build.ts).

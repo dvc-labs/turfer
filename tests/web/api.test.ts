@@ -2,7 +2,7 @@
 // what changed since, the writes of a screen, and a refusal as its code. The
 // server is the played API.
 import { describe, expect, it, vi } from "vitest";
-import { ApiFailure, createClient, failureOf } from "../../apps/web/src/api.ts";
+import { ApiFailure, createClient, failureOf, readBoth } from "../../apps/web/src/api.ts";
 import { lines, network, rideOf, stops, today } from "./invented.ts";
 import { playedApi, playedFetch, playedId } from "./played-api.ts";
 
@@ -424,6 +424,31 @@ describe("the client of the API", () => {
     const back = await client.putSegment(stops.station.id, stops.market.id, { distance_m: 700, duration_s: 60, base_version: tombstone.version });
     expect(client.book().segments).toEqual([back]);
     expect(client.segment(stops.station.id, stops.church.id)).toBeUndefined();
+  });
+});
+
+// Two reads a screen needs both of (Statistieken, Terugverdienen): a
+// session that is gone wins over any other failure, and is known at once,
+// whatever the other read still does (review of CodeRabbit on turfer#103).
+describe("two reads at once", () => {
+  const never = new Promise<never>(() => undefined);
+
+  it("gives the sign-in at once, while the other read is still on its way", async () => {
+    expect(await codeOf(readBoth(Promise.reject(new ApiFailure("unauthenticated")), never))).toBe("unauthenticated");
+    expect(await codeOf(readBoth(never, Promise.reject(new ApiFailure("unauthenticated"))))).toBe("unauthenticated");
+  });
+
+  it("gives the sign-in over a failure that came first", async () => {
+    let fail: (error: unknown) => void = () => undefined;
+    const late = new Promise<never>((_, reject) => (fail = reject));
+    const reading = codeOf(readBoth(Promise.reject(new ApiFailure("unreachable")), late));
+    fail(new ApiFailure("unauthenticated"));
+    expect(await reading).toBe("unauthenticated");
+  });
+
+  it("gives the first failure when nobody is signed out, and both answers when they come", async () => {
+    expect(await codeOf(readBoth(Promise.reject(new ApiFailure("internal_error")), Promise.resolve(2)))).toBe("internal_error");
+    expect(await readBoth(Promise.resolve(1), Promise.resolve("two"))).toEqual([1, "two"]);
   });
 });
 

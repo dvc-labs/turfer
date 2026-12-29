@@ -2965,6 +2965,28 @@ describe("what a save kept before its ride", () => {
     await vi.waitFor(() => expect(formError()).toBe(t("rideForm.error.refused")));
   });
 
+  // A bus and a tram of one number are two lines, each with its own colour:
+  // the colour kept for the bus is no colour of the tram on show (review of
+  // CodeRabbit on turfer#103).
+  it("says nothing of the colour of another line of the number", async () => {
+    const tram = { ...lines.three, id: playedId(19), mode: "tram" as const, version: 9 };
+    const { api } = await open({ lines: [...network.lines, tram], stops: network.stops, lineColors: [{ line_id: tram.id, color: "#0056A4", version: 50, deleted: false }] });
+    fill();
+    choose("Rood");
+    refuseRide(api, 400, "validation_failed");
+    submit();
+    await vi.waitFor(() => expect(formError()).toBe(`${t("rideForm.error.refused")} Wel bewaard: de kleur van lijn 3.`));
+
+    choose("Tram");
+    choose("Rood");
+    api.hooks.before = (request) => (request.url.startsWith("/v1/line-colors/") ? "offline" : undefined);
+    document.querySelector(".form__error")?.replaceChildren();
+    submit();
+
+    await vi.waitFor(() => expect(formError()).toBe(t("rideForm.error.notSaved")));
+    expect(api.state.lineColors.find((row) => row.line_id === tram.id)?.color).toBe("#0056A4");
+  });
+
   it("says nothing of a colour that another device changed since", async () => {
     const { api } = await open({ lineColors: [{ line_id: lines.three.id, color: "#0056A4", version: 50, deleted: false }] });
     fill();

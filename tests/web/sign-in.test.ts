@@ -987,6 +987,40 @@ describe("the theme of a signed-in Turfer", () => {
     expect(document.querySelector("[role=status]")).toBeNull();
   });
 
+  // After a conflict the account was read again: its version is known from
+  // then on, also when the write that follows gets no answer. The next
+  // choice builds on it, and meets no conflict of its own (review of
+  // CodeRabbit on turfer#103).
+  it("keeps the version it read after a conflict, also when the write after it gets no answer", async () => {
+    let reads = 0;
+    let afterConflict = 0;
+    const { sent } = await open({
+      "GET /v1/session": signedInAnswer,
+      "GET /v1/me": () => account("dark", reads++ === 0 ? 3 : 5)(),
+      "PUT /v1/me": (body) => {
+        const { theme, base_version } = body as { theme: string; base_version: number };
+        if (base_version === 3) return Response.json({ code: "version_conflict" }, { status: 409 });
+        if (afterConflict++ === 0) return Promise.reject(new TypeError("Failed to fetch"));
+        return Response.json({ locale: "nl", theme, share_dashboard: false, version: 6 });
+      },
+    });
+    document.querySelector<HTMLInputElement>("header input[value=light]")?.click();
+    await settle();
+    await settle();
+    expect(document.querySelector("[role=status]")?.textContent).toBe("Het is niet zeker of je thema in je account bewaard is.");
+
+    document.querySelector<HTMLInputElement>("header input[value=oled]")?.click();
+    await settle();
+    await settle();
+
+    expect(sent).toEqual([
+      { key: "PUT /v1/me", body: { theme: "light", base_version: 3 } },
+      { key: "PUT /v1/me", body: { theme: "light", base_version: 5 } },
+      { key: "PUT /v1/me", body: { theme: "oled", base_version: 5 } },
+    ]);
+    expect(document.querySelector(".toast")).toBeNull();
+  });
+
   // api/client.md, part 7: without an answer, or with an error of the
   // server, the account may have kept the choice all the same. That is "not
   // sure", never "not kept", which only a clear refusal earns.
