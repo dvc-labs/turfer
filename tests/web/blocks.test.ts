@@ -7,7 +7,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { themes } from "@turfer/core";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { button, buttonLink, buttonRow, setBusy } from "../../apps/web/src/components/button.ts";
+import { button, buttonLink, buttonRow, isOwnAddress, setBusy } from "../../apps/web/src/components/button.ts";
 import { card } from "../../apps/web/src/components/card.ts";
 import { messageDialog } from "../../apps/web/src/components/dialog.ts";
 import { disclosure } from "../../apps/web/src/components/disclosure.ts";
@@ -574,9 +574,11 @@ describe("button link", () => {
   });
 
   it("only goes to an address of this site", () => {
-    for (const href of ["https://example.com/", "//example.com/app", "javascript:alert(1)", "app", " /app"]) {
+    for (const href of ["https://example.com/", "//example.com/app", "javascript:alert(1)", "app", " /app", "/app?q=\\", "/app?q= 1"]) {
       expect(() => buttonLink({ label: "Weg", href }), href).toThrow(/address of this site/);
+      expect(isOwnAddress(href), href).toBe(false);
     }
+    expect(isOwnAddress("/app/stops/stop?id=1")).toBe(true);
   });
 });
 

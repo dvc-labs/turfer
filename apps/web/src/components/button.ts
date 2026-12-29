@@ -51,14 +51,16 @@ export interface ButtonLinkOptions {
 }
 
 // Only an address of this site: a path that starts with one slash. Two
-// slashes, or a backslash, a browser reads as another site.
+// slashes, or a backslash, a browser reads as another site. The router
+// takes no other address as a way back (wayBack).
 const ownAddress = /^\/(?![/\\])[^\s\\]*$/;
+export const isOwnAddress = (href: string): boolean => ownAddress.test(href);
 
 // A link that looks like a button: for going to another screen, where a
 // button does something on this one. It stays a real link, so it can be
 // opened in a new tab, and the router shows the screen without a reload.
 export function buttonLink({ label, href, kind = "primary", size = "regular", back = false }: ButtonLinkOptions): HTMLAnchorElement {
-  if (!ownAddress.test(href)) throw new Error(`A button link goes to an address of this site, not ${href}`);
+  if (!isOwnAddress(href)) throw new Error(`A button link goes to an address of this site, not ${href}`);
   const classes = ["button", `button--${kind}`, size === "compact" && "button--compact"];
   return el("a", { class: classes.filter(Boolean).join(" "), attrs: { href, ...(back ? { "data-back": "" } : {}) } }, label);
 }

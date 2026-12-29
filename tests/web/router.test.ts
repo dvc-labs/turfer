@@ -93,7 +93,7 @@ describe("the router of a page that runs an older build than the server", () => 
       ...made.options,
       outdated: () => state.outdated,
       busy: () => state.busy,
-      load: (to, replace) => void loads.push(`${replace ? "in place of this: " : ""}${to}`),
+      load: (to, replace, kept) => void loads.push(`${replace ? "in place of this: " : ""}${to}${kept === null ? "" : ` back to ${kept.from} in ${String(kept.steps)}`}`),
       reload: () => void loads.push("this entry again"),
     });
     router.start();
@@ -113,8 +113,28 @@ describe("the router of a page that runs an older build than the server", () => 
     router?.go("/app/rides?id=1", { replace: true });
     historyStep("/app/rides#main");
 
-    expect(loads).toEqual(["/app", "in place of this: /app/rides?id=1", "this entry again"]);
+    expect(loads).toEqual(["/app back to /app/rides/new in 1", "in place of this: /app/rides?id=1", "this entry again"]);
     expect(shown).toEqual(["rides", "new ride"]);
+  });
+
+  // The new load is the step the link takes: it keeps the way back, and so
+  // does a load that takes the place of an address.
+  it("keeps the way back over a new load", () => {
+    const loads: [string, boolean, unknown][] = [];
+    router?.stop();
+    history.replaceState({ from: "/app", steps: 1 }, "", "/app/rides");
+    router = createRouter({ ...screens().options, outdated: () => true, load: (to, replace, kept) => void loads.push([to, replace, kept]) });
+    router.start();
+
+    click("/app/rides/new");
+    router.go("/app/rides/new", { replace: true });
+    router.go("/app/rides/new");
+
+    expect(loads).toEqual([
+      ["/app/rides/new", false, { from: "/app/rides", steps: 1 }],
+      ["/app/rides/new", true, { from: "/app", steps: 1 }],
+      ["/app/rides/new", false, null],
+    ]);
   });
 
   // Review of #77: a save of more than one write, still on its way on the
@@ -422,6 +442,16 @@ describe("the way back", () => {
     expect(history.state).toEqual({ from: "/app/rides", steps: 1 });
   });
 
+  // A browser leaves a backslash in a query as it is.
+  it("keeps no way back from a screen whose address a link could not take", () => {
+    start("/app/rides?month=\\");
+    expect(location.search).toBe("?month=\\");
+    click("/app/rides/new");
+
+    expect(history.state).toBeNull();
+    expect(wayBack("/app")).toBe("/app");
+  });
+
   it("keeps the query of the screen a link was clicked on", () => {
     start("/app/rides?month=2026-11");
     click("/app/rides/new");
@@ -452,6 +482,11 @@ describe("the way back", () => {
     ["a script", "javascript:alert(1)"],
     ["the screen itself", "/app/rides/new"],
     ["a path with a fragment", "/app/rides#main"],
+    // A link of the page takes no backslash or space either (buttonLink),
+    // and a screen whose Back it could not draw would not draw at all.
+    ["a backslash in its query", "/app/rides?month=\\"],
+    ["a space in its query", "/app/rides?month= 1"],
+    ["an address a browser cannot read", "/\\["],
     ["no text", 42],
   ])("is never %s", (_, from) => {
     reload("/app/rides/new", { from, steps: 1 });
@@ -483,6 +518,8 @@ describe("the way back", () => {
   // The way back stays, one step further.
   it.each(["popstate", "hashchange"])("stays over a jump within the screen, one step further, heard by %s", (heard) => {
     const back = reload("/app/rides/new", { from: "/app", steps: 1 });
+    // The browser makes the jump of the link a step of its own.
+    expect(click("/app/rides/new#main")).toBe(true);
     history.pushState(null, "", "/app/rides/new#main");
     window.dispatchEvent(heard === "popstate" ? new PopStateEvent("popstate") : new HashChangeEvent("hashchange"));
 
@@ -494,9 +531,11 @@ describe("the way back", () => {
 
   it("counts each jump within the screen, and the steps back within it", () => {
     reload("/app/rides/new", { from: "/app", steps: 1 });
+    click("/app/rides/new#main");
     history.pushState(null, "", "/app/rides/new#main");
     window.dispatchEvent(new PopStateEvent("popstate"));
     window.dispatchEvent(new HashChangeEvent("hashchange"));
+    click("/app/rides/new#top");
     history.pushState(null, "", "/app/rides/new#top");
     window.dispatchEvent(new PopStateEvent("popstate"));
     expect(history.state).toEqual({ from: "/app", steps: 3 });
@@ -504,9 +543,48 @@ describe("the way back", () => {
     // Back within the screen: that step has what it kept.
     history.replaceState({ from: "/app", steps: 1 }, "", "/app/rides/new");
     window.dispatchEvent(new PopStateEvent("popstate"));
+    click("/app/rides/new#main");
     history.pushState(null, "", "/app/rides/new#main");
     window.dispatchEvent(new PopStateEvent("popstate"));
     expect(history.state).toEqual({ from: "/app", steps: 2 });
+  });
+
+  // A jump to where the screen is takes the place of its step: the same
+  // count.
+  it("keeps the count for a jump to the fragment it is at", () => {
+    reload("/app/rides/new#main", { from: "/app", steps: 2 });
+    click("/app/rides/new#main");
+    history.replaceState(null, "", "/app/rides/new#main");
+    window.dispatchEvent(new PopStateEvent("popstate"));
+
+    expect(history.state).toEqual({ from: "/app", steps: 2 });
+  });
+
+  // An earlier step at the same address, as from the history menu of the
+  // browser, is another visit: it keeps what it had, nothing of this one.
+  it("copies nothing into an earlier visit of the same screen", () => {
+    start("/app/rides");
+    click("/app");
+    click("/app/rides");
+    expect(history.state).toEqual({ from: "/app", steps: 1 });
+
+    history.replaceState(null, "", "/app/rides");
+    window.dispatchEvent(new PopStateEvent("popstate"));
+    window.dispatchEvent(new HashChangeEvent("hashchange"));
+
+    expect(history.state).toBeNull();
+    expect(wayBack("/app/stats")).toBe("/app/stats");
+  });
+
+  // A fragment typed in the address bar is no link of the page: the router
+  // keeps nothing for it, and Back goes to the screen's own place.
+  it("keeps nothing for a jump no link asked for", () => {
+    reload("/app/rides/new", { from: "/app", steps: 1 });
+    history.pushState(null, "", "/app/rides/new#main");
+    window.dispatchEvent(new PopStateEvent("popstate"));
+
+    expect(history.state).toBeNull();
+    expect(wayBack("/app/rides")).toBe("/app/rides");
   });
 
   it("keeps nothing over a jump within a screen opened otherwise", () => {

@@ -166,5 +166,9 @@ test("goes back from a stop to the screen it was opened from, also after a reloa
   await back.click();
   await expect(page).toHaveURL(/\/app\/stops$/);
   await expect(back).toHaveAttribute("href", "/app/rides");
+  // That Back was a step of its own: the back button of the browser
+  // returns to the stop.
+  await page.goBack();
+  await expect(title).toHaveText("Teststad Markt");
   expect(errors).toEqual([]);
 });

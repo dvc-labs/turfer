@@ -23,12 +23,16 @@
 // history, so both go to the same place. A jump within the screen, such as
 // the skip link to the content, is a step of its own that the browser keeps
 // without it: the router keeps the way back there too, one step further,
-// and Back goes back as many steps. A step back, and a step a screen
+// and Back goes back as many steps. Only for a jump that a link of the page
+// asked for: an earlier visit of the same screen, as from the history menu
+// of the browser, keeps what it had. A new load of the page, as for a tab
+// of an older build, keeps the way back of its step. A step back, and a step a screen
 // takes by itself (as after saving), keep none: Back then goes to the
 // screen's own place, as for a screen opened from elsewhere, a bookmark or a
 // new tab. Only the address of a screen of Turfer can be a way back.
 
 import { appBase, isScreenAddress } from "@turfer/core";
+import { isOwnAddress } from "./button.ts";
 import { clearToast } from "./toast.ts";
 
 export { appBase };
@@ -52,9 +56,9 @@ export interface RouterOptions {
   outdated?: () => boolean;
   busy?: () => boolean;
   // Loads the page anew at an address of this site, in a new entry of the
-  // history or in the place of this one; and loads this entry anew. The
-  // browser's own.
-  load?: (address: string, replace: boolean) => void;
+  // history or in the place of this one, with the way back of that step;
+  // and loads this entry anew. The browser's own.
+  load?: (address: string, replace: boolean, kept: WayBack | null) => void;
   reload?: () => void;
   // So many steps back in the history of the tab. The browser's own.
   back?: (steps: number) => void;
@@ -78,6 +82,13 @@ export interface Router {
 
 export const isAppPath = (path: string): boolean => path === appBase || path.startsWith(`${appBase}/`);
 
+// The way back of a step in the history: the screen it came from by a link,
+// and how many steps back that screen is.
+export interface WayBack {
+  from: string;
+  steps: number;
+}
+
 // The way back of the screen on show, while a router runs: the screen the
 // visitor came from by a link, or null.
 let cameFrom: (() => string | null) | null = null;
@@ -95,7 +106,13 @@ export function createRouter({
   notFound,
   outdated = () => false,
   busy = () => false,
-  load = (address, replace) => (replace ? window.location.replace(address) : window.location.assign(address)),
+  // The step is written first, with its way back, and then loaded: a load
+  // of another address would lose what the history keeps for it.
+  load = (address, replace, kept) => {
+    if (replace) window.history.replaceState(kept, "", address);
+    else window.history.pushState(kept, "", address);
+    window.location.reload();
+  },
   reload = () => window.location.reload(),
   back = (steps) => window.history.go(-steps),
 }: RouterOptions): Router {
@@ -114,26 +131,34 @@ export function createRouter({
 
   // The way back of the step on show, as the history keeps it: the screen
   // it came from (the path and query of a screen this router knows, at this
-  // site, and not the screen itself), and how many steps back that screen
-  // is, a whole number from 1 to 100. Anything else is no way back.
-  const keptBack = (): { from: string; steps: number } | null => {
+  // site, that a link of the page can take, and not the screen itself), and
+  // how many steps back that screen is, a whole number from 1 to 100.
+  // Anything else, also what a browser cannot read, is no way back.
+  const keptBack = (): WayBack | null => {
     const state: unknown = window.history.state;
     if (typeof state !== "object" || state === null || !("from" in state) || !("steps" in state)) return null;
     const { from: kept, steps } = state;
-    if (typeof kept !== "string" || !kept.startsWith("/") || kept.startsWith("//")) return null;
+    if (typeof kept !== "string" || !isOwnAddress(kept)) return null;
     if (typeof steps !== "number" || !Number.isInteger(steps) || steps < 1 || steps > 100) return null;
-    const url = new URL(kept, window.location.href);
+    let url: URL;
+    try {
+      url = new URL(kept, window.location.href);
+    } catch {
+      return null;
+    }
     const screen = `${url.pathname}${url.search}`;
     if (url.origin !== window.location.origin || screen !== kept || !known.has(url.pathname) || screen === here()) return null;
     return { from: kept, steps };
   };
   const from = () => keptBack()?.from ?? null;
-  // The way back of the screen on show, for a jump within it.
-  let shownBack: { from: string; steps: number } | null = null;
+  // A jump within the screen that a link of the page asked for, such as the
+  // skip link, and the way back it gets: one step further, or the same count
+  // for a jump to where the screen is, which takes the place of its step.
+  let jumping: { address: string; kept: WayBack } | null = null;
 
   const show = (moved: boolean) => {
     shown = here();
-    shownBack = keptBack();
+    jumping = null;
     // The screen that is left hears so first: a message of it that waited
     // for its turn then never gets it (review of Codex on #93).
     const mine = ++visit;
@@ -148,23 +173,24 @@ export function createRouter({
     document.getElementById("main")?.focus();
   };
 
-  // A step by a link keeps the screen it came from; a step that takes the
-  // place of an address keeps what that address kept.
+  // A step by a link keeps the screen it came from, as long as a link can
+  // take its address; a step that takes the place of an address keeps what
+  // that address kept.
   const go = (address: string, { replace = false, cameBy = false }: { replace?: boolean; cameBy?: boolean } = {}) => {
     const url = new URL(address, window.location.href);
     if (url.origin !== window.location.origin || !isAppPath(url.pathname) || !address.startsWith("/") || address.startsWith("//")) {
       throw new Error(`A screen goes to an address under /app, not ${address}`);
     }
     const target = `${url.pathname}${url.search}${url.hash}`;
+    const kept = replace ? keptBack() : cameBy && isOwnAddress(here()) ? { from: here(), steps: 1 } : null;
     if (anew()) {
       // The screen that is left hears that it is left, before the page goes.
       ++visit;
-      return load(target, replace);
+      return load(target, replace, kept);
     }
     if (target !== `${window.location.pathname}${window.location.search}${window.location.hash}`) {
-      const kept = keptBack();
       if (replace) window.history.replaceState(kept, "", target);
-      else window.history.pushState(cameBy ? { from: here(), steps: 1 } : null, "", target);
+      else window.history.pushState(kept, "", target);
     }
     show(true);
   };
@@ -177,8 +203,16 @@ export function createRouter({
     if ((anchor.target !== "" && anchor.target !== "_self") || anchor.hasAttribute("download")) return;
     const url = new URL(anchor.href, window.location.href);
     if (url.origin !== window.location.origin || !isAppPath(url.pathname)) return;
-    // A jump within this screen, such as the skip link to the content.
-    if (`${url.pathname}${url.search}` === here() && url.hash !== "") return;
+    // A jump within this screen, such as the skip link to the content: the
+    // browser makes it, and the router keeps the way back for it once it is
+    // made.
+    if (`${url.pathname}${url.search}` === here() && url.hash !== "") {
+      const kept = keptBack();
+      const address = `${url.pathname}${url.search}${url.hash}`;
+      const there = address === `${window.location.pathname}${window.location.search}${window.location.hash}`;
+      jumping = kept === null ? null : { address, kept: { from: kept.from, steps: there ? kept.steps : kept.steps + 1 } };
+      return;
+    }
     event.preventDefault();
     const target = `${url.pathname}${url.search}${url.hash}`;
     // Back: a step back in the history to the screen the visitor came
@@ -195,13 +229,13 @@ export function createRouter({
     go(target, { cameBy: true });
   };
 
-  // A jump within the screen keeps the way back of the screen, one step
-  // further: the browser made it a step without it. A step back within the
-  // screen has its own.
+  // A jump that a link of the page asked for gets its way back once the
+  // browser made it, without it. Any other change within the screen, such
+  // as a step back to an earlier visit of it, keeps what it has.
   const withinScreen = () => {
-    const kept = keptBack();
-    if (kept === null && shownBack !== null) window.history.replaceState({ from: shownBack.from, steps: shownBack.steps + 1 }, "", window.location.href);
-    shownBack = keptBack();
+    const at = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+    if (jumping !== null && jumping.address === at && keptBack() === null) window.history.replaceState(jumping.kept, "", window.location.href);
+    jumping = null;
   };
 
   // Back from a jump within the screen stays on the same screen.

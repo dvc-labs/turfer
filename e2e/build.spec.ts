@@ -9,6 +9,7 @@ import { buildHeader } from "@turfer/core";
 import { expect, test } from "./test.ts";
 import { errorsOf, playApi } from "./played.ts";
 import type { PlayedAnswer } from "../tests/web/played-api.ts";
+import { network, stops } from "../tests/web/invented.ts";
 
 const other = "0190c8a0-0000-4000-8000-0000000000ff";
 const message = "Turfer is intussen bijgewerkt. Herlaad de pagina om verder te gaan.";
@@ -52,5 +53,35 @@ test("says once that Turfer was updated, and loads the page anew for the next sc
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Nieuwe rit");
   await expect(page).toHaveURL(/\/app\/rides\/new$/);
   expect(await marked(page)).toBeNull();
+  expect(errors).toEqual([]);
+});
+
+// The new load is the step the link takes, with its way back: Back and
+// Annuleren of a ride started at a stop still go to that stop, and so does
+// the back button of the browser.
+test("keeps the way back over the new load", async ({ page }) => {
+  const errors = errorsOf(page);
+  const api = await playApi(page, network);
+  await page.route("**/v1/changes**", async (route) => {
+    const { pathname, search } = new URL(route.request().url());
+    const answer = api.handle({ method: "GET", url: `${pathname}${search}` }) as PlayedAnswer;
+    await route.fulfill({ status: answer.status, json: answer.body, headers: { [buildHeader]: other } });
+  });
+  const title = page.getByRole("heading", { level: 1 });
+  const stop = `/app/stops/stop?id=${stops.station.id}`;
+  await page.goto(stop);
+  await expect(title).toHaveText("Teststad Station");
+  await expect(page.getByText(message)).toBeVisible();
+  await mark(page);
+
+  await page.getByRole("link", { name: "Nieuwe rit vanaf hier" }).click();
+  await expect(title).toHaveText("Nieuwe rit");
+  expect(await marked(page)).toBeNull();
+  await expect(page.getByRole("link", { name: "Terug" })).toHaveAttribute("href", stop);
+  await expect(page.getByRole("link", { name: "Annuleren" })).toHaveAttribute("href", stop);
+
+  await page.evaluate(() => document.fonts.ready);
+  await page.goBack();
+  await expect(title).toHaveText("Teststad Station");
   expect(errors).toEqual([]);
 });
