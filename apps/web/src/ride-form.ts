@@ -765,17 +765,23 @@ function draw(app: App, still: Still, heading: string, start: Start): HTMLElemen
 
   // A colour this save wrote that came through, by the id of its line.
   let colourKept: { lineId: string; color: string } | null = null;
+  // The line on show, by its id, as a save would take it: the line that is
+  // meant, else the one this form made for the number and kind on show. A
+  // number and a kind alone do not tell two lines apart: another device can
+  // give a line that number since.
+  const lineOnShow = (): string | undefined => meant?.id ?? made.get(`line ${lineKey(lineTyped())} ${mode}`);
   // What this save kept before a try failed, said after the reason: a line
   // or a stop the form made, and a colour it wrote. A screen that writes
   // more than one row says what is kept (api/client.md, rule 7), and only
   // of what it shows now: a line or stop of an earlier try that was typed
-  // over since is not on show.
+  // over since is not on show, and a line counts by its id.
   const keptAlready = (): string | null => {
     const what: string[] = [];
     const typedStops = [fromStop, toStop].map((each) => nameKey(each.input.value));
+    const onShow = lineOnShow();
     for (const [key, id] of made) {
       const line = key.startsWith("line ") ? client.line(id) : undefined;
-      if (line && !line.deleted && lineKey(line.public_number) === lineKey(lineTyped()) && line.mode === mode) what.push(t("rideForm.kept.line", { line: line.public_number }));
+      if (line && !line.deleted && line.id === onShow) what.push(t("rideForm.kept.line", { line: line.public_number }));
     }
     for (const [key, id] of made) {
       const stop = key.startsWith("stop ") ? client.stop(id) : undefined;
@@ -783,7 +789,7 @@ function draw(app: App, still: Still, heading: string, start: Start): HTMLElemen
     }
     const painted = colourKept === null ? undefined : client.colour(colourKept.lineId);
     const line = colourKept === null ? undefined : client.line(colourKept.lineId);
-    if (painted && !painted.deleted && painted.color === colourKept?.color && line && !line.deleted && colour === painted.color && lineKey(line.public_number) === lineKey(lineTyped()) && line.mode === mode) {
+    if (painted && !painted.deleted && painted.color === colourKept?.color && line && !line.deleted && colour === painted.color && line.id === onShow) {
       what.push(t("rideForm.kept.colour", { line: line.public_number }));
     }
     return what.length === 0 ? null : t("rideForm.error.keptAlready", { what: new Intl.ListFormat(app.locale, { type: "conjunction" }).format(what) });

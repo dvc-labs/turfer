@@ -2987,6 +2987,32 @@ describe("what a save kept before its ride", () => {
     expect(api.state.lineColors.find((row) => row.line_id === tram.id)?.color).toBe("#0056A4");
   });
 
+  // A number and a kind do not tell two lines apart: another device can give
+  // a line the form made the number of the line on show. What is kept is
+  // said of the line on show by its id (review of CodeRabbit on
+  // turfer#103).
+  it("says nothing of a line it made that another device gave the number of the line on show", async () => {
+    const ride = rideOf(1);
+    const { api } = await edit({ ...network, rides: [ride] }, `?id=${ride.id}`);
+    type(fieldOf("Lijn"), "44");
+    choose("Rood");
+    refuseRide(api, 400, "validation_failed");
+    submit();
+    await vi.waitFor(() => expect(formError()).toBe(`${t("rideForm.error.refused")} Wel bewaard: lijn 44 en de kleur van lijn 44.`));
+    // Another device gives line 44 the number 3: two buses 3 now, and the
+    // form keeps the one the ride has.
+    const made = api.state.lines.find((line) => line.public_number === "44");
+    expect(api.handle({ method: "PUT", url: `/v1/lines/${made?.id ?? ""}`, body: { public_number: "3", mode: "bus", base_version: made?.version ?? 0 } })).toMatchObject({ status: 200 });
+
+    type(fieldOf("Lijn"), "3");
+    choose("Rood");
+    api.hooks.before = (request) => (request.url.startsWith("/v1/line-colors/") ? "offline" : undefined);
+    document.querySelector(".form__error")?.replaceChildren();
+    submit();
+
+    await vi.waitFor(() => expect(formError()).toBe(t("rideForm.error.notSaved")));
+  });
+
   it("says nothing of a colour that another device changed since", async () => {
     const { api } = await open({ lineColors: [{ line_id: lines.three.id, color: "#0056A4", version: 50, deleted: false }] });
     fill();
