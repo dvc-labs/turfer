@@ -3,14 +3,16 @@
 // the name (a link to the home page), sign out and the theme choice; then
 // back, the title, the content and the one main action; and the footnote.
 // A screen fills the zones; it never moves them. Back is a link to the
-// address of the screen before, as is a main action that goes somewhere
-// else. What follows a wait comes in gently.
+// screen the visitor came from, or else to the screen's own place before
+// it (wayBack in router.ts); a main action that goes somewhere else is a
+// link too. What follows a wait comes in gently.
 import { themeChoices } from "@turfer/core";
 import type { Translator } from "@turfer/i18n";
 import { el } from "../dom.ts";
 import { pickTheme, storedChoice, type ThemeChoice } from "../theme.ts";
 import { button, buttonLink, buttonRow } from "./button.ts";
 import { choiceGroup, setChoice } from "./choice-group.ts";
+import { wayBack } from "./router.ts";
 import { titleBlock } from "./title-block.ts";
 
 export interface PageOptions {
@@ -18,8 +20,9 @@ export interface PageOptions {
   // while Turfer asks who is signed in, has none yet.
   title?: { text: string; label?: string; subtitle?: string; display?: boolean };
   content?: (Node | null | false)[];
-  // The address of the screen before this one, such as /app/rides: always
-  // left, under the header.
+  // The screen's own place before it, such as /app/stops for a stop: Back
+  // goes there unless the visitor came by a link from another screen, such
+  // as the statistics. Always left, under the header.
   back?: string;
   // The one primary button of the screen, after the content. It gets the
   // button itself, to switch it off while it works. A main action that goes
@@ -95,7 +98,7 @@ export function renderPage(t: T, { title, content = [], back, mainAction, signOu
     el(
       "main",
       { class: mainClass, attrs: { id: "main", tabindex: "-1" } },
-      back ? el("div", { class: "page-back" }, buttonLink({ label: t("nav.back"), href: back, kind: "text", size: "compact" })) : null,
+      back ? el("div", { class: "page-back" }, buttonLink({ label: t("nav.back"), href: wayBack(back), kind: "text", size: "compact", back })) : null,
       title ? titleBlock({ title: title.text, label: title.label, subtitle: title.subtitle, display: title.display }) : null,
       shown.length > 0 ? el("div", { class: "page-content" }, ...shown) : null,
       main ? el("div", { class: "page-action" }, buttonRow(main)) : null,

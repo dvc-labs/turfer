@@ -44,19 +44,38 @@ export interface ButtonLinkOptions {
   href: string;
   kind?: "primary" | "secondary" | "text";
   size?: "regular" | "compact";
+  // For a link that goes back, as Back and a link that leaves a form
+  // unsaved: the screen's own place, where it goes when the visitor came
+  // from nowhere else. The router takes such a link as a step back in the
+  // history where it can, and leads it along with a step to another visit
+  // of the same screen (wayBack in router.ts).
+  back?: string;
 }
 
 // Only an address of this site: a path that starts with one slash. Two
-// slashes, or a backslash, a browser reads as another site.
+// slashes, or a backslash, a browser reads as another site. The router
+// takes no other address as a way back (wayBack).
 const ownAddress = /^\/(?![/\\])[^\s\\]*$/;
+export const isOwnAddress = (href: string): boolean => ownAddress.test(href);
+
+// The own place of each link that goes back, as buttonLink got it. The
+// router leads such a link along from here (wayBack), never from what the
+// page says now, which a script could have changed.
+const ownPlaces = new WeakMap<HTMLAnchorElement, string>();
+export const ownPlaceOf = (link: HTMLAnchorElement): string | undefined => ownPlaces.get(link);
 
 // A link that looks like a button: for going to another screen, where a
 // button does something on this one. It stays a real link, so it can be
 // opened in a new tab, and the router shows the screen without a reload.
-export function buttonLink({ label, href, kind = "primary", size = "regular" }: ButtonLinkOptions): HTMLAnchorElement {
-  if (!ownAddress.test(href)) throw new Error(`A button link goes to an address of this site, not ${href}`);
+export function buttonLink({ label, href, kind = "primary", size = "regular", back }: ButtonLinkOptions): HTMLAnchorElement {
+  for (const address of [href, ...(back === undefined ? [] : [back])]) {
+    if (!isOwnAddress(address)) throw new Error(`A button link goes to an address of this site, not ${address}`);
+  }
   const classes = ["button", `button--${kind}`, size === "compact" && "button--compact"];
-  return el("a", { class: classes.filter(Boolean).join(" "), attrs: { href } }, label);
+  // The attribute only marks the link for the router; its own place stays here.
+  const link = el("a", { class: classes.filter(Boolean).join(" "), attrs: { href, ...(back === undefined ? {} : { "data-back": "" }) } }, label);
+  if (back !== undefined) ownPlaces.set(link, back);
+  return link;
 }
 
 // While a button waits for the server it says so and takes no second click.

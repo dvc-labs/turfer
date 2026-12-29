@@ -4,7 +4,7 @@
 // error may show, also none from the Content Security Policy; the API is
 // played per test (e2e/played.ts).
 import { expect, test } from "./test.ts";
-import { lines, network, rideOf, routeOf, stopOf, stops } from "../tests/web/invented.ts";
+import { lineOf, lines, network, rideOf, routeOf, stopOf, stops } from "../tests/web/invented.ts";
 import { errorsOf, playApi } from "./played.ts";
 
 const longStop = "Teststad Jubileumlaan (Verenigde-Natieslaan)";
@@ -68,12 +68,15 @@ test("finds a stop by part of its name, shows which lines stop there, and fits t
 
 // The screen of one stop: its lines with their directions, the rides from
 // and to it, and a new ride from there, which opens the ride form with the
-// stop at Van. It fits every device, upright and sideways.
+// stop at Van and only the lines that stop there to pick quickly. It fits
+// every device, upright and sideways.
 test("opens the screen of a stop, and starts a ride from there", async ({ page }) => {
   const errors = errorsOf(page);
   const long = stopOf(4, longStop);
   const api = await playApi(page, {
     ...network,
+    // A line that does not stop there, as a bus elsewhere in town.
+    lines: [...network.lines, lineOf(4, "44")],
     stops: [...network.stops, long],
     routes: [routeOf(1, lines.three.id, [stops.station.id, long.id, stops.market.id])],
     rides: [rideOf(1, { line_id: lines.seventy.id, from_stop_id: long.id, to_stop_id: stops.church.id })],
@@ -111,11 +114,69 @@ test("opens the screen of a stop, and starts a ride from there", async ({ page }
   await expect(page).toHaveURL(/\/app\/rides\/new\?from=/);
   const field = (label: string) => page.locator("input").and(page.getByLabel(label, { exact: true }));
   await expect(field("Van (halte)")).toHaveValue(longStop);
+  const quick = page.getByRole("group", { name: "Lijn snel kiezen" });
+  await expect(quick.getByRole("radio")).toHaveCount(2);
+  await expect(quick.getByRole("radio", { name: "Lijn 3" })).not.toBeChecked();
+  await expect(quick.getByRole("radio", { name: "Lijn 70a" })).toBeAttached();
+  await expect(field("Lijn")).toHaveValue("");
   await field("Lijn").fill("3");
   await field("Naar (halte)").fill("Teststad Markt");
   await field("Gepland vertrek").fill("1715");
   await page.getByRole("button", { name: "Rit opslaan" }).click();
   await expect(page).toHaveURL(/\/app\/rides$/);
   expect(api.state.rides.at(-1)).toMatchObject({ line_id: lines.three.id, from_stop_id: long.id, to_stop_id: stops.market.id });
+  expect(errors).toEqual([]);
+});
+
+// Back goes to the screen the visitor came from: a stop opened in the
+// statistics goes back to them, also after a reload, as the back button of
+// the browser does. A stop opened by its address goes back to the stops.
+test("goes back from a stop to the screen it was opened from, also after a reload", async ({ page }) => {
+  const errors = errorsOf(page);
+  await playApi(page, {
+    ...network,
+    routes: [routeOf(1, lines.three.id, [stops.station.id, stops.market.id, stops.church.id])],
+    rides: [rideOf(1, { from_stop_id: stops.station.id, to_stop_id: stops.market.id })],
+  });
+  const title = page.getByRole("heading", { level: 1 });
+  const back = page.getByRole("link", { name: "Terug" });
+  await page.goto("/app/stats");
+  await page.getByRole("list", { name: "Meest bezochte haltes" }).getByRole("link", { name: "Teststad Markt" }).click();
+  await expect(title).toHaveText("Teststad Markt");
+  await expect(back).toHaveAttribute("href", "/app/stats");
+  // The skip link to the content is a step of its own in the history; the
+  // way back stays, one step further.
+  await page.locator(".skip-link").focus();
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/#main$/);
+
+  await page.evaluate(() => document.fonts.ready);
+  await page.reload();
+  await expect(title).toHaveText("Teststad Markt");
+  await expect(back).toHaveAttribute("href", "/app/stats");
+  await back.click();
+  await expect(page).toHaveURL(/\/app\/stats$/);
+  await expect(title).toHaveText("Statistieken");
+  // Steps back in the history: forward is the stop again.
+  await page.goForward();
+  await expect(title).toHaveText("Teststad Markt");
+
+  // A new step at the address of the stop, as from a bookmark: first
+  // elsewhere, since a browser takes a load of the address on show as a
+  // reload, which keeps the step.
+  await page.evaluate(() => document.fonts.ready);
+  await page.goto("/app/rides");
+  await expect(title).toHaveText("Ritten");
+  await page.evaluate(() => document.fonts.ready);
+  await page.goto(`/app/stops/stop?id=${stops.market.id}`);
+  await expect(title).toHaveText("Teststad Markt");
+  await expect(back).toHaveAttribute("href", "/app/stops");
+  await back.click();
+  await expect(page).toHaveURL(/\/app\/stops$/);
+  await expect(back).toHaveAttribute("href", "/app/rides");
+  // That Back was a step of its own: the back button of the browser
+  // returns to the stop.
+  await page.goBack();
+  await expect(title).toHaveText("Teststad Markt");
   expect(errors).toEqual([]);
 });

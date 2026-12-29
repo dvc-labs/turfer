@@ -156,6 +156,7 @@
     "yourLines": "Je lijnen",
     "quick": "Lijn snel kiezen",
     "quickHint": "Staat je lijn er niet bij? Typ ze in het veld Lijn.",
+    "noLineAtStop": "Aan deze halte stopt nog geen lijn. Typ je lijn in het veld Lijn.",
     "mode": "Soort voertuig",
     "modes": {
       "bus": "Bus",
