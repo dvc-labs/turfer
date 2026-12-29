@@ -43,6 +43,7 @@
     "signOut": "Afmelden",
     "signedOut": "Je bent afgemeld.",
     "sessionEnded": "Je sessie is afgelopen. Meld je opnieuw aan en kies je thema dan nog eens.",
+    "formStays": "Je bent niet meer aangemeld. Wat je invulde, blijft hier staan tot je opnieuw aanmeldt.",
     "again": "Opnieuw aanmelden"
   },
   "notFound": {
@@ -706,6 +707,7 @@
       "keptSignedOut": "De route is bewaard, maar niet al haar stukjes: je bent niet meer aangemeld. Meld je opnieuw aan.",
       "keptNotAll": "De route is bewaard, maar niet al haar stukjes. Probeer het opnieuw. Wat je invulde, blijft staan.",
       "conflict": "De route is niet bewaard: ze, een van haar stukjes of de kleur van de lijn is intussen op een ander toestel gewijzigd. Ga terug naar je routes en open ze opnieuw.",
+      "colourConflict": "De route is niet bewaard: de kleur van lijn {{line}} is intussen op een ander toestel gewijzigd. Je ziet nu die kleur. Bewaar opnieuw, of kies eerst een andere kleur.",
       "gone": "De route is niet bewaard: de lijn of een halte bestaat niet meer. Kies ze opnieuw.",
       "tooLong": "De route is niet bewaard: ze heeft meer haltes dan een route mag hebben.",
       "routeLimit": "De route is niet bewaard: je hebt het hoogste aantal routes bereikt.",

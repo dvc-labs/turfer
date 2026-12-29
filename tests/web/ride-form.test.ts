@@ -2172,6 +2172,25 @@ describe("a ride that cannot be kept", () => {
     expect(named("Aanmelden met Google")).toBeTruthy();
   });
 
+  // Beside the sentence above the buttons, a message that stays offers to
+  // sign in again (Beslissingen 2026-12-27, choice 8). The form stays until
+  // it is clicked, so that what is typed can still be copied first.
+  it("offers to sign in again in a message that stays, and keeps the form until it is clicked", async () => {
+    const { api } = await open();
+    fill();
+    api.state.signedIn = false;
+    submit();
+
+    await vi.waitFor(() => expect(formError()).toBe(t("rideForm.error.signedOut")));
+    const message = document.querySelector<HTMLElement>(".toast[role=alert]");
+    expect(message?.textContent).toContain(t("signIn.formStays"));
+    expect(fieldOf("Lijn").value).toBe("3");
+
+    named("Opnieuw aanmelden", message ?? undefined).click();
+    expect(named("Aanmelden met Google")).toBeTruthy();
+    expect(document.querySelector(".toast")).toBeNull();
+  });
+
   it("offers to sign in when the form cannot load because the session is gone", async () => {
     const api = playedApi({ today, ...network });
     const { app } = appAround(api);
@@ -2327,6 +2346,9 @@ describe("a ride that cannot be kept", () => {
     expect(formError()).not.toContain("verbinding");
     expect(rideWrites(api)).toHaveLength(1);
     expect(went).toEqual([]);
+    // One message offers to sign in again: the second try took the place of
+    // the first one's.
+    expect([...document.querySelectorAll(".toast")].map((toast) => toast.textContent)).toEqual([expect.stringContaining(t("signIn.formStays"))]);
   });
 
   it("says that Turfer was updated when this page cannot read what the read before a next try answers", async () => {
