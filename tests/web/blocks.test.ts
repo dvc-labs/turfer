@@ -7,7 +7,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { themes } from "@turfer/core";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { button, buttonLink, buttonRow, setBusy } from "../../apps/web/src/components/button.ts";
+import { button, buttonLink, buttonRow, isOwnAddress, ownPlaceOf, setBusy } from "../../apps/web/src/components/button.ts";
 import { card } from "../../apps/web/src/components/card.ts";
 import { messageDialog } from "../../apps/web/src/components/dialog.ts";
 import { disclosure } from "../../apps/web/src/components/disclosure.ts";
@@ -566,10 +566,25 @@ describe("button link", () => {
     expect(back.className).toBe("button button--text button--compact");
   });
 
+  // Back, and a link that leaves a form unsaved: the router takes such a
+  // link as a step back in the history where it can.
+  // It keeps the screen's own place, for the router to lead back there
+  // once the way back of the step on show is another.
+  it("says when it goes back, and to which place of its own, and only then", () => {
+    const back = buttonLink({ label: "Terug", href: "/app/stats", kind: "text", size: "compact", back: "/app/stops" });
+    expect(back.hasAttribute("data-back")).toBe(true);
+    expect(ownPlaceOf(back)).toBe("/app/stops");
+    expect(ownPlaceOf(buttonLink({ label: "Naar de startpagina", href: "/" }))).toBeUndefined();
+    expect(buttonLink({ label: "Naar de startpagina", href: "/" }).hasAttribute("data-back")).toBe(false);
+    expect(() => buttonLink({ label: "Terug", href: "/app/stats", back: "//example.com/app" })).toThrow(/address of this site/);
+  });
+
   it("only goes to an address of this site", () => {
-    for (const href of ["https://example.com/", "//example.com/app", "javascript:alert(1)", "app", " /app"]) {
+    for (const href of ["https://example.com/", "//example.com/app", "javascript:alert(1)", "app", " /app", "/app?q=\\", "/app?q= 1"]) {
       expect(() => buttonLink({ label: "Weg", href }), href).toThrow(/address of this site/);
+      expect(isOwnAddress(href), href).toBe(false);
     }
+    expect(isOwnAddress("/app/stops/stop?id=1")).toBe(true);
   });
 });
 
