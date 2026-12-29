@@ -5,9 +5,10 @@
 // e2e/export.spec.ts drives the same screen in real browsers.
 import { plainText } from "@turfer/core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createClient } from "../../apps/web/src/api.ts";
 import { showExportImport } from "../../apps/web/src/export-import.ts";
 import { appAround, lines, named, network, rideOf, routeOf, still, stops, t, texts, today } from "./app-fixture.ts";
-import { type PlayedOptions, playedApi, playedId } from "./played-api.ts";
+import { type PlayedOptions, playedApi, playedFetch, playedId } from "./played-api.ts";
 
 beforeEach(() => {
   document.body.replaceChildren();
@@ -121,6 +122,20 @@ describe("the export", () => {
     for (let n = 0; n < 5; n++) await settle();
 
     expect(message()).toBe("Je bestand is niet gemaakt. Probeer het opnieuw.");
+  });
+
+  // A newer build answered with a file this page cannot read: a new load of
+  // the page makes it. Said as such, as the screens that load say it, and
+  // not as a file that could not be made (step 3.9b).
+  it("says that Turfer was updated when a newer build answers the export", async () => {
+    const api = playedApi({ today, ...network, rides: [rideOf(1)] });
+    const { app } = appAround(api);
+    await showExportImport({ ...app, client: createClient(playedFetch(api), () => true) }, still);
+    api.hooks.before = (request) => (request.url === "/v1/export" ? { status: 200, body: { shape: "of a newer build" } } : undefined);
+    named("Bestand bewaren").click();
+    for (let n = 0; n < 5; n++) await settle();
+
+    expect(message()).toBe(t("app.outdated"));
   });
 });
 
@@ -393,6 +408,58 @@ describe("an import", () => {
     await pick(JSON.stringify({ ...theirFile(), lines: [{ id: playedId(601), public_number: "9", mode: "tram", color: null }] }));
 
     expect(message()).toBe("Er is niets ingelezen: met dit bestand kom je boven het hoogste aantal eigen lijnen.");
+    expect(api.writes()).toEqual(["POST /v1/import/preview"]);
+  });
+
+  // A refusal wrote nothing, whatever its code: the screen says so, and does
+  // not read again as after an answer that got lost. What an answer means
+  // comes from outcomeOf (api/client.md, part 11). Until 3.9b every code
+  // without words of its own read as "Turfer does not know whether the file
+  // is in".
+  it.each([
+    ["validation_failed", 400],
+    ["origin_not_allowed", 403],
+    ["ride_day_full", 409],
+  ])("says that nothing came in when Turfer refuses the import with %s, and reads nothing again", async (code, status) => {
+    const { api } = await open();
+    await pick(JSON.stringify(theirFile()));
+    api.hooks.before = (request) => (request.url === "/v1/import" ? { status, body: { code } } : undefined);
+    named("Importeren").click();
+    for (let n = 0; n < 8; n++) await settle();
+
+    expect(message()).toBe(t("export.import.refused"));
+    expect(api.writes()).toEqual(["POST /v1/import/preview", "POST /v1/import"]);
+    expect(api.state.rides).toHaveLength(1);
+    expect(named("Importeren").hasAttribute("disabled")).toBe(false);
+  });
+
+  // A newer build answered the import: it is in, and this page cannot read
+  // what it says. The screen says to load the page anew, and reads nothing
+  // again: the next load does.
+  it("says that Turfer was updated when a newer build answers the import, and reads nothing again", async () => {
+    const api = playedApi({ today, ...network, rides: [rideOf(1, { note: "Mijn rit" })] });
+    const { app } = appAround(api);
+    let newer = false;
+    await showExportImport({ ...app, client: createClient(playedFetch(api), () => newer) }, still);
+    await pick(JSON.stringify(theirFile()));
+    newer = true;
+    api.hooks.after = (request) => (request.url === "/v1/import" ? { status: 200, body: { shape: "of a newer build" } } : undefined);
+    named("Importeren").click();
+    for (let n = 0; n < 8; n++) await settle();
+
+    expect(message()).toBe(t("app.outdated"));
+    expect(api.writes()).toEqual(["POST /v1/import/preview", "POST /v1/import"]);
+    expect(api.state.rides).toHaveLength(2);
+  });
+
+  // The check of a file that Turfer refuses, with no words of its own, is
+  // no connection that failed: trying again changes nothing.
+  it("says that Turfer did not take the file when it refuses to check it", async () => {
+    const { api } = await open();
+    api.hooks.before = (request) => (request.url === "/v1/import/preview" ? { status: 403, body: { code: "origin_not_allowed" } } : undefined);
+    await pick(JSON.stringify(theirFile()));
+
+    expect(message()).toBe(t("export.import.refused"));
     expect(api.writes()).toEqual(["POST /v1/import/preview"]);
   });
 

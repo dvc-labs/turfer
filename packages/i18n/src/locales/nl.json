@@ -779,6 +779,7 @@
       "newer": "Dit bestand komt van een nieuwere versie van Turfer. Er is niets ingelezen.",
       "changed": "Je account is intussen veranderd. Kijk opnieuw na wat er gebeurt en kies opnieuw welke rit je behoudt.",
       "unreachable": "Turfer kon het bestand niet nakijken. Probeer het opnieuw.",
+      "refused": "Turfer nam dit bestand niet aan. Er is niets ingelezen.",
       "routeTooLong": "Er is niets ingelezen: een route in dit bestand heeft meer haltes dan Turfer toelaat.",
       "limit": {
         "lines": "Er is niets ingelezen: met dit bestand kom je boven het hoogste aantal eigen lijnen.",
