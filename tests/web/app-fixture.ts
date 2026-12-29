@@ -22,11 +22,13 @@ export function appAround(
   const fetch = playedFetch(api);
   const went: string[] = [];
   let ids = 0;
+  // One client for the screens and for the account, as main.ts makes it.
+  const client = createClient(fetch);
   const app: App = {
     t,
     locale: "nl",
-    session: createSession(t, { fetch, accountFetch: fetch, navigate: vi.fn(), path: () => "/app/rides", search: () => "", setSearch: vi.fn(), storage: () => sessionStorage, signingIn: vi.fn(), leave }),
-    client: createClient(fetch),
+    session: createSession(t, { fetch, account: client, navigate: vi.fn(), path: () => "/app/rides", search: () => "", setSearch: vi.fn(), storage: () => sessionStorage, signingIn: vi.fn(), leave }),
+    client,
     go: (address) => void went.push(address),
     search: () => search,
     today: () => day,

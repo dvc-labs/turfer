@@ -14,6 +14,8 @@ import {
   LineColor,
   LineColorTombstone,
   type LineWrite,
+  Me,
+  type MeWrite,
   type ProfileAgeGroup,
   type Reward,
   Rewards,
@@ -95,6 +97,13 @@ export interface Shared {
 export interface Client {
   // Asks for what changed since the last time, and gives the book.
   load: () => Promise<Book>;
+  // The settings of the account, and a change of its theme on the version
+  // the page saw (sign-in.ts). The header of every screen holds them, not
+  // the book: a write here tells no list. Through this client, as every
+  // write of the account: once another tab signed in it sends nothing, and
+  // an answer of a newer build is heard (build.ts).
+  me: () => Promise<Me>;
+  putMe: (write: MeWrite) => Promise<Me>;
   book: () => Book;
   // Hears that the book changed: after a read, and after a write that came
   // through, also one whose own screen was left by then. A list on show
@@ -308,6 +317,8 @@ export function createClient(fetch: typeof window.fetch, outdated: () => boolean
       return book();
     },
     book,
+    me: () => call("GET", "/v1/me", Me),
+    putMe: (write) => call("PUT", "/v1/me", Me, write),
     onChange(listener) {
       listeners.add(listener);
       return () => void listeners.delete(listener);

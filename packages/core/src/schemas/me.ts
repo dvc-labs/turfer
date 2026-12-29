@@ -16,3 +16,4 @@ export const MeWrite = z.object({
   theme: ThemeChoice,
   base_version: BaseVersion,
 });
+export type MeWrite = z.infer<typeof MeWrite>;
