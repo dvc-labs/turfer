@@ -34,12 +34,15 @@ function startApp(): void {
   // Once the server runs another build than this page, the page says so in
   // a message that stays, and the next screen loads the page anew.
   const build = watchBuild();
+  // One client for the screens and for the settings of the account, such as
+  // the theme in the header: every write of the account goes through it.
+  const client = createClient(tabs.guarded(build.checked((input, init) => window.fetch(input, init))), build.outdated);
   const app: App = {
     t,
     locale,
     // Sign-in that takes the place of a screen leaves that screen.
-    session: createSession(t, browserDeps(tabs, () => router.leave())),
-    client: createClient(tabs.guarded(build.checked((input, init) => window.fetch(input, init))), build.outdated),
+    session: createSession(t, browserDeps(tabs, client, () => router.leave())),
+    client,
     go: (address, options) => router.go(address, options),
     search: () => window.location.search,
     today: () => inBrussels().toPlainDate().toString(),

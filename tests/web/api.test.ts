@@ -2,7 +2,7 @@
 // what changed since, the writes of a screen, and a refusal as its code. The
 // server is the played API.
 import { describe, expect, it, vi } from "vitest";
-import { ApiFailure, createClient, failureOf } from "../../apps/web/src/api.ts";
+import { ApiFailure, createClient, failureOf, readBoth } from "../../apps/web/src/api.ts";
 import { lines, network, rideOf, stops, today } from "./invented.ts";
 import { playedApi, playedFetch, playedId } from "./played-api.ts";
 
@@ -95,6 +95,57 @@ describe("the client of the API", () => {
     await save;
     await vi.waitFor(() => expect(settled).toBe(true));
     expect(client.writing()).toBe(false);
+  });
+
+  // The settings of the account hold its theme (sign-in.ts). They are read
+  // and changed through the client, on its fetch, as every other write: the
+  // guard of the other tabs and the build that answers hold for them too.
+  it("reads the settings of the account, and changes its theme on the version it names", async () => {
+    const { api, client } = start({ me: { locale: "nl", theme: "dark", share_dashboard: false, version: 7 } });
+
+    expect(await client.me()).toEqual({ locale: "nl", theme: "dark", share_dashboard: false, version: 7 });
+    const kept = await client.putMe({ theme: "light", base_version: 7 });
+
+    expect(kept).toEqual({ locale: "nl", theme: "light", share_dashboard: false, version: api.state.me.version });
+    expect(kept.version).toBeGreaterThan(7);
+    expect(await codeOf(client.putMe({ theme: "oled", base_version: 7 }))).toBe("version_conflict");
+    expect(asked(api)).toEqual(["GET /v1/me", "PUT /v1/me", "PUT /v1/me"]);
+    expect(api.calls.filter((call) => call.method === "PUT").map((call) => call.body)).toEqual([
+      { theme: "light", base_version: 7 },
+      { theme: "oled", base_version: 7 },
+    ]);
+  });
+
+  // A change of the theme is a write: a new load of the page for a newer
+  // build waits for it, as for any other (build.ts).
+  it("counts a change of the theme as a write while it is on its way", async () => {
+    const { api, client } = start();
+    let release: (() => void) | undefined;
+    api.hooks.wait = (request) => (request.method === "PUT" ? new Promise<void>((resolve) => (release = resolve)) : undefined);
+    let settled = false;
+
+    const change = client.putMe({ theme: "light", base_version: 1 });
+    void client.settled().then(() => (settled = true));
+    await vi.waitFor(() => expect(release).toBeDefined());
+
+    expect(client.writing()).toBe(true);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(settled).toBe(false);
+    release?.();
+    await change;
+    await vi.waitFor(() => expect(settled).toBe(true));
+    expect(client.writing()).toBe(false);
+  });
+
+  // The settings in an answer this page cannot read, from a server that runs
+  // another build: the theme was kept all the same (sign-in.ts says nothing
+  // of its own then).
+  it("calls a change of the theme that a newer build answers outdated", async () => {
+    const api = playedApi({ today });
+    const client = createClient(playedFetch(api), () => true);
+    api.hooks.before = (request) => (request.method === "PUT" ? { status: 200, body: { shape: "of a newer build" } } : undefined);
+
+    expect(await codeOf(client.putMe({ theme: "light", base_version: 1 }))).toBe("outdated");
   });
 
   // During a rollout the old server may still answer the new page: a wiped
@@ -373,6 +424,31 @@ describe("the client of the API", () => {
     const back = await client.putSegment(stops.station.id, stops.market.id, { distance_m: 700, duration_s: 60, base_version: tombstone.version });
     expect(client.book().segments).toEqual([back]);
     expect(client.segment(stops.station.id, stops.church.id)).toBeUndefined();
+  });
+});
+
+// Two reads a screen needs both of (Statistieken, Terugverdienen): a
+// session that is gone wins over any other failure, and is known at once,
+// whatever the other read still does (review of CodeRabbit on turfer#103).
+describe("two reads at once", () => {
+  const never = new Promise<never>(() => undefined);
+
+  it("gives the sign-in at once, while the other read is still on its way", async () => {
+    expect(await codeOf(readBoth(Promise.reject(new ApiFailure("unauthenticated")), never))).toBe("unauthenticated");
+    expect(await codeOf(readBoth(never, Promise.reject(new ApiFailure("unauthenticated"))))).toBe("unauthenticated");
+  });
+
+  it("gives the sign-in over a failure that came first", async () => {
+    let fail: (error: unknown) => void = () => undefined;
+    const late = new Promise<never>((_, reject) => (fail = reject));
+    const reading = codeOf(readBoth(Promise.reject(new ApiFailure("unreachable")), late));
+    fail(new ApiFailure("unauthenticated"));
+    expect(await reading).toBe("unauthenticated");
+  });
+
+  it("gives the first failure when nobody is signed out, and both answers when they come", async () => {
+    expect(await codeOf(readBoth(Promise.reject(new ApiFailure("internal_error")), Promise.resolve(2)))).toBe("internal_error");
+    expect(await readBoth(Promise.resolve(1), Promise.resolve("two"))).toEqual([1, "two"]);
   });
 });
 

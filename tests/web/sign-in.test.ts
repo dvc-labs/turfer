@@ -5,8 +5,11 @@
 // the address it opened, and after signing out it goes to the home page,
 // which says so once. The server is played by a stand-in for fetch;
 // e2e/app.spec.ts uses the real one.
+import { buildHeader } from "@turfer/core";
 import { createTranslator } from "@turfer/i18n";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { createClient } from "../../apps/web/src/api.ts";
+import { watchBuild } from "../../apps/web/src/build.ts";
 import { renderPage } from "../../apps/web/src/components/page.ts";
 import { text } from "../../apps/web/src/components/text.ts";
 import { showToast } from "../../apps/web/src/components/toast.ts";
@@ -66,13 +69,30 @@ const refusingStorage = (): Storage => {
   throw new DOMException("The operation is insecure.", "SecurityError");
 };
 
+// The build of the page, as its head names it. An answer that names another
+// one comes from a newer Turfer (build.ts).
+const ownBuild = "0190c8a0-0000-4000-8000-0000000000aa";
+const newerBuild = "0190c8a0-0000-4000-8000-0000000000ff";
+
 async function open(
   answers: Record<string, (body: unknown) => Response | Promise<Response>>,
   { path = "/app/rides", search = "", storage = () => sessionStorage, otherTab = { signedIn: false } }: At = {},
 ) {
   const { fetch, calls, sent } = server(answers);
-  const accountFetch: typeof globalThis.fetch = (input, init) =>
+  // What the session asked with its own fetch: who is signed in, and signing
+  // in and out. Never the data of the account.
+  const ownCalls: string[] = [];
+  const ownFetch: typeof globalThis.fetch = (input, init) => {
+    ownCalls.push(new URL(input instanceof Request ? input.url : input instanceof URL ? input.href : input, "http://127.0.0.1").pathname);
+    return fetch(input, init);
+  };
+  const guarded: typeof globalThis.fetch = (input, init) =>
     otherTab.signedIn ? Promise.resolve(Response.json({ code: "unauthenticated" }, { status: 401 })) : fetch(input, init);
+  // The client of the app, as main.ts makes it: its fetch goes through the
+  // guard of the other tabs and notes the build that answers. The session
+  // reads and keeps the account through it.
+  const build = watchBuild({ own: () => ownBuild });
+  const client = createClient(build.checked(guarded), build.outdated);
   const navigate = vi.fn();
   const address = { path, search };
   // Every query the page put in the address.
@@ -82,8 +102,8 @@ async function open(
   // The router, told that the screen on show is left.
   const leave = vi.fn();
   const session = createSession(t, {
-    fetch,
-    accountFetch,
+    fetch: ownFetch,
+    account: client,
     navigate,
     signingIn,
     leave,
@@ -98,7 +118,7 @@ async function open(
   await show(session);
   // The account may answer after the screen is drawn: it does not wait.
   await settle();
-  return { calls, sent, navigate, address, queries, session, leave };
+  return { calls, ownCalls, sent, navigate, address, queries, session, leave, client, build };
 }
 
 function settle() {
@@ -598,7 +618,7 @@ describe("a session question answered late", () => {
       await gate.promise;
       return fetch(input, init);
     };
-    const session = createSession(t, { fetch: slow, accountFetch: slow, navigate: vi.fn(), path: () => "/app/rides", search: () => "", setSearch: vi.fn(), storage: () => sessionStorage, signingIn: vi.fn(), leave: vi.fn() });
+    const session = createSession(t, { fetch: slow, account: createClient(slow), navigate: vi.fn(), path: () => "/app/rides", search: () => "", setSearch: vi.fn(), storage: () => sessionStorage, signingIn: vi.fn(), leave: vi.fn() });
     let onShow = true;
     const screen = vi.fn();
 
@@ -625,7 +645,7 @@ describe("a session question answered late", () => {
       if (typeof input === "string" && input.endsWith("/v1/me")) await gate.promise;
       return fetch(input, init);
     };
-    const session = createSession(t, { fetch: slow, accountFetch: slow, navigate: vi.fn(), path: () => "/app/rides", search: () => "", setSearch: vi.fn(), storage: () => sessionStorage, signingIn: vi.fn(), leave: vi.fn() });
+    const session = createSession(t, { fetch: slow, account: createClient(slow), navigate: vi.fn(), path: () => "/app/rides", search: () => "", setSearch: vi.fn(), storage: () => sessionStorage, signingIn: vi.fn(), leave: vi.fn() });
     let onShow = true;
     const screen = vi.fn();
 
@@ -656,7 +676,7 @@ describe("the way into a screen", () => {
       if (typeof input === "string" && input.endsWith(path)) await gate.promise;
       return fetch(input, init);
     };
-    const session = createSession(t, { fetch: slow, accountFetch: slow, navigate: vi.fn(), path: () => "/app/rides", search: () => "", setSearch: vi.fn(), storage: () => sessionStorage, signingIn: vi.fn(), leave: vi.fn() });
+    const session = createSession(t, { fetch: slow, account: createClient(slow), navigate: vi.fn(), path: () => "/app/rides", search: () => "", setSearch: vi.fn(), storage: () => sessionStorage, signingIn: vi.fn(), leave: vi.fn() });
     return { session, gate, calls, sent };
   }
 
@@ -910,6 +930,33 @@ describe("the theme of a signed-in Turfer", () => {
     ]);
   });
 
+  // One change at a time, so that each builds on the one before: a choice
+  // made while another is on its way goes once that one has its answer, on
+  // the version it gave back. Sent at once, it would build on the version
+  // the first one already used, and the account would refuse it.
+  it("sends a choice made while another is on its way only once that one has its answer, on the version it gave back", async () => {
+    const answers: ((response: Response) => void)[] = [];
+    const { sent } = await open({
+      "GET /v1/session": signedInAnswer,
+      "GET /v1/me": account("dark", 3),
+      "PUT /v1/me": () => new Promise<Response>((resolve) => answers.push(resolve)),
+    });
+
+    document.querySelector<HTMLInputElement>("header input[value=light]")?.click();
+    document.querySelector<HTMLInputElement>("header input[value=system]")?.click();
+    await settle();
+    await settle();
+    expect(sent).toEqual([{ key: "PUT /v1/me", body: { theme: "light", base_version: 3 } }]);
+
+    answers[0]?.(Response.json({ locale: "nl", theme: "light", share_dashboard: false, version: 4 }));
+    await settle();
+    await settle();
+    expect(sent).toEqual([
+      { key: "PUT /v1/me", body: { theme: "light", base_version: 3 } },
+      { key: "PUT /v1/me", body: { theme: "system", base_version: 4 } },
+    ]);
+  });
+
   // Another device changed the theme after this page loaded. The choice made
   // here is newer still: it goes to the account on the account's version,
   // and the choices after it build on the version that gives back.
@@ -938,6 +985,40 @@ describe("the theme of a signed-in Turfer", () => {
     ]);
     expect(document.documentElement.dataset["theme"]).toBe("dark");
     expect(document.querySelector("[role=status]")).toBeNull();
+  });
+
+  // After a conflict the account was read again: its version is known from
+  // then on, also when the write that follows gets no answer. The next
+  // choice builds on it, and meets no conflict of its own (review of
+  // CodeRabbit on turfer#103).
+  it("keeps the version it read after a conflict, also when the write after it gets no answer", async () => {
+    let reads = 0;
+    let afterConflict = 0;
+    const { sent } = await open({
+      "GET /v1/session": signedInAnswer,
+      "GET /v1/me": () => account("dark", reads++ === 0 ? 3 : 5)(),
+      "PUT /v1/me": (body) => {
+        const { theme, base_version } = body as { theme: string; base_version: number };
+        if (base_version === 3) return Response.json({ code: "version_conflict" }, { status: 409 });
+        if (afterConflict++ === 0) return Promise.reject(new TypeError("Failed to fetch"));
+        return Response.json({ locale: "nl", theme, share_dashboard: false, version: 6 });
+      },
+    });
+    document.querySelector<HTMLInputElement>("header input[value=light]")?.click();
+    await settle();
+    await settle();
+    expect(document.querySelector("[role=status]")?.textContent).toBe("Het is niet zeker of je thema in je account bewaard is.");
+
+    document.querySelector<HTMLInputElement>("header input[value=oled]")?.click();
+    await settle();
+    await settle();
+
+    expect(sent).toEqual([
+      { key: "PUT /v1/me", body: { theme: "light", base_version: 3 } },
+      { key: "PUT /v1/me", body: { theme: "light", base_version: 5 } },
+      { key: "PUT /v1/me", body: { theme: "oled", base_version: 5 } },
+    ]);
+    expect(document.querySelector(".toast")).toBeNull();
   });
 
   // api/client.md, part 7: without an answer, or with an error of the
@@ -980,7 +1061,8 @@ describe("the theme of a signed-in Turfer", () => {
 
   // A read after a conflict that the server refuses, other than as nobody
   // signed in, leaves the conflict as the answer: not kept, and the session
-  // goes on.
+  // goes on. Nothing was written: an error, as for every refusal and every
+  // conflict (Beslissingen 2026-12-27, choice 4), no longer a warning.
   it.each([503, 429])("says the choice was not kept when the read after a conflict answers %i", async (status) => {
     let reads = 0;
     await open({
@@ -993,8 +1075,76 @@ describe("the theme of a signed-in Turfer", () => {
     await settle();
     await settle();
 
-    expect(document.querySelector("[role=status]")?.textContent).toBe("Je thema is niet in je account bewaard.");
+    expect(document.querySelector("[role=alert]")?.textContent).toBe("Je thema is niet in je account bewaard.");
+    expect(document.querySelector("[role=status]")).toBeNull();
+    expect(document.querySelector("[role=alert] .button:not(.button--close)")).toBeNull();
+  });
+
+  // What an answer means comes from its code, in the one table of outcome.ts
+  // (choice 3), never from its HTTP status. A page that is not one of
+  // Turfer, such as a proxy that refuses with a page of its own, says
+  // nothing about the write: the account may have kept it. Until 3.9b every
+  // status under 500 was "not kept".
+  it.each([403, 429])("says it is not sure whether the account kept the choice when a page that is not Turfer's answers %i", async (status) => {
+    await open({
+      "GET /v1/session": signedInAnswer,
+      "GET /v1/me": account("dark"),
+      "PUT /v1/me": () => new Response("<!doctype html><title>Refused</title>", { status, headers: { "content-type": "text/html" } }),
+    });
+
+    document.querySelector<HTMLInputElement>("header input[value=light]")?.click();
+    await settle();
+    await settle();
+
+    expect(document.querySelector("[role=status]")?.textContent).toBe("Het is niet zeker of je thema in je account bewaard is.");
     expect(document.querySelector("[role=alert]")).toBeNull();
+  });
+
+  // A refusal of Turfer itself wrote nothing: not kept, as an error. The
+  // same choice stays refused, so nothing offers it again; the theme can be
+  // picked again in the header.
+  it.each(["origin_not_allowed", "validation_failed"])("says plainly, as an error, that the choice was not kept when Turfer refuses it with %s", async (code) => {
+    await open({
+      "GET /v1/session": signedInAnswer,
+      "GET /v1/me": account("dark"),
+      "PUT /v1/me": () => Response.json({ code }, { status: code === "origin_not_allowed" ? 403 : 400 }),
+    });
+
+    document.querySelector<HTMLInputElement>("header input[value=light]")?.click();
+    await settle();
+    await settle();
+
+    expect(document.querySelector("[role=alert]")?.textContent).toBe("Je thema is niet in je account bewaard.");
+    expect(document.querySelector("[role=alert] .button:not(.button--close)")).toBeNull();
+    expect(localStorage.getItem("turfer.theme")).toBe("light");
+  });
+
+  // A newer Turfer answered, with settings this page cannot read: the
+  // account kept the choice. The page says once that Turfer was updated
+  // (main.ts); the theme says nothing of its own, and an earlier message of
+  // its own goes, as after a choice that is kept (Beslissingen 2026-12-29).
+  it("says nothing of its own when a newer Turfer keeps the choice, and closes its own earlier message", async () => {
+    let puts = 0;
+    const { build } = await open({
+      "GET /v1/session": signedInAnswer,
+      "GET /v1/me": account("dark"),
+      "PUT /v1/me": () =>
+        puts++ === 0
+          ? Response.json({ code: "internal_error" }, { status: 502 })
+          : Response.json({ theme: "oled", shape: "of a newer build" }, { headers: { [buildHeader]: newerBuild } }),
+    });
+    document.querySelector<HTMLInputElement>("header input[value=light]")?.click();
+    await settle();
+    await settle();
+    expect(document.querySelector("[role=status]")?.textContent).toBe("Het is niet zeker of je thema in je account bewaard is.");
+
+    document.querySelector<HTMLInputElement>("header input[value=oled]")?.click();
+    await settle();
+    await settle();
+
+    expect(build.outdated()).toBe(true);
+    expect(document.querySelector(".toast")).toBeNull();
+    expect(localStorage.getItem("turfer.theme")).toBe("oled");
   });
 
   // A message about the theme that a later choice makes untrue goes: once a
@@ -1110,7 +1260,8 @@ describe("the theme of a signed-in Turfer", () => {
   });
 
   // After a conflict nothing was written. When the read of the account's
-  // newer version then fails, the choice was certainly not kept.
+  // newer version then fails, the choice was certainly not kept: an error
+  // (choice 4), no longer a warning.
   it.each([
     ["no answer", () => Promise.reject(new TypeError("Failed to fetch"))],
     ["a body it cannot read", () => new Response("<html>", { status: 200, headers: { "content-type": "text/html" } })],
@@ -1126,7 +1277,8 @@ describe("the theme of a signed-in Turfer", () => {
     await settle();
     await settle();
 
-    expect(document.querySelector("[role=status]")?.textContent).toBe("Je thema is niet in je account bewaard.");
+    expect(document.querySelector("[role=alert]")?.textContent).toBe("Je thema is niet in je account bewaard.");
+    expect(document.querySelector("[role=status]")).toBeNull();
   });
 
   // The theme stands in the header of every screen of the session: an answer
@@ -1219,7 +1371,8 @@ describe("the theme of a signed-in Turfer", () => {
 
     expect(document.documentElement.dataset["theme"]).toBe("light");
     expect(localStorage.getItem("turfer.theme")).toBe("light");
-    expect(document.querySelector("[role=status]")?.textContent).toBe("Je thema is niet in je account bewaard.");
+    expect(document.querySelector("[role=alert]")?.textContent).toBe("Je thema is niet in je account bewaard.");
+    expect(document.querySelector("[role=status]")).toBeNull();
   });
 
   // A session ends at its limit (a day without Stay signed in), so a theme
@@ -1337,19 +1490,61 @@ describe("the theme of a signed-in Turfer", () => {
     expect(sent.filter((call) => call.key === "PUT /v1/me")).toEqual([]);
   });
 
-  // As main.ts makes it: the data of the account go through the guard of
-  // the other tabs, as every client of /v1 does.
-  it("gets its fetch for the account from the guard of the other tabs, and leaves a screen as the router does", () => {
-    const guardedFetch: typeof globalThis.fetch = () => Promise.resolve(Response.json({ code: "unauthenticated" }, { status: 401 }));
-    const tabs = { signingIn: vi.fn(), guarded: vi.fn(() => guardedFetch) };
+  // As main.ts makes it: the account is read and kept through the client of
+  // the app, whose fetch goes through the guard of the other tabs and notes
+  // the build that answers, as every client of /v1 does.
+  it("reads and keeps the account through the client of the app, and leaves a screen as the router does", () => {
+    const tabs = { signingIn: vi.fn() };
+    const client = { me: vi.fn(), putMe: vi.fn() };
 
     // And the screen on show is left as the router says, which main.ts
     // hands in.
     const leave = vi.fn();
-    const deps = browserDeps(tabs, leave);
-    expect(deps.accountFetch).toBe(guardedFetch);
-    expect(tabs.guarded).toHaveBeenCalledTimes(1);
+    const deps = browserDeps(tabs, client, leave);
+    expect(deps.account).toBe(client);
+    expect(deps.signingIn).toBe(tabs.signingIn);
     expect(deps.leave).toBe(leave);
+  });
+
+  // Its own fetch asks only who is signed in, and signs in and out: the
+  // data of the account go through the client alone.
+  it("asks nothing of the account with a fetch of its own", async () => {
+    let reads = 0;
+    const { ownCalls, calls } = await open({
+      "GET /v1/session": signedInAnswer,
+      "GET /v1/me": () => account("dark", reads++ === 0 ? 3 : 5)(),
+      "PUT /v1/me": (body) =>
+        (body as { base_version: number }).base_version === 3
+          ? Response.json({ code: "version_conflict" }, { status: 409 })
+          : Response.json({ locale: "nl", theme: "light", share_dashboard: false, version: 6 }),
+    });
+
+    document.querySelector<HTMLInputElement>("header input[value=light]")?.click();
+    await settle();
+    await settle();
+
+    expect(calls.map((call) => `${call.method} ${call.url}`)).toEqual(["GET /v1/session", "GET /v1/me", "PUT /v1/me", "GET /v1/me", "PUT /v1/me"]);
+    expect(ownCalls).toEqual(["/v1/session"]);
+  });
+
+  // A choice on its way is a write of the client: a new load of the page for
+  // a newer build waits until it has its answer (build.ts).
+  it("is a write of the client while it is on its way", async () => {
+    let answer: (response: Response) => void = () => undefined;
+    const { client } = await open({
+      "GET /v1/session": signedInAnswer,
+      "GET /v1/me": account("dark"),
+      "PUT /v1/me": () => new Promise<Response>((resolve) => (answer = resolve)),
+    });
+
+    document.querySelector<HTMLInputElement>("header input[value=light]")?.click();
+    await settle();
+    expect(client.writing()).toBe(true);
+
+    answer(Response.json({ locale: "nl", theme: "light", share_dashboard: false, version: 4 }));
+    await settle();
+    await settle();
+    expect(client.writing()).toBe(false);
   });
 
   // The session can end between a conflict and the read of the account's

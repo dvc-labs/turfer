@@ -7,6 +7,7 @@
 // After signing in the browser comes back to the address it opened, and after
 // signing out it is on the home page, which says so once (step 3.5a).
 import type { Page } from "@playwright/test";
+import { buildHeader } from "@turfer/core";
 import { expect, test } from "./test.ts";
 import { network, rideOf } from "../tests/web/invented.ts";
 import { playApi } from "./played.ts";
@@ -325,5 +326,42 @@ test("takes the theme from the account, and keeps a new choice there", async ({ 
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Ritten");
   expect(drawnFirst).toBe("dark");
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  expect(errors).toEqual([]);
+});
+
+// The theme goes to the account through the client of the app, as every
+// write of the account (main.ts): its fetch notes the build that answers. A
+// newer build that keeps a choice in settings this page cannot read kept it
+// all the same: the page says once that Turfer was updated, and the theme
+// says nothing of its own. A second choice goes only after the first has its
+// answer, so by then the first said whatever it would say.
+test("hears a newer build in the answer that keeps the theme, and says nothing of its own", async ({ page }) => {
+  const errors = errorsOf(page);
+  const saved: unknown[] = [];
+  const account = { locale: "nl", theme: "light", share_dashboard: false, version: 7 };
+  await page.route("**/v1/session", (route) => route.fulfill({ json: { signed_in: true } }));
+  await page.route("**/v1/me", async (route) => {
+    const request = route.request();
+    if (request.method() !== "PUT") return route.fulfill({ json: account });
+    saved.push(request.postDataJSON());
+    return route.fulfill({ json: { shape: "of a newer build" }, headers: { [buildHeader]: "0190c8a0-0000-4000-8000-0000000000ff" } });
+  });
+  await page.route("**/v1/changes*", (route) => route.fulfill({ json: nothingYet }));
+  await page.goto("/app");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Ritten");
+  await expect(page.getByRole("radio", { name: "Licht" })).toBeChecked();
+
+  await page.getByText("Donker", { exact: true }).click();
+  await expect(page.getByText("Turfer is intussen bijgewerkt. Herlaad de pagina om verder te gaan.")).toBeVisible();
+  await page.getByRole("banner").locator("label", { hasText: "OLED" }).click();
+
+  await expect.poll(() => saved).toEqual([
+    { theme: "dark", base_version: 7 },
+    { theme: "oled", base_version: 7 },
+  ]);
+  await expect(page.getByText("Het is niet zeker of je thema in je account bewaard is.")).toHaveCount(0);
+  await expect(page.getByText("Je thema is niet in je account bewaard.")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Herlaad" })).toBeVisible();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "oled");
   expect(errors).toEqual([]);
 });

@@ -103,7 +103,10 @@ test("sends no ride from a tab in the background after another tab signed in, an
 
   // Still the old page: nothing loaded again.
   await page.getByRole("button", { name: "Rit opslaan" }).click();
-  await expect(page.getByRole("alert").filter({ hasText: "je bent niet meer aangemeld" })).toBeVisible();
+  // The form says it above its buttons, and a message that stays offers to
+  // sign in again (step 3.9b).
+  await expect(page.getByRole("alert").filter({ hasText: "De rit is niet bewaard: je bent niet meer aangemeld" })).toBeVisible();
+  await expect(page.getByRole("alert").filter({ hasText: "Wat je invulde, blijft hier staan" }).getByRole("button", { name: "Opnieuw aanmelden" })).toBeVisible();
   await expect(field(page, "Lijn")).toHaveValue("44");
   expect(mine.writes()).toEqual([]);
   expect(loads()).toBe(1);

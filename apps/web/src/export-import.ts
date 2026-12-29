@@ -19,6 +19,7 @@ import { saveFile } from "./components/save-file.ts";
 import { subheading } from "./components/section.ts";
 import { columns, region, stack, text } from "./components/text.ts";
 import { showToast } from "./components/toast.ts";
+import { outcomeOf } from "./outcome.ts";
 import { rideFacts, rideTitle, ridesText } from "./ride-text.ts";
 import { ridesAddress } from "./rides.ts";
 
@@ -37,7 +38,7 @@ export async function showExportImport(app: App, still: Still): Promise<void> {
     } catch (error) {
       if (!still()) return;
       if (failureOf(error) === "unauthenticated") app.session.expired();
-      else page([text(t(failureOf(error) === "outdated" ? "app.outdated" : "export.unreachable"))]);
+      else page([text(t(outcomeOf(failureOf(error)) === "updated" ? "app.outdated" : "export.unreachable"))]);
       return;
     }
     if (!still()) return;
@@ -62,8 +63,12 @@ function exportCard(app: App, still: Still): HTMLElement {
         } catch (error) {
           if (!still()) return;
           setBusy(save, false);
-          if (failureOf(error) === "unauthenticated") app.session.expired();
-          else showToast({ kind: "error", text: t("export.save.failed"), close: t("message.close") });
+          // What the answer means comes from the one table (outcome.ts): a
+          // newer build answered with a file this page cannot read, and a
+          // new load of the page makes it.
+          const outcome = outcomeOf(failureOf(error));
+          if (outcome === "signedOut") app.session.expired();
+          else showToast({ kind: "error", text: t(outcome === "updated" ? "app.outdated" : "export.save.failed"), close: t("message.close") });
           return;
         }
         if (!still()) return;
@@ -77,7 +82,9 @@ function exportCard(app: App, still: Still): HTMLElement {
 }
 
 // The words for a refusal of an import, by its code. Each says that nothing
-// was read in: the server refused the whole import.
+// was read in: the server refused the whole import. A refusal without words
+// of its own says the same in general words (export.import.refused): what
+// it means comes from outcomeOf, never from whether a code has words here.
 const refusals: Partial<Record<FailureCode, Key>> = {
   import_file_invalid: "export.import.damaged",
   import_version_unsupported: "export.import.newer",
@@ -87,10 +94,6 @@ const refusals: Partial<Record<FailureCode, Key>> = {
   segment_limit_reached: "export.import.limit.segments",
   route_too_long: "export.import.routeTooLong",
   payload_too_large: "export.import.tooLarge",
-  // No refusal: the server runs a newer build and answered, so an import is
-  // in, and this page cannot read what it says (build.ts). It stops here the
-  // same way, and says to load the page anew.
-  outdated: "app.outdated",
 };
 
 function importCard(app: App, still: Still): HTMLElement {
@@ -114,16 +117,20 @@ function importCard(app: App, still: Still): HTMLElement {
     } catch (error) {
       if (!current(pick)) return;
       const code = failureOf(error);
-      if (code === "unauthenticated") {
+      const outcome = outcomeOf(code);
+      if (outcome === "signedOut") {
         app.session.expired();
         return;
       }
       preview.show([]);
-      // After an import without an answer the file may be in. A preview
-      // that cannot come either says nothing about that: the screen still
-      // says what it does not know.
-      const refused = refusals[code];
-      fail(refused ?? (said === "export.import.unknown" ? "export.import.unknownUnreachable" : "export.import.unreachable"));
+      // A newer build answered: this page cannot read what it says, and a
+      // new load of the page can (build.ts). After an import without an
+      // answer the file may be in: a preview that cannot come either says
+      // nothing about that, and the screen still says what it does not know.
+      // A refusal without words of its own is no connection that failed:
+      // trying again changes nothing.
+      const general = outcome === "unsure" ? "export.import.unreachable" : "export.import.refused";
+      fail(outcome === "updated" ? "app.outdated" : (refusals[code] ?? (said === "export.import.unknown" ? "export.import.unknownUnreachable" : general)));
       return;
     }
     if (!current(pick)) return;
@@ -264,21 +271,27 @@ function importCard(app: App, still: Still): HTMLElement {
             if (!still()) return;
             setFileBusy(picker, false);
             const code = failureOf(error);
-            if (code === "unauthenticated") {
+            const outcome = outcomeOf(code);
+            if (outcome === "signedOut") {
               app.session.expired();
               return;
             }
-            const refused = code === "version_conflict" ? undefined : refusals[code];
-            if (refused) {
-              setBusy(go, false);
-              fail(refused);
+            // No answer came: the import may have been written. Or the
+            // account changed since the preview: nothing was written, and
+            // what the preview showed is no longer what an import does. Read
+            // again and show what the import does now, with every choice back
+            // on the account's ride.
+            if (outcome === "unsure" || code === "version_conflict") {
+              preview.show([loadingState(t("export.import.reading"))]);
+              await previewOf(file, pick, code === "version_conflict" ? "export.import.changed" : "export.import.unknown");
               return;
             }
-            // The account changed since the preview, or no answer came: the
-            // import may have been written. Read again and show what the
-            // import does now, with every choice back on the account's ride.
-            preview.show([loadingState(t("export.import.reading"))]);
-            await previewOf(file, pick, code === "version_conflict" ? "export.import.changed" : "export.import.unknown");
+            // A newer build answered: the import is in, and this page cannot
+            // read what it says (build.ts). It stops here, and says to load
+            // the page anew. Any other refusal wrote nothing, whatever its
+            // code.
+            setBusy(go, false);
+            fail(outcome === "updated" ? "app.outdated" : (refusals[code] ?? "export.import.refused"));
             return;
           }
           if (!still()) return;

@@ -54,7 +54,10 @@ import { columns, hint, region, setHint, text } from "./components/text.ts";
 import { timeField } from "./components/time-field.ts";
 import { showToast } from "./components/toast.ts";
 import { toggle } from "./components/toggle.ts";
+import { sayWrite } from "./components/write-message.ts";
 import { showNotFound } from "./not-found.ts";
+import { outcomeOf } from "./outcome.ts";
+import { type BeforeTry, type Failed, pendingWrite } from "./pending-write.ts";
 import { cheerText, milestoneOf } from "./payback-text.ts";
 import { clockAfter, explainRule, minutesText, rideRuleOf } from "./ride-text.ts";
 import { ridesAddress } from "./rides.ts";
@@ -85,7 +88,7 @@ async function open(app: App, still: Still, editing: boolean): Promise<void> {
       // Nobody is signed in any more: sign-in, not a screen that cannot load.
       if (failureOf(error) === "unauthenticated") app.session.expired();
       // Not something that just happened but what this screen is.
-      else page(text(t(failureOf(error) === "outdated" ? "app.outdated" : "rides.unreachable")));
+      else page(text(t(outcomeOf(failureOf(error)) === "updated" ? "app.outdated" : "rides.unreachable")));
       return;
     }
     if (!still()) return;
@@ -712,17 +715,37 @@ function draw(app: App, still: Still, heading: string, start: Start): HTMLElemen
   // The version the ride is written on: the one the form opened with, or
   // the one of a write of this form that came through.
   let rideVersion = editing?.version ?? 0;
-  // A write whose answer never came may have come through: the colour or
-  // the ride that was on its way when a try failed without an answer of the
-  // API. The next try reads first, and takes the version the server then has
-  // only when that row holds what was sent. Otherwise the write never
-  // arrived, or another device changed the row since, and that stays a
-  // conflict. A refusal wrote nothing, so a version conflict stays one.
+  // The log of the writes of this save over its tries (pending-write.ts). A
+  // write whose answer never came may have come through: the colour or the
+  // ride that was on its way when a try failed without an answer of the API.
+  // The next try reads first, and takes the version the server then has only
+  // when that row holds what was sent. Otherwise the write never arrived, or
+  // another device changed the row since, and that stays a conflict. A
+  // refusal wrote nothing, so a version conflict stays one. A line or a stop
+  // made with the id the form keeps needs no entry: sent again, it gives the
+  // same answer.
   type Sent = { colour: { lineId: string; color: string } } | { ride: Omit<RideWrite, "base_version"> };
-  let onItsWay: Sent | null = null;
-  let unknown: Sent | null = null;
+  const tries = pendingWrite<Sent>();
 
-  const notSaved = (code: FailureCode): string => {
+  // The words for a ride that is not kept, by what became of the try
+  // (outcome.ts) and then by the code of the refusal.
+  const notSaved = ({ code, outcome }: Failed<Sent>): string => {
+    switch (outcome) {
+      // A line, a stop or the colour got no answer: the ride itself was
+      // never sent.
+      case "unsure":
+        return t("rideForm.error.notSaved");
+      // The server answered in a shape this page does not know: it runs a
+      // newer build (build.ts). A write it answered went through.
+      case "updated":
+        return t("app.outdated");
+      // The form stays, with the ride in it. The next screen hears the same
+      // from the API when it loads, and shows sign-in.
+      case "signedOut":
+        return t("rideForm.error.signedOut");
+      default:
+        break;
+    }
     switch (code) {
       case "version_conflict":
       case "not_found":
@@ -733,17 +756,6 @@ function draw(app: App, still: Still, heading: string, start: Start): HTMLElemen
         return t("rideForm.error.lineLimit");
       case "stop_limit_reached":
         return t("rideForm.error.stopLimit");
-      case "unauthenticated":
-        // The form stays, with the ride in it. The next screen hears the
-        // same from the API when it loads, and shows sign-in.
-        return t("rideForm.error.signedOut");
-      case "unreachable":
-      case "internal_error":
-        return t("rideForm.error.notSaved");
-      // The server answered in a shape this page does not know: it runs a
-      // newer build (build.ts). A write it answered went through.
-      case "outdated":
-        return t("app.outdated");
       default:
         // The server answered, and refused: the connection is not what
         // failed.
@@ -751,13 +763,59 @@ function draw(app: App, still: Still, heading: string, start: Start): HTMLElemen
     }
   };
 
-  // Whether a try failed. The next one reads first what changed on the
-  // server: a line or a stop that the failed try made is there, also when
-  // its answer got lost and its name is written another way since.
-  let failedBefore = false;
+  // A colour this save wrote that came through, by the id of its line.
+  let colourKept: { lineId: string; color: string } | null = null;
+  // The line on show, by its id, as a save would take it: the line that is
+  // meant, else the one this form made for the number and kind on show. A
+  // number and a kind alone do not tell two lines apart: another device can
+  // give a line that number since.
+  const lineOnShow = (): string | undefined => meant?.id ?? made.get(`line ${lineKey(lineTyped())} ${mode}`);
+  // What this save kept before a try failed, said after the reason: a line
+  // or a stop the form made, and a colour it wrote. A screen that writes
+  // more than one row says what is kept (api/client.md, rule 7), and only
+  // of what it shows now: a line or stop of an earlier try that was typed
+  // over since is not on show, and a line counts by its id.
+  const keptAlready = (): string | null => {
+    const what: string[] = [];
+    const typedStops = [fromStop, toStop].map((each) => nameKey(each.input.value));
+    const onShow = lineOnShow();
+    for (const [key, id] of made) {
+      const line = key.startsWith("line ") ? client.line(id) : undefined;
+      if (line && !line.deleted && line.id === onShow) what.push(t("rideForm.kept.line", { line: line.public_number }));
+    }
+    for (const [key, id] of made) {
+      const stop = key.startsWith("stop ") ? client.stop(id) : undefined;
+      if (stop && !stop.deleted && typedStops.includes(nameKey(stop.name))) what.push(t("rideForm.kept.stop", { stop: stop.name }));
+    }
+    const painted = colourKept === null ? undefined : client.colour(colourKept.lineId);
+    const line = colourKept === null ? undefined : client.line(colourKept.lineId);
+    if (painted && !painted.deleted && painted.color === colourKept?.color && line && !line.deleted && colour === painted.color && line.id === onShow) {
+      what.push(t("rideForm.kept.colour", { line: line.public_number }));
+    }
+    return what.length === 0 ? null : t("rideForm.error.keptAlready", { what: new Intl.ListFormat(app.locale, { type: "conjunction" }).format(what) });
+  };
+
   // Whether the ride the server has is the one this form sent.
   const holds = (known: Ride, sent: Omit<RideWrite, "base_version">) =>
     (Object.keys(sent) as (keyof typeof sent)[]).every((key) => known[key] === sent[key]);
+  // A write of an earlier try whose answer never came, looked up in what a
+  // next try just read: a row that holds what was sent came through, and the
+  // next write builds on the version the server has. Also for a ride that
+  // was new: once its write came through, another device reads it and may
+  // change it before this try.
+  const lookUp = (sent: Sent | null) => {
+    if (sent && "colour" in sent) {
+      const known = client.colour(sent.colour.lineId);
+      if (known && !known.deleted && known.color === sent.colour.color) {
+        colourSeen.set(sent.colour.lineId, known.version);
+        colourKept = sent.colour;
+      }
+    }
+    if (sent && "ride" in sent && rideId !== undefined) {
+      const known = client.ride(rideId);
+      if (known && !known.deleted && holds(known, sent.ride)) rideVersion = known.version;
+    }
+  };
 
   async function submitted() {
     if (save.disabled) return;
@@ -781,28 +839,34 @@ function draw(app: App, still: Still, heading: string, start: Start): HTMLElemen
       note: withoutControls(note.input.value).trim() || null,
       colour: colourPicked ? colour : null,
     };
-    // Whether this try read what the server has. Reading may fail as the try
-    // before it did; a write that is the same however often it is sent then
-    // goes all the same. Why it failed is kept: a session that is gone, or a
-    // newer build, is what the form says, never "check your connection"
-    // (step 0 of 3.9b).
-    let read = !failedBefore;
-    let readFailed: FailureCode = "unreachable";
-    if (failedBefore) {
+    // Once a try failed, the next one reads first what changed on the
+    // server: a line or a stop that the failed try made is there, also when
+    // its answer got lost and its name is written another way since. Reading
+    // may fail as the try before it did; a write that is the same however
+    // often it is sent then goes all the same. Only while a write of an
+    // earlier try is still not known does the try send nothing: it fails,
+    // once the fields are checked, with the reason of the read. A session
+    // that is gone, or a newer build, is what the form says then, never
+    // "check your connection" (step 0 of 3.9b).
+    let readFailed: FailureCode | null = null;
+    if (tries.failedBefore()) {
       setBusy(save, true);
-      const failed = await client.load().then(
-        (): FailureCode | null => null,
-        (error: unknown) => failureOf(error),
-      );
-      read = failed === null;
-      if (failed !== null) readFailed = failed;
+      let before: BeforeTry<Sent> | null = null;
+      try {
+        before = await tries.readFirst(() => client.load());
+      } catch (error) {
+        readFailed = failureOf(error);
+      }
       setBusy(save, false);
       if (!still()) return;
       // The lists offer the stops there are now.
       for (const each of [fromStop, toStop]) each.setOptions(stopOptions());
       offerLines();
       offerStops();
-      if (read) forgetWiped(client, made);
+      if (before?.read) {
+        forgetWiped(client, made);
+        lookUp(before.unknown);
+      }
     }
 
     ride.setError(null);
@@ -867,20 +931,8 @@ function draw(app: App, still: Still, heading: string, start: Start): HTMLElemen
     try {
       // Whether a write without an answer came through, only what the server
       // has can tell: without a read this try sends nothing, and the next one
-      // looks again. It fails with the reason of the read.
-      if (unknown && !read) throw new ApiFailure(readFailed);
-      if (unknown && "colour" in unknown) {
-        const sent = unknown.colour;
-        const known = client.colour(sent.lineId);
-        if (known && !known.deleted && known.color === sent.color) colourSeen.set(sent.lineId, known.version);
-      }
-      if (unknown && "ride" in unknown && rideId !== undefined) {
-        const known = client.ride(rideId);
-        // Also for a ride that was new: once its write came through, another
-        // device reads it and may change it before this try.
-        if (known && !known.deleted && holds(known, unknown.ride)) rideVersion = known.version;
-      }
-      unknown = null;
+      // looks again.
+      if (readFailed !== null) throw new ApiFailure(readFailed);
 
       // The line that was meant at the click, by its id. A line that was new
       // then is looked up once more: an earlier try may have made it, and so
@@ -910,20 +962,21 @@ function draw(app: App, still: Still, heading: string, start: Start): HTMLElemen
         stopNamed(name, picked, was) ?? (await client.putStop(idFor(`stop ${nameKey(name)}`), { name, municipality: null, base_version: 0 }));
       const startsAt = await stop(at.from, opened.from);
       const endsAt = await stop(at.to, opened.to);
-      if (at.colour !== null && at.colour !== book().colours.get(known.id)) {
+      const painting = at.colour;
+      if (painting !== null && painting !== book().colours.get(known.id)) {
         // The version of the colour row this form saw. A line it never
         // showed, as one that is new at the click and found after a read,
         // has a row it never saw: version 0, so that a colour another device
         // gave the line meanwhile is a conflict, never overwritten.
         const base = colourSeen.get(known.id) ?? 0;
-        onItsWay = { colour: { lineId: known.id, color: at.colour } };
-        colourSeen.set(known.id, (await client.paintLine(known.id, at.colour, base)).version);
-        onItsWay = null;
+        const painted = await tries.send({ colour: { lineId: known.id, color: painting } }, () => client.paintLine(known.id, painting, base));
+        colourSeen.set(known.id, painted.version);
+        colourKept = { lineId: known.id, color: painting };
       }
 
       const asked = { line_id: known.id, from_stop_id: startsAt.id, to_stop_id: endsAt.id };
       const same = editing?.line_id === asked.line_id && editing.from_stop_id === asked.from_stop_id && editing.to_stop_id === asked.to_stop_id;
-      rideId ??= app.newId();
+      const id = (rideId ??= app.newId());
       const before = book();
       const sent = {
         service_date: day,
@@ -942,9 +995,7 @@ function draw(app: App, still: Still, heading: string, start: Start): HTMLElemen
         wallet_item_id: at.product,
         note: at.note,
       };
-      onItsWay = { ride: sent };
-      await client.putRide(rideId, { ...sent, base_version: rideVersion });
-      onItsWay = null;
+      await tries.send({ ride: sent }, () => client.putRide(id, { ...sent, base_version: rideVersion }));
       // Someone who left the form meanwhile, by Cancel or Back, is on another
       // screen: the ride is kept, and they stay where they are.
       if (!still()) return;
@@ -953,20 +1004,17 @@ function draw(app: App, still: Still, heading: string, start: Start): HTMLElemen
       if (reached) celebrate();
       showToast({ kind: "success", text: reached ? cheerText(t, app.locale, reached) : t("rides.saved"), close: t("message.close") });
     } catch (error) {
-      // Everything that was filled in stays, for another try.
-      failedBefore = true;
-      const code = failureOf(error);
-      const way = onItsWay;
-      onItsWay = null;
-      // No answer of the API says nothing about the write that was on its
-      // way: the server may have kept it.
-      if (code === "unreachable" || code === "internal_error" || code === "outdated") unknown = way ?? unknown;
+      // Everything that was filled in stays, for another try. What the try
+      // failed on, and whether it is known that it came through, is in the
+      // log (pending-write.ts).
+      const failed = tries.failed(error);
+      const { code, outcome, about } = failed;
       // A colour another device chose meanwhile stays. The form reads it and
       // shows it, so that the next try keeps the ride and writes no colour,
       // unless the visitor picks one again, now knowing the other.
       let shown: string | null = null;
-      if (code === "version_conflict" && way && "colour" in way) {
-        const { lineId } = way.colour;
+      if (code === "version_conflict" && about && "colour" in about) {
+        const { lineId } = about.colour;
         const loaded = await client.load().then(
           () => true,
           () => false,
@@ -988,16 +1036,38 @@ function draw(app: App, still: Still, heading: string, start: Start): HTMLElemen
       }
       setBusy(save, false);
       if (!still()) return;
+      // Beside the sentence above the buttons, a message that stays offers
+      // to sign in again; the form stays until it is clicked, so that what is
+      // typed can still be copied first (Beslissingen 2026-12-27, choice 8).
+      if (outcome === "signedOut") {
+        sayWrite({
+          outcome,
+          text: t("signIn.formStays"),
+          close: t("message.close"),
+          still,
+          signIn: { label: t("signIn.again"), onClick: () => app.session.expired(), asked: true },
+        });
+      }
+      // Why the ride is not kept, and then what of this save is.
+      const also = keptAlready();
+      const say = (why: string) => ride.setError(also === null ? why : `${why} ${also}`);
       const rule = rideRuleOf(code);
-      if (rule) await explainRule(app, rule);
-      else if (shown !== null) ride.setError(shown);
+      if (rule) {
+        await explainRule(app, rule);
+        if (also !== null && still()) ride.setError(also);
+      } else if (shown !== null) say(shown);
       // The server runs a newer build: this page cannot read what it kept,
       // and a new load of the page can (build.ts).
-      else if (code === "outdated") ride.setError(t("app.outdated"));
+      else if (outcome === "updated") say(t("app.outdated"));
       // The ride itself got no answer: whether it is kept is not known, also
       // when the read before this try found the session gone.
-      else if (unknown && "ride" in unknown) ride.setError(t(code === "unauthenticated" ? "rideForm.error.unknownSignedOut" : "rideForm.error.unknown"));
-      else ride.setError(way && "colour" in way && code === "version_conflict" ? t("rideForm.error.notSaved") : notSaved(code));
+      else if (failed.unsure && about && "ride" in about) say(t(outcome === "signedOut" ? "rideForm.error.unknownSignedOut" : "rideForm.error.unknown"));
+      // A colour another device chose meanwhile, which the form could not
+      // read, or which it did not show since the visitor chose another line
+      // or colour while it read: the conflict is the reason, never the
+      // connection.
+      else if (about && "colour" in about && code === "version_conflict") say(t("rideForm.error.colourConflictUnread", { line: number }));
+      else say(notSaved(failed));
     }
   }
 

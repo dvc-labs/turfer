@@ -4,7 +4,7 @@
 // packages/core, the screen only rounds and words them.
 import { inLanguage, inRewardOrder, passState, punctuality, rewardEarned, rewardProgress, rideStatistics } from "@turfer/core";
 import { stopAddress } from "./addresses.ts";
-import { type Book, type Shared, failureOf } from "./api.ts";
+import { type Book, type Shared, failureOf, readBoth } from "./api.ts";
 import type { App, Still } from "./app.ts";
 import { bars } from "./components/bars.ts";
 import { card } from "./components/card.ts";
@@ -16,6 +16,7 @@ import { progressList } from "./components/progress-list.ts";
 import { ranking } from "./components/ranking.ts";
 import { columns, link, sign, text } from "./components/text.ts";
 import { tile, tileGrid } from "./components/tile.ts";
+import { outcomeOf } from "./outcome.ts";
 import { conditionText, progressWords } from "./reward-text.ts";
 import { ridesAddress } from "./rides.ts";
 import { type TileFacts, statTiles } from "./stat-tiles.ts";
@@ -30,12 +31,12 @@ export async function showStats(app: App, still: Still): Promise<void> {
     page([loadingState(t("stats.loading"))]);
     let shared: Shared;
     try {
-      [, shared] = await Promise.all([client.load(), client.shared()]);
+      [, shared] = await readBoth(client.load(), client.shared());
     } catch (error) {
       if (!still()) return;
       // Nobody is signed in any more: sign-in, not a screen that cannot load.
       if (failureOf(error) === "unauthenticated") app.session.expired();
-      else page([text(t(failureOf(error) === "outdated" ? "app.outdated" : "stats.unreachable"))]);
+      else page([text(t(outcomeOf(failureOf(error)) === "updated" ? "app.outdated" : "stats.unreachable"))]);
       return;
     }
     if (still()) page(draw(app, client.book(), shared));

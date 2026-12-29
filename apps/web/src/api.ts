@@ -14,6 +14,8 @@ import {
   LineColor,
   LineColorTombstone,
   type LineWrite,
+  Me,
+  type MeWrite,
   type ProfileAgeGroup,
   type Reward,
   Rewards,
@@ -56,6 +58,28 @@ export class ApiFailure extends Error {
 
 export const failureOf = (error: unknown): FailureCode => (error instanceof ApiFailure ? error.code : "internal_error");
 
+// Two reads a screen needs both of, at once. Promise.all fails with the read
+// that fails first; when the other one finds the session gone, that one
+// wins, so that the screen shows sign-in and never "cannot load", where the
+// Turfer would find no way to sign in (api/client.md, part 6). A session
+// that is gone is known at once, whatever the other read still does.
+export async function readBoth<A, B>(one: Promise<A>, other: Promise<B>): Promise<[A, B]> {
+  const failed: FailureCode[] = [];
+  let signedOut: () => void = () => undefined;
+  const gone = new Promise<never>((_, reject) => (signedOut = () => reject(new ApiFailure("unauthenticated"))));
+  const caught = <T>(read: Promise<T>): Promise<T | undefined> =>
+    read.catch((error: unknown) => {
+      const code = failureOf(error);
+      failed.push(code);
+      if (code === "unauthenticated") signedOut();
+      return undefined;
+    });
+  const [a, b] = await Promise.race([Promise.all([caught(one), caught(other)]), gone]);
+  const why = failed.find((code) => code === "unauthenticated") ?? failed[0];
+  if (why !== undefined) throw new ApiFailure(why);
+  return [a as A, b as B];
+}
+
 // The name of a pass, also a wiped one that a ride still names; a pass that
 // is only a tombstone has none.
 // The ids a form chose for a line or a stop it makes, by what it makes
@@ -95,6 +119,13 @@ export interface Shared {
 export interface Client {
   // Asks for what changed since the last time, and gives the book.
   load: () => Promise<Book>;
+  // The settings of the account, and a change of its theme on the version
+  // the page saw (sign-in.ts). The header of every screen holds them, not
+  // the book: a write here tells no list. Through this client, as every
+  // write of the account: once another tab signed in it sends nothing, and
+  // an answer of a newer build is heard (build.ts).
+  me: () => Promise<Me>;
+  putMe: (write: MeWrite) => Promise<Me>;
   book: () => Book;
   // Hears that the book changed: after a read, and after a write that came
   // through, also one whose own screen was left by then. A list on show
@@ -308,6 +339,8 @@ export function createClient(fetch: typeof window.fetch, outdated: () => boolean
       return book();
     },
     book,
+    me: () => call("GET", "/v1/me", Me),
+    putMe: (write) => call("PUT", "/v1/me", Me, write),
     onChange(listener) {
       listeners.add(listener);
       return () => void listeners.delete(listener);

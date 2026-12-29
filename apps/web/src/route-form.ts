@@ -32,7 +32,7 @@ import {
   withoutControls,
 } from "@turfer/core";
 import { routesAddress } from "./addresses.ts";
-import { ApiFailure, type FailureCode, failureOf, forgetWiped } from "./api.ts";
+import { ApiFailure, failureOf, forgetWiped } from "./api.ts";
 import type { App, Still } from "./app.ts";
 import { button, setBusy } from "./components/button.ts";
 import { card } from "./components/card.ts";
@@ -47,7 +47,10 @@ import { type SegmentFields, segmentFields } from "./components/segment-fields.t
 import { select } from "./components/select.ts";
 import { columns, hint, region, row, setHint, text } from "./components/text.ts";
 import { showToast } from "./components/toast.ts";
+import { sayWrite } from "./components/write-message.ts";
 import { showNotFound } from "./not-found.ts";
+import { outcomeOf } from "./outcome.ts";
+import { type Failed, pendingWrite } from "./pending-write.ts";
 import { routeFacts } from "./route-text.ts";
 
 export const showNewRoute = (app: App, still: Still) => open(app, still, false);
@@ -66,7 +69,7 @@ async function open(app: App, still: Still, editing: boolean): Promise<void> {
     } catch (error) {
       if (!still()) return;
       if (failureOf(error) === "unauthenticated") app.session.expired();
-      else page(waiting, text(t(failureOf(error) === "outdated" ? "app.outdated" : "routes.unreachable")));
+      else page(waiting, text(t(outcomeOf(failureOf(error)) === "updated" ? "app.outdated" : "routes.unreachable")));
       return;
     }
     if (!still()) return;
@@ -469,8 +472,11 @@ function draw(app: App, still: Still, editing: { route: Route; line: Line } | un
   // sent.
   const shown = (number: string, kind: Mode, stops: readonly Entry[]) => [number, kind, ...stops.map((entry) => entry.key)].join(" ");
   const onShow = () => shown(lineTyped(), mode, entries);
-  let keptAsShown: string | null = null;
-  // A write whose answer never came may have come through. Only the write
+  // A route that is edited is kept as it was opened: while it shows that, a
+  // try that fails on the colour alone leaves it as it is.
+  let keptAsShown: string | null = editing ? onShow() : null;
+  // The log of the writes of this save over its tries (pending-write.ts). A
+  // write whose answer never came may have come through. Only the write
   // that was on its way when a try failed without an answer of the API: the
   // next try reads first, and takes the version the server then has only
   // when that row holds what was sent. Otherwise the write never arrived,
@@ -478,15 +484,29 @@ function draw(app: App, still: Still, editing: { route: Route; line: Line } | un
   // wrote nothing, so a version conflict stays one.
   type Write =
     | { colour: { lineId: string; color: string } }
-    | { route: { line_id: string; stop_ids: string[] } }
+    | { route: { line_id: string; stop_ids: string[] }; shown: string }
     | { pair: string; stops: readonly [string, string]; distance_m: number | null; duration_s: number | null };
-  let onItsWay: Write | null = null;
-  let unknown: Write | null = null;
+  const tries = pendingWrite<Write>();
   const idOf = new Map<string, string>();
   const idFor = (what: string) => idOf.get(what) ?? idOf.set(what, app.newId()).get(what) ?? "";
-  let failedBefore = false;
 
-  const notSaved = (code: FailureCode): string => {
+  // The words for a route that is not kept, by what became of the try
+  // (outcome.ts) and then by the code of the refusal.
+  const notSaved = ({ code, outcome }: Failed<Write>): string => {
+    switch (outcome) {
+      case "unsure":
+        return t("routeForm.error.notSaved");
+      // The server answered in a shape this page does not know: it runs a
+      // newer build (build.ts). A write it answered went through.
+      case "updated":
+        return t("app.outdated");
+      // The form stays, with the route in it. The next screen hears the
+      // same from the API when it loads, and shows sign-in.
+      case "signedOut":
+        return t("routeForm.error.signedOut");
+      default:
+        break;
+    }
     switch (code) {
       case "version_conflict":
       case "not_found":
@@ -503,17 +523,6 @@ function draw(app: App, still: Still, editing: { route: Route; line: Line } | un
         return t("routeForm.error.lineLimit");
       case "stop_limit_reached":
         return t("routeForm.error.stopLimit");
-      case "unauthenticated":
-        // The form stays, with the route in it. The next screen hears the
-        // same from the API when it loads, and shows sign-in.
-        return t("routeForm.error.signedOut");
-      case "unreachable":
-      case "internal_error":
-        return t("routeForm.error.notSaved");
-      // The server answered in a shape this page does not know: it runs a
-      // newer build (build.ts). A write it answered went through.
-      case "outdated":
-        return t("app.outdated");
       default:
         // The server answered, and refused: the connection is not what
         // failed.
@@ -522,20 +531,73 @@ function draw(app: App, still: Still, editing: { route: Route; line: Line } | un
   };
   // The route goes first, then its segments: once a segment is on its way,
   // the route is kept, whatever stops the segment.
-  const keptWithout = (code: FailureCode): string => {
-    switch (code) {
-      case "unreachable":
-      case "internal_error":
+  const keptWithout = ({ code, outcome }: Failed<Write>): string => {
+    switch (outcome) {
+      case "unsure":
         return t("routeForm.error.keptUnknown");
+      case "signedOut":
+        return t("routeForm.error.keptSignedOut");
+      default:
+        break;
+    }
+    switch (code) {
       case "version_conflict":
       case "not_found":
         return t("routeForm.error.keptConflict");
       case "segment_limit_reached":
         return t("routeForm.error.keptSegmentLimit");
-      case "unauthenticated":
-        return t("routeForm.error.keptSignedOut");
       default:
         return t("routeForm.error.keptNotAll");
+    }
+  };
+  // Whether the route this screen holds is still the one on the server, as
+  // far as the last read tells: one that another device wiped or changed
+  // since is not kept as the screen shows it (review of CodeRabbit on
+  // turfer#103).
+  const routeStillHeld = () => {
+    const now = book().routes.find((route) => route.id === (editing?.route.id ?? idOf.get("route")));
+    return now !== undefined && routeHeld !== null && sameRoute(now, routeHeld);
+  };
+  // Whether every segment on show holds what this screen last saw of it on
+  // the server: no distance or time typed that is not written yet.
+  const segmentsAsKept = () =>
+    entries.slice(1).every((to, index) => {
+      const from = entries[index]!;
+      const typed = fieldsOf(from, to).values();
+      const seen = seenOfPair.get(pairKey(from, to));
+      return seen !== undefined && typed.distance_m === seen.distance_m && typed.duration_s === seen.duration_s;
+    });
+  // The words for a try that failed on the colour while the route on show
+  // is kept already, by an earlier try or as it was opened: the route is
+  // kept, and only the colour is not, or not known.
+  const keptColour = ({ code, outcome, unsure }: Failed<Write>, showedOther: boolean, line: string): string => {
+    if (showedOther) return t("routeForm.error.keptColourConflict", { line });
+    if (unsure) return t(outcome === "signedOut" ? "routeForm.error.keptColourUnknownSignedOut" : "routeForm.error.keptColourUnknown", { line });
+    if (outcome === "signedOut") return t("routeForm.error.keptColourSignedOut", { line });
+    return t(code === "version_conflict" ? "routeForm.error.keptColourConflictUnread" : "routeForm.error.keptColourNot", { line });
+  };
+  // A write of an earlier try whose answer never came, looked up in what a
+  // next try just read: a row that holds what was sent came through, and the
+  // next write builds on the version the server has.
+  const lookUp = (sent: Write | null, routeId: string) => {
+    if (sent && "colour" in sent) {
+      const known = client.colour(sent.colour.lineId);
+      if (known && !known.deleted && known.color === sent.colour.color) colourSeen.set(sent.colour.lineId, known.version);
+    }
+    if (sent && "route" in sent) {
+      const known = book().routes.find((route) => route.id === routeId);
+      if (known && sameRoute(known, sent.route)) {
+        routeVersion = known.version;
+        routeHeld = sent.route;
+        keptAsShown = sent.shown;
+      }
+    }
+    if (sent && "pair" in sent) {
+      const known = client.segment(...sent.stops);
+      // A wipe sends nothing to keep; a write sends its two values.
+      const wiped = sent.distance_m === null && sent.duration_s === null;
+      const arrived = known !== undefined && (wiped ? known.deleted : !known.deleted && known.distance_m === sent.distance_m && known.duration_s === sent.duration_s);
+      if (arrived) seenOfPair.set(sent.pair, { version: known.version, live: !wiped, distance_m: sent.distance_m, duration_s: sent.duration_s });
     }
   };
 
@@ -587,43 +649,21 @@ function draw(app: App, still: Still, editing: { route: Route; line: Line } | un
       // A try that failed may have made a line or a stop: read first, so the
       // next one finds them instead of making them again.
       const routeId = editing?.route.id ?? idFor("route");
-      if (failedBefore) {
-        // Why the read failed, if it did: no answer, or a reason of its own,
-        // such as a session that is gone or a newer build of the server.
-        const readFailed = await client.load().then(
-          (): FailureCode | null => null,
-          (error: unknown) => failureOf(error),
-        );
-        if (!still()) return;
-        stopField.setOptions(stopOptions());
-        if (readFailed === null) forgetWiped(client, idOf);
+      if (tries.failedBefore()) {
         // Whether a write without an answer came through, only what the
         // server has can tell: without a read this try sends nothing, and the
-        // next one looks again (fourth review of Codex on turfer#58). What the
-        // read failed on is what the screen says: a session that is gone
-        // means sign in again, never "check your connection".
-        if (readFailed !== null && unknown) throw new ApiFailure(readFailed);
-        if (unknown && "colour" in unknown) {
-          const sent = unknown.colour;
-          const known = client.colour(sent.lineId);
-          if (known && !known.deleted && known.color === sent.color) colourSeen.set(sent.lineId, known.version);
+        // next one looks again (fourth review of Codex on turfer#58). The try
+        // then fails with the reason of the read: a session that is gone
+        // means sign in again, never "check your connection". Without such a
+        // write a try may go on after a read that failed: sent again, the
+        // same write gives the same answer.
+        const before = await tries.readFirst(() => client.load());
+        if (!still()) return;
+        stopField.setOptions(stopOptions());
+        if (before.read) {
+          forgetWiped(client, idOf);
+          lookUp(before.unknown, routeId);
         }
-        if (unknown && "route" in unknown) {
-          const sent = unknown.route;
-          const known = book().routes.find((route) => route.id === routeId);
-          if (known && sameRoute(known, sent)) {
-            routeVersion = known.version;
-            routeHeld = sent;
-          }
-        }
-        if (unknown && "pair" in unknown) {
-          const known = client.segment(...unknown.stops);
-          // A wipe sends nothing to keep; a write sends its two values.
-          const wiped = unknown.distance_m === null && unknown.duration_s === null;
-          const arrived = known !== undefined && (wiped ? known.deleted : !known.deleted && known.distance_m === unknown.distance_m && known.duration_s === unknown.duration_s);
-          if (arrived) seenOfPair.set(unknown.pair, { version: known.version, live: !wiped, distance_m: unknown.distance_m, duration_s: unknown.duration_s });
-        }
-        unknown = null;
         // A route whose stops stay as they were is not written again below,
         // so the server never gets to say that another device changed or
         // wiped it. What this try just read says it instead: where the route
@@ -648,8 +688,11 @@ function draw(app: App, still: Still, editing: { route: Route; line: Line } | un
         return stops.setError(t("routeForm.error.check"));
       }
       // Looked up again after reading: another device may have made a second
-      // line of the number and kind meanwhile. Nothing tells them apart.
-      const named = editing?.line ?? lineNamed(at.number, at.mode, at.modeAsked);
+      // line of the number and kind meanwhile. Nothing tells them apart, but
+      // the line an earlier try of this screen made is found by its id, as
+      // the stops are (below), and as the form for a ride does.
+      const own = book().lines.find((known) => known.id === idOf.get(`line ${lineKey(at.number)} ${at.mode}`));
+      const named = editing?.line ?? own ?? lineNamed(at.number, at.mode, at.modeAsked);
       if (named === null) {
         setBusy(save, false);
         lineField?.setError(t("routeForm.error.lineUnclear", { line: at.number }));
@@ -678,20 +721,22 @@ function draw(app: App, still: Still, editing: { route: Route; line: Line } | un
       for (const entry of toMake) {
         ids.set(entry.key, (await client.putStop(idFor(`stop ${nameKey(entry.name)}`), { name: entry.name, municipality: null, base_version: 0 })).id);
       }
-      if (at.colour !== null && at.colour !== book().colours.get(line.id)) {
+      const painting = at.colour;
+      if (painting !== null && painting !== book().colours.get(line.id)) {
         // The version of the colour row this screen saw. A line it never
         // showed, as one that is new at the click and found after a read,
         // has a row it never saw: version 0, so that a colour another device
         // gave the line meanwhile is a conflict, never overwritten.
         const base = colourSeen.get(line.id) ?? 0;
-        onItsWay = { colour: { lineId: line.id, color: at.colour } };
-        colourSeen.set(line.id, (await client.paintLine(line.id, at.colour, base)).version);
+        const painted = await tries.send({ colour: { lineId: line.id, color: painting } }, () => client.paintLine(line.id, painting, base));
+        colourSeen.set(line.id, painted.version);
       }
       const stopIds = at.entries.map((entry) => ids.get(entry.key)!);
       const asked = { line_id: line.id, stop_ids: stopIds };
       if (!sameRoute(routeHeld, asked)) {
-        onItsWay = { route: asked };
-        routeVersion = (await client.putRoute(routeId, { ...asked, base_version: routeVersion })).version;
+        const base = routeVersion;
+        const write: Write = { route: asked, shown: shown(at.number, at.mode, at.entries) };
+        routeVersion = (await tries.send(write, () => client.putRoute(routeId, { ...asked, base_version: base }))).version;
         routeHeld = asked;
       }
       keptAsShown = shown(at.number, at.mode, at.entries);
@@ -704,17 +749,19 @@ function draw(app: App, still: Still, editing: { route: Route; line: Line } | un
         const [a, b] = [ids.get(from.key)!, ids.get(to.key)!];
         const distance_m = typed.distance_m ?? null;
         const duration_s = typed.duration_s ?? null;
-        onItsWay = { pair, stops: [a, b], distance_m, duration_s };
+        const write: Write = { pair, stops: [a, b], distance_m, duration_s };
         if (distance_m === null && duration_s === null) {
           // A segment that knows nothing is no segment.
           if (seen.live) {
             const [stop_a_id, stop_b_id] = stopPair(a, b);
-            const gone = await client.wipeSegment({ stop_a_id, stop_b_id, distance_m: seen.distance_m, duration_s: seen.duration_s, version: seen.version, deleted: false } satisfies Segment);
+            const gone = await tries.send(write, () =>
+              client.wipeSegment({ stop_a_id, stop_b_id, distance_m: seen.distance_m, duration_s: seen.duration_s, version: seen.version, deleted: false } satisfies Segment),
+            );
             seenOfPair.set(pair, { version: gone.version, live: false, distance_m: null, duration_s: null });
           }
           continue;
         }
-        const kept = await client.putSegment(a, b, { distance_m, duration_s, base_version: seen.version });
+        const kept = await tries.send(write, () => client.putSegment(a, b, { distance_m, duration_s, base_version: seen.version }));
         seenOfPair.set(
           pair,
           kept.deleted
@@ -722,38 +769,77 @@ function draw(app: App, still: Still, editing: { route: Route; line: Line } | un
             : { version: kept.version, live: true, distance_m: kept.distance_m, duration_s: kept.duration_s },
         );
       }
-      onItsWay = null;
       // Someone who left the screen meanwhile stays where they are.
       if (!still()) return;
       app.go(routesAddress);
       showToast({ kind: "success", text: t("routes.saved"), close: t("message.close") });
     } catch (error) {
-      failedBefore = true;
-      setBusy(save, false);
-      const code = failureOf(error);
-      // No answer of the API says nothing about the write that was on its
-      // way, or about the one of an earlier try that no read could look up
-      // since: the server may have kept it. A refusal wrote nothing.
-      const noAnswer = code === "unreachable" || code === "internal_error" || code === "outdated";
-      if (noAnswer) unknown = onItsWay ?? unknown;
       // What the try failed on: the write that was on its way, or, when the
       // read before this try failed, the one of an earlier try that is still
       // not known. Whether it came through is not known when it got no
-      // answer, or when nothing could look it up since.
-      const about = noAnswer ? unknown : (onItsWay ?? unknown);
-      const unsure = about !== null && about === unknown;
-      const signedOut = code === "unauthenticated";
-      onItsWay = null;
+      // answer, or when nothing could look it up since (pending-write.ts).
+      const failed = tries.failed(error);
+      const { code, outcome, about, unsure } = failed;
+      const signedOut = outcome === "signedOut";
+      // A colour another device chose meanwhile stays. The screen reads it
+      // and shows it, as the form for a ride does, so that the next try
+      // keeps the route and writes no colour, unless the visitor picks one
+      // again, now knowing the other (Beslissingen 2026-12-27, choice 9).
+      let showedOther = false;
+      if (code === "version_conflict" && about && "colour" in about) {
+        const { lineId } = about.colour;
+        const loaded = await client.load().then(
+          () => true,
+          () => false,
+        );
+        // The fields stayed open while it read: a line, bus or tram, or a
+        // colour chosen meanwhile is newer than what was read, and stays.
+        const asAtTheClick = lineTyped() === at.number && mode === at.mode && colour === at.colour;
+        if (loaded && still() && asAtTheClick) {
+          colourSeen.set(lineId, client.colour(lineId)?.version ?? 0);
+          colour = book().colours.get(lineId) ?? null;
+          colourPicked = false;
+          setChoice(colours, colour);
+          if (routeBadge) setLineColour(routeBadge, colour);
+          showedOther = true;
+        }
+      }
+      setBusy(save, false);
       if (!still()) return;
+      // Beside the sentence above the main action, a message that stays
+      // offers to sign in again; the screen stays until it is clicked, so
+      // that what is typed can still be copied first (choice 8).
+      if (signedOut) {
+        sayWrite({
+          outcome,
+          text: t("signIn.formStays"),
+          close: t("message.close"),
+          still,
+          signIn: { label: t("signIn.again"), onClick: () => app.session.expired(), asked: true },
+        });
+      }
       // "Kept" is said of the route on show now, not of the one at the
       // click: the form may have moved on while the segment was on its way.
       const routeKept = about !== null && "pair" in about && keptAsShown === onShow();
+      // A try that failed on the colour, while the route on show is kept
+      // already: never "the route is not kept". The segments come after the
+      // colour, so a distance or time typed since was never sent: then the
+      // route on show is not kept as it shows (review of Codex on
+      // turfer#103).
+      const colourOnly = about !== null && "colour" in about && keptAsShown === onShow() && segmentsAsKept() && routeStillHeld();
+      const line = editing?.line.public_number ?? at.number;
       // The server runs a newer build: this page cannot read what it kept,
       // and a new load of the page can (build.ts).
-      if (code === "outdated") stops.setError(t("app.outdated"));
-      else if (routeKept) stops.setError(!unsure ? keptWithout(code) : t(signedOut ? "routeForm.error.keptUnknownSignedOut" : "routeForm.error.keptUnknown"));
+      if (outcome === "updated") stops.setError(t("app.outdated"));
+      else if (colourOnly) stops.setError(keptColour(failed, showedOther, line));
+      else if (showedOther) stops.setError(t("routeForm.error.colourConflict", { line }));
+      // A colour another device chose meanwhile that the screen could not
+      // read, or did not show since another was chosen while it read: the
+      // conflict is the reason, never the connection.
+      else if (code === "version_conflict" && about && "colour" in about) stops.setError(t("routeForm.error.colourConflictUnread", { line }));
+      else if (routeKept) stops.setError(!unsure ? keptWithout(failed) : t(signedOut ? "routeForm.error.keptUnknownSignedOut" : "routeForm.error.keptUnknown"));
       else if (about && "route" in about && unsure) stops.setError(t(signedOut ? "routeForm.error.unknownSignedOut" : "routeForm.error.unknown"));
-      else stops.setError(notSaved(code));
+      else stops.setError(notSaved(failed));
     }
   }
 

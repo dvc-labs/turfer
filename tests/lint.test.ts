@@ -282,3 +282,47 @@ describe("lint: the entries of the page", () => {
     expect(await brokenRules('await import("./main.ts");', "apps/web/src/rides.ts")).toContain("no-restricted-syntax");
   });
 });
+
+// What an answer means comes from one table, outcomeOf in
+// apps/web/src/outcome.ts, by the code of the API (api/client.md, part 11):
+// never from an HTTP status, and never from a list of its own of the codes
+// for no answer, an answer that is none of the API, or a newer build. Each
+// screen that decided that by itself did it slightly differently, and two
+// screens said different things about the same answer (step 3.9b).
+describe("lint: what an answer means", () => {
+  const places = ["apps/web/src/rides.ts", "apps/web/src/components/probe.ts", "apps/web/gallery/gallery.ts", "apps/web/src/boot.ts", "apps/web/src/stats.tsx"];
+
+  it.each([
+    ["a status under 500", "export const sure = (response: Response) => response.status < 500;"],
+    ["the status of a conflict", "export const conflict = (response: Response) => response.status === 409;"],
+    ["a status through bracket access", 'export const sure = (response: Response) => response["status"] >= 500;'],
+    ["a status taken out first", "export const kept = ({ status }: Response) => status === 200;"],
+    ["a switch on the status", "export function said(response: Response) {\n  switch (response.status) {\n    case 401:\n      return 1;\n    default:\n      return 0;\n  }\n}"],
+    ["a code for no answer", 'export const unsure = (code: string) => code === "unreachable";'],
+    ["a fault of the server as no answer", 'export const unsure = (code: string) => "internal_error" === code;'],
+    ["a newer build", 'export const newer = (code: string) => code !== "outdated";'],
+    ["a case of its own", 'export function said(code: string) {\n  switch (code) {\n    case "unreachable":\n      return 1;\n    default:\n      return 0;\n  }\n}'],
+    ["a list of its own", 'export const unsure = (code: string) => ["unreachable", "internal_error"].includes(code);'],
+  ])("refuses %s", async (_name, code) => {
+    for (const place of places) {
+      expect(await brokenRules(code, place), place).toContain("no-restricted-syntax");
+    }
+  });
+
+  it.each([
+    ["what the table says", 'import { outcomeOf } from "./outcome.ts";\nimport { failureOf } from "./api.ts";\nexport const newer = (error: unknown) => outcomeOf(failureOf(error)) === "updated";'],
+    ["words of a screen for an answer", 'export const key = (code: string) => (code === "version_conflict" ? "rides.conflict" : "rides.unreachable");'],
+    ["the words of a newer build", 'import { t } from "./t.ts";\nexport const said = t("app.outdated");'],
+    ["whether an answer is a success", "export const fine = (response: Response) => response.ok;"],
+    ["a code the client makes", 'import { ApiFailure } from "./api.ts";\nexport const lost = () => new ApiFailure("unreachable");'],
+  ])("accepts %s", async (_name, code) => {
+    expect(await brokenRules(code, "apps/web/src/rides.ts")).toEqual([]);
+  });
+
+  // The table itself, and the client that reads the HTTP of an answer and
+  // makes the codes, hold to the same rule: they name the codes, and
+  // compare none.
+  it.each(["apps/web/src/outcome.ts", "apps/web/src/api.ts"])("holds for %s too", async (file) => {
+    expect(await brokenRules('export const unsure = (code: string) => code === "unreachable";', file)).toContain("no-restricted-syntax");
+  });
+});

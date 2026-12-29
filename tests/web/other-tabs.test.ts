@@ -227,12 +227,14 @@ describe("a ride typed in a tab of the account that was signed in before", () =>
   }
   function appIn(tabs: OtherTabs, fetch: typeof window.fetch) {
     let ids = 0;
+    // As main.ts makes it: one client, whose fetch goes through the guard,
+    // for the screens and for the account.
+    const client = createClient(tabs.guarded(fetch));
     const app: App = {
       t,
       locale: "nl",
-      session: createSession(t, { fetch, accountFetch: tabs.guarded(fetch), navigate: vi.fn(), path: () => "/app/rides/new", search: () => "", setSearch: vi.fn(), storage: () => sessionStorage, signingIn: tabs.signingIn, leave: vi.fn() }),
-      // As main.ts makes it.
-      client: createClient(tabs.guarded(fetch)),
+      session: createSession(t, { fetch, account: client, navigate: vi.fn(), path: () => "/app/rides/new", search: () => "", setSearch: vi.fn(), storage: () => sessionStorage, signingIn: tabs.signingIn, leave: vi.fn() }),
+      client,
       go: vi.fn(),
       search: () => "",
       today: () => today,

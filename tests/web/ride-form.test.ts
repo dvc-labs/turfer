@@ -384,7 +384,7 @@ describe("the line of a ride", () => {
       expect(radio("Rood").checked).toBe(true);
       expect(radio("Groen").checked).toBe(false);
       expect(quickColour("Lijn 3")).toBe("#E40521");
-      expect(formError()).toBe(t("rideForm.error.notSaved"));
+      expect(formError()).toBe(t("rideForm.error.colourConflictUnread", { line: "3" }));
     });
 
     it("opens a ride of the tram on the tram, and keeps it there", async () => {
@@ -751,7 +751,7 @@ describe("the line of a ride", () => {
       // does not say that it shows the other colour.
       expect(radio(pick).checked).toBe(true);
       expect(radio("Groen").checked).toBe(false);
-      expect(formError()).toBe(t("rideForm.error.notSaved"));
+      expect(formError()).toBe(t("rideForm.error.colourConflictUnread", { line: "3" }));
       expect(api.state.rides).toEqual([]);
 
       submit();
@@ -773,7 +773,7 @@ describe("the line of a ride", () => {
       await read();
 
       expect(radio("Paars").checked).toBe(true);
-      expect(formError()).toBe(t("rideForm.error.notSaved"));
+      expect(formError()).toBe(t("rideForm.error.colourConflictUnread", { line: "3" }));
 
       submit();
       await vi.waitFor(() => expect(formError()).toBe(t("rideForm.error.colourConflict", { line: "3" })));
@@ -826,7 +826,7 @@ describe("the line of a ride", () => {
     choose("Rood");
     api.hooks.before = (request) => (request.url.startsWith("/v1/rides/") ? { status: 500, body: { code: "internal_error" } } : undefined);
     submit();
-    await vi.waitFor(() => expect(formError()).toBe(t("rideForm.error.unknown")));
+    await vi.waitFor(() => expect(formError()).toBe(`${t("rideForm.error.unknown")} Wel bewaard: lijn 99 en de kleur van lijn 99.`));
     delete api.hooks.before;
     const made = api.state.lines.find((line) => line.public_number === "99");
     const painted = api.state.lineColors.findIndex((row) => row.line_id === made?.id);
@@ -834,7 +834,7 @@ describe("the line of a ride", () => {
     api.state.lineColors[painted] = { line_id: made?.id ?? "", color: "#15882E", version: 900, deleted: false };
 
     submit();
-    await vi.waitFor(() => expect(formError()).toBe(t("rideForm.error.colourConflict", { line: "99" })));
+    await vi.waitFor(() => expect(formError()).toBe(`${t("rideForm.error.colourConflict", { line: "99" })} Wel bewaard: lijn 99.`));
     expect(radio("Groen").checked).toBe(true);
 
     submit();
@@ -1927,7 +1927,8 @@ describe("a line or a stop that an earlier try made and that is wiped since", ()
     type(fieldOf("Gepland vertrek"), "742");
     api.hooks.before = (request) => (request.url.startsWith("/v1/rides/") ? { status: 400, body: { code: "validation_failed" } } : undefined);
     submit();
-    await vi.waitFor(() => expect(formError()).toBe("De rit is niet bewaard: Turfer nam ze niet aan. Wat je invulde, blijft staan."));
+    // What the try made is kept, and the form says so (api/client.md, rule 7).
+    await vi.waitFor(() => expect(formError()).toBe("De rit is niet bewaard: Turfer nam ze niet aan. Wat je invulde, blijft staan. Wel bewaard: lijn 44 en halte Teststad Nieuwbouw."));
     delete api.hooks.before;
     const line = api.state.lines.find((each) => each.public_number === "44")!;
     const stop = api.state.stops.find((each) => each.name === "Teststad Nieuwbouw")!;
@@ -2138,7 +2139,7 @@ describe("a ride that cannot be kept", () => {
     api.hooks.after = (request) => (request.method === "PUT" && request.url.startsWith("/v1/stops/") ? "offline" : undefined);
     submit();
     await vi.waitFor(() => expect(api.writes()).toHaveLength(3));
-    await vi.waitFor(() => expect(formError()).toBe(t("rideForm.error.notSaved")));
+    await vi.waitFor(() => expect(formError()).toBe(`${t("rideForm.error.notSaved")} Wel bewaard: lijn 44.`));
 
     delete api.hooks.after;
     submit();
@@ -2170,6 +2171,25 @@ describe("a ride that cannot be kept", () => {
 
     await showNewRide(app, still);
     expect(named("Aanmelden met Google")).toBeTruthy();
+  });
+
+  // Beside the sentence above the buttons, a message that stays offers to
+  // sign in again (Beslissingen 2026-12-27, choice 8). The form stays until
+  // it is clicked, so that what is typed can still be copied first.
+  it("offers to sign in again in a message that stays, and keeps the form until it is clicked", async () => {
+    const { api } = await open();
+    fill();
+    api.state.signedIn = false;
+    submit();
+
+    await vi.waitFor(() => expect(formError()).toBe(t("rideForm.error.signedOut")));
+    const message = document.querySelector<HTMLElement>(".toast[role=alert]");
+    expect(message?.textContent).toContain(t("signIn.formStays"));
+    expect(fieldOf("Lijn").value).toBe("3");
+
+    named("Opnieuw aanmelden", message ?? undefined).click();
+    expect(named("Aanmelden met Google")).toBeTruthy();
+    expect(document.querySelector(".toast")).toBeNull();
   });
 
   it("offers to sign in when the form cannot load because the session is gone", async () => {
@@ -2327,6 +2347,9 @@ describe("a ride that cannot be kept", () => {
     expect(formError()).not.toContain("verbinding");
     expect(rideWrites(api)).toHaveLength(1);
     expect(went).toEqual([]);
+    // One message offers to sign in again: the second try took the place of
+    // the first one's.
+    expect([...document.querySelectorAll(".toast")].map((toast) => toast.textContent)).toEqual([expect.stringContaining(t("signIn.formStays"))]);
   });
 
   it("says that Turfer was updated when this page cannot read what the read before a next try answers", async () => {
@@ -2370,7 +2393,7 @@ describe("a ride that cannot be kept", () => {
 
     submit();
 
-    await vi.waitFor(() => expect(formError()).toBe(t("rideForm.error.colourConflict", { line: "44" })));
+    await vi.waitFor(() => expect(formError()).toBe(`${t("rideForm.error.colourConflict", { line: "44" })} Wel bewaard: lijn 44.`));
     expect(api.state.lineColors.find((row) => row.line_id === made?.id)?.color).toBe("#15882E");
     expect(rideWrites(api)).toEqual([]);
     expect(went).toEqual([]);
@@ -2892,5 +2915,119 @@ describe("the stops of the line beside the form", () => {
 
     expect(document.querySelector(".route-stops")).toBeNull();
     expect(document.querySelector("main")?.textContent).not.toContain("Kies een lijn met een route");
+  });
+});
+
+// A save of a ride writes more than one row: a line and stops the form
+// makes, and the colour, before the ride. When the ride is not kept, the
+// form says what of the save is, after the reason, and only of what it
+// shows now (api/client.md, rule 7; step 3.9b).
+describe("what a save kept before its ride", () => {
+  const refuseRide = (api: ReturnType<typeof playedApi>, status: number, code: string) =>
+    (api.hooks.before = (request) => (request.url.startsWith("/v1/rides/") ? { status, body: { code } } : undefined));
+
+  it("says it after the reason the ride is not kept", async () => {
+    const { api } = await open();
+    fill();
+    type(fieldOf("Lijn"), "44");
+    type(fieldOf("Naar (halte)"), "Teststad Nieuwbouw");
+    choose("Rood");
+    refuseRide(api, 409, "version_conflict");
+    submit();
+
+    await vi.waitFor(() => expect(formError()).toBe(`${t("rideForm.error.conflict")} Wel bewaard: lijn 44, halte Teststad Nieuwbouw en de kleur van lijn 44.`));
+  });
+
+  it("says it alone once the dialog of a rule is closed", async () => {
+    const { api } = await open();
+    fill();
+    type(fieldOf("Lijn"), "44");
+    refuseRide(api, 409, "ride_departure_taken");
+    submit();
+    await vi.waitFor(() => expect(dialog()?.open).toBe(true));
+
+    named("Begrepen", dialog() ?? document).click();
+    await vi.waitFor(() => expect(formError()).toBe("Wel bewaard: lijn 44."));
+  });
+
+  it("says nothing of a line it made that is no longer on show", async () => {
+    const { api } = await open();
+    fill();
+    type(fieldOf("Lijn"), "44");
+    refuseRide(api, 400, "validation_failed");
+    submit();
+    await vi.waitFor(() => expect(formError()).toBe(`${t("rideForm.error.refused")} Wel bewaard: lijn 44.`));
+
+    type(fieldOf("Lijn"), "3");
+    document.querySelector(".form__error")?.replaceChildren();
+    submit();
+
+    await vi.waitFor(() => expect(formError()).toBe(t("rideForm.error.refused")));
+  });
+
+  // A bus and a tram of one number are two lines, each with its own colour:
+  // the colour kept for the bus is no colour of the tram on show (review of
+  // CodeRabbit on turfer#103).
+  it("says nothing of the colour of another line of the number", async () => {
+    const tram = { ...lines.three, id: playedId(19), mode: "tram" as const, version: 9 };
+    const { api } = await open({ lines: [...network.lines, tram], stops: network.stops, lineColors: [{ line_id: tram.id, color: "#0056A4", version: 50, deleted: false }] });
+    fill();
+    choose("Rood");
+    refuseRide(api, 400, "validation_failed");
+    submit();
+    await vi.waitFor(() => expect(formError()).toBe(`${t("rideForm.error.refused")} Wel bewaard: de kleur van lijn 3.`));
+
+    choose("Tram");
+    choose("Rood");
+    api.hooks.before = (request) => (request.url.startsWith("/v1/line-colors/") ? "offline" : undefined);
+    document.querySelector(".form__error")?.replaceChildren();
+    submit();
+
+    await vi.waitFor(() => expect(formError()).toBe(t("rideForm.error.notSaved")));
+    expect(api.state.lineColors.find((row) => row.line_id === tram.id)?.color).toBe("#0056A4");
+  });
+
+  // A number and a kind do not tell two lines apart: another device can give
+  // a line the form made the number of the line on show. What is kept is
+  // said of the line on show by its id (review of CodeRabbit on
+  // turfer#103).
+  it("says nothing of a line it made that another device gave the number of the line on show", async () => {
+    const ride = rideOf(1);
+    const { api } = await edit({ ...network, rides: [ride] }, `?id=${ride.id}`);
+    type(fieldOf("Lijn"), "44");
+    choose("Rood");
+    refuseRide(api, 400, "validation_failed");
+    submit();
+    await vi.waitFor(() => expect(formError()).toBe(`${t("rideForm.error.refused")} Wel bewaard: lijn 44 en de kleur van lijn 44.`));
+    // Another device gives line 44 the number 3: two buses 3 now, and the
+    // form keeps the one the ride has.
+    const made = api.state.lines.find((line) => line.public_number === "44");
+    expect(api.handle({ method: "PUT", url: `/v1/lines/${made?.id ?? ""}`, body: { public_number: "3", mode: "bus", base_version: made?.version ?? 0 } })).toMatchObject({ status: 200 });
+
+    type(fieldOf("Lijn"), "3");
+    choose("Rood");
+    api.hooks.before = (request) => (request.url.startsWith("/v1/line-colors/") ? "offline" : undefined);
+    document.querySelector(".form__error")?.replaceChildren();
+    submit();
+
+    await vi.waitFor(() => expect(formError()).toBe(t("rideForm.error.notSaved")));
+  });
+
+  it("says nothing of a colour that another device changed since", async () => {
+    const { api } = await open({ lineColors: [{ line_id: lines.three.id, color: "#0056A4", version: 50, deleted: false }] });
+    fill();
+    choose("Rood");
+    refuseRide(api, 400, "validation_failed");
+    submit();
+    await vi.waitFor(() => expect(formError()).toBe(`${t("rideForm.error.refused")} Wel bewaard: de kleur van lijn 3.`));
+
+    // Another device paints the line: the picked colour meets it on the
+    // next try, and the form shows the other device's. Its own colour is no
+    // longer kept, and the form says nothing of it.
+    api.state.lineColors[0] = { line_id: lines.three.id, color: "#15882E", version: 990, deleted: false };
+    document.querySelector(".form__error")?.replaceChildren();
+    submit();
+
+    await vi.waitFor(() => expect(formError()).toBe(t("rideForm.error.colourConflict", { line: "3" })));
   });
 });
