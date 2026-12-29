@@ -58,6 +58,12 @@ export interface ButtonLinkOptions {
 const ownAddress = /^\/(?![/\\])[^\s\\]*$/;
 export const isOwnAddress = (href: string): boolean => ownAddress.test(href);
 
+// The own place of each link that goes back, as buttonLink got it. The
+// router leads such a link along from here (wayBack), never from what the
+// page says now, which a script could have changed.
+const ownPlaces = new WeakMap<HTMLAnchorElement, string>();
+export const ownPlaceOf = (link: HTMLAnchorElement): string | undefined => ownPlaces.get(link);
+
 // A link that looks like a button: for going to another screen, where a
 // button does something on this one. It stays a real link, so it can be
 // opened in a new tab, and the router shows the screen without a reload.
@@ -66,7 +72,10 @@ export function buttonLink({ label, href, kind = "primary", size = "regular", ba
     if (!isOwnAddress(address)) throw new Error(`A button link goes to an address of this site, not ${address}`);
   }
   const classes = ["button", `button--${kind}`, size === "compact" && "button--compact"];
-  return el("a", { class: classes.filter(Boolean).join(" "), attrs: { href, ...(back === undefined ? {} : { "data-back": back }) } }, label);
+  // The attribute only marks the link for the router; its own place stays here.
+  const link = el("a", { class: classes.filter(Boolean).join(" "), attrs: { href, ...(back === undefined ? {} : { "data-back": "" }) } }, label);
+  if (back !== undefined) ownPlaces.set(link, back);
+  return link;
 }
 
 // While a button waits for the server it says so and takes no second click.

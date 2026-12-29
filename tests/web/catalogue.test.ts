@@ -72,6 +72,8 @@ const drawsNothing = new Set([
   "wayBack",
   // Says whether an address is one of this site that a link can take.
   "isOwnAddress",
+  // Gives the own place a link that goes back was made with.
+  "ownPlaceOf",
   // Hands the browser a file to save; nothing stays on the screen.
   "saveFile",
   // Keeps the keyboard on a control of a list that is drawn anew.

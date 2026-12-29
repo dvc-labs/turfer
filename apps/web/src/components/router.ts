@@ -33,7 +33,7 @@
 // new tab. Only the address of a screen of Turfer can be a way back.
 
 import { appBase, isScreenAddress } from "@turfer/core";
-import { isOwnAddress } from "./button.ts";
+import { isOwnAddress, ownPlaceOf } from "./button.ts";
 import { clearToast } from "./toast.ts";
 
 export { appBase };
@@ -243,9 +243,8 @@ export function createRouter({
     // own place.
     const kept = from();
     for (const link of document.querySelectorAll<HTMLAnchorElement>("a[data-back]")) {
-      const ownPlace = link.getAttribute("data-back") ?? "";
-      const to = kept ?? ownPlace;
-      if (isOwnAddress(to) && link.getAttribute("href") !== to) link.setAttribute("href", to);
+      const to = kept ?? ownPlaceOf(link);
+      if (to !== undefined && isOwnAddress(to) && link.getAttribute("href") !== to) link.setAttribute("href", to);
     }
   };
 

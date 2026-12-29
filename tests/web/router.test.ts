@@ -6,6 +6,7 @@
 // does not know shows the not-found screen.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { type Router, type Still, createRouter, isAppPath, wayBack } from "../../apps/web/src/components/router.ts";
+import { buttonLink } from "../../apps/web/src/components/button.ts";
 import { showToast } from "../../apps/web/src/components/toast.ts";
 import { el } from "../../apps/web/src/dom.ts";
 
@@ -581,9 +582,9 @@ describe("the way back", () => {
   // but its links that go back follow the way back of the step on show.
   it("leads the links that go back of the screen on show along with a step to another visit of it", () => {
     reload("/app/rides/new", { from: "/app", steps: 1 });
-    const back = el("a", { attrs: { href: "/app", "data-back": "/app/rides" } }, "Terug");
-    const cancel = el("a", { attrs: { href: "/app", "data-back": "/app/rides" } }, "Annuleren");
-    const other = el("a", { attrs: { href: "/" } }, "Naar de startpagina");
+    const back = buttonLink({ label: "Terug", href: "/app", back: "/app/rides" });
+    const cancel = buttonLink({ label: "Annuleren", href: "/app", back: "/app/rides" });
+    const other = buttonLink({ label: "Naar de startpagina", href: "/" });
     document.body.append(back, cancel, other);
     const hrefs = () => [back, cancel, other].map((link) => link.getAttribute("href"));
 
@@ -595,6 +596,19 @@ describe("the way back", () => {
     window.dispatchEvent(new PopStateEvent("popstate"));
     expect(hrefs()).toEqual(["/app", "/app", "/"]);
     expect(stillOn()).toEqual(["new ride: true"]);
+  });
+
+  // The own place of a link is the one its block got, never what the page
+  // says now, which a script could have changed.
+  it("leads a link that goes back to the own place it was made with", () => {
+    reload("/app/rides/new", { from: "/app", steps: 1 });
+    const back = buttonLink({ label: "Terug", href: "/app", back: "/app/rides" });
+    back.setAttribute("data-back", "/app");
+    document.body.append(back);
+
+    history.replaceState(null, "", "/app/rides/new");
+    window.dispatchEvent(new PopStateEvent("popstate"));
+    expect(back.getAttribute("href")).toBe("/app/rides");
   });
 
   // A fragment typed in the address bar is no link of the page: the router
