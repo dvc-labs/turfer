@@ -16,6 +16,7 @@ import { progressList } from "./components/progress-list.ts";
 import { ranking } from "./components/ranking.ts";
 import { columns, link, sign, text } from "./components/text.ts";
 import { tile, tileGrid } from "./components/tile.ts";
+import { outcomeOf } from "./outcome.ts";
 import { conditionText, progressWords } from "./reward-text.ts";
 import { ridesAddress } from "./rides.ts";
 import { type TileFacts, statTiles } from "./stat-tiles.ts";
@@ -35,7 +36,7 @@ export async function showStats(app: App, still: Still): Promise<void> {
       if (!still()) return;
       // Nobody is signed in any more: sign-in, not a screen that cannot load.
       if (failureOf(error) === "unauthenticated") app.session.expired();
-      else page([text(t(failureOf(error) === "outdated" ? "app.outdated" : "stats.unreachable"))]);
+      else page([text(t(outcomeOf(failureOf(error)) === "updated" ? "app.outdated" : "stats.unreachable"))]);
       return;
     }
     if (still()) page(draw(app, client.book(), shared));

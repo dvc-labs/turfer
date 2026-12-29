@@ -49,6 +49,7 @@ import { columns, hint, region, row, setHint, text } from "./components/text.ts"
 import { showToast } from "./components/toast.ts";
 import { sayWrite } from "./components/write-message.ts";
 import { showNotFound } from "./not-found.ts";
+import { outcomeOf } from "./outcome.ts";
 import { type Failed, pendingWrite } from "./pending-write.ts";
 import { routeFacts } from "./route-text.ts";
 
@@ -68,7 +69,7 @@ async function open(app: App, still: Still, editing: boolean): Promise<void> {
     } catch (error) {
       if (!still()) return;
       if (failureOf(error) === "unauthenticated") app.session.expired();
-      else page(waiting, text(t(failureOf(error) === "outdated" ? "app.outdated" : "routes.unreachable")));
+      else page(waiting, text(t(outcomeOf(failureOf(error)) === "updated" ? "app.outdated" : "routes.unreachable")));
       return;
     }
     if (!still()) return;

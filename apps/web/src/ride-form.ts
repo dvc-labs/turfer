@@ -56,6 +56,7 @@ import { showToast } from "./components/toast.ts";
 import { toggle } from "./components/toggle.ts";
 import { sayWrite } from "./components/write-message.ts";
 import { showNotFound } from "./not-found.ts";
+import { outcomeOf } from "./outcome.ts";
 import { type BeforeTry, type Failed, pendingWrite } from "./pending-write.ts";
 import { cheerText, milestoneOf } from "./payback-text.ts";
 import { clockAfter, explainRule, minutesText, rideRuleOf } from "./ride-text.ts";
@@ -87,7 +88,7 @@ async function open(app: App, still: Still, editing: boolean): Promise<void> {
       // Nobody is signed in any more: sign-in, not a screen that cannot load.
       if (failureOf(error) === "unauthenticated") app.session.expired();
       // Not something that just happened but what this screen is.
-      else page(text(t(failureOf(error) === "outdated" ? "app.outdated" : "rides.unreachable")));
+      else page(text(t(outcomeOf(failureOf(error)) === "updated" ? "app.outdated" : "rides.unreachable")));
       return;
     }
     if (!still()) return;

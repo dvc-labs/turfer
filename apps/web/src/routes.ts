@@ -43,7 +43,7 @@ export async function showRoutes(app: App, still: Still): Promise<void> {
     } catch (error) {
       if (!still()) return;
       if (failureOf(error) === "unauthenticated") app.session.expired();
-      else page([text(t(failureOf(error) === "outdated" ? "app.outdated" : "routes.unreachable"))], false);
+      else page([text(t(outcomeOf(failureOf(error)) === "updated" ? "app.outdated" : "routes.unreachable"))], false);
       return;
     }
     if (!still()) return;

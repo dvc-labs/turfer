@@ -17,6 +17,7 @@ import { routeLine } from "./components/route-line.ts";
 import { select } from "./components/select.ts";
 import { hint, text } from "./components/text.ts";
 import { tile, tileGrid } from "./components/tile.ts";
+import { outcomeOf } from "./outcome.ts";
 import { daysTile, paybackTiles, stageText } from "./payback-text.ts";
 import { ridesAddress } from "./rides.ts";
 
@@ -41,7 +42,7 @@ export async function showPayback(app: App, still: Still): Promise<void> {
       if (!still()) return;
       // Nobody is signed in any more: sign-in, not a screen that cannot load.
       if (failureOf(error) === "unauthenticated") app.session.expired();
-      else page([text(t(failureOf(error) === "outdated" ? "app.outdated" : "payback.unreachable"))]);
+      else page([text(t(outcomeOf(failureOf(error)) === "updated" ? "app.outdated" : "payback.unreachable"))]);
       return;
     }
     if (!still()) return;

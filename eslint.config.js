@@ -77,6 +77,24 @@ const ownWrites = [
     message: ownedMessage,
   },
 ];
+// What an answer means comes from one table, outcomeOf in
+// apps/web/src/outcome.ts, by the code of the API (api/client.md, part 11):
+// never from an HTTP status, and never from a list of its own of the codes
+// for no answer, an answer that is none of the API, or a newer build. Each
+// screen that decided that by itself did it slightly differently, and two
+// screens said different things about the same answer. Naming those codes
+// is fine, as the client does when it makes them; comparing them is not.
+const noAnswer = "/^(unreachable|internal_error|outdated)$/";
+const outcomeMessage = "Ask outcomeOf in apps/web/src/outcome.ts what an answer means: never its HTTP status, and no list of codes of your own.";
+const ownOutcomes = [
+  ...["MemberExpression[property.name='status']", "MemberExpression[property.value='status']", "Identifier[name='status']"].flatMap((status) => [
+    { selector: `BinaryExpression > ${status}`, message: outcomeMessage },
+    { selector: `SwitchStatement > ${status}.discriminant`, message: outcomeMessage },
+  ]),
+  { selector: `BinaryExpression > Literal[value=${noAnswer}]`, message: outcomeMessage },
+  { selector: `SwitchCase > Literal.test[value=${noAnswer}]`, message: outcomeMessage },
+  { selector: `ArrayExpression > Literal[value=${noAnswer}]`, message: outcomeMessage },
+];
 // The entries of the page and the catalogue load Temporal where the browser
 // lacks it before the app, so they may load exactly these modules later, and
 // nothing else: never the DOM helper or a stylesheet.
@@ -134,13 +152,13 @@ export default defineConfig(
   {
     files: web,
     ignores: ["apps/web/src/dom.ts"],
-    rules: { "no-restricted-syntax": ["error", ...htmlSinks, ...htmlAttribute, ...elementMakers] },
+    rules: { "no-restricted-syntax": ["error", ...htmlSinks, ...htmlAttribute, ...elementMakers, ...ownOutcomes] },
   },
   {
     files: web,
     ignores: ["apps/web/src/dom.ts", "apps/web/src/components/**", "apps/web/vite.config.ts"],
     rules: {
-      "no-restricted-syntax": ["error", ...htmlSinks, ...htmlAttribute, ...elementMakers, ...ownLook, ...ownDialogs, ...ownWrites],
+      "no-restricted-syntax": ["error", ...htmlSinks, ...htmlAttribute, ...elementMakers, ...ownLook, ...ownDialogs, ...ownWrites, ...ownOutcomes],
       "no-restricted-imports": [
         "error",
         { paths: ["process", "node:process"].map((name) => ({ name, ...envImport })), ...ownElements },
@@ -150,7 +168,7 @@ export default defineConfig(
   {
     files: entries,
     rules: {
-      "no-restricted-syntax": ["error", ...htmlSinks, ...htmlAttribute, ...elementMakers, ...entryLook, ...ownDialogs, ...ownWrites],
+      "no-restricted-syntax": ["error", ...htmlSinks, ...htmlAttribute, ...elementMakers, ...entryLook, ...ownDialogs, ...ownWrites, ...ownOutcomes],
     },
   },
   {

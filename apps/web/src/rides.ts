@@ -14,6 +14,7 @@ import { loadingState } from "./components/loading-state.ts";
 import { monthGrid } from "./components/month-grid.ts";
 import { renderPage } from "./components/page.ts";
 import { columns, link, region, row, text } from "./components/text.ts";
+import { outcomeOf } from "./outcome.ts";
 import { dayLead, explainRule, latestFirst, rideFacts, rideRuleOf, rideTitle, rideValues, ridesText } from "./ride-text.ts";
 import type { Frame } from "./sign-in.ts";
 import { type Counts, type Wiped, wipeUndo } from "./wipe-undo.ts";
@@ -47,7 +48,7 @@ export async function showRides(app: App, still: Still): Promise<void> {
       // Nobody is signed in any more: sign-in, not a screen that cannot load.
       if (failureOf(error) === "unauthenticated") app.session.expired();
       // Not something that just happened but what this screen is.
-      else page([text(t(failureOf(error) === "outdated" ? "app.outdated" : "rides.unreachable"))], false);
+      else page([text(t(outcomeOf(failureOf(error)) === "updated" ? "app.outdated" : "rides.unreachable"))], false);
       return;
     }
     if (still()) draw(app, frame, still);

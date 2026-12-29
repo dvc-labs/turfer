@@ -17,6 +17,7 @@ import { loadingState } from "./components/loading-state.ts";
 import { renderPage } from "./components/page.ts";
 import { columns, hint, link, region, setHint, text } from "./components/text.ts";
 import { showNotFound } from "./not-found.ts";
+import { outcomeOf } from "./outcome.ts";
 import { dayLead, latestFirst, rideFacts, rideTitle, ridesText } from "./ride-text.ts";
 import { newRideAddress, ridesAddress } from "./rides.ts";
 import { routeOrder } from "./route-text.ts";
@@ -42,7 +43,7 @@ export async function showStops(app: App, still: Still): Promise<void> {
       if (!still()) return;
       // Nobody is signed in any more: sign-in, not a screen that cannot load.
       if (failureOf(error) === "unauthenticated") app.session.expired();
-      else page([text(t(failureOf(error) === "outdated" ? "app.outdated" : "stops.unreachable"))]);
+      else page([text(t(outcomeOf(failureOf(error)) === "updated" ? "app.outdated" : "stops.unreachable"))]);
       return;
     }
     if (!still()) return;
@@ -128,7 +129,7 @@ export async function showStop(app: App, still: Still): Promise<void> {
     } catch (error) {
       if (!still()) return;
       if (failureOf(error) === "unauthenticated") app.session.expired();
-      else page(t("stops.heading"), [text(t(failureOf(error) === "outdated" ? "app.outdated" : "stops.unreachable"))]);
+      else page(t("stops.heading"), [text(t(outcomeOf(failureOf(error)) === "updated" ? "app.outdated" : "stops.unreachable"))]);
       return;
     }
     if (!still()) return;
