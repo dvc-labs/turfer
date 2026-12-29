@@ -930,6 +930,33 @@ describe("the theme of a signed-in Turfer", () => {
     ]);
   });
 
+  // One change at a time, so that each builds on the one before: a choice
+  // made while another is on its way goes once that one has its answer, on
+  // the version it gave back. Sent at once, it would build on the version
+  // the first one already used, and the account would refuse it.
+  it("sends a choice made while another is on its way only once that one has its answer, on the version it gave back", async () => {
+    const answers: ((response: Response) => void)[] = [];
+    const { sent } = await open({
+      "GET /v1/session": signedInAnswer,
+      "GET /v1/me": account("dark", 3),
+      "PUT /v1/me": () => new Promise<Response>((resolve) => answers.push(resolve)),
+    });
+
+    document.querySelector<HTMLInputElement>("header input[value=light]")?.click();
+    document.querySelector<HTMLInputElement>("header input[value=system]")?.click();
+    await settle();
+    await settle();
+    expect(sent).toEqual([{ key: "PUT /v1/me", body: { theme: "light", base_version: 3 } }]);
+
+    answers[0]?.(Response.json({ locale: "nl", theme: "light", share_dashboard: false, version: 4 }));
+    await settle();
+    await settle();
+    expect(sent).toEqual([
+      { key: "PUT /v1/me", body: { theme: "light", base_version: 3 } },
+      { key: "PUT /v1/me", body: { theme: "system", base_version: 4 } },
+    ]);
+  });
+
   // Another device changed the theme after this page loaded. The choice made
   // here is newer still: it goes to the account on the account's version,
   // and the choices after it build on the version that gives back.
