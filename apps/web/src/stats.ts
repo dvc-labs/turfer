@@ -2,7 +2,7 @@
 // rides per line, how often each line ran late, the stops visited most, and
 // the rewards. Over every ride of the account; the figures come from
 // packages/core, the screen only rounds and words them.
-import { inLanguage, passState, punctuality, rewardEarned, rideStatistics } from "@turfer/core";
+import { inLanguage, inRewardOrder, passState, punctuality, rewardEarned, rewardProgress, rideStatistics } from "@turfer/core";
 import { stopAddress } from "./addresses.ts";
 import { type Book, type Shared, failureOf } from "./api.ts";
 import type { App, Still } from "./app.ts";
@@ -12,11 +12,11 @@ import { emptyState } from "./components/empty-state.ts";
 import { lineBadge } from "./components/line-badge.ts";
 import { loadingState } from "./components/loading-state.ts";
 import { renderPage } from "./components/page.ts";
-import { badgeShelf } from "./components/pill.ts";
+import { progressList } from "./components/progress-list.ts";
 import { ranking } from "./components/ranking.ts";
 import { columns, link, sign, text } from "./components/text.ts";
 import { tile, tileGrid } from "./components/tile.ts";
-import { conditionText } from "./reward-text.ts";
+import { conditionText, progressWords } from "./reward-text.ts";
 import { ridesAddress } from "./rides.ts";
 import { type TileFacts, statTiles } from "./stat-tiles.ts";
 
@@ -111,25 +111,41 @@ function draw(app: App, book: Book, shared: Shared): Node[] {
   ];
 }
 
-// The rewards of Turfer, earned or not yet, as badges side by side; the
-// condition of each shows once its badge is tapped.
+// The rewards of Turfer as one list that scrolls in its card: each with how
+// far it is, from its rule and the rides and passes of the account; the
+// earned first, then from the nearest to the farthest, and last those
+// without an honest figure, with the reason. A tap shows its condition and
+// what is left under it.
 function rewardList(app: App, book: Book, shared: Shared): HTMLElement {
   const { t, locale } = app;
-  const passes = book.wallet.map((pass) => passState(pass, book.rides, shared.tariffs, book.ageGroups, app.today()).progress);
-  const shown = shared.rewards.map((reward) => ({ reward, earned: rewardEarned(reward.rule, { rides: book.rides, passes }) }));
+  const passes = book.wallet.map((pass) => {
+    const state = passState(pass, book.rides, shared.tariffs, book.ageGroups, app.today());
+    return { ...state.progress, priced: state.kind === "priced" };
+  });
+  const facts = { rides: book.rides, passes };
+  const shown = inRewardOrder(
+    shared.rewards.map((reward) => ({ reward, earned: rewardEarned(reward.rule, facts), progress: rewardProgress(reward.rule, facts) })),
+    (one) => one.progress,
+  );
   const earned = shown.filter((one) => one.earned).length;
   return card({
     title: t("stats.rewards"),
     count: t("stats.rewardsCount", { earned, total: shown.length }),
     children: [
-      badgeShelf({
+      progressList({
         label: t("stats.rewards"),
-        items: shown.map(({ reward, earned: has }) => ({
-          label: inLanguage(reward.name, locale),
-          earned: has,
-          status: t(has ? "reward.earned" : "reward.notEarned"),
-          detail: [conditionText(t, reward.rule), reward.explanation && inLanguage(reward.explanation, locale)].filter(Boolean).join(" · "),
-        })),
+        items: shown.map(({ reward, earned: has, progress }) => {
+          const words = progressWords(t, reward.rule, progress, has);
+          const condition = [conditionText(t, reward.rule), reward.explanation && inLanguage(reward.explanation, locale)].filter(Boolean).join(" · ");
+          return {
+            label: inLanguage(reward.name, locale),
+            value: words.value,
+            reached: has,
+            progress: "done" in progress ? (has ? 1 : progress.done / progress.needed) : null,
+            ...(words.reason === undefined ? {} : { reason: words.reason }),
+            detail: [condition, ...(words.left === null ? [] : [words.left])],
+          };
+        }),
       }),
     ],
   });

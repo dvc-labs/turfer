@@ -688,7 +688,7 @@
   padding-block-start: var(--space-2);
 }
 
-/* Line badge, pill and reward badge */
+/* Line badge and pill */
 
 .line-badge {
   display: inline-flex;
@@ -727,70 +727,96 @@
   text-transform: uppercase;
 }
 
-.badge {
-  display: inline-flex;
-  padding: var(--space-1) var(--space-3);
-  border: var(--border) dashed var(--muted);
-  border-radius: var(--radius-round);
-  color: var(--text-soft);
-  font-size: var(--text-s);
-  font-weight: var(--weight-strong);
-}
-
-.badge--earned {
-  border-style: solid;
-  border-color: var(--accent);
-  background: var(--accent);
-  color: var(--on-accent);
-}
-
-/* Badges side by side, each a button that opens what it means under them,
-   with the ring of a chosen line badge around the one that is open. The
-   edge for the finger reaches past the badge, as for a line badge. */
-.badge-shelf__badges {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-3);
-  margin: 0;
+/* Goals with how far each is, such as the rewards: one list that scrolls
+   in its card. Beside another card it fills the height of that card, and
+   never shows less than about five goals; alone it is about five goals
+   high, with a part of the next to say there is more. */
+.progress-list {
+  flex: 1 1 0;
+  min-height: var(--progress-list);
+  /* Room for the focus ring, which the list would clip, without moving
+     the goals off the edge that the title and a ranking beside it keep. */
+  margin: calc(-1 * var(--focus-ring));
   padding: var(--focus-ring);
+  overflow-y: auto;
+}
+
+.progress-list__items {
+  margin: 0;
+  padding: 0;
   list-style: none;
 }
 
-.badge-shelf__badge {
-  position: relative;
-  display: inline-flex;
-  padding: 0;
+.progress-list__item + .progress-list__item {
+  border-top: var(--border) solid var(--line);
+}
+
+/* The name and how far on one line, the bar or the reason under them. The
+   first starts where the first row of a ranking does. */
+.progress-list__head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--space-1) var(--space-3);
+  align-items: baseline;
+  width: var(--full);
+  padding: var(--space-2) 0;
   border: 0;
-  border-radius: var(--radius-round);
+  border-radius: var(--radius-small);
   background: none;
   color: inherit;
   font: inherit;
+  text-align: start;
   cursor: pointer;
 }
 
-.badge-shelf__badge::after {
-  position: absolute;
-  inset: calc(-1 * var(--space-1));
-  content: "";
+.progress-list__item:first-child .progress-list__head {
+  padding-block-start: 0;
 }
 
-.badge-shelf__badge[aria-expanded="true"] {
-  outline: var(--focus-ring) solid var(--text);
-  outline-offset: var(--focus-gap);
-}
-
-.badge-shelf__badge:focus-visible {
+.progress-list__head:focus-visible {
   outline: var(--focus-ring) solid var(--focus);
-  outline-offset: var(--focus-gap);
 }
 
-.badge-shelf__detail:not(:empty) {
-  margin-block-start: var(--space-3);
+.progress-list__name {
+  font-weight: var(--weight-strong);
+  overflow-wrap: anywhere;
+}
+
+.progress-list__value {
+  color: var(--text-soft);
+  font-size: var(--text-s);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.progress-list__head .progress,
+.progress-list__reason {
+  grid-column: 1 / -1;
+}
+
+.progress-list__head .progress {
+  display: block;
+}
+
+.progress-list__reason {
+  color: var(--text-soft);
   font-size: var(--text-s);
 }
 
-.badge-shelf__name {
+.progress-list__item--reached .progress-list__value {
+  color: var(--good);
   font-weight: var(--weight-strong);
+}
+
+.progress-list__item--reached .progress__done {
+  background: var(--good);
+}
+
+.progress-list__detail {
+  display: grid;
+  gap: var(--space-1);
+  padding-block-end: var(--space-2);
+  font-size: var(--text-s);
 }
 
 /* A ranking: the place, the name and the value of each row on one line. */

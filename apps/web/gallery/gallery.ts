@@ -29,7 +29,8 @@ import { renderPage } from "../src/components/page.ts";
 import { routeLine } from "../src/components/route-line.ts";
 import { routeStops } from "../src/components/route-stops.ts";
 import { palette } from "../src/components/palette.ts";
-import { badge, badgeShelf, pill } from "../src/components/pill.ts";
+import { pill } from "../src/components/pill.ts";
+import { progressList } from "../src/components/progress-list.ts";
 import { ranking } from "../src/components/ranking.ts";
 import { subheading } from "../src/components/section.ts";
 import { segmentFields } from "../src/components/segment-fields.ts";
@@ -203,14 +204,21 @@ const visitedStops = () =>
     ],
   });
 
-// Rewards as badges side by side: a tap shows what one means under them.
-const rewardShelf = () =>
-  badgeShelf({
+// The rewards as one list that scrolls, each with how far it is: reached,
+// on its way, not begun, and without an honest figure, with the reason in
+// the place of the bar. A tap shows what one means under it.
+const rewardList = () =>
+  progressList({
     label: "Beloningen",
     items: [
-      { label: "Eerste halte", earned: true, status: "behaald", detail: "Je eerste rit" },
-      { label: "Vijf ritten", earned: true, status: "behaald", detail: "5 ritten" },
-      { label: "Slimmer dan losse tickets", earned: false, status: "nog niet behaald", detail: "Een pas goedkoper dan losse tickets, vóór ze zich terugverdient" },
+      { label: "Eerste halte", value: "Behaald", reached: true, progress: 1, detail: ["Je eerste rit"] },
+      { label: "Twee lijnen", value: "Behaald", reached: true, progress: 1, detail: ["2 verschillende lijnen"] },
+      { label: "Rit van 30 min", value: "22 van 30 min", reached: false, progress: 22 / 30, detail: ["Een rit van minstens 30 minuten", "Je langste rit tot nu toe duurde 22 minuten."] },
+      { label: "Vijf ritten", value: "3 van 5", reached: false, progress: 0.6, detail: ["5 ritten", "Nog 2 ritten."] },
+      { label: "Dubbele dag", value: "1 van 2", reached: false, progress: 0.5, detail: ["2 ritten op één dag", "Op je beste dag nam je 1 van de 2 ritten."] },
+      { label: "Weekendrit", value: "0 van 1", reached: false, progress: 0, detail: ["Een rit op zaterdag of zondag", "Nog geen rit op zaterdag of zondag."] },
+      { label: "Minimumdoel", value: "", reached: false, progress: null, reason: "Nog geen pas", detail: ["Het minimumdoel van een pas", "Deze beloning hoort bij een pas, en je hebt nog geen pas in Turfer."] },
+      { label: "Terugverdiend", value: "", reached: false, progress: null, reason: "Nog geen bedrag", detail: ["Een pas die zich terugverdient", "Turfer kent de prijzen voor je pas nog niet, dus rekent het hier niets uit."] },
     ],
   });
 
@@ -302,9 +310,8 @@ function blocks(): Node[] {
       hint("Een hulptekst, klein en zacht."),
       text([link({ label: "Een link naar de startpagina", href: "/" })]),
       subheading("Een tussenkop"),
-      row([pill("12 dagen"), badge({ label: "Vroege vogel", earned: true, status: "behaald" }), badge({ label: "Nachtbraker", earned: false, status: "nog niet behaald" })]),
-      // Badges that open what they mean, and a ranking.
-      rewardShelf(),
+      row([pill("12 dagen")]),
+      // A ranking; the list of the rewards has a card of its own.
       visitedStops(),
       row(lines.map((line) => lineBadge({ line: line.value, name: line.label, colour: line.colour }))),
     ],
@@ -619,7 +626,9 @@ function blocks(): Node[] {
   });
 
   // Two columns on a wide screen, one under the other on a phone.
-  return [columns([stack([words, buttons, tiles, rides, folded, colours]), stack([fields, routes, month, messages, progress])])];
+  // The rewards, as one list that scrolls in its card.
+  const rewards = card({ title: "Beloningen", count: "2 van 8", children: [rewardList()] });
+  return [columns([stack([words, buttons, tiles, rides, folded, colours]), stack([fields, routes, month, messages, progress, rewards])])];
 }
 
 const screen = new URLSearchParams(window.location.search).get("screen");
@@ -658,7 +667,7 @@ if (screen === "short") {
       card({ title: "Minimumdoel gehaald", count: "9", children: [text("Nog 1 rit tot je pas goedkoper is dan losse tickets."), payback(), hint("Elke halte is een rit.")] }),
       rideTiles(),
       columns([card({ title: "Lijnen", children: [lineBars()] }), card({ title: "Stiptheid per lijn", children: [lateBars()] })]),
-      columns([card({ title: "Meest bezochte haltes", children: [visitedStops()] }), card({ title: "Beloningen", count: "2 van 3", children: [rewardShelf()] })]),
+      columns([card({ title: "Meest bezochte haltes", children: [visitedStops()] }), card({ title: "Beloningen", count: "2 van 8", children: [rewardList()] })]),
     ],
     back: overview,
     signOut: nothing,

@@ -342,8 +342,6 @@
     "rewardsCount": "{{earned}} van {{total}}"
   },
   "reward": {
-    "earned": "behaald",
-    "notEarned": "nog niet behaald",
     "rule": {
       "ride_count": {
         "one": "Je eerste rit",
@@ -366,6 +364,54 @@
         "paid_back": "Een pas die zich terugverdient",
         "bonus": "Een rit voorbij terugverdiend"
       }
+    },
+    "progress": {
+      "of": "{{done}} van {{needed}}",
+      "minutes": "{{done}} van {{needed}} min",
+      "earned": "Behaald"
+    },
+    "left": {
+      "ride_count": {
+        "one": "Nog 1 rit.",
+        "other": "Nog {{count}} ritten."
+      },
+      "distinct_lines": {
+        "one": "Nog 1 lijn die je nog niet nam.",
+        "other": "Nog {{count}} lijnen die je nog niet nam."
+      },
+      "rides_one_day": "Op je beste dag nam je {{best}} van de {{needed}} ritten.",
+      "weekend_ride": "Nog geen rit op zaterdag of zondag.",
+      "ride_minutes": "Je langste rit tot nu toe duurde {{longest}} minuten.",
+      "ride_minutes_none": "Nog geen rit met een vertrek- en aankomstuur.",
+      "transfer": "Nog geen rit binnen {{minutes}} minuten na een andere.",
+      "pass_milestone": {
+        "minimum": {
+          "one": "Nog 1 rit op je pas.",
+          "other": "Nog {{count}} ritten op je pas."
+        },
+        "cheaper_than_single": {
+          "one": "Nog 1 rit op je pas tot ze goedkoper is dan losse tickets.",
+          "other": "Nog {{count}} ritten op je pas tot ze goedkoper is dan losse tickets."
+        },
+        "paid_back": {
+          "one": "Nog 1 rit op je pas tot ze zich terugverdiend heeft.",
+          "other": "Nog {{count}} ritten op je pas tot ze zich terugverdiend heeft."
+        },
+        "bonus": {
+          "one": "Nog 1 rit op je pas tot een rit voorbij terugverdiend.",
+          "other": "Nog {{count}} ritten op je pas tot een rit voorbij terugverdiend."
+        }
+      }
+    },
+    "missing": {
+      "pass": "Nog geen pas",
+      "tariff": "Nog geen bedrag",
+      "no_goal": "Geen doel van je pas"
+    },
+    "missingDetail": {
+      "pass": "Deze beloning hoort bij een pas, en je hebt nog geen pas in Turfer.",
+      "tariff": "Turfer kent de prijzen voor je pas nog niet, dus rekent het hier niets uit.",
+      "no_goal": "Met de passen die je hebt, valt deze beloning niet te halen."
     }
   },
   "payback": {
