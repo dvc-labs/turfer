@@ -58,6 +58,19 @@ export class ApiFailure extends Error {
 
 export const failureOf = (error: unknown): FailureCode => (error instanceof ApiFailure ? error.code : "internal_error");
 
+// Two reads a screen needs both of, at once. Promise.all fails with the read
+// that fails first; when the other one finds the session gone, that one
+// wins, so that the screen shows sign-in and never "cannot load", where the
+// Turfer would find no way to sign in (api/client.md, part 6).
+export async function readBoth<A, B>(one: Promise<A>, other: Promise<B>): Promise<[A, B]> {
+  const failed: FailureCode[] = [];
+  const caught = <T>(read: Promise<T>): Promise<T | undefined> => read.catch((error: unknown) => void failed.push(failureOf(error)));
+  const [a, b] = await Promise.all([caught(one), caught(other)]);
+  const why = failed.find((code) => code === "unauthenticated") ?? failed[0];
+  if (why !== undefined) throw new ApiFailure(why);
+  return [a as A, b as B];
+}
+
 // The name of a pass, also a wiped one that a ride still names; a pass that
 // is only a tombstone has none.
 // The ids a form chose for a line or a stop it makes, by what it makes

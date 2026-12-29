@@ -4,7 +4,7 @@
 // packages/core, the screen only rounds and words them.
 import { inLanguage, inRewardOrder, passState, punctuality, rewardEarned, rewardProgress, rideStatistics } from "@turfer/core";
 import { stopAddress } from "./addresses.ts";
-import { type Book, type Shared, failureOf } from "./api.ts";
+import { type Book, type Shared, failureOf, readBoth } from "./api.ts";
 import type { App, Still } from "./app.ts";
 import { bars } from "./components/bars.ts";
 import { card } from "./components/card.ts";
@@ -31,7 +31,7 @@ export async function showStats(app: App, still: Still): Promise<void> {
     page([loadingState(t("stats.loading"))]);
     let shared: Shared;
     try {
-      [, shared] = await Promise.all([client.load(), client.shared()]);
+      [, shared] = await readBoth(client.load(), client.shared());
     } catch (error) {
       if (!still()) return;
       // Nobody is signed in any more: sign-in, not a screen that cannot load.

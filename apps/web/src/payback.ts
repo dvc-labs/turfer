@@ -7,7 +7,7 @@
 import { type PassState, type Ride, type WalletItem, passPeriod, passState } from "@turfer/core";
 import { formatDay, formatMoney } from "@turfer/i18n";
 import { paybackAddress } from "./addresses.ts";
-import { type Book, type Shared, failureOf } from "./api.ts";
+import { type Book, type Shared, failureOf, readBoth } from "./api.ts";
 import type { App, Still } from "./app.ts";
 import { card } from "./components/card.ts";
 import { emptyState } from "./components/empty-state.ts";
@@ -37,7 +37,7 @@ export async function showPayback(app: App, still: Still): Promise<void> {
     page([loadingState(t("payback.loading"))]);
     let shared: Shared;
     try {
-      [, shared] = await Promise.all([client.load(), client.shared()]);
+      [, shared] = await readBoth(client.load(), client.shared());
     } catch (error) {
       if (!still()) return;
       // Nobody is signed in any more: sign-in, not a screen that cannot load.

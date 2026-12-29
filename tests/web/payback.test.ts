@@ -151,6 +151,27 @@ describe("the payback, when something is in the way", () => {
     expect(document.querySelector(".tile")).toBeNull();
   });
 
+  // The account and the shared data are read at once. When one read fails
+  // first for another reason and the other then finds the session gone,
+  // sign-in wins: "cannot load" would leave the Turfer on a screen that never
+  // loads, without a way to sign in (step 3.9b).
+  it("shows sign-in when the session is gone, also when the other read failed first", async () => {
+    const played = playedApi({ today: goldenToday, ...structuredClone(goldenAccount) });
+    let release: (() => void) | undefined;
+    played.hooks.wait = (request) => (request.url.startsWith("/v1/changes") ? new Promise<void>((resolve) => (release = resolve)) : undefined);
+    played.hooks.before = (request) =>
+      request.url.startsWith("/v1/changes") ? { status: 401, body: { code: "unauthenticated" } } : request.url === "/v1/tariffs" ? "offline" : undefined;
+    const shown = showPayback(appAround(played, { day: goldenToday }).app, still);
+    await vi.waitFor(() => expect(release).toBeDefined());
+    // The tariffs failed by now; the account answers after them.
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    release?.();
+    await shown;
+
+    expect(named("Aanmelden met Google")).toBeTruthy();
+    expect(document.body.textContent).not.toContain("kon niet geladen worden");
+  });
+
   it("says that it cannot load when the rewards and tariffs do not come", async () => {
     const played = playedApi({ today: goldenToday, ...structuredClone(goldenAccount) });
     played.hooks.before = (request) => (request.url === "/v1/tariffs" ? { status: 500, body: { code: "internal_error" } } : undefined);
