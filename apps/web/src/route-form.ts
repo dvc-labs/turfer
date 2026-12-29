@@ -550,6 +550,15 @@ function draw(app: App, still: Still, editing: { route: Route; line: Line } | un
         return t("routeForm.error.keptNotAll");
     }
   };
+  // Whether every segment on show holds what this screen last saw of it on
+  // the server: no distance or time typed that is not written yet.
+  const segmentsAsKept = () =>
+    entries.slice(1).every((to, index) => {
+      const from = entries[index]!;
+      const typed = fieldsOf(from, to).values();
+      const seen = seenOfPair.get(pairKey(from, to));
+      return seen !== undefined && typed.distance_m === seen.distance_m && typed.duration_s === seen.duration_s;
+    });
   // The words for a try that failed on the colour while the route on show
   // is kept already, by an earlier try or as it was opened: the route is
   // kept, and only the colour is not, or not known.
@@ -805,8 +814,11 @@ function draw(app: App, still: Still, editing: { route: Route; line: Line } | un
       // click: the form may have moved on while the segment was on its way.
       const routeKept = about !== null && "pair" in about && keptAsShown === onShow();
       // A try that failed on the colour, while the route on show is kept
-      // already: never "the route is not kept".
-      const colourOnly = about !== null && "colour" in about && keptAsShown === onShow();
+      // already: never "the route is not kept". The segments come after the
+      // colour, so a distance or time typed since was never sent: then the
+      // route on show is not kept as it shows (review of Codex on
+      // turfer#103).
+      const colourOnly = about !== null && "colour" in about && keptAsShown === onShow() && segmentsAsKept();
       const line = editing?.line.public_number ?? at.number;
       // The server runs a newer build: this page cannot read what it kept,
       // and a new load of the page can (build.ts).

@@ -1363,6 +1363,26 @@ describe("keeping a route", () => {
     expect(api.state.routes[0]?.stop_ids).toEqual([stops.station.id, stops.church.id, stops.market.id]);
   });
 
+  // A distance or time typed for a segment goes after the colour: when the
+  // colour fails, it was never sent. The route on show is then not kept as
+  // it shows, and the screen says so and asks to save again, never that only
+  // the colour is not kept (review of Codex on turfer#103).
+  it("says that the route is not kept when the colour fails before a segment that changed", async () => {
+    const colour = { line_id: lines.three.id, color: "#0056A4", version: 50, deleted: false };
+    const { api, went } = await openEdit({ lineColors: [colour] });
+    type(distanceOf("Teststad Station", "Teststad Markt"), "0,9");
+    pickColour("Rood");
+    api.state.lineColors[0] = { ...colour, color: "#15882E", version: 990 };
+
+    save();
+    await vi.waitFor(() => expect(formError()).toBe(t("routeForm.error.colourConflict", { line: "3" })));
+    expect(api.writes().filter((write) => write.includes("/v1/segments"))).toEqual([]);
+
+    save();
+    await vi.waitFor(() => expect(went).toEqual(["/app/routes"]));
+    expect(api.state.segments.find((segment) => [segment.stop_a_id, segment.stop_b_id].sort().join() === [stops.station.id, stops.market.id].sort().join())?.distance_m).toBe(900);
+  });
+
   // The route as it was opened stays kept, whatever stops its colour.
   it.each([
     ["the session is gone", 401, "unauthenticated", "routeForm.error.keptColourSignedOut"],
