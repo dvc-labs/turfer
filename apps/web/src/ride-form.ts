@@ -18,6 +18,7 @@ import {
   lineKey,
   linePalette,
   lineStops,
+  linesAtStops,
   modes,
   nameKey,
   nameWithoutControls,
@@ -36,7 +37,7 @@ import { ApiFailure, type FailureCode, type Shared, failureOf, forgetWiped, pass
 import type { App, Still } from "./app.ts";
 import { button, buttonLink, setBusy } from "./components/button.ts";
 import { celebrate } from "./components/confetti.ts";
-import { choiceGroup, setChoice, setChoiceColour } from "./components/choice-group.ts";
+import { choiceGroup, setChoice, setChoiceColour, showChoices } from "./components/choice-group.ts";
 import { type ComboboxGroup, combobox } from "./components/combobox.ts";
 import { dateField } from "./components/date-field.ts";
 import { delayField, parseDelay } from "./components/delay-field.ts";
@@ -254,6 +255,7 @@ function draw(app: App, still: Still, heading: string, start: Start): HTMLElemen
           look: "lines",
           legendShown: true,
         });
+  const quickHint = hint(t("rideForm.quickHint"));
 
   // Bus or tram: asked for a line that is new, and for a number that both
   // a bus and a tram of the account carry.
@@ -599,7 +601,35 @@ function draw(app: App, still: Still, heading: string, start: Start): HTMLElemen
     );
   }
 
+  // What the quick choice offers once Van names a stop the account knows:
+  // the lines that stop there, by its routes and by the rides from and to
+  // it, the same lines as the screen of that stop shows (linesAtStops).
+  // Without such a stop at Van (empty, new, or a name more stops carry and
+  // none picked), every line. A stop where no line stops yet says so, and
+  // a line can always be typed. The quick choice offers numbers: a number
+  // shows where a bus or a tram of it stops, and bus or tram is asked as
+  // ever. It chooses nothing, and the line in the field stays on offer,
+  // also where it does not stop (api/client.md, parts 3 and 4).
+  function offerLines() {
+    if (!quick) return;
+    const boarding = stopNamed(fromStop.input.value, fromStop.picked(), opened.from);
+    if (!boarding) {
+      showChoices(quick, null);
+      setHint(quickHint, t("rideForm.quickHint"));
+      return;
+    }
+    const here = linesAtStops(book().routes, book().rides).get(boarding.id) ?? new Set<string>();
+    const stopping = new Set(book().lines.filter((known) => here.has(known.id)).map((known) => lineKey(known.public_number)));
+    const typed = lineKey(lineTyped());
+    showChoices(
+      quick,
+      new Set(knownLines.filter((known) => stopping.has(lineKey(known.public_number)) || lineKey(known.public_number) === typed).map((known) => known.public_number)),
+    );
+    setHint(quickHint, t(stopping.size === 0 ? "rideForm.noLineAtStop" : "rideForm.quickHint"));
+  }
+
   function tripChanged() {
+    offerLines();
     offerStops();
     sayDoubt();
     fillDistance();
@@ -769,6 +799,7 @@ function draw(app: App, still: Still, heading: string, start: Start): HTMLElemen
       if (!still()) return;
       // The lists offer the stops there are now.
       for (const each of [fromStop, toStop]) each.setOptions(stopOptions());
+      offerLines();
       offerStops();
       if (read) forgetWiped(client, made);
     }
@@ -974,7 +1005,7 @@ function draw(app: App, still: Still, heading: string, start: Start): HTMLElemen
     children: [
       date.root,
       line.root,
-      quick ? formWide(quick, hint(t("rideForm.quickHint"))) : null,
+      quick ? formWide(quick, quickHint) : null,
       modePlace.root,
       // Folded: a line gets its colour once, a ride is logged every day.
       formWide(disclosure({ summary: t("rideForm.colour"), children: [colours, hint(t("rideForm.colourHint"))] })),
@@ -1001,7 +1032,10 @@ function draw(app: App, still: Still, heading: string, start: Start): HTMLElemen
   // A return starts with the distance of the way there. A ride that is
   // changed keeps what it has; its lists offer the stops of its line.
   if (!editing) tripChanged();
-  else offerStops();
+  else {
+    offerLines();
+    offerStops();
+  }
   showColours();
   askMode(modeNeed(lineTyped()));
   showTravelTime();

@@ -11,7 +11,7 @@ import { bars } from "../src/components/bars.ts";
 import { button, buttonLink, buttonRow, setBusy, setKind } from "../src/components/button.ts";
 import { fileButton, setFileBusy } from "../src/components/file-button.ts";
 import { card } from "../src/components/card.ts";
-import { choiceGroup, setChoiceColour } from "../src/components/choice-group.ts";
+import { choiceGroup, setChoiceColour, showChoices } from "../src/components/choice-group.ts";
 import { combobox } from "../src/components/combobox.ts";
 import { dateField } from "../src/components/date-field.ts";
 import { delayField } from "../src/components/delay-field.ts";
@@ -176,6 +176,20 @@ function rideForm() {
     onSubmit: () => ride.setError("Vul een lijn in."),
   });
   return ride.root;
+}
+
+// The quick choice once Van names a stop: only the lines that stop there,
+// and at a stop where none stops yet, words in their place.
+function quickAtStops() {
+  const atStop = (legend: string, name: string, shown: string[], words: string) => {
+    const group = choiceGroup({ legend, name, options: lines, value: null, onChange: nothing, look: "lines", legendShown: true });
+    showChoices(group, new Set(shown));
+    return stack([group, hint(words)]);
+  };
+  return stack([
+    atStop("Lijn snel kiezen, vanaf Gent Zuid", "quick-at-stop", ["3", "70a"], t("rideForm.quickHint")),
+    atStop("Lijn snel kiezen, vanaf Melle Leeuw", "quick-no-line", [], t("rideForm.noLineAtStop")),
+  ]);
 }
 
 // The stops visited most, as a ranking: the place, the stop and how often.
@@ -357,6 +371,7 @@ function blocks(): Node[] {
     title: "Velden",
     children: [
       rideForm(),
+      quickAtStops(),
       wrong.root,
       // A date without a first or a last day, as in the settings of a pass.
       dateField({ label: "Eerste dag", name: "first-day", value: today, today, locale, labels: calendar, placeholder: t("date.placeholder") }).root,

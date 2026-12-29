@@ -7,7 +7,7 @@ import { locales } from "@turfer/core";
 import { createTranslator } from "@turfer/i18n";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { button } from "../../apps/web/src/components/button.ts";
-import { choiceGroup, setChoice, setChoiceColour } from "../../apps/web/src/components/choice-group.ts";
+import { choiceGroup, setChoice, setChoiceColour, showChoices } from "../../apps/web/src/components/choice-group.ts";
 import { combobox } from "../../apps/web/src/components/combobox.ts";
 import { dateField, parseDay } from "../../apps/web/src/components/date-field.ts";
 import { delayField, parseDelay, showDelay } from "../../apps/web/src/components/delay-field.ts";
@@ -1399,6 +1399,25 @@ describe("choice group", () => {
     setChoice(group, "a line that is not offered");
     expect(chosen()).toEqual([]);
     expect(onChange).not.toHaveBeenCalled();
+  });
+
+  // The quick choice of a line offers only the lines that stop where the
+  // ride boards; the others come back once that stop is gone from Van.
+  it("can show only some of its choices, and every one again", () => {
+    const group = choiceGroup({ legend: "Lijn snel kiezen", name: "line", options: lines, value: null, onChange: vi.fn(), look: "lines" });
+    const onShow = () => [...group.querySelectorAll<HTMLElement>(".choice-group__option")].filter((option) => !option.hidden).map((option) => option.querySelector("input")?.value);
+
+    showChoices(group, new Set(["70a"]));
+    expect(onShow()).toEqual(["70a"]);
+
+    showChoices(group, new Set());
+    expect(onShow()).toEqual([]);
+
+    showChoices(group, new Set(["3", "a line that is not offered"]));
+    expect(onShow()).toEqual(["3"]);
+
+    showChoices(group, null);
+    expect(onShow()).toEqual(["3", "70a"]);
   });
 
   it("can show its legend", () => {
