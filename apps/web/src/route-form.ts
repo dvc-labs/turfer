@@ -47,7 +47,7 @@ import { type SegmentFields, segmentFields } from "./components/segment-fields.t
 import { select } from "./components/select.ts";
 import { columns, hint, region, row, setHint, text } from "./components/text.ts";
 import { showToast } from "./components/toast.ts";
-import { writeMessages } from "./components/write-message.ts";
+import { sayWrite } from "./components/write-message.ts";
 import { showNotFound } from "./not-found.ts";
 import { type Failed, pendingWrite } from "./pending-write.ts";
 import { routeFacts } from "./route-text.ts";
@@ -484,10 +484,6 @@ function draw(app: App, still: Still, editing: { route: Route; line: Line } | un
     | { route: { line_id: string; stop_ids: string[] } }
     | { pair: string; stops: readonly [string, string]; distance_m: number | null; duration_s: number | null };
   const tries = pendingWrite<Write>();
-  // A message of this save beside the sentence above the main action: one
-  // that offers to sign in again takes the place of the one of an earlier
-  // try.
-  const messages = writeMessages();
   const idOf = new Map<string, string>();
   const idFor = (what: string) => idOf.get(what) ?? idOf.set(what, app.newId()).get(what) ?? "";
 
@@ -780,7 +776,7 @@ function draw(app: App, still: Still, editing: { route: Route; line: Line } | un
       // offers to sign in again; the screen stays until it is clicked, so
       // that what is typed can still be copied first (choice 8).
       if (signedOut) {
-        messages.say({
+        sayWrite({
           outcome,
           text: t("signIn.formStays"),
           close: t("message.close"),

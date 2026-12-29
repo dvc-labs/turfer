@@ -54,7 +54,7 @@ import { columns, hint, region, setHint, text } from "./components/text.ts";
 import { timeField } from "./components/time-field.ts";
 import { showToast } from "./components/toast.ts";
 import { toggle } from "./components/toggle.ts";
-import { writeMessages } from "./components/write-message.ts";
+import { sayWrite } from "./components/write-message.ts";
 import { showNotFound } from "./not-found.ts";
 import { type BeforeTry, type Failed, pendingWrite } from "./pending-write.ts";
 import { cheerText, milestoneOf } from "./payback-text.ts";
@@ -725,9 +725,6 @@ function draw(app: App, still: Still, heading: string, start: Start): HTMLElemen
   // same answer.
   type Sent = { colour: { lineId: string; color: string } } | { ride: Omit<RideWrite, "base_version"> };
   const tries = pendingWrite<Sent>();
-  // A message of this save beside the sentence above the buttons: one that
-  // offers to sign in again takes the place of the one of an earlier try.
-  const messages = writeMessages();
 
   // The words for a ride that is not kept, by what became of the try
   // (outcome.ts) and then by the code of the refusal.
@@ -1006,7 +1003,7 @@ function draw(app: App, still: Still, heading: string, start: Start): HTMLElemen
       // to sign in again; the form stays until it is clicked, so that what is
       // typed can still be copied first (Beslissingen 2026-12-27, choice 8).
       if (outcome === "signedOut") {
-        messages.say({
+        sayWrite({
           outcome,
           text: t("signIn.formStays"),
           close: t("message.close"),

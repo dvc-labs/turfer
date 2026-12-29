@@ -977,6 +977,25 @@ describe("keeping a route", () => {
     expect(api.state.lineColors[0]?.color).toBe("#E40521");
   });
 
+  // The colour on show after a conflict is the other device's, not one the
+  // visitor picked: when that device changes it once more before the next
+  // try, the route is kept and that colour stays too.
+  it("writes no colour it only showed, also when the other device changes it again before the next try", async () => {
+    const colour = { line_id: lines.three.id, color: "#0056A4", version: 50, deleted: false };
+    const { api, went } = await openEdit({ lineColors: [colour] });
+    pickColour("Rood");
+    api.state.lineColors[0] = { ...colour, color: "#15882E", version: 990 };
+    save();
+    await vi.waitFor(() => expect(formError()).toBe(t("routeForm.error.colourConflict", { line: "3" })));
+
+    api.state.lineColors[0] = { ...colour, color: "#8C2B87", version: 995 };
+    save();
+
+    await vi.waitFor(() => expect(went).toEqual(["/app/routes"]));
+    expect(api.calls.filter((call) => call.url.includes("line-colors")).map((call) => call.body)).toEqual([{ color: "#E40521", base_version: 50 }]);
+    expect(api.state.lineColors[0]).toMatchObject({ color: "#8C2B87", version: 995 });
+  });
+
   // What is picked while the screen reads is newer than what it reads, and
   // stays: the screen then shows nothing of the other device.
   it("keeps a colour picked while it reads after a conflict", async () => {
