@@ -452,6 +452,18 @@ describe("an import", () => {
     expect(api.state.rides).toHaveLength(2);
   });
 
+  // A newer build answered the check of a file: this page cannot read what
+  // it says, and a new load of the page can.
+  it("says that Turfer was updated when a newer build answers the check of a file", async () => {
+    const api = playedApi({ today, ...network, rides: [rideOf(1, { note: "Mijn rit" })] });
+    const { app } = appAround(api);
+    await showExportImport({ ...app, client: createClient(playedFetch(api), () => true) }, still);
+    api.hooks.before = (request) => (request.url === "/v1/import/preview" ? { status: 200, body: { shape: "of a newer build" } } : undefined);
+    await pick(JSON.stringify(theirFile()));
+
+    expect(message()).toBe(t("app.outdated"));
+  });
+
   // The check of a file that Turfer refuses, with no words of its own, is
   // no connection that failed: trying again changes nothing.
   it("says that Turfer did not take the file when it refuses to check it", async () => {
