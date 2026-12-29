@@ -472,7 +472,9 @@ function draw(app: App, still: Still, editing: { route: Route; line: Line } | un
   // sent.
   const shown = (number: string, kind: Mode, stops: readonly Entry[]) => [number, kind, ...stops.map((entry) => entry.key)].join(" ");
   const onShow = () => shown(lineTyped(), mode, entries);
-  let keptAsShown: string | null = null;
+  // A route that is edited is kept as it was opened: while it shows that, a
+  // try that fails on the colour alone leaves it as it is.
+  let keptAsShown: string | null = editing ? onShow() : null;
   // The log of the writes of this save over its tries (pending-write.ts). A
   // write whose answer never came may have come through. Only the write
   // that was on its way when a try failed without an answer of the API: the
@@ -482,7 +484,7 @@ function draw(app: App, still: Still, editing: { route: Route; line: Line } | un
   // wrote nothing, so a version conflict stays one.
   type Write =
     | { colour: { lineId: string; color: string } }
-    | { route: { line_id: string; stop_ids: string[] } }
+    | { route: { line_id: string; stop_ids: string[] }; shown: string }
     | { pair: string; stops: readonly [string, string]; distance_m: number | null; duration_s: number | null };
   const tries = pendingWrite<Write>();
   const idOf = new Map<string, string>();
@@ -548,6 +550,15 @@ function draw(app: App, still: Still, editing: { route: Route; line: Line } | un
         return t("routeForm.error.keptNotAll");
     }
   };
+  // The words for a try that failed on the colour while the route on show
+  // is kept already, by an earlier try or as it was opened: the route is
+  // kept, and only the colour is not, or not known.
+  const keptColour = ({ code, outcome, unsure }: Failed<Write>, showedOther: boolean, line: string): string => {
+    if (showedOther) return t("routeForm.error.keptColourConflict", { line });
+    if (unsure) return t(outcome === "signedOut" ? "routeForm.error.keptColourUnknownSignedOut" : "routeForm.error.keptColourUnknown", { line });
+    if (outcome === "signedOut") return t("routeForm.error.keptColourSignedOut", { line });
+    return t(code === "version_conflict" ? "routeForm.error.keptColourConflictUnread" : "routeForm.error.keptColourNot", { line });
+  };
   // A write of an earlier try whose answer never came, looked up in what a
   // next try just read: a row that holds what was sent came through, and the
   // next write builds on the version the server has.
@@ -561,6 +572,7 @@ function draw(app: App, still: Still, editing: { route: Route; line: Line } | un
       if (known && sameRoute(known, sent.route)) {
         routeVersion = known.version;
         routeHeld = sent.route;
+        keptAsShown = sent.shown;
       }
     }
     if (sent && "pair" in sent) {
@@ -659,8 +671,11 @@ function draw(app: App, still: Still, editing: { route: Route; line: Line } | un
         return stops.setError(t("routeForm.error.check"));
       }
       // Looked up again after reading: another device may have made a second
-      // line of the number and kind meanwhile. Nothing tells them apart.
-      const named = editing?.line ?? lineNamed(at.number, at.mode, at.modeAsked);
+      // line of the number and kind meanwhile. Nothing tells them apart, but
+      // the line an earlier try of this screen made is found by its id, as
+      // the stops are (below), and as the form for a ride does.
+      const own = book().lines.find((known) => known.id === idOf.get(`line ${lineKey(at.number)} ${at.mode}`));
+      const named = editing?.line ?? own ?? lineNamed(at.number, at.mode, at.modeAsked);
       if (named === null) {
         setBusy(save, false);
         lineField?.setError(t("routeForm.error.lineUnclear", { line: at.number }));
@@ -703,7 +718,8 @@ function draw(app: App, still: Still, editing: { route: Route; line: Line } | un
       const asked = { line_id: line.id, stop_ids: stopIds };
       if (!sameRoute(routeHeld, asked)) {
         const base = routeVersion;
-        routeVersion = (await tries.send({ route: asked }, () => client.putRoute(routeId, { ...asked, base_version: base }))).version;
+        const write: Write = { route: asked, shown: shown(at.number, at.mode, at.entries) };
+        routeVersion = (await tries.send(write, () => client.putRoute(routeId, { ...asked, base_version: base }))).version;
         routeHeld = asked;
       }
       keptAsShown = shown(at.number, at.mode, at.entries);
@@ -752,7 +768,7 @@ function draw(app: App, still: Still, editing: { route: Route; line: Line } | un
       // and shows it, as the form for a ride does, so that the next try
       // keeps the route and writes no colour, unless the visitor picks one
       // again, now knowing the other (Beslissingen 2026-12-27, choice 9).
-      let shown: string | null = null;
+      let showedOther = false;
       if (code === "version_conflict" && about && "colour" in about) {
         const { lineId } = about.colour;
         const loaded = await client.load().then(
@@ -768,7 +784,7 @@ function draw(app: App, still: Still, editing: { route: Route; line: Line } | un
           colourPicked = false;
           setChoice(colours, colour);
           if (routeBadge) setLineColour(routeBadge, colour);
-          shown = t("routeForm.error.colourConflict", { line: editing?.line.public_number ?? at.number });
+          showedOther = true;
         }
       }
       setBusy(save, false);
@@ -788,10 +804,19 @@ function draw(app: App, still: Still, editing: { route: Route; line: Line } | un
       // "Kept" is said of the route on show now, not of the one at the
       // click: the form may have moved on while the segment was on its way.
       const routeKept = about !== null && "pair" in about && keptAsShown === onShow();
-      if (shown !== null) stops.setError(shown);
+      // A try that failed on the colour, while the route on show is kept
+      // already: never "the route is not kept".
+      const colourOnly = about !== null && "colour" in about && keptAsShown === onShow();
+      const line = editing?.line.public_number ?? at.number;
       // The server runs a newer build: this page cannot read what it kept,
       // and a new load of the page can (build.ts).
-      else if (outcome === "updated") stops.setError(t("app.outdated"));
+      if (outcome === "updated") stops.setError(t("app.outdated"));
+      else if (colourOnly) stops.setError(keptColour(failed, showedOther, line));
+      else if (showedOther) stops.setError(t("routeForm.error.colourConflict", { line }));
+      // A colour another device chose meanwhile that the screen could not
+      // read, or did not show since another was chosen while it read: the
+      // conflict is the reason, never the connection.
+      else if (code === "version_conflict" && about && "colour" in about) stops.setError(t("routeForm.error.colourConflictUnread", { line }));
       else if (routeKept) stops.setError(!unsure ? keptWithout(failed) : t(signedOut ? "routeForm.error.keptUnknownSignedOut" : "routeForm.error.keptUnknown"));
       else if (about && "route" in about && unsure) stops.setError(t(signedOut ? "routeForm.error.unknownSignedOut" : "routeForm.error.unknown"));
       else stops.setError(notSaved(failed));

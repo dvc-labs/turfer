@@ -964,7 +964,8 @@ describe("keeping a route", () => {
     pickColour("Rood");
     api.state.lineColors[0] = { ...colour, color: "#15882E", version: 990 };
     save();
-    await vi.waitFor(() => expect(formError()).toBe(t("routeForm.error.colourConflict", { line: "3" })));
+    // The route is as it was opened: kept, and only the colour is not.
+    await vi.waitFor(() => expect(formError()).toBe(t("routeForm.error.keptColourConflict", { line: "3" })));
 
     pickColour("Rood");
     save();
@@ -986,7 +987,7 @@ describe("keeping a route", () => {
     pickColour("Rood");
     api.state.lineColors[0] = { ...colour, color: "#15882E", version: 990 };
     save();
-    await vi.waitFor(() => expect(formError()).toBe(t("routeForm.error.colourConflict", { line: "3" })));
+    await vi.waitFor(() => expect(formError()).toBe(t("routeForm.error.keptColourConflict", { line: "3" })));
 
     api.state.lineColors[0] = { ...colour, color: "#8C2B87", version: 995 };
     save();
@@ -1011,7 +1012,7 @@ describe("keeping a route", () => {
     pickColour("Paars");
     release?.();
 
-    await vi.waitFor(() => expect(formError()).toBe(t("routeForm.error.conflict")));
+    await vi.waitFor(() => expect(formError()).toBe(t("routeForm.error.keptColourConflictUnread", { line: "3" })));
     expect(colourChosen()).toBe("Paars");
   });
 
@@ -1021,12 +1022,13 @@ describe("keeping a route", () => {
     const colour = { line_id: lines.three.id, color: "#0056A4", version: 50, deleted: false };
     const { api, went } = await openEdit({ lineColors: [colour] });
     pickColour("Rood");
+    named("Voorbeeldgem Kerk omhoog").click();
     api.state.lineColors[0] = { ...colour, color: "#15882E", version: 990 };
     api.hooks.before = (request) => (request.url.startsWith("/v1/changes") ? "offline" : undefined);
 
     save();
 
-    await vi.waitFor(() => expect(formError()).toBe(t("routeForm.error.conflict")));
+    await vi.waitFor(() => expect(formError()).toBe(t("routeForm.error.colourConflictUnread", { line: "3" })));
     expect(colourChosen()).toBe("Rood");
     expect(went).toEqual([]);
   });
@@ -1059,7 +1061,7 @@ describe("keeping a route", () => {
     api.hooks.after = (request) => (request.url.includes("line-colors") ? "offline" : undefined);
     pick("Rood");
     save();
-    await vi.waitFor(() => expect(formError()).toContain("De route is niet bewaard. Controleer je verbinding"));
+    await vi.waitFor(() => expect(formError()).toBe(t("routeForm.error.keptColourUnknown", { line: "3" })));
     expect(api.state.lineColors[0]?.color).toBe("#E40521");
     delete api.hooks.after;
 
@@ -1076,13 +1078,13 @@ describe("keeping a route", () => {
     api.hooks.before = (request) => (request.url.includes("line-colors") ? "offline" : undefined);
     [...document.querySelectorAll<HTMLLabelElement>("fieldset label")].find((label) => label.textContent === "Rood")?.click();
     save();
-    await vi.waitFor(() => expect(formError()).toContain("De route is niet bewaard. Controleer je verbinding"));
+    await vi.waitFor(() => expect(formError()).toBe(t("routeForm.error.keptColourUnknown", { line: "3" })));
     delete api.hooks.before;
     api.state.lineColors[0] = { ...colour, color: "#15882E", version: 990 };
 
     save();
 
-    await vi.waitFor(() => expect(formError()).toContain("intussen op een ander toestel gewijzigd"));
+    await vi.waitFor(() => expect(formError()).toBe(t("routeForm.error.keptColourConflict", { line: "3" })));
     expect(api.state.lineColors[0]?.color).toBe("#15882E");
   });
 
@@ -1319,15 +1321,98 @@ describe("keeping a route", () => {
     expect(api.state.routes).toMatchObject([{ line_id: made?.id, stop_ids: [stops.station.id] }]);
   });
 
+  // A line an earlier try made is found by its id on the next try, also
+  // when another device made a second line of the number and kind since:
+  // nothing else tells the two apart (step 3.9b, as the form for a ride
+  // does).
+  it("finds the line an earlier try made by its id, also when another device made a second one of the number", async () => {
+    const { api, went } = await openNew();
+    type(inputOf("Lijn"), "44");
+    addStop("Teststad Station");
+    api.hooks.before = (request) => (request.url.startsWith("/v1/routes") ? { status: 500, body: { code: "internal_error" } } : undefined);
+    save();
+    await vi.waitFor(() => expect(formError()).toBe(t("routeForm.error.unknown")));
+    delete api.hooks.before;
+    const own = api.state.lines.find((line) => line.public_number === "44");
+    // Another device makes a second bus 44.
+    expect(api.handle({ method: "PUT", url: `/v1/lines/${playedId(977)}`, body: { public_number: "44", mode: "bus", base_version: 0 } })).toMatchObject({ status: 200 });
+
+    save();
+
+    await vi.waitFor(() => expect(went).toEqual(["/app/routes"]));
+    expect(api.state.routes).toMatchObject([{ line_id: own?.id }]);
+  });
+
+  // A route whose answer got lost is found kept by the read of the next
+  // try: a colour that fails on that try leaves the route kept, and the
+  // screen says so (step 3.9b).
+  it("says that the route is kept when a read found it kept and its colour then failed", async () => {
+    const colour = { line_id: lines.three.id, color: "#0056A4", version: 50, deleted: false };
+    const { api } = await openEdit({ lineColors: [colour] });
+    named("Voorbeeldgem Kerk omhoog").click();
+    api.hooks.after = (request) => (request.url.startsWith("/v1/routes") ? "offline" : undefined);
+    save();
+    await vi.waitFor(() => expect(formError()).toBe(t("routeForm.error.unknown")));
+    delete api.hooks.after;
+    pickColour("Rood");
+    api.state.lineColors[0] = { ...colour, color: "#15882E", version: 990 };
+
+    save();
+
+    await vi.waitFor(() => expect(formError()).toBe(t("routeForm.error.keptColourConflict", { line: "3" })));
+    expect(api.state.routes[0]?.stop_ids).toEqual([stops.station.id, stops.church.id, stops.market.id]);
+  });
+
+  // The route as it was opened stays kept, whatever stops its colour.
+  it.each([
+    ["the session is gone", 401, "unauthenticated", "routeForm.error.keptColourSignedOut"],
+    ["Turfer refuses it", 400, "validation_failed", "routeForm.error.keptColourNot"],
+  ] as const)("says that the route is kept and its colour is not when %s", async (_name, status, code, key) => {
+    const { api } = await openEdit();
+    api.hooks.before = (request) => (request.url.startsWith("/v1/line-colors") ? { status, body: { code } } : undefined);
+    pickColour("Donkerblauw");
+    save();
+
+    await vi.waitFor(() => expect(formError()).toBe(t(key, { line: "3" })));
+  });
+
+  it("says that the route is kept, and not whether its colour is, once the session is gone", async () => {
+    const { api } = await openEdit();
+    api.hooks.after = (request) => (request.url.startsWith("/v1/line-colors") ? "offline" : undefined);
+    pickColour("Donkerblauw");
+    save();
+    await vi.waitFor(() => expect(formError()).toBe(t("routeForm.error.keptColourUnknown", { line: "3" })));
+    delete api.hooks.after;
+    api.state.signedIn = false;
+
+    save();
+
+    await vi.waitFor(() => expect(formError()).toBe(t("routeForm.error.keptColourUnknownSignedOut", { line: "3" })));
+  });
+
   // A colour comes before the route: without an answer for it, the route
-  // was never sent.
+  // on show, with a stop moved, was never sent.
   it("says plainly that the route is not kept when the colour got no answer", async () => {
     const { api } = await openEdit();
     api.hooks.before = (request) => (request.url.startsWith("/v1/line-colors") ? "offline" : undefined);
     [...document.querySelectorAll<HTMLLabelElement>("fieldset label")].find((label) => label.textContent === "Donkerblauw")?.click();
+    named("Voorbeeldgem Kerk omhoog").click();
     save();
 
     await vi.waitFor(() => expect(formError()).toBe(t("routeForm.error.notSaved")));
+    expect(api.writes().filter((write) => write.includes("/v1/routes"))).toEqual([]);
+  });
+
+  // A route that is opened and changed only in its colour is kept as it is:
+  // a colour without an answer leaves it so, and the screen says that only
+  // the colour is not known, never "the route is not kept" (step 3.9b).
+  it("says that the route is kept and not whether its colour is, when only the colour got no answer", async () => {
+    const { api } = await openEdit();
+    api.hooks.before = (request) => (request.url.startsWith("/v1/line-colors") ? "offline" : undefined);
+    pickColour("Donkerblauw");
+    save();
+
+    await vi.waitFor(() => expect(formError()).toBe(t("routeForm.error.keptColourUnknown", { line: "3" })));
     expect(api.writes().filter((write) => write.includes("/v1/routes"))).toEqual([]);
   });
 

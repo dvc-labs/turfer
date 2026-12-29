@@ -763,6 +763,32 @@ function draw(app: App, still: Still, heading: string, start: Start): HTMLElemen
     }
   };
 
+  // A colour this save wrote that came through, by the id of its line.
+  let colourKept: { lineId: string; color: string } | null = null;
+  // What this save kept before a try failed, said after the reason: a line
+  // or a stop the form made, and a colour it wrote. A screen that writes
+  // more than one row says what is kept (api/client.md, rule 7), and only
+  // of what it shows now: a line or stop of an earlier try that was typed
+  // over since is not on show.
+  const keptAlready = (): string | null => {
+    const what: string[] = [];
+    const typedStops = [fromStop, toStop].map((each) => nameKey(each.input.value));
+    for (const [key, id] of made) {
+      const line = key.startsWith("line ") ? client.line(id) : undefined;
+      if (line && !line.deleted && lineKey(line.public_number) === lineKey(lineTyped()) && line.mode === mode) what.push(t("rideForm.kept.line", { line: line.public_number }));
+    }
+    for (const [key, id] of made) {
+      const stop = key.startsWith("stop ") ? client.stop(id) : undefined;
+      if (stop && !stop.deleted && typedStops.includes(nameKey(stop.name))) what.push(t("rideForm.kept.stop", { stop: stop.name }));
+    }
+    const painted = colourKept === null ? undefined : client.colour(colourKept.lineId);
+    const line = colourKept === null ? undefined : client.line(colourKept.lineId);
+    if (painted && !painted.deleted && painted.color === colourKept?.color && line && !line.deleted && colour === painted.color && lineKey(line.public_number) === lineKey(lineTyped())) {
+      what.push(t("rideForm.kept.colour", { line: line.public_number }));
+    }
+    return what.length === 0 ? null : t("rideForm.error.keptAlready", { what: new Intl.ListFormat(app.locale, { type: "conjunction" }).format(what) });
+  };
+
   // Whether the ride the server has is the one this form sent.
   const holds = (known: Ride, sent: Omit<RideWrite, "base_version">) =>
     (Object.keys(sent) as (keyof typeof sent)[]).every((key) => known[key] === sent[key]);
@@ -774,7 +800,10 @@ function draw(app: App, still: Still, heading: string, start: Start): HTMLElemen
   const lookUp = (sent: Sent | null) => {
     if (sent && "colour" in sent) {
       const known = client.colour(sent.colour.lineId);
-      if (known && !known.deleted && known.color === sent.colour.color) colourSeen.set(sent.colour.lineId, known.version);
+      if (known && !known.deleted && known.color === sent.colour.color) {
+        colourSeen.set(sent.colour.lineId, known.version);
+        colourKept = sent.colour;
+      }
     }
     if (sent && "ride" in sent && rideId !== undefined) {
       const known = client.ride(rideId);
@@ -936,6 +965,7 @@ function draw(app: App, still: Still, heading: string, start: Start): HTMLElemen
         const base = colourSeen.get(known.id) ?? 0;
         const painted = await tries.send({ colour: { lineId: known.id, color: painting } }, () => client.paintLine(known.id, painting, base));
         colourSeen.set(known.id, painted.version);
+        colourKept = { lineId: known.id, color: painting };
       }
 
       const asked = { line_id: known.id, from_stop_id: startsAt.id, to_stop_id: endsAt.id };
@@ -1012,16 +1042,26 @@ function draw(app: App, still: Still, heading: string, start: Start): HTMLElemen
           signIn: { label: t("signIn.again"), onClick: () => app.session.expired(), asked: true },
         });
       }
+      // Why the ride is not kept, and then what of this save is.
+      const also = keptAlready();
+      const say = (why: string) => ride.setError(also === null ? why : `${why} ${also}`);
       const rule = rideRuleOf(code);
-      if (rule) await explainRule(app, rule);
-      else if (shown !== null) ride.setError(shown);
+      if (rule) {
+        await explainRule(app, rule);
+        if (also !== null && still()) ride.setError(also);
+      } else if (shown !== null) say(shown);
       // The server runs a newer build: this page cannot read what it kept,
       // and a new load of the page can (build.ts).
-      else if (outcome === "updated") ride.setError(t("app.outdated"));
+      else if (outcome === "updated") say(t("app.outdated"));
       // The ride itself got no answer: whether it is kept is not known, also
       // when the read before this try found the session gone.
-      else if (failed.unsure && about && "ride" in about) ride.setError(t(outcome === "signedOut" ? "rideForm.error.unknownSignedOut" : "rideForm.error.unknown"));
-      else ride.setError(about && "colour" in about && code === "version_conflict" ? t("rideForm.error.notSaved") : notSaved(failed));
+      else if (failed.unsure && about && "ride" in about) say(t(outcome === "signedOut" ? "rideForm.error.unknownSignedOut" : "rideForm.error.unknown"));
+      // A colour another device chose meanwhile, which the form could not
+      // read, or which it did not show since the visitor chose another line
+      // or colour while it read: the conflict is the reason, never the
+      // connection.
+      else if (about && "colour" in about && code === "version_conflict") say(t("rideForm.error.colourConflictUnread", { line: number }));
+      else say(notSaved(failed));
     }
   }
 
