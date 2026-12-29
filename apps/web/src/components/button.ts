@@ -44,10 +44,12 @@ export interface ButtonLinkOptions {
   href: string;
   kind?: "primary" | "secondary" | "text";
   size?: "regular" | "compact";
-  // A link that goes back, as Back and a link that leaves a form unsaved:
-  // the router takes it as a step back in the history where the visitor
-  // came from there (wayBack in router.ts).
-  back?: boolean;
+  // For a link that goes back, as Back and a link that leaves a form
+  // unsaved: the screen's own place, where it goes when the visitor came
+  // from nowhere else. The router takes such a link as a step back in the
+  // history where it can, and leads it along with a step to another visit
+  // of the same screen (wayBack in router.ts).
+  back?: string;
 }
 
 // Only an address of this site: a path that starts with one slash. Two
@@ -59,10 +61,12 @@ export const isOwnAddress = (href: string): boolean => ownAddress.test(href);
 // A link that looks like a button: for going to another screen, where a
 // button does something on this one. It stays a real link, so it can be
 // opened in a new tab, and the router shows the screen without a reload.
-export function buttonLink({ label, href, kind = "primary", size = "regular", back = false }: ButtonLinkOptions): HTMLAnchorElement {
-  if (!isOwnAddress(href)) throw new Error(`A button link goes to an address of this site, not ${href}`);
+export function buttonLink({ label, href, kind = "primary", size = "regular", back }: ButtonLinkOptions): HTMLAnchorElement {
+  for (const address of [href, ...(back === undefined ? [] : [back])]) {
+    if (!isOwnAddress(address)) throw new Error(`A button link goes to an address of this site, not ${address}`);
+  }
   const classes = ["button", `button--${kind}`, size === "compact" && "button--compact"];
-  return el("a", { class: classes.filter(Boolean).join(" "), attrs: { href, ...(back ? { "data-back": "" } : {}) } }, label);
+  return el("a", { class: classes.filter(Boolean).join(" "), attrs: { href, ...(back === undefined ? {} : { "data-back": back }) } }, label);
 }
 
 // While a button waits for the server it says so and takes no second click.

@@ -98,7 +98,7 @@ export function renderPage(t: T, { title, content = [], back, mainAction, signOu
     el(
       "main",
       { class: mainClass, attrs: { id: "main", tabindex: "-1" } },
-      back ? el("div", { class: "page-back" }, buttonLink({ label: t("nav.back"), href: wayBack(back), kind: "text", size: "compact", back: true })) : null,
+      back ? el("div", { class: "page-back" }, buttonLink({ label: t("nav.back"), href: wayBack(back), kind: "text", size: "compact", back })) : null,
       title ? titleBlock({ title: title.text, label: title.label, subtitle: title.subtitle, display: title.display }) : null,
       shown.length > 0 ? el("div", { class: "page-content" }, ...shown) : null,
       main ? el("div", { class: "page-action" }, buttonRow(main)) : null,

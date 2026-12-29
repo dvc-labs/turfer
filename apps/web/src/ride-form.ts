@@ -994,7 +994,7 @@ function draw(app: App, still: Still, heading: string, start: Start): HTMLElemen
     ],
     // Leaving unsaved goes back as Back does: to a stop a ride was started
     // at, else to the rides.
-    actions: [save, buttonLink({ label: t("rideForm.cancel"), href: wayBack(ridesAddress), kind: "secondary", back: true })],
+    actions: [save, buttonLink({ label: t("rideForm.cancel"), href: wayBack(ridesAddress), kind: "secondary", back: ridesAddress })],
     onSubmit: () => void submitted(),
   });
   // Whatever changes, the travel time follows.

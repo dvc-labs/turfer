@@ -463,6 +463,28 @@ describe("the way back", () => {
     expect(backLink()?.getAttribute("href")).toBe("/app/rides");
   });
 
+  // The same stop opened from the stops and later from the statistics, and
+  // the first visit again from the history menu of the browser: its Back
+  // leads to the stops again, as a step back in the history.
+  it("leads Back of another visit of the same stop back to where that visit came from", async () => {
+    start("/app/stops", { rides: [ride] });
+    await loaded("Haltes");
+    history.replaceState(null, "", "/app/stats");
+    window.dispatchEvent(new PopStateEvent("popstate"));
+    await loaded("Statistieken");
+    linkNamed("Teststad Markt")?.click();
+    await loaded("Teststad Markt");
+    expect(backLink()?.getAttribute("href")).toBe("/app/stats");
+
+    history.replaceState({ from: "/app/stops", steps: 1 }, "", stopPage);
+    window.dispatchEvent(new PopStateEvent("popstate"));
+    expect(backLink()?.getAttribute("href")).toBe("/app/stops");
+    const back = backTo("/app/stops");
+    backLink()?.click();
+    expect(back).toHaveBeenCalledExactlyOnceWith(-1);
+    await loaded("Haltes");
+  });
+
   it("leads from a stop opened otherwise back to the stops, and from there to the rides", async () => {
     start(stopPage, { rides: [ride] });
     await loaded("Teststad Markt");

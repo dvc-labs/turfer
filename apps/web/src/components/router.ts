@@ -25,7 +25,8 @@
 // without it: the router keeps the way back there too, one step further,
 // and Back goes back as many steps. Only for a jump that a link of the page
 // asked for: an earlier visit of the same screen, as from the history menu
-// of the browser, keeps what it had. A new load of the page, as for a tab
+// of the browser, keeps what it had; the screen is not drawn again then, but
+// its links that go back follow the way back of that step. A new load of the page, as for a tab
 // of an older build, keeps the way back of its step. A step back, and a step a screen
 // takes by itself (as after saving), keep none: Back then goes to the
 // screen's own place, as for a screen opened from elsewhere, a bookmark or a
@@ -236,6 +237,16 @@ export function createRouter({
     const at = `${window.location.pathname}${window.location.search}${window.location.hash}`;
     if (jumping !== null && jumping.address === at && keptBack() === null) window.history.replaceState(jumping.kept, "", window.location.href);
     jumping = null;
+    // Another visit of the screen, as from the history menu, has its own
+    // way back. The screen stays as it is drawn, with what is typed in it;
+    // its links that go back lead where this step came from, or to their
+    // own place.
+    const kept = from();
+    for (const link of document.querySelectorAll<HTMLAnchorElement>("a[data-back]")) {
+      const ownPlace = link.getAttribute("data-back") ?? "";
+      const to = kept ?? ownPlace;
+      if (isOwnAddress(to) && link.getAttribute("href") !== to) link.setAttribute("href", to);
+    }
   };
 
   // Back from a jump within the screen stays on the same screen.

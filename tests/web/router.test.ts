@@ -432,7 +432,7 @@ describe("the way back", () => {
     router.start();
     return back;
   }
-  const backLink = (href: string) => click(href, {}, { "data-back": "" });
+  const backLink = (href: string, ownPlace = href) => click(href, {}, { "data-back": ownPlace });
 
   it("is the screen a link was clicked on", () => {
     start("/app/rides");
@@ -574,6 +574,27 @@ describe("the way back", () => {
 
     expect(history.state).toBeNull();
     expect(wayBack("/app/stats")).toBe("/app/stats");
+  });
+
+  // Two visits of one screen at one address, as from the history menu of
+  // the browser: the screen is not drawn again, so what is typed stays,
+  // but its links that go back follow the way back of the step on show.
+  it("leads the links that go back of the screen on show along with a step to another visit of it", () => {
+    reload("/app/rides/new", { from: "/app", steps: 1 });
+    const back = el("a", { attrs: { href: "/app", "data-back": "/app/rides" } }, "Terug");
+    const cancel = el("a", { attrs: { href: "/app", "data-back": "/app/rides" } }, "Annuleren");
+    const other = el("a", { attrs: { href: "/" } }, "Naar de startpagina");
+    document.body.append(back, cancel, other);
+    const hrefs = () => [back, cancel, other].map((link) => link.getAttribute("href"));
+
+    history.replaceState(null, "", "/app/rides/new");
+    window.dispatchEvent(new PopStateEvent("popstate"));
+    expect(hrefs()).toEqual(["/app/rides", "/app/rides", "/"]);
+
+    history.replaceState({ from: "/app", steps: 1 }, "", "/app/rides/new");
+    window.dispatchEvent(new PopStateEvent("popstate"));
+    expect(hrefs()).toEqual(["/app", "/app", "/"]);
+    expect(stillOn()).toEqual(["new ride: true"]);
   });
 
   // A fragment typed in the address bar is no link of the page: the router
