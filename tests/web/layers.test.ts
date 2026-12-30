@@ -30,9 +30,9 @@ function luminance(hex: string): number {
 }
 
 describe("the surfaces, from the bottom up", () => {
-  it.each(themes.filter((theme) => theme !== "system"))("lay a block lighter than the page, and a marked surface apart from both, in %s", (theme) => {
+  it.each(themes)("lay a block lighter than the page, and a marked surface apart from both, in %s", (theme) => {
     const colours = themeVariables(theme);
-    const [page, block, marked] = ["--background", "--surface", "--deep"].map((name) => colours.get(name) ?? "");
+    const [page = "", block = "", marked = ""] = ["--background", "--surface", "--deep"].map((name) => colours.get(name) ?? "");
 
     expect(luminance(block)).toBeGreaterThan(luminance(page));
     expect(marked).not.toBe(page);
