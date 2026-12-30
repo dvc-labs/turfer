@@ -122,7 +122,7 @@ test("opens the screen of a stop, and starts a ride from there", async ({ page }
   await field("Lijn").fill("3");
   await field("Naar (halte)").fill("Teststad Markt");
   await field("Gepland vertrek").fill("1715");
-  await page.getByRole("button", { name: "Rit opslaan" }).click();
+  await page.getByRole("button", { name: "Rit bewaren" }).click();
   await expect(page).toHaveURL(/\/app\/rides$/);
   expect(api.state.rides.at(-1)).toMatchObject({ line_id: lines.three.id, from_stop_id: long.id, to_stop_id: stops.market.id });
   expect(errors).toEqual([]);

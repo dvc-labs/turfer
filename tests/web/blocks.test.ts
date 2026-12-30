@@ -626,7 +626,7 @@ describe("form", () => {
     form({
       name: "Rit toevoegen",
       children: [formWide(text("Uitleg"))],
-      actions: [button({ label: "Rit opslaan", type: "submit" }), button({ label: "Annuleren", kind: "secondary" })],
+      actions: [button({ label: "Rit bewaren", type: "submit" }), button({ label: "Annuleren", kind: "secondary" })],
       onSubmit,
     });
 
@@ -665,12 +665,12 @@ describe("form", () => {
     const ride = form({
       name: "Rit toevoegen",
       children: [],
-      actions: [buttonLink({ label: "Annuleren", href: "/app/rides", kind: "secondary" }), button({ label: "Rit opslaan", type: "submit" })],
+      actions: [buttonLink({ label: "Annuleren", href: "/app/rides", kind: "secondary" }), button({ label: "Rit bewaren", type: "submit" })],
       onSubmit: vi.fn(),
     });
 
     expect([...ride.root.querySelectorAll(".button-row > *")].map((action) => [action.tagName, action.textContent])).toEqual([
-      ["BUTTON", "Rit opslaan"],
+      ["BUTTON", "Rit bewaren"],
       ["A", "Annuleren"],
     ]);
   });

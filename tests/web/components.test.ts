@@ -785,7 +785,7 @@ describe("the page", () => {
       title: { text: "Nieuwe rit", label: "Ritten" },
       content: [text("Inhoud")],
       back: "/app/rides",
-      mainAction: { label: "Rit opslaan", onClick: vi.fn() },
+      mainAction: { label: "Rit bewaren", onClick: vi.fn() },
     });
 
     expect(zones()).toEqual(["page-back", "title-block", "page-content", "page-action"]);

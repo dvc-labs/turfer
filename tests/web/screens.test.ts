@@ -181,7 +181,7 @@ describe("a write that ends once its form was left", () => {
     type(fieldOf("Halte toevoegen"), "Teststad Station");
     named("Halte toevoegen").closest("form")?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
     const writes = hold(api, (request) => request.method === "PUT");
-    named("Route opslaan").click();
+    named("Route bewaren").click();
     await vi.waitFor(() => expect(writes.held).toHaveLength(1));
 
     router?.go("/app/routes");
@@ -200,7 +200,7 @@ describe("a write that ends once its form was left", () => {
     type(fieldOf("Van (halte)"), "Teststad Station");
     type(fieldOf("Naar (halte)"), "Teststad Nieuw");
     const writes = hold(api, (request) => request.method === "PUT");
-    named("Rit opslaan").click();
+    named("Rit bewaren").click();
     await vi.waitFor(() => expect(writes.held).toHaveLength(1));
 
     router?.go("/app/stops");
@@ -338,7 +338,7 @@ describe("a write that ends once its form was left", () => {
       type(fieldOf("Halte toevoegen"), "Teststad Station");
       named("Halte toevoegen").closest("form")?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
       const writes = hold(api, (request) => request.method === "PUT");
-      named("Route opslaan").click();
+      named("Route bewaren").click();
       await vi.waitFor(() => expect(writes.held).toHaveLength(1));
       router?.go("/app/routes");
       await loaded("Routes");

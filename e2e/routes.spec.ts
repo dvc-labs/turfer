@@ -48,7 +48,7 @@ test("makes a route: a new line, its stops and the segments between them", async
   await fill(page, `Afstand van Teststad Station naar ${longStop}, in km`, "0,6");
   await fill(page, `Rittijd van Teststad Station naar ${longStop}, in minuten`, "2");
   await expect(page.getByText("3 haltes · nog 1 stukje zonder afstand · nog 1 stukje zonder rittijd")).toBeVisible();
-  await page.getByRole("button", { name: "Route opslaan" }).click();
+  await page.getByRole("button", { name: "Route bewaren" }).click();
 
   await expect(page).toHaveURL(/\/app\/routes$/);
   await expect(page.getByRole("status").filter({ hasText: "Route bewaard" })).toBeVisible();
@@ -81,7 +81,7 @@ test("moves a stop with up and down, and changes a segment", async ({ page }) =>
   // A segment that exists, changed.
   await fill(page, "Rittijd van Teststad Markt naar Voorbeeldgem Kerk, in minuten", "1");
   await expect(page.getByText("3 haltes · 3,1 km · 5 min")).toBeVisible();
-  await page.getByRole("button", { name: "Route opslaan" }).click();
+  await page.getByRole("button", { name: "Route bewaren" }).click();
 
   await expect(page).toHaveURL(/\/app\/routes$/);
   await expect(page.getByRole("listitem").filter({ hasText: "Teststad Station →naar Teststad Markt" })).toContainText("3 haltes · 3,1 km · 5 min");
@@ -108,7 +108,7 @@ test("shows a picked colour on the badge of the line at once, and keeps it only 
   await page.getByRole("group", { name: "Kleur van de lijn" }).locator("label").filter({ hasText: "Rood" }).click();
   await expect(badge).toHaveCSS("background-color", "rgb(228, 5, 33)");
   expect(api.state.lineColors).toMatchObject([{ color: "#0056A4" }]);
-  await page.getByRole("button", { name: "Route opslaan" }).click();
+  await page.getByRole("button", { name: "Route bewaren" }).click();
   await expect(page).toHaveURL(/\/app\/routes$/);
   expect(api.state.lineColors).toMatchObject([{ color: "#E40521" }]);
 
@@ -176,7 +176,7 @@ test("shows the stops of the line beside the ride form on a wide screen only", a
 
   const overview = page.getByRole("list", { name: "Haltes van lijn 3" });
   if (testInfo.project.use.isMobile) {
-    await expect(page.getByRole("button", { name: "Rit opslaan" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Rit bewaren" })).toBeVisible();
     await expect(overview).toHaveCount(0);
   } else {
     await expect(overview).toBeVisible();
@@ -206,7 +206,7 @@ const longNetwork = {
 
 for (const [name, address, ready] of [
   ["the routes", "/app/routes", "Nieuwe route"],
-  ["the route maker", `/app/routes/edit?id=${many.id}`, "Route opslaan"],
+  ["the route maker", `/app/routes/edit?id=${many.id}`, "Route bewaren"],
 ] as const) {
   test(`fits the screen, upright and sideways: ${name}`, async ({ page }) => {
     const errors = errorsOf(page);
@@ -256,7 +256,7 @@ for (const [name, address, ready] of [
 for (const theme of ["light", "dark", "oled"] as const) {
   for (const [name, address, ready] of [
     ["routes", "/app/routes", "Nieuwe route"],
-    ["route-maker", `/app/routes/edit?id=${many.id}`, "Route opslaan"],
+    ["route-maker", `/app/routes/edit?id=${many.id}`, "Route bewaren"],
   ] as const) {
     test(`shows ${name} in the ${theme} theme`, async ({ page }, testInfo) => {
       const errors = errorsOf(page);

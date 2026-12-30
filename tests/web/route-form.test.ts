@@ -63,7 +63,7 @@ function pickPlace(place: string) {
 }
 
 // The main action of the page, after the content.
-const save = () => named("Route opslaan").click();
+const save = () => named("Route bewaren").click();
 // The colours of the line, as a visitor picks and reads them.
 const colourLabels = () => [
   ...([...document.querySelectorAll("fieldset")].find((set) => set.querySelector("legend")?.textContent === t("routeForm.colour"))?.querySelectorAll("label") ?? []),
@@ -84,7 +84,7 @@ describe("a new route", () => {
     expect(document.querySelector("main")?.textContent).toContain("Nog geen haltes. Voeg de eerste halte toe.");
     expect(facts()).toBe("");
     // One main action: keeping the route. Adding a stop is a step on the way.
-    expect([...document.querySelectorAll(".button--primary")].map((button) => button.textContent)).toEqual(["Route opslaan"]);
+    expect([...document.querySelectorAll(".button--primary")].map((button) => button.textContent)).toEqual(["Route bewaren"]);
 
     type(inputOf("Lijn"), "71");
     expect(document.querySelector("main")?.textContent).toContain("Deze lijn is nieuw: kies of het een bus of een tram is.");
@@ -306,7 +306,7 @@ describe("a route that is edited", () => {
   it("leaves the segment between two stops that come together empty, and says so", async () => {
     await openEdit();
 
-    named("Teststad Markt uit de route wissen").click();
+    named("Teststad Markt uit de route halen").click();
 
     expect(ladder()).toEqual(["Teststad Station", "Voorbeeldgem Kerk"]);
     // No sum or difference of the two segments: nobody typed this one.
@@ -350,7 +350,7 @@ describe("a route that is edited", () => {
     const wiped = { ...segmentOf(stops.station.id, stops.church.id, 900, 60, 410), deleted: true };
     const { api, went } = await openEdit({ segments: [...structuredClone(segments), wiped] });
 
-    named("Teststad Markt uit de route wissen").click();
+    named("Teststad Markt uit de route halen").click();
     type(distanceOf("Teststad Station", "Voorbeeldgem Kerk"), "2");
     type(durationOf("Teststad Station", "Voorbeeldgem Kerk"), "5");
     save();
@@ -567,7 +567,7 @@ describe("keeping a route", () => {
     it.each([
       ["a stop is moved", () => named("Voorbeeldgem Kerk omhoog").click()],
       ["a stop is added", () => addStop("Teststad Brug")],
-      ["a stop is taken out", () => named("Voorbeeldgem Kerk uit de route wissen").click()],
+      ["a stop is taken out", () => named("Voorbeeldgem Kerk uit de route halen").click()],
     ])("does not say that the route is kept when %s meanwhile and the segment fails", async (_name, change) => {
       const { api, went } = await openEdit();
       const segment = held(api);
@@ -688,7 +688,7 @@ describe("keeping a route", () => {
       await vi.waitFor(() => expect(formError()).toBe(conflict));
       expect(api.writes()).toHaveLength(written);
       expect(went).toEqual([]);
-      expect((named("Route opslaan") as HTMLButtonElement).disabled).toBe(false);
+      expect((named("Route bewaren") as HTMLButtonElement).disabled).toBe(false);
     });
 
     // Also when the segment would be kept this time: "route kept", and then
@@ -821,7 +821,7 @@ describe("keeping a route", () => {
 
     save();
 
-    await vi.waitFor(() => expect(formError()).toBe("De route is niet bewaard: Markt past nu bij meer dan één halte. Wis ze uit de route en kies de juiste in de lijst."));
+    await vi.waitFor(() => expect(formError()).toBe("De route is niet bewaard: Markt past nu bij meer dan één halte. Haal ze uit de route en kies de juiste in de lijst."));
     expect(api.state.stops).toHaveLength(5);
     expect(api.state.routes).toEqual([]);
   });
@@ -1128,7 +1128,7 @@ describe("keeping a route", () => {
     );
     // What was filled in stays, and the button works again.
     expect(ladder()).toEqual(["Teststad Station", "Voorbeeldgem Kerk", "Teststad Markt"]);
-    expect((named("Route opslaan") as HTMLButtonElement).disabled).toBe(false);
+    expect((named("Route bewaren") as HTMLButtonElement).disabled).toBe(false);
     // A refusal wrote nothing: the next try is refused as well, and what the
     // other device wrote stays.
     document.querySelector(".form__error")?.replaceChildren();

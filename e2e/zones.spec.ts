@@ -68,11 +68,11 @@ test("keeps the theme, sign out, back, the title and the main action in their pl
   await expect(page.getByRole("link", { name: "Nieuwe rit" })).toBeVisible();
   screens["rides"] = await measure(page);
   await page.goto("/app/rides/new");
-  await expect(page.getByRole("button", { name: "Rit opslaan" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Rit bewaren" })).toBeVisible();
   screens["ride form"] = await measure(page);
   // The same form at the address of a ride that is changed (step 3.5a).
   await page.goto(`/app/rides/edit?id=${rideOf(1).id}`);
-  await expect(page.getByRole("button", { name: "Wijziging opslaan" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Wijziging bewaren" })).toBeVisible();
   screens["ride edit form"] = await measure(page);
   // The routes and the route maker (step 3.7), whose main action is the
   // one of the page, after both cards.
@@ -80,7 +80,7 @@ test("keeps the theme, sign out, back, the title and the main action in their pl
   await expect(page.getByRole("link", { name: "Nieuwe route" })).toBeVisible();
   screens["routes"] = await measure(page);
   await page.goto("/app/routes/new");
-  await expect(page.getByRole("button", { name: "Route opslaan" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Route bewaren" })).toBeVisible();
   screens["route form"] = await measure(page);
   // Export and import (step 3.8): two cards, each with its own action, and
   // no main action of the page (Beslissingen, 2026-12-25).

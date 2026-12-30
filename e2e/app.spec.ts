@@ -148,7 +148,7 @@ test("comes back to the ride that was opened after signing in", async ({ page, b
   await page.goto(api.state.returnTo ?? "");
 
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Rit bewerken");
-  await expect(page.getByRole("button", { name: "Wijziging opslaan" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Wijziging bewaren" })).toBeVisible();
   expect(`${new URL(page.url()).pathname}${new URL(page.url()).search}`).toBe(address);
   // Once: the same address without a ride has none the next time.
   await lettersLoaded(page);

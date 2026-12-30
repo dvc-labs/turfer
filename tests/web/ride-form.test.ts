@@ -122,7 +122,7 @@ describe("the form for a new ride", () => {
   it("has the form's first button as its one main action, a link to cancel and a link back", async () => {
     await open();
 
-    expect(texts("form .button-row > *")).toEqual(["Rit opslaan", "Annuleren"]);
+    expect(texts("form .button-row > *")).toEqual(["Rit bewaren", "Annuleren"]);
     expect(document.querySelectorAll(".button--primary")).toHaveLength(1);
     expect(named("Annuleren").getAttribute("href")).toBe("/app/rides");
     expect(named("Terug").getAttribute("href")).toBe("/app/rides");
@@ -379,7 +379,7 @@ describe("the line of a ride", () => {
       choose("Tram");
       delete api.hooks.wait;
       resolve();
-      await vi.waitFor(() => expect(named("Rit opslaan").hasAttribute("disabled")).toBe(false));
+      await vi.waitFor(() => expect(named("Rit bewaren").hasAttribute("disabled")).toBe(false));
 
       expect(radio("Rood").checked).toBe(true);
       expect(radio("Groen").checked).toBe(false);
@@ -496,7 +496,7 @@ describe("the line of a ride", () => {
     api.state.lines.push({ ...lines.seventy, id: playedId(17), mode: "bus", version: 500 });
     submit();
     await vi.waitFor(() => expect(rideWrites(api)).toHaveLength(2));
-    await vi.waitFor(() => expect(named("Rit opslaan").hasAttribute("disabled")).toBe(false));
+    await vi.waitFor(() => expect(named("Rit bewaren").hasAttribute("disabled")).toBe(false));
     expect(errorOf("Lijn")).toBe("");
 
     delete api.hooks.before;
@@ -545,7 +545,7 @@ describe("the line of a ride", () => {
 
     expect(api.writes()).toHaveLength(sent);
     expect(went).toEqual([]);
-    expect(named("Rit opslaan").hasAttribute("disabled")).toBe(false);
+    expect(named("Rit bewaren").hasAttribute("disabled")).toBe(false);
   });
 
   // Two lines of one number and one kind can only come from the API. A new
@@ -731,7 +731,7 @@ describe("the line of a ride", () => {
       const read = async () => {
         delete api.hooks.wait;
         resolve();
-        await vi.waitFor(() => expect(named("Rit opslaan").hasAttribute("disabled")).toBe(false));
+        await vi.waitFor(() => expect(named("Rit bewaren").hasAttribute("disabled")).toBe(false));
       };
       return { ...opened, read };
     }
@@ -880,7 +880,7 @@ describe("the line of a ride", () => {
     choose("Rood");
     submit();
     await vi.waitFor(() => expect(api.calls.filter((call) => call.url.startsWith("/v1/changes"))).toHaveLength(2));
-    await vi.waitFor(() => expect(named("Rit opslaan").hasAttribute("disabled")).toBe(false));
+    await vi.waitFor(() => expect(named("Rit bewaren").hasAttribute("disabled")).toBe(false));
 
     expect(api.writes()).toHaveLength(sent);
     expect(formError()).toBe(t("rideForm.error.notSaved"));
@@ -1335,7 +1335,7 @@ describe("the stops on offer once a line is chosen", () => {
     api.state.routes.push(routeOf(5, lines.seventy.id, [stops.church.id, stops.market.id], { version: 500 }));
     submit();
     await vi.waitFor(() => expect(rideWrites(api)).toHaveLength(2));
-    await vi.waitFor(() => expect(named("Rit opslaan").hasAttribute("disabled")).toBe(false));
+    await vi.waitFor(() => expect(named("Rit bewaren").hasAttribute("disabled")).toBe(false));
 
     expect(offered("Van (halte)")).toEqual([["Haltes van lijn 70a", "Voorbeeldgem Kerk", "Teststad Markt"]]);
     expect(offered("Naar (halte)")).toEqual([["Haltes van lijn 70a", "Voorbeeldgem Kerk", "Teststad Markt"]]);
@@ -1494,7 +1494,7 @@ describe("the lines on offer at the boarding stop", () => {
     api.state.routes.push(routeOf(5, fortyFour.id, [park.id, stops.church.id], { version: 500 }));
     submit();
     await vi.waitFor(() => expect(rideWrites(api)).toHaveLength(2));
-    await vi.waitFor(() => expect(named("Rit opslaan").hasAttribute("disabled")).toBe(false));
+    await vi.waitFor(() => expect(named("Rit bewaren").hasAttribute("disabled")).toBe(false));
 
     expect(quickLines()).toEqual(["3", "44"]);
   });
@@ -2093,7 +2093,7 @@ describe("a ride that cannot be kept", () => {
     expect(went).toEqual([]);
     expect(toast()).toBeNull();
     expect(fieldOf("Van (halte)").value).toBe("Teststad Station");
-    expect(named("Rit opslaan").hasAttribute("disabled")).toBe(false);
+    expect(named("Rit bewaren").hasAttribute("disabled")).toBe(false);
   });
 
   // No answer says nothing about the ride: the server may have kept it and
@@ -2111,7 +2111,7 @@ describe("a ride that cannot be kept", () => {
     expect(went).toEqual([]);
     expect(fieldOf("Lijn").value).toBe("3");
     expect(fieldOf("Notitie (optioneel)").value).toBe("Druk");
-    expect(named("Rit opslaan").hasAttribute("disabled")).toBe(false);
+    expect(named("Rit bewaren").hasAttribute("disabled")).toBe(false);
 
     // The second try is the same ride: the same id, not a second one.
     delete api.hooks.before;
@@ -2310,7 +2310,7 @@ describe("a ride that cannot be kept", () => {
     type(fieldOf("Notitie (optioneel)"), "Druk");
     submit();
     await vi.waitFor(() => expect(api.calls.filter((call) => call.url.startsWith("/v1/changes"))).toHaveLength(2));
-    await vi.waitFor(() => expect(named("Rit opslaan").hasAttribute("disabled")).toBe(false));
+    await vi.waitFor(() => expect(named("Rit bewaren").hasAttribute("disabled")).toBe(false));
 
     expect(rideWrites(api)).toHaveLength(1);
     expect(formError()).toBe(t("rideForm.error.unknown"));
@@ -2448,7 +2448,7 @@ describe("a ride that cannot be kept", () => {
     await vi.waitFor(() => expect(formError()).toBe(t(key)));
     expect(went).toEqual([]);
     expect(fieldOf("Notitie (optioneel)").value).toBe("Druk");
-    expect(named("Rit opslaan").hasAttribute("disabled")).toBe(false);
+    expect(named("Rit bewaren").hasAttribute("disabled")).toBe(false);
   });
 
   // The server made the stop, and its answer got lost; then the visitor
@@ -2615,7 +2615,7 @@ describe("a ride that cannot be kept", () => {
     fill();
     submit();
 
-    expect(named("Rit opslaan").getAttribute("aria-busy")).toBe("true");
+    expect(named("Rit bewaren").getAttribute("aria-busy")).toBe("true");
     await vi.waitFor(() => expect(went).toEqual(["/app/rides"]));
   });
 });
@@ -2628,7 +2628,7 @@ describe("the form of a ride that exists", () => {
 
     expect(document.querySelector("h1")?.textContent).toBe("Rit bewerken");
     expect(document.title).toBe("Turfer · rit bewerken");
-    expect(texts("form .button-row > *")).toEqual(["Wijziging opslaan", "Annuleren"]);
+    expect(texts("form .button-row > *")).toEqual(["Wijziging bewaren", "Annuleren"]);
     expect(fieldOf("Datum").value).toBe("20/12/2026");
     expect(fieldOf("Lijn").value).toBe("3");
     expect(fieldOf("Van (halte)").value).toBe("Teststad Station");

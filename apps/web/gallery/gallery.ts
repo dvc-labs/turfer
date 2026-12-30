@@ -173,7 +173,7 @@ function rideForm() {
       distance.root,
       formWide(toggle({ label: "Omleiding of extra route", name: "detour", hint: "Die afstand wordt niet hergebruikt voor andere ritten." }).root),
     ],
-    actions: [button({ label: "Rit opslaan", type: "submit" }), button({ label: "Annuleren", kind: "secondary" })],
+    actions: [button({ label: "Rit bewaren", type: "submit" }), button({ label: "Annuleren", kind: "secondary" })],
     onSubmit: () => ride.setError("Vul een lijn in."),
   });
   return ride.root;
@@ -251,7 +251,7 @@ const routeEditor = () =>
       actions: [
         button({ label: "Omhoog", kind: "text", size: "compact", name: `${name} omhoog`, disabled: at === 0 }),
         button({ label: "Omlaag", kind: "text", size: "compact", name: `${name} omlaag`, disabled: at === route.length - 1 }),
-        button({ label: "Wis", kind: "text", size: "compact", name: `${name} uit de route wissen` }),
+        button({ label: "Haal weg", kind: "text", size: "compact", name: `${name} uit de route halen` }),
       ],
       segment: segments[at]
         ? [
@@ -296,7 +296,7 @@ const lateBars = () =>
   });
 
 function blocks(): Node[] {
-  const busy = button({ label: "Bezig met opslaan" });
+  const busy = button({ label: "Bezig met bewaren" });
   setBusy(busy, true);
   const wrong = field({ label: "Afstand in km", name: "wrong", type: "decimal", value: "veel" });
   wrong.setError("Vul een afstand in, zoals 6,5.");

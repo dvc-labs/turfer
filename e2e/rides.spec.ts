@@ -46,7 +46,7 @@ test("logs a ride, with a line and stops that are new", async ({ page }) => {
   await fill(page, "Geplande aankomst", "7:51");
   await expect(page.getByText("Reistijd: 9 min.")).toBeVisible();
   await fill(page, "Afstand in km (optioneel)", "2,1");
-  await page.getByRole("button", { name: "Rit opslaan" }).click();
+  await page.getByRole("button", { name: "Rit bewaren" }).click();
 
   await expect(page).toHaveURL(/\/app\/rides$/);
   await expect(page.getByRole("status").filter({ hasText: "Rit bewaard" })).toBeVisible();
@@ -94,7 +94,7 @@ test("changes a ride", async ({ page }) => {
   await expect(field(page, "Van (halte)")).toHaveValue("Teststad Station");
   await fill(page, "Geplande aankomst", "755");
   await fill(page, "Notitie (optioneel)", "Druk");
-  await page.getByRole("button", { name: "Wijziging opslaan" }).click();
+  await page.getByRole("button", { name: "Wijziging bewaren" }).click();
 
   await expect(page).toHaveURL(/\/app\/rides$/);
   await expect(row(page, "Teststad Station →naar Teststad Markt")).toContainText("07:42 tot 07:55 · 13 min · 2,1 km · Druk");
@@ -273,7 +273,7 @@ test("fills in the arrival and the distance from the route that runs the way of 
   await expect(page.getByText("Aankomst ingevuld uit je route van lijn 3 (4 min).")).toBeVisible();
   await expect(page.getByText("Uit je route van lijn 3: 2 stukjes opgeteld.")).toBeVisible();
 
-  await page.getByRole("button", { name: "Rit opslaan" }).click();
+  await page.getByRole("button", { name: "Rit bewaren" }).click();
   await expect(page).toHaveURL(/\/app\/rides$/);
   expect(api.state.rides).toMatchObject([{ planned_departure: "07:42", planned_arrival: "07:46", distance_m: 1600, route_id: back.id }]);
   expect(errors).toEqual([]);
@@ -336,7 +336,7 @@ test("offers the stops of the line in the order of its routes, and the stops aft
   await toList.getByRole("option", { name: longStop }).click();
   await expect(to).toHaveValue(longStop);
   await fill(page, "Gepland vertrek", "742");
-  await page.getByRole("button", { name: "Rit opslaan" }).click();
+  await page.getByRole("button", { name: "Rit bewaren" }).click();
 
   await expect(page).toHaveURL(/\/app\/rides$/);
   expect(api.state.rides).toMatchObject([{ line_id: lines.three.id, from_stop_id: stops.market.id, to_stop_id: detour.id, route_id: null }]);
@@ -460,7 +460,7 @@ for (const on of ["a ride", "the calendar"] as const) {
     await fill(page, "Gepland vertrek", "815");
     const held: (() => void)[] = [];
     api.hooks.wait = (request) => (request.method === "PUT" ? new Promise<void>((resolve) => held.push(resolve)) : undefined);
-    await page.getByRole("button", { name: "Rit opslaan" }).click();
+    await page.getByRole("button", { name: "Rit bewaren" }).click();
     await expect.poll(() => held.length).toBe(1);
     await page.goBack();
     await ridesShown(page);
@@ -572,7 +572,7 @@ test("says that it does not know whether a ride is kept when the server does not
   await fill(page, "Gepland vertrek", "742");
   await fill(page, "Notitie (optioneel)", "Druk");
   api.hooks.before = (request) => (request.method === "PUT" ? "offline" : undefined);
-  await page.getByRole("button", { name: "Rit opslaan" }).click();
+  await page.getByRole("button", { name: "Rit bewaren" }).click();
 
   await expect(page.getByRole("alert").filter({ hasText: "Het is niet zeker of de rit bewaard is" })).toBeVisible();
   await expect(page).toHaveURL(/\/app\/rides\/new$/);
@@ -584,7 +584,7 @@ test("says that it does not know whether a ride is kept when the server does not
 
   // The server is back: the same form, sent again, is kept once.
   delete api.hooks.before;
-  await page.getByRole("button", { name: "Rit opslaan" }).click();
+  await page.getByRole("button", { name: "Rit bewaren" }).click();
   await expect(page).toHaveURL(/\/app\/rides$/);
   await expect(row(page, "07:42")).toContainText("Druk");
   expect(api.state.rides).toHaveLength(1);
@@ -599,7 +599,7 @@ test("explains a day before 1 December 2026 in a window, and sends no ride", asy
   await fill(page, "Lijn", "3");
   await fill(page, "Van (halte)", "Teststad Station");
   await fill(page, "Naar (halte)", "Teststad Markt");
-  await page.getByRole("button", { name: "Rit opslaan" }).click();
+  await page.getByRole("button", { name: "Rit bewaren" }).click();
 
   const window = page.getByRole("dialog");
   await expect(window.getByRole("heading", { name: "Te vroeg" })).toBeVisible();
@@ -628,7 +628,7 @@ for (const [name, seed, title, day] of refusals) {
     await fill(page, "Van (halte)", "Teststad Station");
     await fill(page, "Naar (halte)", "Teststad Markt");
     await fill(page, "Gepland vertrek", "742");
-    await page.getByRole("button", { name: "Rit opslaan" }).click();
+    await page.getByRole("button", { name: "Rit bewaren" }).click();
 
     const window = page.getByRole("dialog");
     await expect(window.getByRole("heading", { name: title })).toBeVisible();
@@ -656,7 +656,7 @@ test("picks a line quickly, a product and a colour", async ({ page }) => {
   await page.getByRole("button", { name: "Product Los ticket" }).click();
   await page.getByText("Winterpas", { exact: true }).click();
   await expect(page.getByRole("button", { name: "Product Winterpas" })).toBeVisible();
-  await page.getByRole("button", { name: "Rit opslaan" }).click();
+  await page.getByRole("button", { name: "Rit bewaren" }).click();
 
   await expect(page).toHaveURL(/\/app\/rides$/);
   await expect(row(page, "Voorbeeldgem Kerk")).toContainText("Winterpas");
@@ -681,7 +681,7 @@ const longNetwork = { ...network, stops: [...network.stops, { id: rideOf(27).id,
 
 for (const [name, address, ready] of [
   ["the rides", "/app/rides", "Nieuwe rit"],
-  ["the form of a ride", `/app/rides/edit?id=${rideOf(3).id}`, "Wijziging opslaan"],
+  ["the form of a ride", `/app/rides/edit?id=${rideOf(3).id}`, "Wijziging bewaren"],
 ] as const) {
   test(`fits the screen, upright and sideways: ${name}`, async ({ page }) => {
     const errors = errorsOf(page);
@@ -739,7 +739,7 @@ for (const [name, address, ready] of [
 for (const theme of ["light", "dark", "oled"] as const) {
   for (const [name, address, ready] of [
     ["rides", "/app/rides", "Nieuwe rit"],
-    ["ride-form", "/app/rides/new", "Rit opslaan"],
+    ["ride-form", "/app/rides/new", "Rit bewaren"],
   ] as const) {
     test(`shows ${name} in the ${theme} theme`, async ({ page }, testInfo) => {
       const errors = errorsOf(page);

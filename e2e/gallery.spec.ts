@@ -241,7 +241,7 @@ test("opens the month grid and the lists inside the screen, and takes what is pi
   await expect(detour).toBeChecked();
 
   // The form says what is wrong above its buttons, and is not sent anywhere.
-  await page.getByRole("button", { name: "Rit opslaan" }).click();
+  await page.getByRole("button", { name: "Rit bewaren" }).click();
   await expect(page.getByRole("alert")).toHaveText("Vul een lijn in.");
   expect(new URL(page.url()).search).toBe("?screen=form");
   expect(errors).toEqual([]);

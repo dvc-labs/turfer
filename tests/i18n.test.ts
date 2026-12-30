@@ -85,3 +85,32 @@ describe("translation keys", () => {
     }
   });
 });
+
+// Every text of the Dutch file with the key it sits under.
+function textsOf(dictionary: unknown, at = ""): [string, string][] {
+  if (typeof dictionary === "string") return [[at, dictionary]];
+  return Object.entries(dictionary as Record<string, unknown>).flatMap(([key, value]) => textsOf(value, at ? `${at}.${key}` : key));
+}
+
+describe("the words of Turfer", () => {
+  // A button and the message about what it did use one verb: "Bewaar
+  // opnieuw" in a message points at a button that says the same.
+  it("keep with one verb, bewaren, on a button as in a message", () => {
+    const other = textsOf(dictionaries.nl).filter(([, text]) => /opsla|opgesla|\bsla\b.*\bop\b/i.test(text));
+
+    expect(other).toEqual([]);
+    expect(createTranslator("nl").t("rideForm.save")).toBe("Rit bewaren");
+    expect(createTranslator("nl").t("rideForm.saveEdit")).toBe("Wijziging bewaren");
+    expect(createTranslator("nl").t("routeForm.save")).toBe("Route bewaren");
+  });
+
+  // Wis is a wipe for good, with Ongedaan maken. The route maker only takes
+  // a stop out of the route; the stop stays.
+  it("say Wis only for a wipe, never for a stop taken out of a route", () => {
+    const routeMaker = textsOf(dictionaries.nl).filter(([key, text]) => key.startsWith("routeForm.") && /\bwis/i.test(text));
+
+    expect(routeMaker).toEqual([]);
+    expect(createTranslator("nl").t("routeForm.remove")).toBe("Haal weg");
+    expect(createTranslator("nl").t("routeForm.removeName", { stop: "Kerk" })).toBe("Kerk uit de route halen");
+  });
+});
