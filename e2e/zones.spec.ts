@@ -16,7 +16,7 @@ interface Box {
   width: number;
   height: number;
 }
-type Measured = Partial<Record<"menu" | "back" | "title" | "main" | "wait" | "footer", Box>> & {
+type Measured = Partial<Record<"menu" | "back" | "title" | "main" | "cancel" | "wait" | "footer", Box>> & {
   primaryButtons: number;
   // What the menu of the header offers first: sign out, sign in, or nothing.
   account?: string;
@@ -42,6 +42,8 @@ async function measure(page: Page, waits = false): Promise<Measured> {
       back: box(named("Terug", "main")),
       title: box(document.querySelector("h1")),
       main: box(document.querySelector("main .button--primary")),
+      // The way out of a form, beside its main action in the zone of the page.
+      cancel: box(named("Annuleren", "main .page-action")),
       // The ring of a page that waits, not one inside a block.
       wait: box(document.querySelector("main > .page-content > .loading-state .loading-state__spinner")),
       footer: box(document.querySelector("footer")),
@@ -74,11 +76,11 @@ test("keeps the menu, back, the title and the main action in their place on ever
   await expect(page.getByRole("link", { name: "Nieuwe rit" })).toBeVisible();
   screens["rides"] = await measure(page);
   await page.goto("/app/rides/new");
-  await expect(page.getByRole("button", { name: "Rit opslaan" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Rit bewaren" })).toBeVisible();
   screens["ride form"] = await measure(page);
   // The same form at the address of a ride that is changed (step 3.5a).
   await page.goto(`/app/rides/edit?id=${rideOf(1).id}`);
-  await expect(page.getByRole("button", { name: "Wijziging opslaan" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Wijziging bewaren" })).toBeVisible();
   screens["ride edit form"] = await measure(page);
   // The routes and the route maker (step 3.7), whose main action is the
   // one of the page, after both cards.
@@ -86,7 +88,7 @@ test("keeps the menu, back, the title and the main action in their place on ever
   await expect(page.getByRole("link", { name: "Nieuwe route" })).toBeVisible();
   screens["routes"] = await measure(page);
   await page.goto("/app/routes/new");
-  await expect(page.getByRole("button", { name: "Route opslaan" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Route bewaren" })).toBeVisible();
   screens["route form"] = await measure(page);
   // Export and import (step 3.8): two cards, each with its own action, and
   // no main action of the page (Beslissingen, 2026-12-25).
@@ -213,6 +215,23 @@ test("keeps the menu, back, the title and the main action in their place on ever
     if (short.includes(name)) expect(Math.abs(centre(box) - centre(screens[name]?.title)), name).toBeLessThanOrEqual(1);
     else expect(box.x, name).toBe(screens[name]?.title?.x);
     expect(box.height, name).toBe(48);
+  }
+  // A form keeps with the main action of the page, with Annuleren after
+  // it: the ride form and the route maker alike (Beslissingen 2026-12-30,
+  // choice 1). On the same row where both fit; on the narrowest phone a
+  // long main action, as "Wijziging bewaren", leaves Annuleren the row
+  // under it, at the same edge, as every row of buttons does.
+  expect(having("cancel").map(([name]) => name)).toEqual(["sample: form", "ride form", "ride edit form", "route form"]);
+  const phone = (page.viewportSize()?.width ?? 0) < 560;
+  for (const [name, box] of having("cancel")) {
+    const main = screens[name]?.main;
+    if (!phone || box.y === main?.y) {
+      expect(box.y, name).toBe(main?.y);
+      expect(box.x, name).toBeGreaterThan(main?.x ?? 0);
+    } else {
+      expect(box.y, name).toBeGreaterThan(main?.y ?? 0);
+      expect(box.x, name).toBe(main?.x);
+    }
   }
   const narrow = (page.viewportSize()?.width ?? 0) < 560;
   const alone = mains.filter(([name]) => !name.endsWith("form")).map(([, box]) => box.width);

@@ -2,7 +2,7 @@
 // day), then a title, a line of detail and the actions of that row. A long
 // list shows a part at a time, with a pager to leaf through it.
 import { el } from "../dom.ts";
-import { button } from "./button.ts";
+import { button, buttonLink } from "./button.ts";
 
 export interface ListOptions {
   items: HTMLLIElement[];
@@ -165,6 +165,23 @@ export function keepingFocus(
   const found = held === null ? undefined : after.get(held);
   const target = found && !off(found) ? found : place ? landing(after, place, within) : null;
   target?.focus();
+}
+
+// An action of a row of a list, as Wis, Bewerk or Terugrit: a compact text
+// button, or a link where it opens another screen, the same on every list.
+// Its name says which row it is for, for a screen reader: "Wis de rit van
+// 21 december om 07:42" (L7 of the UI review of 3.9a).
+export const rowButton = ({ label, name, onClick, disabled = false }: { label: string; name: string; onClick: (event: MouseEvent) => void; disabled?: boolean }): HTMLButtonElement =>
+  button({ label, name, kind: "text", size: "compact", disabled, onClick });
+
+export const rowLink = ({ label, name, href }: { label: string; name: string; href: string }): HTMLAnchorElement =>
+  buttonLink({ label, name, href, kind: "text", size: "compact" });
+
+// The keyboard stays on the control that was used, as Volgende of the pager
+// or Omhoog of a stop that moved; where that one is off now, since there is
+// nothing further that way, on the other way. Never the page.
+export function focusStays(used: HTMLButtonElement | undefined, otherWay: HTMLButtonElement | undefined): void {
+  (used && !used.disabled ? used : otherWay)?.focus();
 }
 
 export interface PagerOptions {

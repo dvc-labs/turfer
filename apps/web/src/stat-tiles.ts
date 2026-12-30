@@ -5,8 +5,8 @@
 // or less is one module and one test, without opening the screen. Arranging
 // and hiding them per Turfer is step 6.3b; the ids are what it will keep.
 import { type Line, type Locale, type Mode, type Ride, type RideStatistics, type Stop, rideStatistics, ridesByMode } from "@turfer/core";
-import { type Key, type Translator, formatDistance } from "@turfer/i18n";
-import { sign } from "./components/text.ts";
+import { type Key, type Translator, counted, formatDecimal, formatDistance, formatNumber } from "@turfer/i18n";
+import { lineNumberOf, stopNameOf, stopsBetween } from "./book-text.ts";
 import { tile } from "./components/tile.ts";
 import { minutesText } from "./ride-text.ts";
 
@@ -34,7 +34,6 @@ export interface StatTile {
   show: (facts: TileFacts) => Shown;
 }
 
-const oneDecimal = (value: number, locale: Locale) => new Intl.NumberFormat(locale, { maximumFractionDigits: 1 }).format(value);
 // Kilometres with one decimal: 18 450 m is 18,5 km, as in the artefact.
 const distance = (metres: number, locale: Locale) => formatDistance(metres, locale);
 
@@ -46,7 +45,7 @@ const byMode = (id: string, label: Key, mode: Mode): StatTile => ({
     if (stats.rides === 0) return { value: t("stats.value.none") };
     const count = ridesByMode(stats, lineMode)[mode];
     return {
-      value: new Intl.NumberFormat(locale).format(count),
+      value: formatNumber(count, locale),
       detail: t("stats.detail.share", { percent: Math.round((count / stats.rides) * 100) }),
     };
   },
@@ -125,10 +124,9 @@ export const statTiles: readonly StatTile[] = [
       if (delay.averageLateMinutes === null || delay.worst === null) {
         return { value: delay.known > 0 ? t("stats.value.noDelay") : t("stats.value.none") };
       }
-      const late = { count: delay.late, max: delay.worst.minutes };
       return {
-        value: t("stats.value.delay", { minutes: oneDecimal(delay.averageLateMinutes, locale) }),
-        detail: delay.late === 1 ? t("stats.detail.late.one", late) : t("stats.detail.late.other", late),
+        value: t("stats.value.delay", { minutes: formatDecimal(delay.averageLateMinutes, locale) }),
+        detail: counted(t, "stats.detail.late", delay.late, { max: delay.worst.minutes }),
       };
     },
   },
@@ -142,7 +140,7 @@ export const statTiles: readonly StatTile[] = [
             value: minutesText(t, delay.lateMinutes),
             detail:
               delay.late > 0 && delay.averageDelayMinutes !== null
-                ? t("stats.detail.perRide", { minutes: oneDecimal(delay.averageDelayMinutes, locale) })
+                ? t("stats.detail.perRide", { minutes: formatDecimal(delay.averageDelayMinutes, locale) })
                 : t("stats.detail.noneLate"),
           },
   },
@@ -152,7 +150,7 @@ export const statTiles: readonly StatTile[] = [
     show: ({ t, stats, lineName }) => {
       const top = stats.lines[0];
       return top
-        ? { value: t("rides.line", { line: lineName(top.lineId) }), detail: t("stats.detail.times", { count: top.rides }) }
+        ? { value: t("network.lineName", { line: lineName(top.lineId) }), detail: t("stats.detail.times", { count: top.rides }) }
         : { value: t("stats.value.none") };
     },
   },
@@ -171,12 +169,12 @@ export function tileFacts(
   rides: readonly Ride[],
 ): TileFacts {
   const lineOf = (id: string) => book.lines.find((line) => line.id === id);
-  const stopName = (id: string) => book.stops.find((stop) => stop.id === id)?.name ?? t("rides.unknown");
+  const stopName = (id: string) => stopNameOf(t, book, id);
   return {
     t,
     locale,
     stats: rideStatistics([...rides]),
-    lineName: (id) => lineOf(id)?.public_number ?? t("rides.unknown"),
+    lineName: (id) => lineNumberOf(t, book, id),
     lineMode: (id) => lineOf(id)?.mode,
     rideStops: (id) => {
       const ride = rides.find((candidate) => candidate.id === id);
@@ -193,6 +191,6 @@ export function statTile(module: StatTile, facts: TileFacts): HTMLElement {
   return tile({
     label: t(module.label),
     value,
-    ...(detail === undefined ? {} : { detail: typeof detail === "string" ? detail : [`${detail.from} `, sign("→", t("rides.to")), ` ${detail.to}`] }),
+    ...(detail === undefined ? {} : { detail: typeof detail === "string" ? detail : stopsBetween(t, detail.from, detail.to) }),
   });
 }

@@ -78,6 +78,9 @@ const drawsNothing = new Set([
   "saveFile",
   // Keeps the keyboard on a control of a list that is drawn anew.
   "keepingFocus",
+  // Keeps the keyboard on the control that was used, or the other way; the
+  // pager and the stops of the route maker use it.
+  "focusStays",
   // Holds where the control the keyboard is on stands, for keepingFocus.
   "heldAt",
   // Holds the heading the keyboard landed on by its card, for keepingFocus.

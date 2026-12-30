@@ -65,10 +65,10 @@ function pickPlace(place: string) {
 }
 
 // The main action of the page, after the content.
-const save = () => named("Route opslaan").click();
+const save = () => named("Route bewaren").click();
 // The colours of the line, as a visitor picks and reads them.
 const colourLabels = () => [
-  ...([...document.querySelectorAll("fieldset")].find((set) => set.querySelector("legend")?.textContent === t("routeForm.colour"))?.querySelectorAll("label") ?? []),
+  ...([...document.querySelectorAll("fieldset")].find((set) => set.querySelector("legend")?.textContent === t("network.colour"))?.querySelectorAll("label") ?? []),
 ];
 const pickColour = (name: string) => colourLabels().find((label) => label.textContent === name)?.click();
 const colourChosen = () => colourLabels().find((label) => (document.getElementById(label.htmlFor) as HTMLInputElement | null)?.checked)?.textContent;
@@ -83,10 +83,14 @@ describe("a new route", () => {
     expect(document.querySelector("h1")?.textContent).toBe("Nieuwe route");
     expect(named("Terug").getAttribute("href")).toBe("/app/routes");
     expect(document.querySelector(".route-stops")).toBeNull();
-    expect(document.querySelector("main")?.textContent).toContain("Nog geen haltes. Voeg de eerste halte toe.");
+    // An empty part of a card is one soft line, as on the other screens.
+    expect(document.querySelector("main .text--soft")?.textContent).toBe("Nog geen haltes. Voeg de eerste halte toe.");
     expect(facts()).toBe("");
     // One main action: keeping the route. Adding a stop is a step on the way.
-    expect([...document.querySelectorAll(".button--primary")].map((button) => button.textContent)).toEqual(["Route opslaan"]);
+    expect([...document.querySelectorAll(".button--primary")].map((button) => button.textContent)).toEqual(["Route bewaren"]);
+    // As the ride form: Annuleren beside it, back to where the maker came from.
+    expect(texts(".page-action .button-row > *")).toEqual(["Route bewaren", "Annuleren"]);
+    expect(named("Annuleren").getAttribute("href")).toBe("/app/routes");
 
     type(inputOf("Lijn"), "71");
     expect(document.querySelector("main")?.textContent).toContain("Deze lijn is nieuw: kies of het een bus of een tram is.");
@@ -224,6 +228,49 @@ describe("a new route", () => {
     expect(api.writes()).toEqual([]);
   });
 
+  // As in the ride form: one who checks the fields starts where the first
+  // fault is, in the order of the page, here across both cards.
+  it("puts the keyboard on the first wrong field, in the order of the page", async () => {
+    await openNew();
+
+    addStop("Teststad Station");
+    addStop("Teststad Brug");
+    type(distanceOf("Teststad Station", "Teststad Brug"), "veel");
+    type(inputOf("Halte toevoegen"), "Teststad Kerk");
+    save();
+    await settle();
+    expect(formError()).toBe(t("form.check"));
+    expect(document.activeElement).toBe(inputOf("Lijn"));
+
+    type(inputOf("Lijn"), "3");
+    save();
+    await settle();
+    expect(document.activeElement).toBe(inputOf("Halte toevoegen"));
+
+    type(inputOf("Halte toevoegen"), "");
+    save();
+    await settle();
+    expect(document.activeElement).toBe(distanceOf("Teststad Station", "Teststad Brug"));
+  });
+
+  // The heading of the screen while it reads, and when it cannot load: never
+  // the title of the browser tab, never the words of the ring.
+  it("has its own heading while it loads, and when it cannot load", async () => {
+    const api = playedApi({ today, ...network, routes: [structuredClone(route)] });
+    let release: (() => void) | undefined;
+    api.hooks.wait = (request) => (request.url.startsWith("/v1/changes") ? new Promise<void>((resolve) => (release = resolve)) : undefined);
+    api.hooks.after = (request) => (request.url.startsWith("/v1/changes") ? { status: 500, body: { code: "internal_error" } } : undefined);
+    const { app } = appAround(api, { search: `?id=${route.id}` });
+    const shown = showRouteEdit(app, still);
+    await vi.waitFor(() => expect(release).toBeDefined());
+    expect(document.querySelector("h1")?.textContent).toBe(t("routeForm.headingOpen"));
+    release?.();
+    await shown;
+
+    expect(document.querySelector("h1")?.textContent).toBe(t("routeForm.headingOpen"));
+    expect(document.querySelector("main")?.textContent).toContain(t("routes.unreachable"));
+  });
+
   it("asks a line and a stop before it sends anything", async () => {
     const { api } = await openNew();
 
@@ -305,10 +352,25 @@ describe("a route that is edited", () => {
     expect(document.activeElement?.getAttribute("aria-label")).toBe("Voorbeeldgem Kerk omlaag");
   });
 
+  // As on every list after Wis (H1 of the UI review of 3.9a, keepingFocus):
+  // the same action of the stop that took its place, else of the stop
+  // before, and with no stop left the heading of the stops.
+  it("puts the keyboard on Haal weg of the stop that took the place, else the one before, else the heading of the stops", async () => {
+    await openEdit();
+
+    named("Teststad Markt uit de route halen").click();
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("Voorbeeldgem Kerk uit de route halen");
+    named("Voorbeeldgem Kerk uit de route halen").click();
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("Teststad Station uit de route halen");
+    named("Teststad Station uit de route halen").click();
+    expect(document.activeElement?.tagName).toMatch(/^H[23]$/);
+    expect(document.activeElement?.textContent).toBe(t("routeForm.stops"));
+  });
+
   it("leaves the segment between two stops that come together empty, and says so", async () => {
     await openEdit();
 
-    named("Teststad Markt uit de route wissen").click();
+    named("Teststad Markt uit de route halen").click();
 
     expect(ladder()).toEqual(["Teststad Station", "Voorbeeldgem Kerk"]);
     // No sum or difference of the two segments: nobody typed this one.
@@ -352,7 +414,7 @@ describe("a route that is edited", () => {
     const wiped = { ...segmentOf(stops.station.id, stops.church.id, 900, 60, 410), deleted: true };
     const { api, went } = await openEdit({ segments: [...structuredClone(segments), wiped] });
 
-    named("Teststad Markt uit de route wissen").click();
+    named("Teststad Markt uit de route halen").click();
     type(distanceOf("Teststad Station", "Voorbeeldgem Kerk"), "2");
     type(durationOf("Teststad Station", "Voorbeeldgem Kerk"), "5");
     save();
@@ -569,7 +631,7 @@ describe("keeping a route", () => {
     it.each([
       ["a stop is moved", () => named("Voorbeeldgem Kerk omhoog").click()],
       ["a stop is added", () => addStop("Teststad Brug")],
-      ["a stop is taken out", () => named("Voorbeeldgem Kerk uit de route wissen").click()],
+      ["a stop is taken out", () => named("Voorbeeldgem Kerk uit de route halen").click()],
     ])("does not say that the route is kept when %s meanwhile and the segment fails", async (_name, change) => {
       const { api, went } = await openEdit();
       const segment = held(api);
@@ -691,7 +753,7 @@ describe("keeping a route", () => {
       await vi.waitFor(() => expect(formError()).toBe(conflict));
       expect(api.writes()).toHaveLength(written);
       expect(went).toEqual([]);
-      expect((named("Route opslaan") as HTMLButtonElement).disabled).toBe(false);
+      expect((named("Route bewaren") as HTMLButtonElement).disabled).toBe(false);
     });
 
     // Also when the segment would be kept this time: "route kept", and then
@@ -824,7 +886,7 @@ describe("keeping a route", () => {
 
     save();
 
-    await vi.waitFor(() => expect(formError()).toBe("De route is niet bewaard: Markt past nu bij meer dan één halte. Wis ze uit de route en kies de juiste in de lijst."));
+    await vi.waitFor(() => expect(formError()).toBe("De route is niet bewaard: Markt past nu bij meer dan één halte. Haal ze uit de route en kies de juiste in de lijst."));
     expect(api.state.stops).toHaveLength(5);
     expect(api.state.routes).toEqual([]);
   });
@@ -957,6 +1019,34 @@ describe("keeping a route", () => {
     await vi.waitFor(() => expect(went).toEqual(["/app/routes"]));
     expect(api.state.lineColors[0]).toMatchObject({ color: "#15882E", version: 990 });
     expect(api.state.routes).toMatchObject([{ line_id: lines.three.id, stop_ids: [stops.station.id] }]);
+  });
+
+  // The read after a conflict on the colour can bring a tram of the number
+  // the visitor typed for a bus. The next save asks bus or tram, as for a
+  // line that came in between two tries, and never says that two lines of
+  // one kind carry it (review of CodeRabbit on turfer#105).
+  it("asks bus or tram when the read after a colour conflict brought a line of the other kind", async () => {
+    const colour = { line_id: lines.three.id, color: "#0056A4", version: 50, deleted: false };
+    const { api } = await openNew({ lineColors: [colour] });
+    type(inputOf("Lijn"), "3");
+    pickColour("Rood");
+    addStop("Teststad Station");
+    // Another device paints bus 3 and adds a tram 3.
+    api.state.lineColors[0] = { ...colour, color: "#15882E", version: 990 };
+    api.state.lines.push({ ...lines.three, id: playedId(19), mode: "tram", version: 991 });
+
+    save();
+    await vi.waitFor(() => expect(formError()).toBe(t("routeForm.error.colourConflict", { line: "3" })));
+    save();
+
+    await vi.waitFor(() => expect(fieldErrors()).toEqual([t("routeForm.error.modeNow", { line: "3" })]));
+    expect(document.querySelector("main")?.textContent).toContain(t("routeForm.modeHintBoth"));
+    expect(api.state.routes).toEqual([]);
+    [...document.querySelectorAll<HTMLLabelElement>("fieldset label")].find((label) => label.textContent === "Bus")?.click();
+    save();
+
+    await vi.waitFor(() => expect(api.state.routes).toHaveLength(1));
+    expect(api.state.routes[0]?.line_id).toBe(lines.three.id);
   });
 
   // Picked again, now knowing the other colour, it goes on the version the
@@ -1131,7 +1221,7 @@ describe("keeping a route", () => {
     );
     // What was filled in stays, and the button works again.
     expect(ladder()).toEqual(["Teststad Station", "Voorbeeldgem Kerk", "Teststad Markt"]);
-    expect((named("Route opslaan") as HTMLButtonElement).disabled).toBe(false);
+    expect((named("Route bewaren") as HTMLButtonElement).disabled).toBe(false);
     // A refusal wrote nothing: the next try is refused as well, and what the
     // other device wrote stays.
     document.querySelector(".form__error")?.replaceChildren();
@@ -1478,7 +1568,7 @@ describe("keeping a route", () => {
     await settle();
 
     expect(fieldErrors()).toEqual([t("routeForm.error.stopNotAdded")]);
-    expect(formError()).toBe(t("routeForm.error.check"));
+    expect(formError()).toBe(t("form.check"));
     expect(api.writes()).toEqual([]);
     expect(went).toEqual([]);
 

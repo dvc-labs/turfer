@@ -7,17 +7,16 @@
 import { type PassState, type Ride, type WalletItem, passPeriod, passState } from "@turfer/core";
 import { formatDay, formatMoney } from "@turfer/i18n";
 import { paybackAddress } from "./addresses.ts";
-import { type Book, type Shared, failureOf, readBoth } from "./api.ts";
+import { type Book, type Shared, readBoth } from "./api.ts";
 import type { App, Still } from "./app.ts";
 import { card } from "./components/card.ts";
 import { emptyState } from "./components/empty-state.ts";
-import { loadingState } from "./components/loading-state.ts";
 import { renderPage } from "./components/page.ts";
 import { routeLine } from "./components/route-line.ts";
 import { select } from "./components/select.ts";
 import { hint, text } from "./components/text.ts";
 import { tile, tileGrid } from "./components/tile.ts";
-import { outcomeOf } from "./outcome.ts";
+import { loadScreen } from "./load-screen.ts";
 import { daysTile, paybackTiles, stageText } from "./payback-text.ts";
 import { ridesText } from "./ride-text.ts";
 import { ridesAddress } from "./rides.ts";
@@ -35,18 +34,9 @@ export async function showPayback(app: App, still: Still): Promise<void> {
         content,
         ...frame,
       });
-    page([loadingState(t("payback.loading"))]);
-    let shared: Shared;
-    try {
-      [, shared] = await readBoth(client.load(), client.shared());
-    } catch (error) {
-      if (!still()) return;
-      // Nobody is signed in any more: sign-in, not a screen that cannot load.
-      if (failureOf(error) === "unauthenticated") app.session.expired();
-      else page([text(t(outcomeOf(failureOf(error)) === "updated" ? "app.outdated" : "payback.unreachable"))]);
-      return;
-    }
-    if (!still()) return;
+    const read = await loadScreen(app, still, { read: () => readBoth(client.load(), client.shared()), page, waiting: "payback.loading", unreachable: "payback.unreachable" });
+    if (!read) return;
+    const shared = read.value[1];
     const book = client.book();
     const pass = chosenPass(book.wallet, new URLSearchParams(app.search()).get("id"), app.today());
     if (!pass) {

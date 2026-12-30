@@ -2,17 +2,16 @@
 // a number of minutes, a time with a delay, and the friendly window for a
 // ride that breaks one of the four rules for rides.
 import { type Ride, type RideWrite, firstRideDay, travelMinutes } from "@turfer/core";
-import { formatDay, formatDistance } from "@turfer/i18n";
-import type { FailureCode } from "./api.ts";
+import { counted, formatDay, formatDistance } from "@turfer/i18n";
+import { type Book, type FailureCode, passName } from "./api.ts";
 import type { App } from "./app.ts";
+import { badgeFor, lineNumberOf, stopNameOf, stopsBetween } from "./book-text.ts";
 import { messageDialog } from "./components/dialog.ts";
-import { lineBadge } from "./components/line-badge.ts";
 import { realTime } from "./components/real-time.ts";
-import { sign } from "./components/text.ts";
 
 type T = App["t"];
 
-export const ridesText = (t: T, count: number) => (count === 1 ? t("rides.count.one", { count }) : t("rides.count.other", { count }));
+export const ridesText = (t: T, count: number) => counted(t, "count.rides", count);
 
 // The newest ride first: by day, then by departure, then the newer version.
 export const latestFirst = (a: Ride, b: Ride) =>
@@ -86,7 +85,7 @@ export const rideValues = (ride: Ride): Omit<RideWrite, "base_version"> => ({
 // A ride as the list of rides shows it, wherever a ride is shown: its line in
 // its colour, and its stops with the arrow between them, said as a word.
 export function rideTitle(t: T, { line, colour, from, to }: { line: string; colour: string | undefined; from: string; to: string }): (Node | string)[] {
-  return [lineBadge({ line, name: t("rides.line", { line }), colour }), ` ${from} `, sign("→", t("rides.to")), ` ${to}`];
+  return [badgeFor(t, line, colour), " ", ...stopsBetween(t, from, to)];
 }
 
 type RideFacts = Pick<
@@ -101,8 +100,7 @@ export type Fact = string | (Node | string)[];
 // A delay in words, for a screen reader: "4 minuten te laat".
 const delayWords = (t: T, delay: number): string => {
   const count = Math.abs(delay);
-  if (delay > 0) return count === 1 ? t("rides.lateBy.one", { count }) : t("rides.lateBy.other", { count });
-  return count === 1 ? t("rides.earlyBy.one", { count }) : t("rides.earlyBy.other", { count });
+  return counted(t, delay > 0 ? "rides.lateBy" : "rides.earlyBy", count);
 };
 
 // The words of a sentence with parts put in at its places, such as the real
@@ -145,4 +143,23 @@ export function rideFacts({ t, locale }: Pick<App, "t" | "locale">, ride: RideFa
 // The facts as one line of detail, with a dot between two of them.
 export function factsLine(facts: readonly Fact[]): (Node | string)[] {
   return facts.flatMap((fact, at) => [...(at > 0 ? [" · "] : []), ...(typeof fact === "string" ? [fact] : fact)]);
+}
+
+// A ride of the book as every list shows it: its title, and in one line its
+// times, minutes, distance, product, vehicle and note. The list of rides,
+// the screen of a stop and the preview of an import show a ride alike. A
+// ride keeps the product it was logged with, also once that is wiped. The
+// book is the copy the list holds: a copy per ride made a long list slow
+// (review of CodeRabbit on turfer#105).
+export function rideSummary(
+  app: Pick<App, "t" | "locale" | "client">,
+  book: Pick<Book, "lines" | "stops" | "colours">,
+  ride: Ride,
+): { title: (Node | string)[]; facts: Fact[] } {
+  const { t, client } = app;
+  const product = ride.wallet_item_id === null ? undefined : passName(client.product(ride.wallet_item_id));
+  return {
+    title: rideTitle(t, { line: lineNumberOf(t, book, ride.line_id), colour: book.colours.get(ride.line_id), from: stopNameOf(t, book, ride.from_stop_id), to: stopNameOf(t, book, ride.to_stop_id) }),
+    facts: rideFacts(app, ride, product),
+  };
 }

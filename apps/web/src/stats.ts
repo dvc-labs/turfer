@@ -4,19 +4,18 @@
 // packages/core, the screen only rounds and words them.
 import { inLanguage, inRewardOrder, passState, punctuality, rewardEarned, rewardProgress } from "@turfer/core";
 import { stopAddress } from "./addresses.ts";
-import { type Book, type Shared, failureOf, readBoth } from "./api.ts";
+import { type Book, type Shared, readBoth } from "./api.ts";
 import type { App, Still } from "./app.ts";
+import { lineBadgeOf, stopNameOf } from "./book-text.ts";
 import { bars } from "./components/bars.ts";
 import { card } from "./components/card.ts";
 import { emptyState } from "./components/empty-state.ts";
-import { lineBadge } from "./components/line-badge.ts";
-import { loadingState } from "./components/loading-state.ts";
 import { renderPage } from "./components/page.ts";
 import { progressList } from "./components/progress-list.ts";
 import { ranking } from "./components/ranking.ts";
 import { columns, link, text } from "./components/text.ts";
 import { tileGrid } from "./components/tile.ts";
-import { outcomeOf } from "./outcome.ts";
+import { loadScreen } from "./load-screen.ts";
 import { conditionText, progressWords } from "./reward-text.ts";
 import { ridesAddress } from "./rides.ts";
 import { statTile, statTiles, tileFacts } from "./stat-tiles.ts";
@@ -28,28 +27,16 @@ export async function showStats(app: App, still: Still): Promise<void> {
   await app.session.open(still, async (frame) => {
     document.title = t("stats.title");
     const page = (content: Node[]) => renderPage(t, { title: { text: t("stats.heading"), label: t("rides.heading") }, back: ridesAddress, content, ...frame });
-    page([loadingState(t("stats.loading"))]);
-    let shared: Shared;
-    try {
-      [, shared] = await readBoth(client.load(), client.shared());
-    } catch (error) {
-      if (!still()) return;
-      // Nobody is signed in any more: sign-in, not a screen that cannot load.
-      if (failureOf(error) === "unauthenticated") app.session.expired();
-      else page([text(t(outcomeOf(failureOf(error)) === "updated" ? "app.outdated" : "stats.unreachable"))]);
-      return;
-    }
-    if (still()) page(draw(app, client.book(), shared));
+    const read = await loadScreen(app, still, { read: () => readBoth(client.load(), client.shared()), page, waiting: "stats.loading", unreachable: "stats.unreachable" });
+    if (read) page(draw(app, client.book(), read.value[1]));
   });
 }
 
 function draw(app: App, book: Book, shared: Shared): Node[] {
   const { t } = app;
   const rides = book.rides;
-  const lineOf = (id: string) => book.lines.find((line) => line.id === id);
-  const lineName = (id: string) => lineOf(id)?.public_number ?? t("rides.unknown");
-  const stopName = (id: string) => book.stops.find((stop) => stop.id === id)?.name ?? t("rides.unknown");
-  const badgeOf = (id: string) => lineBadge({ line: lineName(id), name: t("rides.line", { line: lineName(id) }), colour: book.colours.get(id) });
+  const stopName = (id: string) => stopNameOf(t, book, id);
+  const badgeOf = (id: string) => lineBadgeOf(t, book, id);
 
   const rewards = rewardList(app, book, shared);
   if (rides.length === 0) return [emptyState({ title: t("stats.empty.title"), text: t("stats.empty.text") }), rewards];

@@ -11,9 +11,10 @@ import { button, buttonLink, buttonRow, isOwnAddress, ownPlaceOf, setBusy } from
 import { card } from "../../apps/web/src/components/card.ts";
 import { messageDialog } from "../../apps/web/src/components/dialog.ts";
 import { disclosure } from "../../apps/web/src/components/disclosure.ts";
+import { field } from "../../apps/web/src/components/field.ts";
 import { form, formWide } from "../../apps/web/src/components/form.ts";
 import { lineBadge, setLineColour } from "../../apps/web/src/components/line-badge.ts";
-import { heldAt, heldHeading, keepingFocus, list, listRow, pager } from "../../apps/web/src/components/list.ts";
+import { focusStays, heldAt, heldHeading, keepingFocus, list, listRow, pager, rowButton, rowLink } from "../../apps/web/src/components/list.ts";
 import { loadingState } from "../../apps/web/src/components/loading-state.ts";
 import { palette, themeColours } from "../../apps/web/src/components/palette.ts";
 import { pill } from "../../apps/web/src/components/pill.ts";
@@ -836,12 +837,49 @@ describe("button row", () => {
   });
 });
 
+// The actions of a row, the same on every list: a compact text button, or a
+// link to another screen, named for the row they are for (L7 of the UI
+// review of 3.9a). Before, each list built them by hand.
+describe("the actions of a row", () => {
+  it("are compact text buttons and links, named for their row", () => {
+    const onClick = vi.fn();
+    const wipe = rowButton({ label: "Wis", name: "Wis de rit van 21 december om 07:42", onClick });
+    const edit = rowLink({ label: "Bewerk", name: "Bewerk de rit van 21 december om 07:42", href: "/app/rides/edit?id=1" });
+    wipe.click();
+
+    expect([wipe.className, edit.className]).toEqual(["button button--text button--compact", "button button--text button--compact"]);
+    expect([wipe.textContent, wipe.getAttribute("aria-label")]).toEqual(["Wis", "Wis de rit van 21 december om 07:42"]);
+    expect([edit.textContent, edit.getAttribute("aria-label"), edit.getAttribute("href")]).toEqual(["Bewerk", "Bewerk de rit van 21 december om 07:42", "/app/rides/edit?id=1"]);
+    expect(onClick).toHaveBeenCalledOnce();
+  });
+
+  it("can be off, as Omhoog of the first stop", () => {
+    expect(rowButton({ label: "Omhoog", name: "Kerk omhoog", onClick: vi.fn(), disabled: true }).disabled).toBe(true);
+  });
+});
+
+// The keyboard stays on the control that was used, or goes the other way
+// where there is nothing further: Volgende of the pager on the last part,
+// Omhoog of a stop that moved to the top.
+describe("the keyboard after a step", () => {
+  it("stays on the control that was used, or on the other way once that one is off", () => {
+    const [back, on] = [button({ label: "Vorige" }), button({ label: "Volgende" })];
+    document.body.append(back, on);
+    focusStays(on, back);
+    expect(document.activeElement).toBe(on);
+
+    on.disabled = true;
+    focusStays(on, back);
+    expect(document.activeElement).toBe(back);
+  });
+});
+
 describe("form", () => {
   const build = (onSubmit = vi.fn()) =>
     form({
       name: "Rit toevoegen",
       children: [formWide(text("Uitleg"))],
-      actions: [button({ label: "Rit opslaan", type: "submit" }), button({ label: "Annuleren", kind: "secondary" })],
+      actions: [button({ label: "Rit bewaren", type: "submit" }), button({ label: "Annuleren", kind: "secondary" })],
       onSubmit,
     });
 
@@ -869,6 +907,36 @@ describe("form", () => {
 
     ride.setError(null);
     expect(alert?.textContent).toBe("");
+  });
+
+  // A button outside the form can still send it, as the main action of the
+  // page sends the ride form: by the id of the form.
+  it("has an id that a submit button outside it can name", () => {
+    const ride = build();
+    const save = button({ label: "Rit bewaren", type: "submit", form: ride.root });
+
+    expect(ride.root.id).toMatch(/^form-\d+$/);
+    expect(save.getAttribute("form")).toBe(ride.root.id);
+  });
+
+  // One who checks the fields starts where the first fault is, in the order
+  // of the page, also on a screen of two forms, as the route maker is.
+  it("shows what keeps it from being sent, with the keyboard on the first wrong field of the page", () => {
+    const first = field({ label: "Lijn", name: "line" });
+    const second = field({ label: "Van", name: "from" });
+    const lineForm = form({ name: "Lijn en haltes", children: [first.root], actions: [], onSubmit: vi.fn() });
+    const stopsForm = form({ name: "Haltes", children: [second.root], actions: [], onSubmit: vi.fn() });
+    document.body.append(lineForm.root, stopsForm.root);
+    second.setError("Kies een halte.");
+    first.setError("Vul een lijn in.");
+    stopsForm.showWrong("Kijk de velden na.", lineForm.root);
+
+    expect(stopsForm.root.querySelector("[role=alert]")?.textContent).toBe("Kijk de velden na.");
+    expect(document.activeElement).toBe(first.input);
+
+    first.setError(null);
+    stopsForm.showWrong("Kijk de velden na.", lineForm.root);
+    expect(document.activeElement).toBe(second.input);
   });
 
   it("lets a part take the whole width", () => {
@@ -901,12 +969,12 @@ describe("form", () => {
     const ride = form({
       name: "Rit toevoegen",
       children: [],
-      actions: [buttonLink({ label: "Annuleren", href: "/app/rides", kind: "secondary" }), button({ label: "Rit opslaan", type: "submit" })],
+      actions: [buttonLink({ label: "Annuleren", href: "/app/rides", kind: "secondary" }), button({ label: "Rit bewaren", type: "submit" })],
       onSubmit: vi.fn(),
     });
 
     expect([...ride.root.querySelectorAll(".button-row > *")].map((action) => [action.tagName, action.textContent])).toEqual([
-      ["BUTTON", "Rit opslaan"],
+      ["BUTTON", "Rit bewaren"],
       ["A", "Annuleren"],
     ]);
   });

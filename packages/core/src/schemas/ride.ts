@@ -22,6 +22,10 @@ export const RideNote = z.string().min(1).max(30);
 // The number on the bus or tram, for those who note it.
 export const VehicleNumber = z.string().min(1).max(20).refine(withoutNul);
 
+// The longest ride, in metres: 1000 km. The ride form reads a distance up
+// to it.
+export const mostRideMetres = 1_000_000;
+
 export const Ride = z.object({
   id: Uuid,
   service_date: Day,
@@ -34,7 +38,7 @@ export const Ride = z.object({
   departure_delay_min: delay.nullable(),
   arrival_delay_min: delay.nullable(),
   // Metres, at most 1000 km.
-  distance_m: z.int().positive().max(1_000_000).nullable(),
+  distance_m: z.int().positive().max(mostRideMetres).nullable(),
   distance_source: z.enum(distanceSources).nullable(),
   detour: z.boolean(),
   vehicle_number: VehicleNumber.nullable(),

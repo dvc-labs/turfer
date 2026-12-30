@@ -6,12 +6,73 @@
     "outdated": "Turfer is intussen bijgewerkt. Herlaad de pagina om verder te gaan.",
     "reload": "Herlaad"
   },
+  "count": {
+    "rides": {
+      "one": "{{count}} rit",
+      "other": "{{count}} ritten"
+    },
+    "routes": {
+      "one": "{{count}} route",
+      "other": "{{count}} routes"
+    },
+    "lines": {
+      "one": "{{count}} lijn",
+      "other": "{{count}} lijnen"
+    },
+    "stops": {
+      "one": "{{count}} halte",
+      "other": "{{count}} haltes"
+    },
+    "segments": {
+      "one": "{{count}} stukje",
+      "other": "{{count}} stukjes"
+    }
+  },
+  "form": {
+    "check": "Kijk de velden na.",
+    "cancel": "Annuleren"
+  },
+  "undo": {
+    "back": "{{back}} teruggezet.",
+    "notBack": "Niet teruggezet: {{which}}.",
+    "unsureOf": "Niet zeker voor {{what}}: er kwam geen antwoord.",
+    "again": "Probeer het opnieuw.",
+    "notBackAs": {
+      "notNow": "{{what}} zonder plaats",
+      "waits": "{{what}} die wacht op een lijn of halte die nog terug moet",
+      "conflict": "{{what}} op een ander toestel gewijzigd",
+      "gone": "{{what}} met een gewiste lijn of halte",
+      "refused": "{{what}} die Turfer niet aannam"
+    }
+  },
+  "network": {
+    "line": "Lijn",
+    "lineName": "Lijn {{line}}",
+    "to": "naar",
+    "yourLines": "Je lijnen",
+    "mode": "Soort voertuig",
+    "modes": {
+      "bus": "Bus",
+      "tram": "Tram"
+    },
+    "modeHint": "Deze lijn is nieuw: kies of het een bus of een tram is.",
+    "colour": "Kleur van de lijn",
+    "colourHint": "Een gekozen kleur geldt voor alle ritten van deze lijn.",
+    "yourStops": "Je haltes",
+    "stopsOf": "Haltes van lijn {{line}}",
+    "error": {
+      "stopName": "Een haltenaam heeft minstens één letter of cijfer.",
+      "stopUnclear": "Deze naam past bij meer dan één halte. Kies de halte in de lijst.",
+      "stopGone": "Deze halte bestaat niet meer. Kies een halte in de lijst of typ haar naam."
+    }
+  },
   "nav": {
     "back": "Terug"
   },
   "message": {
     "close": "Sluiten",
-    "again": "Opnieuw proberen"
+    "again": "Opnieuw proberen",
+    "undo": "Ongedaan maken"
   },
   "comingSoon": {
     "title": "Turfer · binnenkort",
@@ -60,10 +121,6 @@
     "new": "Nieuwe rit",
     "loading": "Ritten laden…",
     "unreachable": "Je ritten konden niet geladen worden. Probeer het later opnieuw.",
-    "count": {
-      "one": "{{count}} rit",
-      "other": "{{count}} ritten"
-    },
     "empty": {
       "title": "Nog geen ritten",
       "text": "Turf je eerste rit met Nieuwe rit."
@@ -78,8 +135,6 @@
     "position": "{{from}} tot {{to}} van {{total}}",
     "previous": "Vorige",
     "next": "Volgende",
-    "line": "Lijn {{line}}",
-    "to": "naar",
     "times": "{{from}} tot {{to}}",
     "real": "echt {{from}} tot {{to}}",
     "month": {
@@ -100,8 +155,6 @@
     "detourDistance": "{{distance}} (omleiding)",
     "vehicle": "voertuig {{number}}",
     "return": "Terugrit",
-    "edit": "Bewerk",
-    "wipe": "Wis",
     "named": {
       "return": "Terugrit voor de rit van {{ride}}",
       "edit": "Bewerk de rit van {{ride}}",
@@ -109,11 +162,14 @@
       "at": "{{day}} om {{time}}",
       "between": "{{day}}, {{from}} naar {{to}}"
     },
-    "wiped": "Rit gewist",
-    "wipedMany": "{{count}} ritten gewist",
-    "undo": "Ongedaan maken",
-    "restored": "Rit teruggezet",
-    "restoredMany": "{{count}} ritten teruggezet",
+    "wiped": {
+      "one": "Rit gewist",
+      "other": "{{count}} ritten gewist"
+    },
+    "restored": {
+      "one": "Rit teruggezet",
+      "other": "{{count}} ritten teruggezet"
+    },
     "saved": "Rit bewaard",
     "wipeFailed": "De rit is niet gewist. Probeer het opnieuw.",
     "wipeUnknown": "Het is niet zeker of de rit gewist is: er kwam geen antwoord. Probeer het opnieuw.",
@@ -127,17 +183,7 @@
     "undoConflictNotLoaded": "De rit is niet teruggezet: ze is intussen op een ander toestel gewijzigd. Je ritten konden niet opnieuw geladen worden.",
     "undoGone": "De rit is niet teruggezet: haar lijn of een halte is intussen gewist. Je ritten zijn opnieuw geladen.",
     "undoGoneNotLoaded": "De rit is niet teruggezet: haar lijn of een halte is intussen gewist. Je ritten konden niet opnieuw geladen worden.",
-    "undoBack": "{{back}} teruggezet.",
-    "undoNotBack": "Niet teruggezet: {{which}}.",
-    "undoUnsureOf": "Niet zeker voor {{rides}}: er kwam geen antwoord.",
-    "notBackAs": {
-      "notNow": "{{rides}} zonder plaats",
-      "conflict": "{{rides}} op een ander toestel gewijzigd",
-      "gone": "{{rides}} met een gewiste lijn of halte",
-      "refused": "{{rides}} die Turfer niet aannam"
-    },
     "undoTail": {
-      "again": "Probeer het opnieuw.",
       "loaded": "Je ritten zijn opnieuw geladen.",
       "notLoaded": "Je ritten konden niet opnieuw geladen worden."
     },
@@ -171,27 +217,16 @@
     "titleEdit": "Turfer · rit bewerken",
     "headingNew": "Nieuwe rit",
     "headingEdit": "Rit bewerken",
+    "card": "Rit",
     "optional": "optioneel",
     "date": "Datum",
-    "line": "Lijn",
     "linePlaceholder": "bv. 3",
-    "yourLines": "Je lijnen",
     "quick": "Lijn snel kiezen",
     "quickHint": "Staat je lijn er niet bij? Typ ze in het veld Lijn.",
     "noLineAtStop": "Aan deze halte stopt nog geen lijn. Typ je lijn in het veld Lijn.",
-    "mode": "Soort voertuig",
-    "modes": {
-      "bus": "Bus",
-      "tram": "Tram"
-    },
-    "modeHint": "Deze lijn is nieuw: kies of het een bus of een tram is.",
     "modeHintBoth": "Je hebt een bus en een tram met dit nummer: kies welke je nam.",
-    "colour": "Kleur van de lijn",
-    "colourHint": "Een gekozen kleur geldt voor alle ritten van deze lijn.",
     "from": "Van (halte)",
     "to": "Naar (halte)",
-    "yourStops": "Je haltes",
-    "stopsOfLine": "Haltes van lijn {{line}}",
     "towards": "Richting {{stop}}",
     "otherStops": "Andere haltes",
     "departure": "Gepland vertrek",
@@ -230,24 +265,19 @@
     "travelTime": "Reistijd: {{time}}.",
     "travelTimeEmpty": "De reistijd rekent zichzelf uit zodra je vertrek en aankomst invult.",
     "travelTimeBackwards": "Met deze vertragingen kom je aan vóór je vertrekt: kijk de uren en de vertragingen na.",
-    "save": "Rit opslaan",
-    "saveEdit": "Wijziging opslaan",
-    "cancel": "Annuleren",
+    "save": "Rit bewaren",
+    "saveEdit": "Wijziging bewaren",
     "kept": {
       "line": "lijn {{line}}",
       "stop": "halte {{stop}}",
       "colour": "de kleur van lijn {{line}}"
     },
     "error": {
-      "check": "Kijk de velden na.",
       "date": "Vul een datum in, zoals 21/12/2026.",
       "line": "Vul een lijn in.",
       "lineUnclear": "Je hebt twee lijnen {{line}} van dezelfde soort, en niets houdt ze uit elkaar: de rit kan op geen van beide.",
       "from": "Vul de halte in waar je opstapte.",
       "to": "Vul de halte in waar je uitstapte.",
-      "stopName": "Een haltenaam heeft minstens één letter of cijfer.",
-      "stopUnclear": "Deze naam past bij meer dan één halte. Kies de halte in de lijst.",
-      "stopGone": "Deze halte bestaat niet meer. Kies een halte in de lijst of typ haar naam.",
       "sameStop": "Kies een andere halte dan die waar je opstapte.",
       "time": "Vul een uur in, zoals 07:42.",
       "delay": "Vul een aantal minuten in, zoals +3, -2 of 0.",
@@ -307,7 +337,9 @@
     "placeholder": "uu:mm"
   },
   "list": {
-    "show": "Toon de lijst"
+    "show": "Toon de lijst",
+    "wipe": "Wis",
+    "edit": "Bewerk"
   },
   "footer": {
     "copyright": "© 2026 Turfer"
@@ -511,10 +543,6 @@
       "perWeek": "voor {{breakEven}} ritten: ≈ {{perWeek}} per week",
       "reached": "break-even gehaald"
     },
-    "rides": {
-      "one": "{{count}} rit",
-      "other": "{{count}} ritten"
-    },
     "cheer": {
       "paid_back": "Terugverdiend! Vanaf nu is elke rit winst.",
       "minimum": "Minimumdoel gehaald: {{minimum}} ritten!",
@@ -530,19 +558,9 @@
     "unreachable": "Je routes konden niet geladen worden. Probeer het later opnieuw.",
     "new": "Nieuwe route",
     "all": "Je routes",
-    "count": {
-      "one": "{{count}} route",
-      "other": "{{count}} routes"
-    },
     "empty": {
       "title": "Nog geen routes",
       "text": "Een route zet de haltes van een lijn in volgorde, met de afstand en de rittijd tussen elke twee haltes. Het ritformulier vult daarmee de afstand en de aankomst in."
-    },
-    "line": "Lijn {{line}}",
-    "to": "naar",
-    "stops": {
-      "one": "{{count}} halte",
-      "other": "{{count}} haltes"
     },
     "withoutDistance": {
       "one": "nog 1 stukje zonder afstand",
@@ -553,8 +571,6 @@
       "other": "nog {{count}} stukjes zonder rittijd"
     },
     "underAMinute": "minder dan een minuut",
-    "edit": "Bewerk",
-    "wipe": "Wis",
     "named": {
       "edit": "Bewerk de route van {{route}}",
       "wipe": "Wis de route van {{route}}",
@@ -566,7 +582,6 @@
     },
     "wiped": "Route gewist",
     "wipedMany": "{{what}} gewist",
-    "undo": "Ongedaan maken",
     "restored": "Route teruggezet",
     "restoredMany": "{{what}} teruggezet",
     "saved": "Route bewaard",
@@ -582,34 +597,9 @@
     "undoFull": "De route is niet teruggezet: je hebt het hoogste aantal routes bereikt.",
     "undoGone": "De route is niet teruggezet: haar lijn of een halte is intussen gewist. Je routes zijn opnieuw geladen.",
     "undoGoneNotLoaded": "De route is niet teruggezet: haar lijn of een halte is intussen gewist. Je routes konden niet opnieuw geladen worden.",
-    "undoBack": "{{back}} teruggezet.",
-    "undoNotBack": "Niet teruggezet: {{which}}.",
-    "undoUnsureOf": "Niet zeker voor {{what}}: er kwam geen antwoord.",
-    "notBackAs": {
-      "notNow": "{{what}} zonder plaats",
-      "waits": "{{what}} die wacht op een lijn of halte die nog terug moet",
-      "conflict": "{{what}} op een ander toestel gewijzigd",
-      "gone": "{{what}} met een gewiste lijn of halte",
-      "refused": "{{what}} die Turfer niet aannam"
-    },
     "undoTail": {
-      "again": "Probeer het opnieuw.",
       "loaded": "Je routes zijn opnieuw geladen.",
       "notLoaded": "Je routes konden niet opnieuw geladen worden."
-    },
-    "many": {
-      "route": {
-        "one": "{{count}} route",
-        "other": "{{count}} routes"
-      },
-      "line": {
-        "one": "{{count}} lijn",
-        "other": "{{count}} lijnen"
-      },
-      "stop": {
-        "one": "{{count}} halte",
-        "other": "{{count}} haltes"
-      }
     },
     "loose": {
       "title": "Lijnen en haltes zonder route",
@@ -674,26 +664,20 @@
     "titleNew": "Turfer · nieuwe route",
     "titleEdit": "Turfer · route bewerken",
     "headingNew": "Nieuwe route",
+    "headingOpen": "Route bewerken",
     "headingEdit": "Route van lijn {{line}}",
     "label": "Routes",
     "loading": "Route laden…",
     "lineAndStops": "Lijn en haltes",
     "explain": "Vul de haltes in volgorde in, met de afstand en de rittijd uit de dienstregeling tussen elke twee haltes. Duurt een stukje minder dan een minuut, vul dan 0 in. Een stukje geldt voor elke lijn die er langs rijdt: wat je hier invult, staat ook in hun routes.",
-    "line": "Lijn",
     "linePlaceholder": "bv. 70a",
-    "yourLines": "Je lijnen",
     "lineKept": "Een route blijft op haar lijn. Voor een andere lijn maak je een nieuwe route.",
-    "modeHint": "Deze lijn is nieuw: kies of het een bus of een tram is.",
     "modeHintBoth": "Je hebt een bus en een tram met dit nummer: kies voor welke deze route is.",
-    "colour": "Kleur van de lijn",
-    "colourHint": "Een gekozen kleur geldt voor alle ritten van deze lijn.",
     "stops": "Haltes",
-    "stopsOf": "Haltes van lijn {{line}}",
     "noStops": "Nog geen haltes. Voeg de eerste halte toe.",
     "totals": "Totaal {{distance}} · rittijd {{duration}}",
     "stop": "Halte toevoegen",
     "stopPlaceholder": "bv. Gent Zuid",
-    "yourStops": "Je haltes",
     "place": "Op deze plek",
     "atEnd": "Aan het einde",
     "atStart": "Vooraan",
@@ -701,10 +685,10 @@
     "add": "Halte toevoegen",
     "up": "Omhoog",
     "down": "Omlaag",
-    "remove": "Wis",
+    "remove": "Haal weg",
     "upName": "{{stop}} omhoog",
     "downName": "{{stop}} omlaag",
-    "removeName": "{{stop}} uit de route wissen",
+    "removeName": "{{stop}} uit de route halen",
     "distance": "Afstand van {{from}} naar {{to}}, in km",
     "duration": "Rittijd van {{from}} naar {{to}}, in minuten",
     "km": "km",
@@ -717,19 +701,15 @@
     "moved": "{{stop}} staat nu op plaats {{at}} van {{of}}.",
     "joined": "{{before}} en {{after}} staan nu na elkaar. Vul de afstand en de rittijd van dat stukje in.",
     "removed": "{{stop}} staat niet meer in de route.",
-    "save": "Route opslaan",
+    "save": "Route bewaren",
     "error": {
-      "check": "Kijk de velden na.",
       "line": "Vul eerst de lijn in, bijvoorbeeld 70a.",
       "lineUnclear": "Je hebt twee lijnen {{line}} van dezelfde soort. Een nieuwe route kan op geen van beide: kies eerst welke lijn je wilt houden.",
       "modeNow": "Je hebt nu een bus en een tram met nummer {{line}}: kies voor welke deze route is.",
       "stop": "Vul de naam van de halte in.",
-      "stopName": "Een haltenaam heeft minstens één letter of cijfer.",
-      "stopUnclear": "Deze naam past bij meer dan één halte. Kies de halte in de lijst.",
-      "stopGone": "Deze halte bestaat niet meer. Kies een halte in de lijst of typ haar naam.",
       "stopTwice": "Deze halte staat al in de route.",
       "stopNotAdded": "Deze halte staat nog niet in de route. Voeg ze toe, of maak het veld leeg.",
-      "stopUnclearNow": "De route is niet bewaard: {{stop}} past nu bij meer dan één halte. Wis ze uit de route en kies de juiste in de lijst.",
+      "stopUnclearNow": "De route is niet bewaard: {{stop}} past nu bij meer dan één halte. Haal ze uit de route en kies de juiste in de lijst.",
       "noStops": "Een route heeft minstens één halte.",
       "distance": "Vul een afstand in kilometer in, zoals 0,6: hoogstens 200 km.",
       "duration": "Vul een heel aantal minuten in, zoals 3, of 0 als het minder dan een minuut is: hoogstens 240.",
@@ -923,23 +903,7 @@
       "text": "Ingelezen: {{parts}}.",
       "nothing": "Ingelezen.",
       "added": "{{what}} erbij",
-      "replaced": "{{rides}} vervangen",
-      "lines": {
-        "one": "{{count}} lijn",
-        "other": "{{count}} lijnen"
-      },
-      "stops": {
-        "one": "{{count}} halte",
-        "other": "{{count}} haltes"
-      },
-      "routes": {
-        "one": "{{count}} route",
-        "other": "{{count}} routes"
-      },
-      "segments": {
-        "one": "{{count}} stukje",
-        "other": "{{count}} stukjes"
-      }
+      "replaced": "{{rides}} vervangen"
     }
   }
 }

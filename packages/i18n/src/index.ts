@@ -60,6 +60,27 @@ export function formatNumber(value: number, locale: Locale): string {
   return new Intl.NumberFormat(locale).format(value);
 }
 
+// At most one decimal, as an average or a rate is shown: 2,3 rides a week.
+export function formatDecimal(value: number, locale: Locale): string {
+  return new Intl.NumberFormat(locale, { maximumFractionDigits: 1 }).format(value);
+}
+
+// A list in words: "lijn 3, halte Kerk en de kleur".
+export function formatList(items: readonly string[], locale: Locale): string {
+  return new Intl.ListFormat(locale, { type: "conjunction" }).format(items);
+}
+
+// A key with a form for one and a form for more: "count.rides" for
+// count.rides.one and count.rides.other.
+export type Countable = { [K in Key]: K extends `${infer Base}.one` ? (`${Base}.other` extends Key ? Base : never) : never }[Key];
+
+// One or more of something, in the form that fits the count: "1 rit", "0
+// ritten", "39 ritten". The one place that picks the form, so no screen
+// writes a count of its own (tests/web/shared-modules.test.ts).
+export function counted(t: Translator["t"], key: Countable, count: number, values: Record<string, string | number> = {}): string {
+  return t(`${key}.${count === 1 ? "one" : "other"}` as Key, { ...values, count });
+}
+
 // Distances are stored in metres and shown in kilometres.
 export function formatDistance(metres: number, locale: Locale): string {
   return new Intl.NumberFormat(locale, { style: "unit", unit: "kilometer", maximumFractionDigits: 1 }).format(

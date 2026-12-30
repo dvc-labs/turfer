@@ -29,8 +29,14 @@ export interface PageOptions {
   back?: string;
   // The one primary button of the screen, after the content. It gets the
   // button itself, to switch it off while it works. A main action that goes
-  // to another address is a link.
-  mainAction?: { label: string; onClick: (button: HTMLButtonElement) => void } | { label: string; href: string };
+  // to another address is a link. A form keeps with the main action of the
+  // page, with cancel beside it (Beslissingen 2026-12-30, choice 1): a
+  // button the form made, which sends it by its form attribute, or one that
+  // calls onClick.
+  mainAction?:
+    | { label: string; onClick: (button: HTMLButtonElement) => void; cancel?: Cancel }
+    | { label: string; href: string }
+    | { button: HTMLButtonElement; cancel?: Cancel };
   // Only for someone who is signed in: first in the menu of the header.
   signOut?: (button: HTMLButtonElement) => void;
   // A link to sign in, first in the menu, such as /app on the home page. It
@@ -63,14 +69,26 @@ function themeControl(t: T, onThemeChosen: PageOptions["onThemeChosen"], header:
 }
 
 // Gives the main action it drew, for a screen that changes it later (setKind).
+// The way out of a form without keeping it: a link back, as Terug goes (its
+// back names the screen's own place, as buttonLink takes it).
+export interface Cancel {
+  label: string;
+  href: string;
+  back?: string;
+}
+
 export function renderPage(t: T, { title, content = [], back, mainAction, signOut, signIn, centred = false, onThemeChosen }: PageOptions): HTMLButtonElement | HTMLAnchorElement | null {
   const out = signOut ? button({ label: t("signIn.signOut"), kind: "text", size: "compact", onClick: () => signOut(out as HTMLButtonElement) }) : null;
   const into = !out && signIn ? buttonLink({ label: t("menu.signIn"), href: signIn, kind: "text", size: "compact" }) : null;
   const main = !mainAction
     ? null
-    : "href" in mainAction
-      ? buttonLink({ label: mainAction.label, href: mainAction.href })
-      : button({ label: mainAction.label, onClick: () => mainAction.onClick(main as HTMLButtonElement) });
+    : "button" in mainAction
+      ? mainAction.button
+      : "href" in mainAction
+        ? buttonLink({ label: mainAction.label, href: mainAction.href })
+        : button({ label: mainAction.label, onClick: () => mainAction.onClick(main as HTMLButtonElement) });
+  const cancel = mainAction && "cancel" in mainAction && mainAction.cancel ? mainAction.cancel : null;
+  const cancelLink = cancel ? buttonLink({ label: cancel.label, href: cancel.href, kind: "secondary", ...(cancel.back ? { back: cancel.back } : {}) }) : null;
   const shown = content.filter((node): node is Node => Boolean(node));
 
   // A message on show stays, after the page as before: a screen that is
@@ -106,7 +124,7 @@ export function renderPage(t: T, { title, content = [], back, mainAction, signOu
       back ? el("div", { class: "page-back" }, buttonLink({ label: t("nav.back"), href: wayBack(back), kind: "text", size: "compact", back })) : null,
       title ? titleBlock({ title: title.text, label: title.label, subtitle: title.subtitle, display: title.display }) : null,
       shown.length > 0 ? el("div", { class: "page-content" }, ...shown) : null,
-      main ? el("div", { class: "page-action" }, buttonRow(main)) : null,
+      main ? el("div", { class: "page-action" }, cancelLink ? buttonRow(main, cancelLink) : buttonRow(main)) : null,
     ),
     el("footer", { class: "page-footer" }, el("p", {}, t("footer.copyright"))),
     ...(message ? [message] : []),

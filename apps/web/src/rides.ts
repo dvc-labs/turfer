@@ -2,21 +2,20 @@
 // how many rides each day has. A ride is wiped at once, and a message offers
 // for a few seconds to bring it back: the same ride, not a new one.
 import { type Ride, firstRideDay } from "@turfer/core";
-import { formatDay } from "@turfer/i18n";
+import { counted, formatDay } from "@turfer/i18n";
 import { exportAddress, paybackAddress, routesAddress, statsAddress, stopsAddress } from "./addresses.ts";
-import { failureOf, passName } from "./api.ts";
 import type { App, Still } from "./app.ts";
-import { button, buttonLink } from "./components/button.ts";
+import { stopNameOf } from "./book-text.ts";
+import { button } from "./components/button.ts";
 import { card } from "./components/card.ts";
 import { emptyState } from "./components/empty-state.ts";
-import { type Pager, keepingFocus, list, listRow, pager } from "./components/list.ts";
-import { loadingState } from "./components/loading-state.ts";
+import { type Pager, focusStays, keepingFocus, list, listRow, pager, rowButton, rowLink } from "./components/list.ts";
 import { monthGrid } from "./components/month-grid.ts";
 import { renderPage } from "./components/page.ts";
 import { columns, link, region, row, text } from "./components/text.ts";
 import { tile, tileGrid } from "./components/tile.ts";
-import { outcomeOf } from "./outcome.ts";
-import { dayLead, explainRule, factsLine, latestFirst, rideFacts, rideRuleOf, rideTitle, rideValues, ridesText } from "./ride-text.ts";
+import { followBook, loadScreen, readBook } from "./load-screen.ts";
+import { dayLead, explainRule, factsLine, latestFirst, rideRuleOf, rideSummary, rideValues, ridesText } from "./ride-text.ts";
 import type { Frame } from "./sign-in.ts";
 import { statTile, statTiles, tileFacts } from "./stat-tiles.ts";
 import { type Counts, type Wiped, wipeUndo } from "./wipe-undo.ts";
@@ -42,18 +41,8 @@ export async function showRides(app: App, still: Still): Promise<void> {
         ...(main ? { mainAction: { label: t("rides.new"), href: newRideAddress } } : {}),
         ...frame,
       });
-    page([loadingState(t("rides.loading"))], false);
-    try {
-      await client.load();
-    } catch (error) {
-      if (!still()) return;
-      // Nobody is signed in any more: sign-in, not a screen that cannot load.
-      if (failureOf(error) === "unauthenticated") app.session.expired();
-      // Not something that just happened but what this screen is.
-      else page([text(t(outcomeOf(failureOf(error)) === "updated" ? "app.outdated" : "rides.unreachable"))], false);
-      return;
-    }
-    if (still()) draw(app, frame, still);
+    const waiting = (content: Node[]) => page(content, false);
+    if (await loadScreen(app, still, { read: () => client.load(), page: waiting, waiting: "rides.loading", unreachable: "rides.unreachable" })) draw(app, frame, still);
   });
 }
 
@@ -135,10 +124,7 @@ function draw(app: App, frame: Frame, still: Still): void {
   // Every control of the list is a new element then, so the keyboard stays
   // on the control it was on, by what that control is for (controls below),
   // and the list leafs to the part that holds its ride.
-  const stopHearing = client.onChange(() => {
-    if (still()) keepingFocus(() => controls, (held) => redraw(held?.split(" ")[0]));
-    else stopHearing();
-  });
+  followBook(client, still, () => keepingFocus(() => controls, (held) => redraw(held?.split(" ")[0])));
   // The controls of the list on show, each by the id of its ride and what it
   // does; those that are of no ride by their own name.
   const controls = new Map<string, HTMLElement>();
@@ -148,17 +134,9 @@ function draw(app: App, frame: Frame, still: Still): void {
   // list on show is the new one; null for someone who went elsewhere
   // meanwhile, or whose session is gone.
   async function reload(): Promise<boolean | null> {
-    try {
-      await client.load();
-    } catch (error) {
-      if (!still()) return null;
-      if (failureOf(error) !== "unauthenticated") return false;
-      app.session.expired();
-      return null;
-    }
-    if (!still()) return null;
-    redraw();
-    return true;
+    const read = await readBook(app, still);
+    if (read) redraw();
+    return read;
   }
 
   // Wiping a ride and bringing it back, as every list does (wipe-undo.ts).
@@ -166,7 +144,6 @@ function draw(app: App, frame: Frame, still: Still): void {
   // through is offered again from its message, the only way back to the
   // note the wipe took (part 2).
   const rideCount = (counts: Counts<"ride"> | undefined) => counts?.get("ride") ?? 0;
-  const listed = new Intl.ListFormat(locale, { type: "conjunction" });
   const wipes = wipeUndo<"ride">({
     app,
     still,
@@ -180,9 +157,8 @@ function draw(app: App, frame: Frame, still: Still): void {
       if (rule) await explainRule(app, rule);
     },
     words: {
-      undo: t("rides.undo"),
-      wiped: (counts) => (rideCount(counts) === 1 ? t("rides.wiped") : t("rides.wipedMany", { count: rideCount(counts) })),
-      restored: (counts) => (rideCount(counts) === 1 ? t("rides.restored") : t("rides.restoredMany", { count: rideCount(counts) })),
+      wiped: (counts) => counted(t, "rides.wiped", rideCount(counts)),
+      restored: (counts) => counted(t, "rides.restored", rideCount(counts)),
       wipeUnsure: () => t("rides.wipeUnknown"),
       wipeConflict: (_kind, loaded) => t(loaded ? "rides.wipeConflict" : "rides.wipeConflictNotLoaded"),
       wipeFailed: () => t("rides.wipeFailed"),
@@ -201,26 +177,10 @@ function draw(app: App, frame: Frame, still: Still): void {
             return t("rides.undoRefused");
         }
       },
-      // "1 rit teruggezet. Niet teruggezet: 1 rit op een ander toestel
-      // gewijzigd. Niet zeker voor 1 rit: er kwam geen antwoord. Probeer het
-      // opnieuw. Je ritten zijn opnieuw geladen." Without an answer a ride
-      // may be back: it is never counted as not back (rule 7).
-      notAllBack: (back, notBack, again, loaded) => {
-        const sure = (["notNow", "conflict", "gone", "refused"] as const).flatMap((reason) => {
-          const count = rideCount(notBack.get(reason));
-          return count === 0 ? [] : [t(`rides.notBackAs.${reason}`, { rides: ridesText(t, count) })];
-        });
-        const unsure = rideCount(notBack.get("unsure"));
-        return [
-          rideCount(back) > 0 ? t("rides.undoBack", { back: ridesText(t, rideCount(back)) }) : null,
-          sure.length > 0 ? t("rides.undoNotBack", { which: listed.format(sure) }) : null,
-          unsure > 0 ? t("rides.undoUnsureOf", { rides: ridesText(t, unsure) }) : null,
-          again ? t("rides.undoTail.again") : null,
-          loaded === true ? t("rides.undoTail.loaded") : loaded === false ? t("rides.undoTail.notLoaded") : null,
-        ]
-          .filter((part) => part !== null)
-          .join(" ");
-      },
+      // What an undo of more rides says is the same on every list
+      // (wipe-undo.ts); these are its words for the rides.
+      many: (counts) => ridesText(t, rideCount(counts)),
+      reloaded: (loaded) => t(loaded ? "rides.undoTail.loaded" : "rides.undoTail.notLoaded"),
     },
   });
 
@@ -238,12 +198,10 @@ function draw(app: App, frame: Frame, still: Still): void {
   }
 
   function rideRow(ride: Ride): HTMLLIElement {
-    const line = book.lines.find((candidate) => candidate.id === ride.line_id);
-    const stop = (id: string) => book.stops.find((candidate) => candidate.id === id)?.name ?? t("rides.unknown");
-    const number = line?.public_number ?? t("rides.unknown");
-    // A ride keeps the product it was logged with, also once that is wiped.
-    const product = ride.wallet_item_id === null ? undefined : passName(client.product(ride.wallet_item_id));
-    const meta = rideFacts(app, ride, product);
+    const stop = (id: string) => stopNameOf(t, book, id);
+    // The ride as every list shows it (rideSummary): its title, and its
+    // facts with the product it was logged with, also once that is wiped.
+    const { title, facts } = rideSummary(app, book, ride);
     // Which ride each action is for, for a screen reader: its day and its
     // time, which no other ride of the account shares, or else its stops
     // (L7 of the UI review of 3.9a).
@@ -252,23 +210,20 @@ function draw(app: App, frame: Frame, still: Still): void {
       ride.planned_departure === null
         ? t("rides.named.between", { day, from: stop(ride.from_stop_id), to: stop(ride.to_stop_id) })
         : t("rides.named.at", { day, time: ride.planned_departure });
-    const wipeButton = button({
-      label: t("rides.wipe"),
+    const wipeButton = rowButton({
+      label: t("list.wipe"),
       name: t("rides.named.wipe", { ride: which }),
-      kind: "text",
-      size: "compact",
       onClick: (event) => void wipes.wipe("ride", ride.id, () => wipeRide(ride), wipeButton, event),
     });
     const [back, edit] = [
-      buttonLink({ label: t("rides.return"), name: t("rides.named.return", { ride: which }), href: `${newRideAddress}?return=${ride.id}`, kind: "text", size: "compact" }),
-      buttonLink({ label: t("rides.edit"), name: t("rides.named.edit", { ride: which }), href: `${editRideAddress}?id=${ride.id}`, kind: "text", size: "compact" }),
+      rowLink({ label: t("rides.return"), name: t("rides.named.return", { ride: which }), href: `${newRideAddress}?return=${ride.id}` }),
+      rowLink({ label: t("list.edit"), name: t("rides.named.edit", { ride: which }), href: `${editRideAddress}?id=${ride.id}` }),
     ];
     controls.set(`${ride.id} return`, back).set(`${ride.id} edit`, edit).set(`${ride.id} wipe`, wipeButton);
     return listRow({
       lead: lead(ride.service_date),
-      // An arrow between the stops, as in the prototype, said as a word.
-      title: rideTitle(t, { line: number, colour: book.colours.get(ride.line_id), from: stop(ride.from_stop_id), to: stop(ride.to_stop_id) }),
-      meta: { inline: factsLine(meta) },
+      title,
+      meta: { inline: factsLine(facts) },
       actions: [back, edit, wipeButton],
     });
   }
@@ -310,8 +265,7 @@ function draw(app: App, frame: Frame, still: Still): void {
       rides.show([rideList()]);
       // The keyboard stays on the button that was used, or on the other one
       // where there is nothing further that way.
-      const used = by < 0 ? pages?.previous : pages?.next;
-      (used?.disabled ? (by < 0 ? pages?.next : pages?.previous) : used)?.focus();
+      focusStays(by < 0 ? pages?.previous : pages?.next, by < 0 ? pages?.next : pages?.previous);
     };
     pages =
       shown.length > perPage

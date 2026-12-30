@@ -14,6 +14,9 @@ export interface ButtonOptions {
   // What a screen reader says when the label alone is too short, such as "−".
   name?: string;
   onClick?: (event: MouseEvent) => void;
+  // The form a submit button sends when it stands outside it, as the main
+  // action of the page: Enter in a field of that form sends it too.
+  form?: HTMLFormElement;
 }
 
 export function button({
@@ -25,13 +28,14 @@ export function button({
   disabled = false,
   name,
   onClick,
+  form,
 }: ButtonOptions): HTMLButtonElement {
   const classes = ["button", `button--${kind}`, size === "compact" && "button--compact", wide && "button--wide"];
   return el(
     "button",
     {
       class: classes.filter(Boolean).join(" "),
-      attrs: { type, ...(disabled ? { disabled: "" } : {}), ...(name ? { "aria-label": name } : {}) },
+      attrs: { type, ...(disabled ? { disabled: "" } : {}), ...(name ? { "aria-label": name } : {}), ...(form ? { form: form.id } : {}) },
       ...(onClick ? { on: { click: onClick } } : {}),
     },
     label,
