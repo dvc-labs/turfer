@@ -11,6 +11,7 @@ import { button, buttonLink, buttonRow, isOwnAddress, ownPlaceOf, setBusy } from
 import { card } from "../../apps/web/src/components/card.ts";
 import { messageDialog } from "../../apps/web/src/components/dialog.ts";
 import { disclosure } from "../../apps/web/src/components/disclosure.ts";
+import { field } from "../../apps/web/src/components/field.ts";
 import { form, formWide } from "../../apps/web/src/components/form.ts";
 import { lineBadge, setLineColour } from "../../apps/web/src/components/line-badge.ts";
 import { keepingFocus, list, listRow, pager } from "../../apps/web/src/components/list.ts";
@@ -654,6 +655,26 @@ describe("form", () => {
 
     ride.setError(null);
     expect(alert?.textContent).toBe("");
+  });
+
+  // One who checks the fields starts where the first fault is, in the order
+  // of the page, also on a screen of two forms, as the route maker is.
+  it("shows what keeps it from being sent, with the keyboard on the first wrong field of the page", () => {
+    const first = field({ label: "Lijn", name: "line" });
+    const second = field({ label: "Van", name: "from" });
+    const lineForm = form({ name: "Lijn en haltes", children: [first.root], actions: [], onSubmit: vi.fn() });
+    const stopsForm = form({ name: "Haltes", children: [second.root], actions: [], onSubmit: vi.fn() });
+    document.body.append(lineForm.root, stopsForm.root);
+    second.setError("Kies een halte.");
+    first.setError("Vul een lijn in.");
+    stopsForm.showWrong("Kijk de velden na.", lineForm.root);
+
+    expect(stopsForm.root.querySelector("[role=alert]")?.textContent).toBe("Kijk de velden na.");
+    expect(document.activeElement).toBe(first.input);
+
+    first.setError(null);
+    stopsForm.showWrong("Kijk de velden na.", lineForm.root);
+    expect(document.activeElement).toBe(second.input);
   });
 
   it("lets a part take the whole width", () => {

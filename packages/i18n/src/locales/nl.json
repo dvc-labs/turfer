@@ -28,6 +28,28 @@
       "other": "{{count}} stukjes"
     }
   },
+  "form": {
+    "check": "Kijk de velden na."
+  },
+  "network": {
+    "line": "Lijn",
+    "yourLines": "Je lijnen",
+    "mode": "Soort voertuig",
+    "modes": {
+      "bus": "Bus",
+      "tram": "Tram"
+    },
+    "modeHint": "Deze lijn is nieuw: kies of het een bus of een tram is.",
+    "colour": "Kleur van de lijn",
+    "colourHint": "Een gekozen kleur geldt voor alle ritten van deze lijn.",
+    "yourStops": "Je haltes",
+    "stopsOf": "Haltes van lijn {{line}}",
+    "error": {
+      "stopName": "Een haltenaam heeft minstens één letter of cijfer.",
+      "stopUnclear": "Deze naam past bij meer dan één halte. Kies de halte in de lijst.",
+      "stopGone": "Deze halte bestaat niet meer. Kies een halte in de lijst of typ haar naam."
+    }
+  },
   "nav": {
     "back": "Terug"
   },
@@ -170,25 +192,17 @@
     "headingEdit": "Rit bewerken",
     "optional": "optioneel",
     "date": "Datum",
-    "line": "Lijn",
     "linePlaceholder": "bv. 3",
-    "yourLines": "Je lijnen",
-    "quick": "Lijn snel kiezen",
-    "quickHint": "Staat je lijn er niet bij? Typ ze in het veld Lijn.",
-    "noLineAtStop": "Aan deze halte stopt nog geen lijn. Typ je lijn in het veld Lijn.",
-    "mode": "Soort voertuig",
     "modes": {
       "bus": "Bus",
       "tram": "Tram"
     },
-    "modeHint": "Deze lijn is nieuw: kies of het een bus of een tram is.",
+    "quick": "Lijn snel kiezen",
+    "quickHint": "Staat je lijn er niet bij? Typ ze in het veld Lijn.",
+    "noLineAtStop": "Aan deze halte stopt nog geen lijn. Typ je lijn in het veld Lijn.",
     "modeHintBoth": "Je hebt een bus en een tram met dit nummer: kies welke je nam.",
-    "colour": "Kleur van de lijn",
-    "colourHint": "Een gekozen kleur geldt voor alle ritten van deze lijn.",
     "from": "Van (halte)",
     "to": "Naar (halte)",
-    "yourStops": "Je haltes",
-    "stopsOfLine": "Haltes van lijn {{line}}",
     "towards": "Richting {{stop}}",
     "otherStops": "Andere haltes",
     "departure": "Gepland vertrek",
@@ -236,15 +250,11 @@
       "colour": "de kleur van lijn {{line}}"
     },
     "error": {
-      "check": "Kijk de velden na.",
       "date": "Vul een datum in, zoals 21/12/2026.",
       "line": "Vul een lijn in.",
       "lineUnclear": "Je hebt twee lijnen {{line}} van dezelfde soort, en niets houdt ze uit elkaar: de rit kan op geen van beide.",
       "from": "Vul de halte in waar je opstapte.",
       "to": "Vul de halte in waar je uitstapte.",
-      "stopName": "Een haltenaam heeft minstens één letter of cijfer.",
-      "stopUnclear": "Deze naam past bij meer dan één halte. Kies de halte in de lijst.",
-      "stopGone": "Deze halte bestaat niet meer. Kies een halte in de lijst of typ haar naam.",
       "sameStop": "Kies een andere halte dan die waar je opstapte.",
       "time": "Vul een uur in, zoals 07:42.",
       "delay": "Vul een aantal minuten in, zoals +3, -2 of 0.",
@@ -659,21 +669,14 @@
     "loading": "Route laden…",
     "lineAndStops": "Lijn en haltes",
     "explain": "Vul de haltes in volgorde in, met de afstand en de rittijd uit de dienstregeling tussen elke twee haltes. Duurt een stukje minder dan een minuut, vul dan 0 in. Een stukje geldt voor elke lijn die er langs rijdt: wat je hier invult, staat ook in hun routes.",
-    "line": "Lijn",
     "linePlaceholder": "bv. 70a",
-    "yourLines": "Je lijnen",
     "lineKept": "Een route blijft op haar lijn. Voor een andere lijn maak je een nieuwe route.",
-    "modeHint": "Deze lijn is nieuw: kies of het een bus of een tram is.",
     "modeHintBoth": "Je hebt een bus en een tram met dit nummer: kies voor welke deze route is.",
-    "colour": "Kleur van de lijn",
-    "colourHint": "Een gekozen kleur geldt voor alle ritten van deze lijn.",
     "stops": "Haltes",
-    "stopsOf": "Haltes van lijn {{line}}",
     "noStops": "Nog geen haltes. Voeg de eerste halte toe.",
     "totals": "Totaal {{distance}} · rittijd {{duration}}",
     "stop": "Halte toevoegen",
     "stopPlaceholder": "bv. Gent Zuid",
-    "yourStops": "Je haltes",
     "place": "Op deze plek",
     "atEnd": "Aan het einde",
     "atStart": "Vooraan",
@@ -699,14 +702,10 @@
     "removed": "{{stop}} staat niet meer in de route.",
     "save": "Route bewaren",
     "error": {
-      "check": "Kijk de velden na.",
       "line": "Vul eerst de lijn in, bijvoorbeeld 70a.",
       "lineUnclear": "Je hebt twee lijnen {{line}} van dezelfde soort. Een nieuwe route kan op geen van beide: kies eerst welke lijn je wilt houden.",
       "modeNow": "Je hebt nu een bus en een tram met nummer {{line}}: kies voor welke deze route is.",
       "stop": "Vul de naam van de halte in.",
-      "stopName": "Een haltenaam heeft minstens één letter of cijfer.",
-      "stopUnclear": "Deze naam past bij meer dan één halte. Kies de halte in de lijst.",
-      "stopGone": "Deze halte bestaat niet meer. Kies een halte in de lijst of typ haar naam.",
       "stopTwice": "Deze halte staat al in de route.",
       "stopNotAdded": "Deze halte staat nog niet in de route. Voeg ze toe, of maak het veld leeg.",
       "stopUnclearNow": "De route is niet bewaard: {{stop}} past nu bij meer dan één halte. Haal ze uit de route en kies de juiste in de lijst.",

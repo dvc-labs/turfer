@@ -66,7 +66,7 @@ function pickPlace(place: string) {
 const save = () => named("Route bewaren").click();
 // The colours of the line, as a visitor picks and reads them.
 const colourLabels = () => [
-  ...([...document.querySelectorAll("fieldset")].find((set) => set.querySelector("legend")?.textContent === t("routeForm.colour"))?.querySelectorAll("label") ?? []),
+  ...([...document.querySelectorAll("fieldset")].find((set) => set.querySelector("legend")?.textContent === t("network.colour"))?.querySelectorAll("label") ?? []),
 ];
 const pickColour = (name: string) => colourLabels().find((label) => label.textContent === name)?.click();
 const colourChosen = () => colourLabels().find((label) => (document.getElementById(label.htmlFor) as HTMLInputElement | null)?.checked)?.textContent;
@@ -220,6 +220,31 @@ describe("a new route", () => {
     expect(fieldErrors()).toEqual(["Vul een afstand in kilometer in, zoals 0,6: hoogstens 200 km."]);
     expect(formError()).toBe("Kijk de velden na.");
     expect(api.writes()).toEqual([]);
+  });
+
+  // As in the ride form: one who checks the fields starts where the first
+  // fault is, in the order of the page, here across both cards.
+  it("puts the keyboard on the first wrong field, in the order of the page", async () => {
+    await openNew();
+
+    addStop("Teststad Station");
+    addStop("Teststad Brug");
+    type(distanceOf("Teststad Station", "Teststad Brug"), "veel");
+    type(inputOf("Halte toevoegen"), "Teststad Kerk");
+    save();
+    await settle();
+    expect(formError()).toBe(t("form.check"));
+    expect(document.activeElement).toBe(inputOf("Lijn"));
+
+    type(inputOf("Lijn"), "3");
+    save();
+    await settle();
+    expect(document.activeElement).toBe(inputOf("Halte toevoegen"));
+
+    type(inputOf("Halte toevoegen"), "");
+    save();
+    await settle();
+    expect(document.activeElement).toBe(distanceOf("Teststad Station", "Teststad Brug"));
   });
 
   it("asks a line and a stop before it sends anything", async () => {
@@ -1472,7 +1497,7 @@ describe("keeping a route", () => {
     await settle();
 
     expect(fieldErrors()).toEqual([t("routeForm.error.stopNotAdded")]);
-    expect(formError()).toBe(t("routeForm.error.check"));
+    expect(formError()).toBe(t("form.check"));
     expect(api.writes()).toEqual([]);
     expect(went).toEqual([]);
 

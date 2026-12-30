@@ -52,6 +52,16 @@ describe("the screens of the web app", () => {
     expect(matching(/\?\?\s*["'`]\?["'`]/, waiting)).toEqual([]);
   });
 
+  // The ride form and the route maker pick a line, bus or tram, a colour
+  // and a stop with network-fields.ts, and save with form-save.ts. Each had
+  // its own copy of every one of these, and the copies drifted apart.
+  it("never copy the fields of a line or stop, or what a form does around a save", () => {
+    const own = /\b(const|function|let)\s+(linesNumbered|lineNamed|modeNeed|askMode|stopNamed|stopOptions|knownLines|colourSeen|seeColour|colourOf|idFor|notSaved)\b/;
+
+    expect(matching(own, ["network-fields.ts", "form-save.ts"])).toEqual([]);
+    expect(matching(/t\(\s*["']signIn\.formStays["']/, ["form-save.ts"])).toEqual([]);
+  });
+
   // Numbers, decimals and lists are written with formatNumber,
   // formatDecimal, formatDistance, formatMoney and formatList of
   // @turfer/i18n. The fields of a segment write kilometres as someone types

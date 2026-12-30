@@ -563,7 +563,7 @@ describe("the line of a ride", () => {
     await vi.waitFor(() => expect(errorOf("Lijn")).toBe(t("rideForm.error.lineUnclear", { line: "3" })));
     expect(errorOf("Lijn")).toContain("twee lijnen 3 van dezelfde soort");
     expect(errorOf("Naar (halte)")).toBe(t("rideForm.error.to"));
-    expect(formError()).toBe(t("rideForm.error.check"));
+    expect(formError()).toBe(t("form.check"));
 
     type(fieldOf("Naar (halte)"), "Teststad Markt");
     type(fieldOf("Gepland vertrek"), "742");
@@ -970,7 +970,7 @@ describe("the stops of a ride", () => {
       type(fieldOf("Naar (halte)"), "Markt");
       submit();
 
-      expect(errorOf("Naar (halte)")).toBe(t("rideForm.error.stopUnclear"));
+      expect(errorOf("Naar (halte)")).toBe(t("network.error.stopUnclear"));
       await new Promise((resolve) => setTimeout(resolve, 20));
       expect(api.writes()).toEqual([]);
       expect(went).toEqual([]);
@@ -1098,7 +1098,7 @@ describe("the stops of a ride", () => {
       type(fieldOf("Naar (halte)"), "foo bar");
       submit();
 
-      expect(errorOf("Naar (halte)")).toBe(t("rideForm.error.stopUnclear"));
+      expect(errorOf("Naar (halte)")).toBe(t("network.error.stopUnclear"));
       expect(api.writes()).toEqual([]);
     });
   });
@@ -2558,7 +2558,7 @@ describe("a ride that cannot be kept", () => {
 
     submit();
 
-    await vi.waitFor(() => expect(errorOf(label)).toBe(t("rideForm.error.stopGone")));
+    await vi.waitFor(() => expect(errorOf(label)).toBe(t("network.error.stopGone")));
     expect(rideWrites(api)).toHaveLength(1);
     expect(api.state.rides).toEqual([]);
     expect(went).toEqual([]);
@@ -2567,7 +2567,7 @@ describe("a ride that cannot be kept", () => {
     submit();
     await vi.waitFor(() => expect(api.calls.filter((call) => call.url.startsWith("/v1/changes"))).toHaveLength(3));
     await new Promise((settle) => setTimeout(settle, 20));
-    expect(errorOf(label)).toBe(t("rideForm.error.stopGone"));
+    expect(errorOf(label)).toBe(t("network.error.stopGone"));
     expect(rideWrites(api)).toHaveLength(1);
 
     type(fieldOf(label), "markt");

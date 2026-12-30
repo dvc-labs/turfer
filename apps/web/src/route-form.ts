@@ -20,11 +20,8 @@ import {
   type Mode,
   type Route,
   type Segment,
-  type Stop,
   Uuid,
   lineKey,
-  linePalette,
-  modes,
   nameKey,
   nameWithoutControls,
   stopPair,
@@ -33,12 +30,10 @@ import {
 } from "@turfer/core";
 import { routesAddress } from "./addresses.ts";
 import { ApiFailure, failureOf, forgetWiped } from "./api.ts";
-import { byLineNumber, byNumber, byStopName, stopNameOf } from "./book-text.ts";
+import { byNumber, stopNameOf } from "./book-text.ts";
 import type { App, Still } from "./app.ts";
 import { button, setBusy } from "./components/button.ts";
 import { card } from "./components/card.ts";
-import { choiceGroup, setChoice } from "./components/choice-group.ts";
-import { combobox } from "./components/combobox.ts";
 import { form, formWide } from "./components/form.ts";
 import { lineBadge, setLineColour } from "./components/line-badge.ts";
 import { loadingState } from "./components/loading-state.ts";
@@ -48,7 +43,8 @@ import { type SegmentFields, segmentFields } from "./components/segment-fields.t
 import { select } from "./components/select.ts";
 import { columns, hint, region, row, setHint, text } from "./components/text.ts";
 import { showToast } from "./components/toast.ts";
-import { sayWrite } from "./components/write-message.ts";
+import { idsOnce, notKeptText, saySignedOut } from "./form-save.ts";
+import { lineColour, lineField, lineNamed, modeNeed, modeQuestion, stopField, stopNamed, stopOptions } from "./network-fields.ts";
 import { showNotFound } from "./not-found.ts";
 import { outcomeOf } from "./outcome.ts";
 import { type Failed, pendingWrite } from "./pending-write.ts";
@@ -116,120 +112,39 @@ interface Maker {
 function draw(app: App, still: Still, editing: { route: Route; line: Line } | undefined): Maker {
   const { t, locale, client } = app;
   const book = () => client.book();
-  const listLabels = { toggle: t("list.show") };
 
-  // The line, as the field names it: a bus and a tram may carry one number.
-  const linesNumbered = (number: string) => book().lines.filter((line) => lineKey(line.public_number) === lineKey(number));
-  let mode: Mode = "bus";
-  type ModeNeed = "new" | "both" | null;
-  let modeAsked: ModeNeed = null;
-  // The line a new route goes on: undefined for a number that is new, null
-  // when two lines of one number and one kind fit, which nothing tells apart.
-  const lineNamed = (number: string, kind: Mode = mode, asked: boolean = modeAsked !== null): Line | null | undefined => {
-    const same = linesNumbered(number);
-    const ofKind = same.filter((line) => line.mode === kind);
-    const meant = ofKind.length > 0 || asked ? ofKind : same;
-    if (meant.length > 1) return null;
-    return meant[0];
-  };
-  const modeNeed = (number: string): ModeNeed => {
-    if (number.trim() === "") return null;
-    const same = linesNumbered(number);
-    if (same.length === 0) return "new";
-    return new Set(same.map((known) => known.mode)).size > 1 ? "both" : null;
-  };
-
-  const knownLines = [...book().lines]
-    .filter((known, at, all) => all.findIndex((other) => lineKey(other.public_number) === lineKey(known.public_number)) === at)
-    .sort(byLineNumber(locale));
-  const lineField = editing
-    ? null
-    : combobox({
-        label: t("routeForm.line"),
-        name: "line",
-        options: knownLines.map((known) => known.public_number),
-        heading: t("routeForm.yourLines"),
-        labels: listLabels,
-        placeholder: t("routeForm.linePlaceholder"),
-        maxLength: 12,
-        value: "",
-        onChange: () => lineChanged(),
-      });
+  // The line, as the field names it: a bus and a tram may carry one number
+  // (network-fields.ts). An existing route stays on its line: no field.
+  const lineInput = editing ? null : lineField(app, { placeholder: t("routeForm.linePlaceholder"), value: "", onChange: () => lineChanged() });
   // The number of the line as typed, without the control characters and
   // marks that turn text, which the server refuses and nobody sees.
-  const lineTyped = () => withoutControls(lineField?.input.value ?? "").trim();
-  const modePlace = region();
-  const askMode = (asked: ModeNeed) => {
-    if (asked === modeAsked) return;
-    modeAsked = asked;
-    modePlace.show(
-      asked
-        ? [
-            formWide(
-              choiceGroup<Mode>({
-                legend: t("rideForm.mode"),
-                name: "mode",
-                options: modes.map((value) => ({ value, label: t(`rideForm.modes.${value}`) })),
-                value: mode,
-                onChange: (value) => {
-                  mode = value;
-                  if (modeAsked === "both") lineChanged();
-                },
-                legendShown: true,
-              }),
-              hint(asked === "both" ? t("routeForm.modeHintBoth") : t("routeForm.modeHint")),
-            ),
-          ]
-        : [],
-    );
-  };
+  const lineTyped = () => withoutControls(lineInput?.input.value ?? "").trim();
+  const modeAsk = modeQuestion(app, { both: "routeForm.modeHintBoth", onChange: () => lineChanged() });
+  // The line a new route goes on: undefined for a number that is new, null
+  // when two lines of one number and one kind fit, which nothing tells apart.
+  const lineMeant = (number: string, mode = modeAsk.mode(), asked = modeAsk.asked() !== null) => lineNamed(book(), number, { mode, asked });
 
-  // The colour of the line: one that is picked holds for every ride of it.
-  // Only a colour the visitor picked is written: one the screen showed, as
-  // the line had it, may have changed on another device since.
-  const colourOf = (line: Line | null | undefined) => (line ? (book().colours.get(line.id) ?? null) : null);
-  let colour: string | null = colourOf(editing?.line);
-  let colourPicked = false;
-  // The version of the colour row of each line on show, as the screen first
-  // saw it: a colour the visitor picks is written on it, also on a next try
-  // after a read, so that what another device chose meanwhile stays a
-  // conflict (sixth review of Codex on turfer#58). Each line keeps its own,
-  // and moves on only with a write for that line that came through (eighth
-  // review).
-  const colourSeen = new Map<string, number>();
-  const seeColour = (line: Line | null | undefined) => {
-    if (line && !colourSeen.has(line.id)) colourSeen.set(line.id, client.colour(line.id)?.version ?? 0);
-  };
-  seeColour(editing?.line);
   // The badge of the line of a route that is edited. It shows the colour on
   // show, also one just picked and not kept yet, so the pick shows at once;
   // only keeping the route writes it.
   const routeBadge = editing
-    ? lineBadge({ line: editing.line.public_number, name: t("routes.line", { line: editing.line.public_number }), colour: colour ?? undefined })
+    ? lineBadge({ line: editing.line.public_number, name: t("routes.line", { line: editing.line.public_number }), colour: book().colours.get(editing.line.id) })
     : null;
-  const colours = choiceGroup<string>({
-    legend: t("routeForm.colour"),
-    name: "line_colour",
-    options: linePalette.map((entry) => ({ value: entry.color, label: t(`lineColour.${entry.name}`), colour: entry.color })),
-    value: colour,
-    onChange: (value) => {
-      colour = value;
-      colourPicked = true;
-      if (routeBadge) setLineColour(routeBadge, colour);
+  // The colour of the line: one that is picked holds for every ride of it.
+  // Only a colour the visitor picked is written: one the screen showed, as
+  // the line had it, may have changed on another device since.
+  const colours = lineColour(app, {
+    line: editing?.line,
+    onShow: () => {
+      if (routeBadge) setLineColour(routeBadge, colours.shown());
     },
-    look: "swatches",
-    legendShown: true,
   });
 
   function lineChanged() {
-    if (!lineField) return;
-    askMode(modeNeed(lineTyped()));
-    const known = lineNamed(lineTyped());
-    colour = colourOf(known);
-    seeColour(known);
-    colourPicked = false;
-    setChoice(colours, colour);
-    lineField.setError(null);
+    if (!lineInput) return;
+    modeAsk.ask(modeNeed(book(), lineTyped()));
+    colours.show(lineMeant(lineTyped()));
+    lineInput.setError(null);
   }
 
   // The stops of the route, in order. A key holds no space, so that two keys
@@ -317,7 +232,7 @@ function draw(app: App, still: Still, editing: { route: Route; line: Line } | un
         ? [text(t("routeForm.noStops"))]
         : [
             routeStops({
-              label: editing ? t("routeForm.stopsOf", { line: editing.line.public_number }) : t("routeForm.stops"),
+              label: editing ? t("network.stopsOf", { line: editing.line.public_number }) : t("routeForm.stops"),
               stops: entries.map((entry, index) => {
                 const up = button({ label: t("routeForm.up"), kind: "text", size: "compact", name: t("routeForm.upName", { stop: entry.name }), disabled: index === 0, onClick: () => move(at(entry.key), -1) });
                 const down = button({
@@ -370,7 +285,7 @@ function draw(app: App, still: Still, editing: { route: Route; line: Line } | un
         : t("routeForm.removed", { stop: gone.name }),
     );
     const next = after ?? before;
-    (next ? controls.get(next.key)?.remove : stopField.input)?.focus();
+    (next ? controls.get(next.key)?.remove : nextStop.input)?.focus();
   }
 
   // Where a new stop goes: at the end, at the front, or after a stop.
@@ -386,48 +301,21 @@ function draw(app: App, still: Still, editing: { route: Route; line: Line } | un
     return select<Place>({ label: t("routeForm.place"), name: "place", options, value: place, onChange: (value) => (place = value) }).root;
   };
 
-  // Each stop by its name, with its municipality under it if it has one.
-  const stopOptions = () =>
-    [...book().stops]
-      .sort(byStopName(locale))
-      .map((stop) => ({ label: stop.name, value: stop.id, ...(stop.municipality === null ? {} : { detail: stop.municipality }) }));
-  const stopField = combobox({
-    label: t("routeForm.stop"),
-    name: "stop",
-    options: stopOptions(),
-    heading: t("routeForm.yourStops"),
-    labels: listLabels,
-    placeholder: t("routeForm.stopPlaceholder"),
-    maxLength: 60,
-    value: "",
-  });
-
-  // The stop that is meant: the one picked from the list, as long as its
-  // name stays in the field; else the one the typed name fits, exactly as
-  // written first, then without capitals and punctuation. Undefined for a
-  // stop that is new, null when more than one fits, or when the stop that
-  // was picked is gone.
-  const stopNamed = (typed: string, picked: string | null): Stop | null | undefined => {
-    const stops = book().stops;
-    if (picked !== null) return stops.find((stop) => stop.id === picked) ?? null;
-    const exact = stops.filter((stop) => stop.name === nameWithoutControls(typed));
-    const alike = exact.length > 0 ? exact : stops.filter((stop) => nameKey(stop.name) === nameKey(typed));
-    return alike.length > 1 ? null : alike[0];
-  };
+  const nextStop = stopField(app, { label: t("routeForm.stop"), name: "stop", value: "", placeholder: t("routeForm.stopPlaceholder") });
 
   function added() {
     // Without the control characters and marks that turn text, which the
     // server refuses and nobody sees, each run as a space: the name keeps its
     // key. The number of the line loses them too (lineTyped).
-    const typed = nameWithoutControls(stopField.input.value);
-    const picked = stopField.picked();
-    stopField.setError(null);
-    if (typed === "") return stopField.setError(t("routeForm.error.stop"));
-    if (nameKey(typed) === "") return stopField.setError(t("routeForm.error.stopName"));
-    const stop = stopNamed(typed, picked);
-    if (stop === null) return stopField.setError(picked === null ? t("routeForm.error.stopUnclear") : t("routeForm.error.stopGone"));
+    const typed = nameWithoutControls(nextStop.input.value);
+    const picked = nextStop.picked();
+    nextStop.setError(null);
+    if (typed === "") return nextStop.setError(t("routeForm.error.stop"));
+    if (nameKey(typed) === "") return nextStop.setError(t("network.error.stopName"));
+    const stop = stopNamed(book(), typed, picked);
+    if (stop === null) return nextStop.setError(picked === null ? t("network.error.stopUnclear") : t("network.error.stopGone"));
     const entry: Entry = stop ? { key: stop.id, id: stop.id, name: stop.name } : { key: keyOf(null, typed), id: null, name: typed };
-    if (entries.some((each) => each.key === entry.key)) return stopField.setError(t("routeForm.error.stopTwice"));
+    if (entries.some((each) => each.key === entry.key)) return nextStop.setError(t("routeForm.error.stopTwice"));
     const at = place === "end" ? entries.length : place === "start" ? 0 : entries.findIndex((each) => `after ${each.key}` === place) + 1;
     const [before, after] = [entries[at - 1], entries[at]];
     entries = [...entries.slice(0, at), entry, ...entries.slice(at)];
@@ -435,19 +323,19 @@ function draw(app: App, still: Still, editing: { route: Route; line: Line } | un
     if (place !== "end" && place !== "start") place = `after ${entry.key}`;
     redraw();
     setHint(status, before && after ? t("routeForm.added", { stop: entry.name, before: before.name, after: after.name }) : "");
-    stopField.setValue("");
-    stopField.input.focus();
+    nextStop.setValue("");
+    nextStop.input.focus();
   }
 
   const lineAndStops = form({
     name: t("routeForm.stop"),
     children: [
-      lineField
-        ? lineField.root
+      lineInput
+        ? lineInput.root
         : formWide(row([routeBadge, text(t("routes.line", { line: editing?.line.public_number ?? "" }))]), hint(t("routeForm.lineKept"))),
-      modePlace.root,
-      formWide(colours, hint(t("routeForm.colourHint"))),
-      formWide(stopField.root),
+      modeAsk.root,
+      formWide(colours.root, hint(t("network.colourHint"))),
+      formWide(nextStop.root),
       formWide(places.root),
     ],
     actions: [button({ label: t("routeForm.add"), kind: "secondary", type: "submit" })],
@@ -472,7 +360,7 @@ function draw(app: App, still: Still, editing: { route: Route; line: Line } | un
   // since the click, in a later try or in this very one, and that was never
   // sent.
   const shown = (number: string, kind: Mode, stops: readonly Entry[]) => [number, kind, ...stops.map((entry) => entry.key)].join(" ");
-  const onShow = () => shown(lineTyped(), mode, entries);
+  const onShow = () => shown(lineTyped(), modeAsk.mode(), entries);
   // A route that is edited is kept as it was opened: while it shows that, a
   // try that fails on the colour alone leaves it as it is.
   let keptAsShown: string | null = editing ? onShow() : null;
@@ -488,48 +376,25 @@ function draw(app: App, still: Still, editing: { route: Route; line: Line } | un
     | { route: { line_id: string; stop_ids: string[] }; shown: string }
     | { pair: string; stops: readonly [string, string]; distance_m: number | null; duration_s: number | null };
   const tries = pendingWrite<Write>();
-  const idOf = new Map<string, string>();
-  const idFor = (what: string) => idOf.get(what) ?? idOf.set(what, app.newId()).get(what) ?? "";
+  const { made: idOf, idFor } = idsOnce(app.newId);
 
   // The words for a route that is not kept, by what became of the try
   // (outcome.ts) and then by the code of the refusal.
-  const notSaved = ({ code, outcome }: Failed<Write>): string => {
-    switch (outcome) {
-      case "unsure":
-        return t("routeForm.error.notSaved");
-      // The server answered in a shape this page does not know: it runs a
-      // newer build (build.ts). A write it answered went through.
-      case "updated":
-        return t("app.outdated");
-      // The form stays, with the route in it. The next screen hears the
-      // same from the API when it loads, and shows sign-in.
-      case "signedOut":
-        return t("routeForm.error.signedOut");
-      default:
-        break;
-    }
-    switch (code) {
-      case "version_conflict":
-      case "not_found":
-        return t("routeForm.error.conflict");
-      case "reference_not_found":
-        return t("routeForm.error.gone");
-      case "route_too_long":
-        return t("routeForm.error.tooLong");
-      case "route_limit_reached":
-        return t("routeForm.error.routeLimit");
-      case "segment_limit_reached":
-        return t("routeForm.error.segmentLimit");
-      case "line_limit_reached":
-        return t("routeForm.error.lineLimit");
-      case "stop_limit_reached":
-        return t("routeForm.error.stopLimit");
-      default:
-        // The server answered, and refused: the connection is not what
-        // failed.
-        return t("routeForm.error.refused");
-    }
-  };
+  const notKept = {
+    unsure: "routeForm.error.notSaved",
+    signedOut: "routeForm.error.signedOut",
+    refused: "routeForm.error.refused",
+    codes: {
+      version_conflict: "routeForm.error.conflict",
+      not_found: "routeForm.error.conflict",
+      reference_not_found: "routeForm.error.gone",
+      route_too_long: "routeForm.error.tooLong",
+      route_limit_reached: "routeForm.error.routeLimit",
+      segment_limit_reached: "routeForm.error.segmentLimit",
+      line_limit_reached: "routeForm.error.lineLimit",
+      stop_limit_reached: "routeForm.error.stopLimit",
+    },
+  } as const;
   // The route goes first, then its segments: once a segment is on its way,
   // the route is kept, whatever stops the segment.
   const keptWithout = ({ code, outcome }: Failed<Write>): string => {
@@ -581,10 +446,7 @@ function draw(app: App, still: Still, editing: { route: Route; line: Line } | un
   // next try just read: a row that holds what was sent came through, and the
   // next write builds on the version the server has.
   const lookUp = (sent: Write | null, routeId: string) => {
-    if (sent && "colour" in sent) {
-      const known = client.colour(sent.colour.lineId);
-      if (known && !known.deleted && known.color === sent.colour.color) colourSeen.set(sent.colour.lineId, known.version);
-    }
+    colours.lookUp(sent);
     if (sent && "route" in sent) {
       const known = book().routes.find((route) => route.id === routeId);
       if (known && sameRoute(known, sent.route)) {
@@ -607,10 +469,10 @@ function draw(app: App, still: Still, editing: { route: Route; line: Line } | un
     // The route as the screen holds it at the click.
     const at = {
       number: lineTyped(),
-      mode,
-      modeAsked: modeAsked !== null,
-      need: modeAsked,
-      colour: colourPicked ? colour : null,
+      mode: modeAsk.mode(),
+      modeAsked: modeAsk.asked() !== null,
+      need: modeAsk.asked(),
+      colour: colours.toWrite(),
       entries: [...entries],
       pairs: entries.slice(1).map((to, index) => {
         const from = entries[index]!;
@@ -619,20 +481,20 @@ function draw(app: App, still: Still, editing: { route: Route; line: Line } | un
       }),
     };
     stops.setError(null);
-    lineField?.setError(null);
-    stopField.setError(null);
+    lineInput?.setError(null);
+    nextStop.setError(null);
     let wrong = false;
     // A name in the field of the next stop is not in the route yet. Kept
     // without it, the route would lose a stop without a word.
-    if (nameWithoutControls(stopField.input.value) !== "") {
-      stopField.setError(t("routeForm.error.stopNotAdded"));
+    if (nameWithoutControls(nextStop.input.value) !== "") {
+      nextStop.setError(t("routeForm.error.stopNotAdded"));
       wrong = true;
     }
-    if (lineField && at.number === "") {
-      lineField.setError(t("routeForm.error.line"));
+    if (lineInput && at.number === "") {
+      lineInput.setError(t("routeForm.error.line"));
       wrong = true;
-    } else if (lineField && lineNamed(at.number, at.mode, at.modeAsked) === null) {
-      lineField.setError(t("routeForm.error.lineUnclear", { line: at.number }));
+    } else if (lineInput && lineMeant(at.number, at.mode, at.modeAsked) === null) {
+      lineInput.setError(t("routeForm.error.lineUnclear", { line: at.number }));
       wrong = true;
     }
     for (const { fields, typed } of at.pairs) {
@@ -642,7 +504,7 @@ function draw(app: App, still: Still, editing: { route: Route; line: Line } | un
       else continue;
       wrong = true;
     }
-    if (wrong) return stops.setError(t("routeForm.error.check"));
+    if (wrong) return stops.showWrong(t("form.check"), lineAndStops.root);
     if (at.entries.length === 0) return stops.setError(t("routeForm.error.noStops"));
 
     setBusy(save, true);
@@ -660,7 +522,7 @@ function draw(app: App, still: Still, editing: { route: Route; line: Line } | un
         // same write gives the same answer.
         const before = await tries.readFirst(() => client.load());
         if (!still()) return;
-        stopField.setOptions(stopOptions());
+        nextStop.setOptions(stopOptions(book(), locale));
         if (before.read) {
           forgetWiped(client, idOf);
           lookUp(before.unknown, routeId);
@@ -682,22 +544,22 @@ function draw(app: App, still: Still, editing: { route: Route; line: Line } | un
       // A number that one kind of line carried needs no question; once both a
       // bus and a tram carry it, the visitor says which (eighth review of
       // Codex on turfer#58).
-      if (lineField && at.need === null && modeNeed(at.number) === "both") {
+      if (lineInput && at.need === null && modeNeed(book(), at.number) === "both") {
         setBusy(save, false);
-        askMode("both");
-        lineField.setError(t("routeForm.error.modeNow", { line: at.number }));
-        return stops.setError(t("routeForm.error.check"));
+        modeAsk.ask("both");
+        lineInput.setError(t("routeForm.error.modeNow", { line: at.number }));
+        return stops.showWrong(t("form.check"), lineAndStops.root);
       }
       // Looked up again after reading: another device may have made a second
       // line of the number and kind meanwhile. Nothing tells them apart, but
       // the line an earlier try of this screen made is found by its id, as
       // the stops are (below), and as the form for a ride does.
       const own = book().lines.find((known) => known.id === idOf.get(`line ${lineKey(at.number)} ${at.mode}`));
-      const named = editing?.line ?? own ?? lineNamed(at.number, at.mode, at.modeAsked);
+      const named = editing?.line ?? own ?? lineMeant(at.number, at.mode, at.modeAsked);
       if (named === null) {
         setBusy(save, false);
-        lineField?.setError(t("routeForm.error.lineUnclear", { line: at.number }));
-        return stops.setError(t("routeForm.error.check"));
+        lineInput?.setError(t("routeForm.error.lineUnclear", { line: at.number }));
+        return stops.showWrong(t("form.check"), lineAndStops.root);
       }
       // So are the new stops, before anything is written: a stop the first
       // try made is found by its name, and a name that fits more than one
@@ -707,7 +569,7 @@ function draw(app: App, still: Still, editing: { route: Route; line: Line } | un
       for (const entry of at.entries) {
         let id = entry.id ?? book().stops.find((stop) => stop.id === idOf.get(`stop ${nameKey(entry.name)}`))?.id;
         if (id === undefined) {
-          const found = stopNamed(entry.name, null);
+          const found = stopNamed(book(), entry.name, null);
           if (found === null) {
             setBusy(save, false);
             return stops.setError(t("routeForm.error.stopUnclearNow", { stop: entry.name }));
@@ -722,16 +584,7 @@ function draw(app: App, still: Still, editing: { route: Route; line: Line } | un
       for (const entry of toMake) {
         ids.set(entry.key, (await client.putStop(idFor(`stop ${nameKey(entry.name)}`), { name: entry.name, municipality: null, base_version: 0 })).id);
       }
-      const painting = at.colour;
-      if (painting !== null && painting !== book().colours.get(line.id)) {
-        // The version of the colour row this screen saw. A line it never
-        // showed, as one that is new at the click and found after a read,
-        // has a row it never saw: version 0, so that a colour another device
-        // gave the line meanwhile is a conflict, never overwritten.
-        const base = colourSeen.get(line.id) ?? 0;
-        const painted = await tries.send({ colour: { lineId: line.id, color: painting } }, () => client.paintLine(line.id, painting, base));
-        colourSeen.set(line.id, painted.version);
-      }
+      await colours.paint(line, at.colour, (write, request) => tries.send(write, request));
       const stopIds = at.entries.map((entry) => ids.get(entry.key)!);
       const asked = { line_id: line.id, stop_ids: stopIds };
       if (!sameRoute(routeHeld, asked)) {
@@ -788,37 +641,16 @@ function draw(app: App, still: Still, editing: { route: Route; line: Line } | un
       // again, now knowing the other (Beslissingen 2026-12-27, choice 9).
       let showedOther = false;
       if (code === "version_conflict" && about && "colour" in about) {
-        const { lineId } = about.colour;
-        const loaded = await client.load().then(
-          () => true,
-          () => false,
-        );
         // The fields stayed open while it read: a line, bus or tram, or a
         // colour chosen meanwhile is newer than what was read, and stays.
-        const asAtTheClick = lineTyped() === at.number && mode === at.mode && colour === at.colour;
-        if (loaded && still() && asAtTheClick) {
-          colourSeen.set(lineId, client.colour(lineId)?.version ?? 0);
-          colour = book().colours.get(lineId) ?? null;
-          colourPicked = false;
-          setChoice(colours, colour);
-          if (routeBadge) setLineColour(routeBadge, colour);
-          showedOther = true;
-        }
+        const asAtTheClick = () => lineTyped() === at.number && modeAsk.mode() === at.mode && colours.shown() === at.colour;
+        showedOther = await colours.readAfterConflict(about.colour.lineId, asAtTheClick, still);
       }
       setBusy(save, false);
       if (!still()) return;
       // Beside the sentence above the main action, a message that stays
-      // offers to sign in again; the screen stays until it is clicked, so
-      // that what is typed can still be copied first (choice 8).
-      if (signedOut) {
-        sayWrite({
-          outcome,
-          text: t("signIn.formStays"),
-          close: t("message.close"),
-          still,
-          signIn: { label: t("signIn.again"), onClick: () => app.session.expired(), asked: true },
-        });
-      }
+      // offers to sign in again (form-save.ts).
+      if (signedOut) saySignedOut(app, still);
       // "Kept" is said of the route on show now, not of the one at the
       // click: the form may have moved on while the segment was on its way.
       const routeKept = about !== null && "pair" in about && keptAsShown === onShow();
@@ -840,7 +672,7 @@ function draw(app: App, still: Still, editing: { route: Route; line: Line } | un
       else if (code === "version_conflict" && about && "colour" in about) stops.setError(t("routeForm.error.colourConflictUnread", { line }));
       else if (routeKept) stops.setError(!unsure ? keptWithout(failed) : t(signedOut ? "routeForm.error.keptUnknownSignedOut" : "routeForm.error.keptUnknown"));
       else if (about && "route" in about && unsure) stops.setError(t(signedOut ? "routeForm.error.unknownSignedOut" : "routeForm.error.unknown"));
-      else stops.setError(notSaved(failed));
+      else stops.setError(notKeptText(t, failed, notKept));
     }
   }
 
@@ -853,7 +685,6 @@ function draw(app: App, still: Still, editing: { route: Route; line: Line } | un
     onSubmit: () => undefined,
   });
 
-  if (editing) setChoice(colours, colour);
   redraw();
   return {
     root: columns([card({ title: t("routeForm.lineAndStops"), children: [lineAndStops.root] }), card({ title: t("routeForm.stops"), children: [stops.root] })]),

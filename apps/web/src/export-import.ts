@@ -8,6 +8,7 @@ import { type ExportFile, type ImportCounts, type ImportPreview, type ImportResu
 import { type Countable, type Key, counted, formatDay } from "@turfer/i18n";
 import { type FailureCode, failureOf, passName } from "./api.ts";
 import { lineNumberOf, stopNameOf } from "./book-text.ts";
+import { notKeptText } from "./form-save.ts";
 import type { App, Still } from "./app.ts";
 import { button, buttonRow, setBusy, setKind } from "./components/button.ts";
 import { card } from "./components/card.ts";
@@ -86,6 +87,8 @@ function exportCard(app: App, still: Still): HTMLElement {
 // was read in: the server refused the whole import. A refusal without words
 // of its own says the same in general words (export.import.refused): what
 // it means comes from outcomeOf, never from whether a code has words here.
+// The screen shows sign-in for a session that is gone, so it has no words
+// for it (form-save.ts).
 const refusals: Partial<Record<FailureCode, Key>> = {
   import_file_invalid: "export.import.damaged",
   import_version_unsupported: "export.import.newer",
@@ -100,7 +103,7 @@ const refusals: Partial<Record<FailureCode, Key>> = {
 function importCard(app: App, still: Still): HTMLElement {
   const { t, client } = app;
   const preview = region([]);
-  const fail = (key: Key) => showToast({ kind: "error", text: t(key), close: t("message.close") });
+  const fail = (text: string) => showToast({ kind: "error", text, close: t("message.close") });
   // Each file picked gets the next number. What comes back for an earlier
   // one, later than a newer pick, changes nothing on the screen.
   let picks = 0;
@@ -130,13 +133,13 @@ function importCard(app: App, still: Still): HTMLElement {
       // nothing about that, and the screen still says what it does not know.
       // A refusal without words of its own is no connection that failed:
       // trying again changes nothing.
-      const general = outcome === "unsure" ? "export.import.unreachable" : "export.import.refused";
-      fail(outcome === "updated" ? "app.outdated" : (refusals[code] ?? (said === "export.import.unknown" ? "export.import.unknownUnreachable" : general)));
+      const unknown = said === "export.import.unknown" ? "export.import.unknownUnreachable" : null;
+      fail(notKeptText(t, { code, outcome }, { unsure: unknown ?? "export.import.unreachable", refused: unknown ?? "export.import.refused", codes: refusals }));
       return;
     }
     if (!current(pick)) return;
     preview.show(drawPreview(file, pick, result));
-    if (said) fail(said);
+    if (said) fail(t(said));
   }
 
   function drawPreview(file: unknown, pick: number, result: ImportPreview) {
@@ -292,7 +295,7 @@ function importCard(app: App, still: Still): HTMLElement {
             // the page anew. Any other refusal wrote nothing, whatever its
             // code.
             setBusy(go, false);
-            fail(outcome === "updated" ? "app.outdated" : (refusals[code] ?? "export.import.refused"));
+            fail(notKeptText(t, { code, outcome }, { unsure: "export.import.unreachable", refused: "export.import.refused", codes: refusals }));
             return;
           }
           if (!still()) return;
@@ -326,7 +329,7 @@ function importCard(app: App, still: Still): HTMLElement {
         } catch {
           if (!current(pick)) return;
           preview.show([]);
-          fail("export.import.damaged");
+          fail(t("export.import.damaged"));
           return;
         }
         if (!current(pick)) return;
@@ -335,7 +338,7 @@ function importCard(app: App, still: Still): HTMLElement {
         const reading = parseExport(content);
         if (!reading.ok) {
           preview.show([]);
-          fail(reading.reason === "newer" ? "export.import.newer" : reading.reason === "damaged" ? "export.import.damaged" : "export.import.notTurfer");
+          fail(t(reading.reason === "newer" ? "export.import.newer" : reading.reason === "damaged" ? "export.import.damaged" : "export.import.notTurfer"));
           return;
         }
         await previewOf(reading.file, pick);
