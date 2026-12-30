@@ -38,7 +38,8 @@ describe("the payback of a pass", () => {
     expect(document.querySelector("h1")?.textContent).toBe("Terugverdienen");
     expect(document.body.textContent).toContain("Winterpas · 5 december 2026 tot 3 januari 2027 · €\u00a027,50");
     expect(texts(".card .section-header h2")).toEqual(["Terugverdiend"]);
-    expect(document.querySelector(".section-header__count")?.textContent).toBe("12");
+    // The count beside the stage says what it counts (Beslissingen 2026-12-30).
+    expect(document.querySelector(".section-header__count")?.textContent).toBe("12 ritten");
     expect(stops()).toHaveLength(15);
     expect(stops().filter((stop) => stop.classList.contains("route-line__stop--done"))).toHaveLength(12);
     expect(document.querySelector(".route-line__bus")?.closest(".route-line__stop")).toBe(stops()[11]);
@@ -67,7 +68,7 @@ describe("the payback of a pass", () => {
     rides[2]!.wallet_item_id = playedId(501);
     await open({ rides });
 
-    expect(document.querySelector(".section-header__count")?.textContent).toBe("1");
+    expect(document.querySelector(".section-header__count")?.textContent).toBe("1 rit");
     expect(texts(".card .section-header h2")).toEqual(["1 van de 8 ritten"]);
   });
 });

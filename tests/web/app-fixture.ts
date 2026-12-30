@@ -43,8 +43,10 @@ export const still = () => true;
 
 export const texts = (selector: string) => [...document.querySelectorAll(selector)].map((element) => element.textContent);
 
+// A button or link by what it says: its name for a screen reader, or the
+// words the eye sees, as Wis of a row whose name says which ride it wipes.
 export function named(name: string, scope: ParentNode = document): HTMLElement {
-  const found = [...scope.querySelectorAll<HTMLElement>("button, a")].find((control) => (control.getAttribute("aria-label") ?? control.textContent) === name);
+  const found = [...scope.querySelectorAll<HTMLElement>("button, a")].find((control) => control.getAttribute("aria-label") === name || control.textContent === name);
   if (!found) throw new Error(`No button or link named ${name}`);
   return found;
 }

@@ -92,6 +92,27 @@
   margin-block: auto;
 }
 
+/* Its content stands in the middle of that column too: on a wide screen it
+   hung on the left of a column that stood in the middle (Beslissingen
+   2026-12-30). A switch keeps its words beside it. */
+.page-main--centred .title-block {
+  justify-items: center;
+  text-align: center;
+}
+
+.page-main--centred .page-content {
+  align-items: center;
+  text-align: center;
+}
+
+.page-main--centred .toggle {
+  text-align: start;
+}
+
+.page-main--centred .button-row {
+  justify-content: center;
+}
+
 .page-main:focus {
   outline: none;
 }

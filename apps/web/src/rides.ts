@@ -15,7 +15,7 @@ import { monthGrid } from "./components/month-grid.ts";
 import { renderPage } from "./components/page.ts";
 import { columns, link, region, row, text } from "./components/text.ts";
 import { outcomeOf } from "./outcome.ts";
-import { dayLead, explainRule, latestFirst, rideFacts, rideRuleOf, rideTitle, rideValues, ridesText } from "./ride-text.ts";
+import { dayLead, explainRule, factsLine, latestFirst, rideFacts, rideRuleOf, rideTitle, rideValues, ridesText } from "./ride-text.ts";
 import type { Frame } from "./sign-in.ts";
 import { type Counts, type Wiped, wipeUndo } from "./wipe-undo.ts";
 
@@ -193,17 +193,31 @@ function draw(app: App, frame: Frame, still: Still): void {
     // A ride keeps the product it was logged with, also once that is wiped.
     const product = ride.wallet_item_id === null ? undefined : passName(client.product(ride.wallet_item_id));
     const meta = rideFacts(app, ride, product);
-    const wipeButton = button({ label: t("rides.wipe"), kind: "text", size: "compact", onClick: (event) => void wipes.wipe("ride", ride.id, () => wipeRide(ride), wipeButton, event) });
+    // Which ride each action is for, for a screen reader: its day and its
+    // time, which no other ride of the account shares, or else its stops
+    // (L7 of the UI review of 3.9a).
+    const day = formatDay(ride.service_date, locale);
+    const which =
+      ride.planned_departure === null
+        ? t("rides.named.between", { day, from: stop(ride.from_stop_id), to: stop(ride.to_stop_id) })
+        : t("rides.named.at", { day, time: ride.planned_departure });
+    const wipeButton = button({
+      label: t("rides.wipe"),
+      name: t("rides.named.wipe", { ride: which }),
+      kind: "text",
+      size: "compact",
+      onClick: (event) => void wipes.wipe("ride", ride.id, () => wipeRide(ride), wipeButton, event),
+    });
     const [back, edit] = [
-      buttonLink({ label: t("rides.return"), href: `${newRideAddress}?return=${ride.id}`, kind: "text", size: "compact" }),
-      buttonLink({ label: t("rides.edit"), href: `${editRideAddress}?id=${ride.id}`, kind: "text", size: "compact" }),
+      buttonLink({ label: t("rides.return"), name: t("rides.named.return", { ride: which }), href: `${newRideAddress}?return=${ride.id}`, kind: "text", size: "compact" }),
+      buttonLink({ label: t("rides.edit"), name: t("rides.named.edit", { ride: which }), href: `${editRideAddress}?id=${ride.id}`, kind: "text", size: "compact" }),
     ];
     controls.set(`${ride.id} return`, back).set(`${ride.id} edit`, edit).set(`${ride.id} wipe`, wipeButton);
     return listRow({
       lead: lead(ride.service_date),
       // An arrow between the stops, as in the prototype, said as a word.
       title: rideTitle(t, { line: number, colour: book.colours.get(ride.line_id), from: stop(ride.from_stop_id), to: stop(ride.to_stop_id) }),
-      meta: meta.join(" · "),
+      meta: { inline: factsLine(meta) },
       actions: [back, edit, wipeButton],
     });
   }

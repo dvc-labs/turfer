@@ -33,6 +33,7 @@ import { palette } from "../src/components/palette.ts";
 import { pill } from "../src/components/pill.ts";
 import { progressList } from "../src/components/progress-list.ts";
 import { ranking } from "../src/components/ranking.ts";
+import { realTime } from "../src/components/real-time.ts";
 import { subheading } from "../src/components/section.ts";
 import { segmentFields } from "../src/components/segment-fields.ts";
 import { select } from "../src/components/select.ts";
@@ -88,7 +89,17 @@ const rideRows = () => [
   listRow({
     lead: "20 dec",
     title: [lineBadge({ line: "70a", name: "Lijn 70a", colour: "#19A070" }), " Zwijnaarde Dorp ", sign("→", "naar"), " Gent Sint-Pietersstation"],
-    meta: "17:05 tot 17:31 · 26 min · 8,4 km",
+    // A real time that differs from the plan: red when late, blue when
+    // early, with its delay; on time, the time alone.
+    meta: {
+      inline: [
+        "17:05 tot 17:31 · echt ",
+        realTime({ time: "17:04", delay: -1, said: "1 minuut te vroeg" }),
+        " tot ",
+        realTime({ time: "17:35", delay: 4, said: "4 minuten te laat" }),
+        " · 31 min · 8,4 km",
+      ],
+    },
     actions: [button({ label: "Bewerk", kind: "text", size: "compact" })],
   }),
   listRow({ title: "Een rij zonder dag ervoor", meta: "Zoals een halte in een route" }),

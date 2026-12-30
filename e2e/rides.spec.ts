@@ -22,7 +22,7 @@ async function fill(page: Page, label: string, value: string) {
 
 async function ridesShown(page: Page) {
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Ritten");
-  await expect(page.getByRole("link", { name: "Nieuwe rit" })).toBeVisible();
+  await expect(page.locator(".page-action").getByRole("link", { name: "Nieuwe rit" })).toBeVisible();
 }
 
 test("logs a ride, with a line and stops that are new", async ({ page }) => {
@@ -32,7 +32,11 @@ test("logs a ride, with a line and stops that are new", async ({ page }) => {
   await ridesShown(page);
   await expect(page.getByRole("heading", { name: "Nog geen ritten" })).toBeVisible();
 
-  await page.getByRole("link", { name: "Nieuwe rit" }).click();
+  // The empty list offers the first ride itself, where its sentence names it
+  // (M4 of the UI review of 3.9a), beside the main action of the screen.
+  const empty = page.locator(".empty-state");
+  await expect(empty.getByRole("link", { name: "Nieuwe rit" })).toBeInViewport();
+  await empty.getByRole("link", { name: "Nieuwe rit" }).click();
   await expect(page).toHaveURL(/\/app\/rides\/new$/);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Nieuwe rit");
   await expect(field(page, "Datum")).toHaveValue("21/12/2026");
@@ -449,7 +453,7 @@ test("shows a long list a part at a time, and more where there is room", async (
   const twelve = Array.from({ length: 12 }, (_, index) => rideOf(index + 1, { service_date: `2026-12-${String(21 - index).padStart(2, "0")}` }));
   await playApi(page, { ...network, rides: twelve });
   await page.goto("/app/rides");
-  await expect(page.getByRole("link", { name: "Nieuwe rit" })).toBeVisible();
+  await expect(page.locator(".page-action").getByRole("link", { name: "Nieuwe rit" })).toBeVisible();
   const tops = await page.evaluate(() => [...document.querySelectorAll("main .card")].map((card) => card.getBoundingClientRect().y));
   const sideBySide = tops[0] === tops[1];
   const perPage = sideBySide ? 8 : 5;
@@ -477,7 +481,7 @@ test("shows the same screen after a reload, and follows back and forward", async
   await ridesShown(page);
   await expect(row(page, "07:42")).toBeVisible();
 
-  await page.getByRole("link", { name: "Nieuwe rit" }).click();
+  await page.locator(".page-action").getByRole("link", { name: "Nieuwe rit" }).click();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Nieuwe rit");
   await page.reload();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Nieuwe rit");
@@ -504,7 +508,7 @@ test("keeps the keyboard on the content of a screen once it has loaded", async (
   const held: (() => void)[] = [];
   api.hooks.wait = (request) => (request.url.startsWith("/v1/changes") ? new Promise<void>((resolve) => held.push(resolve)) : undefined);
 
-  await page.getByRole("link", { name: "Nieuwe rit" }).click();
+  await page.locator(".page-action").getByRole("link", { name: "Nieuwe rit" }).click();
   await expect.poll(() => held.length).toBe(1);
   await expect(page.locator("main")).toBeFocused();
   for (const release of held) release();
@@ -524,7 +528,7 @@ for (const on of ["a ride", "the calendar"] as const) {
     const api = await playApi(page, { ...network, rides: [rideOf(1)] });
     await page.goto("/app/rides");
     await expect(row(page, "07:42")).toBeVisible();
-    await page.getByRole("link", { name: "Nieuwe rit" }).click();
+    await page.locator(".page-action").getByRole("link", { name: "Nieuwe rit" }).click();
     await fill(page, "Lijn", "3");
     await fill(page, "Van (halte)", "Teststad Station");
     await fill(page, "Naar (halte)", "Teststad Markt");

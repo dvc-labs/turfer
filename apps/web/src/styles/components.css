@@ -642,6 +642,26 @@
   display: none;
 }
 
+/* A real time that differs from the plan: red when late, blue when early,
+   with its delay after it in small strong figures, as in the artefact. */
+.real-time {
+  white-space: nowrap;
+}
+
+.real-time--late {
+  color: var(--delay-late);
+}
+
+.real-time--early {
+  color: var(--delay-early);
+}
+
+.real-time__delay {
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+  font-weight: var(--weight-title);
+}
+
 /* Pager: back, where the list stands, on. The two buttons keep their place
    at the ends, also when one of them is off. */
 /* With large text on a narrow phone Volgende goes to the next row, still at
@@ -1103,12 +1123,21 @@
   font-weight: var(--weight-strong);
 }
 
+/* Not sure, or a newer Turfer: a warning, as in a message. */
+.form__error--warning {
+  color: var(--warning);
+}
+
+/* A field is as wide as a form at most, also where it stands on its own in a
+   card of the full width, as the search of the stops (L5 of the UI review
+   of 3.9a: 1168 px on a desktop). */
 .field,
 .field__body {
   display: grid;
   gap: var(--space-1);
   align-content: start;
   min-width: 0;
+  max-width: var(--content-width);
 }
 
 .field label,

@@ -21,8 +21,9 @@ export interface ListRowOptions {
   // the date.
   lead?: string | Node | readonly [string, string];
   // One line of detail; or parts side by side that wrap with a gap, such as
-  // the badges of the lines that stop at a stop.
-  meta?: string | readonly (Node | string)[];
+  // the badges of the lines that stop at a stop; or one line of text with
+  // parts in it, such as a real time in colour (inline).
+  meta?: string | readonly (Node | string)[] | { inline: readonly (Node | string)[] };
   actions?: HTMLElement[];
 }
 
@@ -39,9 +40,11 @@ export function listRow({ title, lead, meta, actions = [] }: ListRowOptions): HT
       el("p", { class: "list-row__title" }, ...(typeof title === "string" ? [title] : title)),
       typeof meta === "string"
         ? el("p", { class: "list-row__meta" }, meta)
-        : meta
-          ? el("div", { class: "list-row__meta list-row__meta--parts" }, ...meta)
-          : null,
+        : meta && "inline" in meta
+          ? el("p", { class: "list-row__meta" }, ...meta.inline)
+          : meta
+            ? el("div", { class: "list-row__meta list-row__meta--parts" }, ...meta)
+            : null,
     ),
     // A part of the row of its own: on a phone it takes the whole width.
     actions.length > 0 ? el("div", { class: "list-row__actions" }, ...actions) : null,

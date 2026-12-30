@@ -59,6 +59,10 @@ const kinds = {
   refusedForNow: "error",
 } as const satisfies Record<Outcome, "success" | "warning" | "error">;
 
+// The kind of message an outcome gets, also where a form says it above its
+// buttons: a warning for not sure and a newer build, an error for the rest.
+export const kindOf = (outcome: Outcome): "success" | "warning" | "error" => kinds[outcome];
+
 // Says what became of a write, and gives the message, or null when nothing
 // was shown.
 export function sayWrite(message: WriteMessage): HTMLElement | null {

@@ -55,6 +55,12 @@ describe("the list of routes", () => {
     expect(texts(inRoutes(".list-row__meta"))).toEqual(["3 haltes · 2 km · 2 min", "2 haltes · nog 1 stukje zonder afstand · nog 1 stukje zonder rittijd"]);
     expect(document.querySelector(".section-header__count")?.textContent).toBe("2 routes");
     expect(rows()[0]?.querySelector<HTMLElement>(".line-badge")?.style.getPropertyValue("--line-colour")).toBe("#0056A4");
+    // A screen reader hears which route each action is for; the words on
+    // show come first (L7 of the UI review of 3.9a).
+    expect([...(rows()[0]?.querySelectorAll(".list-row__actions > *") ?? [])].map((action) => [action.textContent, action.getAttribute("aria-label")])).toEqual([
+      ["Bewerk", "Bewerk de route van lijn 3, Teststad Station naar Voorbeeldgem Kerk"],
+      ["Wis", "Wis de route van lijn 3, Teststad Station naar Voorbeeldgem Kerk"],
+    ]);
   });
 
   it("says less than a minute for a route whose segments take nought minutes", async () => {
@@ -380,6 +386,8 @@ describe("lines and stops without a route", () => {
     expect(titles(stopRows())).toEqual(["Teststad Brug", "Teststad Park"]);
     expect(metas(stopRows())).toEqual(["", "Voorbeeldgem · In 1 rit: wis of wijzig die eerst"]);
     expect(wipes(stopRows())).toEqual([["Wis"], []]);
+    expect(named("Wis", lineRows()[0]).getAttribute("aria-label")).toBe("Wis lijn 4 (bus)");
+    expect(named("Wis", stopRows()[0]).getAttribute("aria-label")).toBe("Wis halte Teststad Brug");
     // The routes stay as they were.
     expect(document.querySelector(".section-header__count")?.textContent).toBe("2 routes");
   });

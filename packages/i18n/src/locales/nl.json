@@ -82,6 +82,14 @@
     "to": "naar",
     "times": "{{from}} tot {{to}}",
     "real": "echt {{from}} tot {{to}}",
+    "lateBy": {
+      "one": "{{count}} minuut te laat",
+      "other": "{{count}} minuten te laat"
+    },
+    "earlyBy": {
+      "one": "{{count}} minuut te vroeg",
+      "other": "{{count}} minuten te vroeg"
+    },
     "unknown": "?",
     "detour": "omleiding",
     "detourDistance": "{{distance}} (omleiding)",
@@ -89,6 +97,13 @@
     "return": "Terugrit",
     "edit": "Bewerk",
     "wipe": "Wis",
+    "named": {
+      "return": "Terugrit voor de rit van {{ride}}",
+      "edit": "Bewerk de rit van {{ride}}",
+      "wipe": "Wis de rit van {{ride}}",
+      "at": "{{day}} om {{time}}",
+      "between": "{{day}}, {{from}} naar {{to}}"
+    },
     "wiped": "Rit gewist",
     "wipedMany": "{{count}} ritten gewist",
     "undo": "Ongedaan maken",
@@ -535,6 +550,15 @@
     "underAMinute": "minder dan een minuut",
     "edit": "Bewerk",
     "wipe": "Wis",
+    "named": {
+      "edit": "Bewerk de route van {{route}}",
+      "wipe": "Wis de route van {{route}}",
+      "route": "lijn {{line}}, {{from}} naar {{to}}",
+      "single": "lijn {{line}}, {{from}}",
+      "line": "Wis lijn {{line}} ({{mode}})",
+      "stop": "Wis halte {{stop}}",
+      "stopIn": "Wis halte {{stop}}, {{municipality}}"
+    },
     "wiped": "Route gewist",
     "wipedMany": "{{what}} gewist",
     "undo": "Ongedaan maken",

@@ -31,7 +31,9 @@ function contrast(a: string, b: string): number {
 // signals too. "Behaald" in --good had 4.06:1 on a card in the dark theme,
 // as in the artefact, while the test held --good to 3:1 only (M1 of the UI
 // review of 3.9a).
-const asText = ["--text", "--text-soft", "--heading", "--error", "--good", "--warning"];
+// A real time that differs from the plan is red when late and blue when
+// early, as in the artefact (L9 of the UI review of 3.9a): text too.
+const asText = ["--text", "--text-soft", "--heading", "--error", "--good", "--warning", "--delay-late", "--delay-early"];
 // The colours that are read as text on a fill of their own: the accent, the
 // yellow block of the name, a message, a signal, a red danger button under
 // the pointer (--background), the sign of a message (--message).
@@ -80,6 +82,17 @@ describe("colour variables", () => {
       "--late": "#E40521",
       "--on-time": "#0056A4",
     });
+  });
+
+  // The colours of a real time are those of the artefact in the dark themes,
+  // and darker in the light theme, to read on light.
+  it("give a real time the red and the blue of the artefact in the dark themes", () => {
+    for (const theme of ["dark", "oled"]) {
+      expect(themeVariables(theme).get("--delay-late"), theme).toBe("#FF8074");
+      expect(themeVariables(theme).get("--delay-early"), theme).toBe("#6CC4F5");
+    }
+    expect(themeVariables("light").get("--delay-late")).toBe(themeVariables("light").get("--error"));
+    expect(themeVariables("light").get("--delay-early")).toBe(themeVariables("light").get("--on-time"));
   });
 
   // One exception, for text that must be read: the green of the artefact,

@@ -31,6 +31,10 @@
   --late: #E40521;
   --on-time: #0056A4;
   --on-signal: #FFFFFF;
+  /* A real time that differs from the plan, as text: red when late, blue
+     when early, the colours of the artefact. */
+  --delay-late: #FF8074;
+  --delay-early: #6CC4F5;
   /* A message is a block in the style of the theme next to this one, so it
      stands out without leaving the theme: here the black of Dark (OLED).
      The signals are those of this theme, and a plain message has a neutral
@@ -68,6 +72,10 @@
   --late: #E40521;
   --on-time: #0056A4;
   --on-signal: #FFFFFF;
+  /* A real time, as text: the red of an error and the blue of on time,
+     dark enough to read on light. */
+  --delay-late: #B3261E;
+  --delay-early: #0056A4;
   /* A message is a white card with a line round it. */
   --message: #FFFFFF;
   --on-message: #1A1D1F;
@@ -102,6 +110,8 @@
   --late: #E40521;
   --on-time: #0056A4;
   --on-signal: #FFFFFF;
+  --delay-late: #FF8074;
+  --delay-early: #6CC4F5;
   /* A message is a block of the dark theme on the black page. */
   --message: #1E2224;
   --on-message: #F7F7F9;

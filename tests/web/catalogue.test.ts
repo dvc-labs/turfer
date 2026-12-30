@@ -80,6 +80,8 @@ const drawsNothing = new Set([
   "keepingFocus",
   // Holds where the control the keyboard is on stands, for keepingFocus.
   "heldAt",
+  // Gives the kind of message of an outcome, for a form and a message.
+  "kindOf",
 ]);
 
 describe("the shared blocks", () => {

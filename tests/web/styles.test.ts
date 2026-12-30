@@ -30,6 +30,17 @@ const nested = (css: string, selector: string) =>
 describe("styles across browsers", () => {
   // On iOS, 100vh counts the address bar that slides away, so the footnote
   // fell just below the screen. dvh is the height you see.
+  // A short screen, such as sign-in, stands in the middle of the page, and
+  // its content in the middle of its column (Beslissingen 2026-12-30): on a
+  // wide screen it hung on the left of a column that stood in the middle.
+  it("centre the content of a short screen in its column", () => {
+    const layout = read("layout.css");
+    expect(rule(layout, ".page-main--centred .title-block")).toMatch(/justify-items:\s*center;/);
+    expect(rule(layout, ".page-main--centred .page-content")).toMatch(/align-items:\s*center;/);
+    expect(rule(layout, ".page-main--centred .page-content")).toMatch(/text-align:\s*center;/);
+    expect(rule(layout, ".page-main--centred .button-row")).toMatch(/justify-content:\s*center;/);
+  });
+
   it("make the page as tall as the visible screen", () => {
     expect(rule(read("base.css"), "body")).toMatch(/min-height:\s*var\(--screen\)/);
     expect(read("scale.css")).toMatch(/--screen:\s*100dvh;/);
@@ -125,6 +136,13 @@ describe("styles of the shared blocks", () => {
     expect(rule(blocks, ".month-grid__day--today")).toMatch(/outline:\s*var\(--border-strong\) solid var\(--focus\);/);
     expect(rule(blocks, ".month-grid__day--today")).not.toMatch(/(^|[\s;])border(-[a-z]+)*\s*:/);
     for (const look of [".month-grid__day--marked", ".month-grid__day--chosen"]) expect(rule(blocks, look), look).not.toMatch(/outline/);
+  });
+
+  // A field stays as wide as a form, also where it stands on its own in a
+  // card of the full width, as the search of the stops (L5 of the UI review
+  // of 3.9a: 1168 px on a desktop).
+  it("keep a field as wide as a form at most", () => {
+    expect(rule(blocks, ".field,\n.field__body")).toMatch(/max-width:\s*var\(--content-width\);/);
   });
 
   // The line that joins two stops runs under both, never over the number

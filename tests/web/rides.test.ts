@@ -67,8 +67,26 @@ describe("the list of rides", () => {
       // Nothing is known to differ from the plan: no real times at all.
       "11:00 tot 11:10 · 10 min · 2,1 km",
       "10:00 tot 10:10 · 10 min · 2,1 km",
-      "09:00 tot 09:10 · echt ? tot 09:08 · 10 min · 2,1 km",
-      "07:42 tot 07:51 · echt 07:45 tot ? · 9 min · 2,1 km",
+      "09:00 tot 09:10 · echt ? tot 09:08 -2 (2 minuten te vroeg) · 10 min · 2,1 km",
+      "07:42 tot 07:51 · echt 07:45 +3 (3 minuten te laat) tot ? · 9 min · 2,1 km",
+    ]);
+  });
+
+  // As in the artefact (L9 of the UI review of 3.9a): a real time that
+  // differs from the plan is red when late and blue when early, with its
+  // delay after it; on time it is the time alone. The sign says it without
+  // colour, and a screen reader hears words instead.
+  it("shows a real time that differs from the plan in red or blue, with its delay", async () => {
+    await open({ rides: [rideOf(1, { departure_delay_min: 0, arrival_delay_min: 4 }), rideOf(2, { planned_departure: "09:00", planned_arrival: "09:10", departure_delay_min: -1, arrival_delay_min: 1 })] });
+    const real = (at: number) => [...(rows()[at]?.querySelectorAll(".real-time") ?? [])].map((time) => [time.className, time.textContent]);
+
+    expect(real(0)).toEqual([
+      ["real-time real-time--early", "08:59 -1 (1 minuut te vroeg)"],
+      ["real-time real-time--late", "09:11 +1 (1 minuut te laat)"],
+    ]);
+    expect(real(1)).toEqual([
+      ["real-time", "07:42"],
+      ["real-time real-time--late", "07:55 +4 (4 minuten te laat)"],
     ]);
   });
 
@@ -80,7 +98,7 @@ describe("the list of rides", () => {
     expect(titles()).toEqual(["3Lijn 3 Teststad Station →naar Teststad Markt", "3Lijn 3 Teststad Station →naar Teststad Markt", "70aLijn 70a Voorbeeldgem Kerk →naar Teststad Station"]);
     expect(texts(".list-row__lead")).toEqual(["ma 21/12", "ma 21/12", "zo 20/12"]);
     expect(texts(".list-row__meta")).toEqual([
-      "18:10 tot 18:20 · echt 18:13 tot 18:25 · 12 min · 2,1 km (omleiding) · voertuig 5512 · Druk",
+      "18:10 tot 18:20 · echt 18:13 +3 (3 minuten te laat) tot 18:25 +5 (5 minuten te laat) · 12 min · 2,1 km (omleiding) · voertuig 5512 · Druk",
       "07:42 tot 07:51 · 9 min · 2,1 km",
       "17:05 tot 17:31 · 26 min · 8,4 km",
     ]);
@@ -121,6 +139,20 @@ describe("the list of rides", () => {
       ["A", "Bewerk", `/app/rides/edit?id=${rides[1]?.id ?? ""}`],
       ["BUTTON", "Wis", null],
     ]);
+    // A screen reader hears which ride each is for, by its day and its time,
+    // which no other ride of the account shares; the words on show come
+    // first (L7 of the UI review of 3.9a).
+    expect(actions.map((action) => action.getAttribute("aria-label"))).toEqual([
+      "Terugrit voor de rit van 21 december 2026 om 07:42",
+      "Bewerk de rit van 21 december 2026 om 07:42",
+      "Wis de rit van 21 december 2026 om 07:42",
+    ]);
+  });
+
+  it("names a ride without a time of departure by its day and its stops", async () => {
+    await open({ rides: [rideOf(1, { planned_departure: null, planned_arrival: null })] });
+
+    expect(named("Wis", rows()[0]).getAttribute("aria-label")).toBe("Wis de rit van 21 december 2026, Teststad Station naar Teststad Markt");
   });
 
   // The empty list is a part of the card Alle ritten: its heading is one

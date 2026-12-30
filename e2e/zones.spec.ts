@@ -158,14 +158,17 @@ test("keeps the menu, back, the title and the main action in their place on ever
   ]);
   for (const [name, box] of having("back")) expect(box, name).toEqual(screens["sample: list"]?.back);
 
-  // The title starts at the same edge on every screen of its kind: a short
-  // screen sits in the middle, as wide as a line of text; a screen of the
-  // app uses the width of the screen. Under back it has the same height.
+  // The title stands at the same place on every screen of its kind: a short
+  // screen sits in the middle, as wide as a line of text, with its title in
+  // the middle (Beslissingen 2026-12-30); a screen of the app uses the width
+  // of the screen, its title at the left edge. Under back it has the same
+  // height.
   const short = ["coming soon", "sign in", "not found", "sample: short", "sample: not found"];
   const full = ["sample: list", "sample: form", "sample: stats", "sample: blocks", "ride form", "ride edit form", "routes", "route form", "export", "stops", "stop", "stats", "payback"];
-  for (const kind of [short, full]) {
-    expect(new Set(kind.map((name) => screens[name]?.title?.x)).size, kind.join()).toBe(1);
-  }
+  const centre = (box: Box | undefined) => Math.round((box?.x ?? 0) + (box?.width ?? 0) / 2);
+  expect(new Set(short.map((name) => centre(screens[name]?.title))).size, short.join()).toBe(1);
+  expect(Math.abs(centre(screens["sign in"]?.title) - (page.viewportSize()?.width ?? 0) / 2)).toBeLessThanOrEqual(8);
+  expect(new Set(full.map((name) => screens[name]?.title?.x)).size, full.join()).toBe(1);
   // A page that waits shows nothing else: its ring stands in the middle of
   // the page, as its footnote does, whatever the device. Not the middle of
   // the window: where the system draws a scroll bar, as Chromium on Linux,

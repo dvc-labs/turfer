@@ -21,6 +21,7 @@ import { progressList } from "../../apps/web/src/components/progress-list.ts";
 import { ranking } from "../../apps/web/src/components/ranking.ts";
 import { sectionHeader, subheading } from "../../apps/web/src/components/section.ts";
 import { columns, hint, label, link, region, row, setHint, sign, stack, text } from "../../apps/web/src/components/text.ts";
+import { realTime } from "../../apps/web/src/components/real-time.ts";
 import { progressBar, tile, tileGrid } from "../../apps/web/src/components/tile.ts";
 import { titleBlock } from "../../apps/web/src/components/title-block.ts";
 import { el } from "../../apps/web/src/dom.ts";
@@ -137,6 +138,18 @@ describe("list", () => {
     expect(meta?.textContent).toBe("Gent3Lijn 370aLijn 70a");
     expect(listRow({ title: "Gent Zuid", meta: "07:42 · 3,1 km" }).querySelector(".list-row__meta")?.className).toBe("list-row__meta");
   });
+
+  // A line of detail that holds a part of its own in the text, as a real time
+  // in colour: one line of text, not parts side by side.
+  it("can show its line of detail as text with parts in it", () => {
+    const late = realTime({ time: "07:45", delay: 3, said: "3 minuten te laat" });
+    const meta = listRow({ title: "Gent Zuid", meta: { inline: ["07:42 tot 07:51 · echt ", late, " · 3,1 km"] } }).querySelector(".list-row__meta");
+
+    expect(meta?.className).toBe("list-row__meta");
+    expect(meta?.contains(late)).toBe(true);
+    expect(meta?.textContent).toBe("07:42 tot 07:51 · echt 07:45 +3 (3 minuten te laat) · 3,1 km");
+  });
+
 
   // A ride has the day of the week above its date, as in the prototype.
   it("can show its lead on two lines", () => {
@@ -414,6 +427,38 @@ describe("text", () => {
     setHint(said, "");
     expect(said.textContent).toBe("");
     expect(said.getAttribute("role")).toBe("status");
+  });
+
+  // A live hint that changes at every key, as the count of the stops found
+  // or the arrival while the departure is typed, was said at every key (L6
+  // of the UI review of 3.9a). It shows its words at once, keeps quiet while
+  // they change, and says them once the typing pauses.
+  it("says a live hint once the changes pause, not at every change, and shows it at once", () => {
+    vi.useFakeTimers();
+    try {
+      const said = hint("", { live: true });
+      document.body.append(said);
+      for (const words of ["12 haltes gevonden.", "3 haltes gevonden.", "1 halte gevonden."]) {
+        setHint(said, words);
+        expect(said.textContent).toBe(words);
+        expect(said.getAttribute("aria-live")).toBe("off");
+        vi.advanceTimersByTime(500);
+      }
+      vi.advanceTimersByTime(499);
+      expect(said.getAttribute("aria-live")).toBe("off");
+      vi.advanceTimersByTime(1);
+      expect(said.getAttribute("aria-live")).toBe("polite");
+      expect(said.textContent).toBe("1 halte gevonden.");
+      expect(said.getAttribute("role")).toBe("status");
+
+      // A hint that is not live is never said.
+      const quiet = hint("Leeg laten mag.");
+      setHint(quiet, "Iets anders.");
+      vi.advanceTimersByTime(2_000);
+      expect(quiet.getAttribute("aria-live")).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("stacks blocks, or sets them side by side", () => {
@@ -792,6 +837,27 @@ describe("form", () => {
     expect(formWide(el("p")).className).toBe("form__wide");
   });
 
+  // What became of a write has one kind of message per outcome, above the
+  // buttons as in a message (L8 of the UI review of 3.9a; Beslissingen
+  // 2026-12-27, choice 4): not sure, or a newer Turfer, is a warning in
+  // orange, said politely; what was not written is an error in red, said at
+  // once. The ride form showed "not sure" in red.
+  it("says what became of a write in the kind of its outcome", () => {
+    const ride = form({ name: "Rit toevoegen", children: [], actions: [button({ label: "Rit opslaan", type: "submit" })], onSubmit: vi.fn() });
+    const said = () => ride.root.querySelector(".form__error");
+
+    ride.setError("Het is niet zeker of de rit bewaard is.", "unsure");
+    expect([said()?.className, said()?.getAttribute("role"), said()?.textContent]).toEqual(["form__error form__error--warning", "status", "Het is niet zeker of de rit bewaard is."]);
+    ride.setError("Turfer is intussen bijgewerkt.", "updated");
+    expect(said()?.className).toBe("form__error form__error--warning");
+    ride.setError("De rit is niet bewaard.", "conflict");
+    expect([said()?.className, said()?.getAttribute("role")]).toEqual(["form__error", "alert"]);
+    ride.setError("Kijk de velden na.");
+    expect([said()?.className, said()?.getAttribute("role")]).toEqual(["form__error", "alert"]);
+    ride.setError(null);
+    expect(said()?.textContent).toBe("");
+  });
+
   // Cancel goes to another screen, so it is a link, after the main action.
   it("takes a link as the way out", () => {
     const ride = form({
@@ -945,5 +1011,37 @@ describe("palette", () => {
     const uses = [...list.querySelectorAll(".palette__use")].map((use) => use.textContent);
 
     expect(uses).toEqual(["De primaire knop en wat gekozen is."]);
+  });
+});
+
+// A real time beside the planned one, as in the artefact (L9 of the UI review
+// of 3.9a): the time with its delay, red when late, blue when early, and on
+// time the time alone. The sign says it without colour, and a screen reader
+// hears it in words instead of the sign.
+describe("real time", () => {
+  it("shows a time that is late in red, with its delay, and says it in words", () => {
+    const late = realTime({ time: "18:44", delay: 4, said: "4 minuten te laat" });
+
+    expect(late.className).toBe("real-time real-time--late");
+    expect([...late.childNodes].map((part) => [part.textContent, part instanceof Element ? part.getAttribute("aria-hidden") : null, part instanceof Element ? part.className : null])).toEqual([
+      ["18:44", null, null],
+      [" ", null, null],
+      ["+4", "true", "real-time__delay"],
+      [" (4 minuten te laat)", null, "visually-hidden"],
+    ]);
+  });
+
+  it("shows a time that is early in blue, with its delay", () => {
+    const early = realTime({ time: "09:08", delay: -2, said: "2 minuten te vroeg" });
+
+    expect(early.className).toBe("real-time real-time--early");
+    expect(early.textContent).toBe("09:08 -2 (2 minuten te vroeg)");
+  });
+
+  it("shows a time on time alone, without colour", () => {
+    const onTime = realTime({ time: "18:10", delay: 0, said: "op tijd" });
+
+    expect(onTime.className).toBe("real-time");
+    expect(onTime.textContent).toBe("18:10");
   });
 });
