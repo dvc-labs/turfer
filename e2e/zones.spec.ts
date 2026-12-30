@@ -1,7 +1,8 @@
 // What comes back on every screen sits in the same place and has the same
-// size on every screen, on every device: the menu of the header (with
-// sign-in or sign-out and the theme, wish (b) of 2026-12-30), back, the
-// title and the main action. The screens of Turfer itself are measured
+// size on every screen, on every device: the way into the app and the menu
+// of the header (with sign-out and the theme, wish (b) of 2026-12-30, and
+// one step less to sign in, Beslissingen 2026-12-31), back, the title and
+// the main action. The screens of Turfer itself are measured
 // next to the sample screens of the overview, which fill every zone.
 import type { Page } from "@playwright/test";
 import { expect, test } from "./test.ts";
@@ -16,10 +17,12 @@ interface Box {
   width: number;
   height: number;
 }
-type Measured = Partial<Record<"menu" | "back" | "title" | "main" | "cancel" | "wait" | "footer", Box>> & {
+type Measured = Partial<Record<"menu" | "way" | "back" | "title" | "main" | "cancel" | "wait" | "footer", Box>> & {
   primaryButtons: number;
-  // What the menu of the header offers first: sign out, sign in, or nothing.
+  // What the menu of the header offers first: sign out, or nothing.
   account?: string;
+  // The way into the app beside the menu: Aanmelden or Mijn ritten.
+  wayIn?: string;
 };
 
 // Measured at the top of the page, with the letters loaded. A page that
@@ -36,9 +39,13 @@ async function measure(page: Page, waits = false): Promise<Measured> {
     const named = (name: string, scope: string) =>
       [...document.querySelectorAll(`${scope} button, ${scope} a`)].find((control) => control.textContent === name);
     const first = document.querySelector("header .menu__panel > .menu__item:first-child > :is(button, a)");
+    // Not the place a page keeps while it asks who is there.
+    const way = document.querySelector("header .account-link:not(.account-link--kept)");
     const measured = {
       menu: box(document.querySelector("header .menu__opener")),
+      way: box(way),
       account: first?.textContent ?? undefined,
+      wayIn: way?.textContent ?? undefined,
       back: box(named("Terug", "main")),
       title: box(document.querySelector("h1")),
       main: box(document.querySelector("main .button--primary")),
@@ -114,7 +121,7 @@ test("keeps the menu, back, the title and the main action in their place on ever
   screens["payback"] = await measure(page);
 
   const all = Object.entries(screens);
-  const having = (zone: keyof Omit<Measured, "primaryButtons" | "account">) =>
+  const having = (zone: keyof Omit<Measured, "primaryButtons" | "account" | "wayIn">) =>
     all.flatMap(([name, measured]) => (measured[zone] ? [[name, measured[zone]] as const] : []));
 
   // The menu: on every screen, always in the same place, at the far end of
@@ -122,9 +129,39 @@ test("keeps the menu, back, the title and the main action in their place on ever
   expect(having("menu").map(([name]) => name)).toEqual(all.map(([name]) => name));
   for (const [name, box] of having("menu")) expect(box, name).toEqual(screens["coming soon"]?.menu);
 
-  // Sign out first in the menu, only when signed in; sign in only on the
-  // home page; on sign-in itself neither, as it is the main action there.
-  expect(all.filter(([, measured]) => measured.account === "Aanmelden").map(([name]) => name)).toEqual(["coming soon"]);
+  // The way into the app, beside the menu: for a visitor the link to sign
+  // in, for a signed-in Turfer the way to the rides; on sign-in itself and
+  // on a page that waits only its place, which keeps the menu where it is on
+  // every other screen, also where the header wraps on the narrowest phone.
+  // It ends where the menu begins, on every screen.
+  expect(all.filter(([, measured]) => measured.wayIn === "Aanmelden").map(([name]) => name)).toEqual(["coming soon", "not found", "sample: short", "sample: not found"]);
+  expect(all.filter(([, measured]) => measured.wayIn === undefined).map(([name]) => name)).toEqual(["sign in", "sample: waiting"]);
+  expect(all.filter(([, measured]) => measured.wayIn === "Mijn ritten").map(([name]) => name)).toEqual([
+    "sample: list",
+    "sample: form",
+    "sample: stats",
+    "sample: blocks",
+    "rides",
+    "ride form",
+    "ride edit form",
+    "routes",
+    "route form",
+    "export",
+    "stops",
+    "stop",
+    "stats",
+    "payback",
+  ]);
+  for (const [name, box] of having("way")) {
+    expect(box.y, name).toBe(screens["coming soon"]?.menu?.y);
+    expect(box.height, name).toBe(screens["coming soon"]?.menu?.height);
+    expect(box.x + box.width, name).toBeLessThan(screens["coming soon"]?.menu?.x ?? 0);
+    expect(box.x + box.width, name).toBe((screens["coming soon"]?.way?.x ?? 0) + (screens["coming soon"]?.way?.width ?? 0));
+  }
+
+  // Sign out first in the menu, only when signed in; never sign-in, which
+  // has its link in the header.
+  expect(all.filter(([, measured]) => measured.account === "Aanmelden")).toEqual([]);
   expect(all.filter(([, measured]) => measured.account === "Afmelden").map(([name]) => name)).toEqual([
     "sample: list",
     "sample: form",
@@ -246,4 +283,5 @@ test("keeps the menu, back, the title and the main action in their place on ever
   // eye, 36 pixels, with an edge for the finger around them.
   expect(screens["sample: list"]?.back?.height).toBe(36);
   expect(screens["coming soon"]?.menu?.height).toBe(36);
+  expect(screens["coming soon"]?.way?.height).toBe(36);
 });

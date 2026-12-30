@@ -920,7 +920,7 @@ describe("the page", () => {
     expect(document.querySelector("h1")?.textContent).toBe("Nieuwe rit");
   });
 
-  it("leaves out the zones a screen does not use, and offers neither sign-in nor sign-out where none is given", () => {
+  it("leaves out the zones a screen does not use, and offers no sign-out where none is given", () => {
     renderPage(t, { title: { text: "Turfer", display: true } });
 
     expect(zones()).toEqual(["title-block"]);
@@ -980,26 +980,79 @@ describe("the page", () => {
     expect(onClick).toHaveBeenCalledWith(primary[0]);
   });
 
-  it("offers sign out first in the menu, only when signed in", () => {
+  // Sign-out is a row in the style of the themes, with a door and an arrow
+  // before its word (A5 of the menu review of 3.9a: it was small underlined
+  // text above rows of another size).
+  it("offers sign out first in the menu, only when signed in, as a row like the themes", () => {
     const signOut = vi.fn();
     renderPage(t, { title: { text: "Ritten" }, signOut });
     const control = panel()?.firstElementChild?.firstElementChild;
     (control as HTMLButtonElement | null)?.click();
 
     expect(control?.tagName).toBe("BUTTON");
+    expect(control?.className).toBe("menu__action");
     expect(control?.textContent).toBe("Afmelden");
+    expect(control?.querySelector(".line-icon--sign-out")?.getAttribute("aria-hidden")).toBe("true");
     expect(signOut).toHaveBeenCalledWith(control);
   });
 
-  // On the home page (wish (b) of 2026-12-30): a link, so it changes nothing
-  // of signing in itself.
-  it("offers sign in first in the menu as a link to the app, where asked", () => {
-    renderPage(t, { title: { text: "Turfer", display: true }, signIn: "/app" });
-    const control = panel()?.firstElementChild?.firstElementChild;
+  // One step less to sign in (Beslissingen 2026-12-31): the way into the app
+  // stands in the header, before the menu, never in it. A visitor gets a
+  // link to sign in, which changes nothing of signing in itself.
+  const account = () => document.querySelector<HTMLAnchorElement>("header .account-link");
 
-    expect(control?.tagName).toBe("A");
-    expect(control?.textContent).toBe("Aanmelden");
-    expect(control?.getAttribute("href")).toBe("/app");
+  it("offers a visitor a link to sign in, in the header before the menu, and not in the menu", () => {
+    renderPage(t, { title: { text: "Turfer", display: true }, account: "visitor" });
+
+    expect(account()?.tagName).toBe("A");
+    expect(account()?.textContent).toBe("Aanmelden");
+    expect(account()?.getAttribute("href")).toBe("/app");
+    expect(account()?.querySelector("svg")).toBeNull();
+    expect(account()?.hasAttribute("aria-current")).toBe(false);
+    // The name, then the way into the app, then the menu, at the far end.
+    const end = document.querySelector("header .page-header__end");
+    expect([...(document.querySelector("header")?.children ?? [])].map((part) => part.className)).toEqual(["brand", "page-header__end"]);
+    expect([...(end?.children ?? [])]).toEqual([account(), document.querySelector("header .menu")]);
+    expect(panel()?.querySelector("a")).toBeNull();
+    expect([...(panel()?.children ?? [])].map((part) => part.firstElementChild?.tagName)).toEqual(["FIELDSET"]);
+  });
+
+  // No name until phase 4 brings one the Turfer chooses: a person before
+  // "Mijn ritten", straight to the rides, without the stop at /app.
+  it("offers a signed-in Turfer a link to the rides, with a person before its words", () => {
+    window.history.replaceState(null, "", "/app/stats");
+    renderPage(t, { title: { text: "Statistieken" }, account: "signedIn", signOut: vi.fn() });
+
+    expect(account()?.textContent).toBe("Mijn ritten");
+    expect(account()?.getAttribute("href")).toBe("/app/rides");
+    expect(account()?.querySelector(".line-icon--person")?.getAttribute("aria-hidden")).toBe("true");
+    expect(account()?.hasAttribute("aria-current")).toBe(false);
+    expect(panel()?.firstElementChild?.textContent).toBe("Afmelden");
+
+    // On the rides themselves it says that they are on show.
+    window.history.replaceState(null, "", "/app/rides");
+    renderPage(t, { title: { text: "Ritten" }, account: "signedIn" });
+    expect(account()?.getAttribute("aria-current")).toBe("page");
+    window.history.replaceState(null, "", "/");
+  });
+
+  // While the page asks who is there, and on sign-in, only the place of the
+  // way in is kept: the header stands as on every other screen, also where
+  // it wraps on the narrowest phone, but nothing in it can be reached or
+  // heard.
+  it("keeps only the place of the way into the app where asked", () => {
+    renderPage(t, { title: { text: "Turfer", display: true }, account: "kept" });
+
+    expect(account()?.classList.contains("account-link--kept")).toBe(true);
+    expect(account()?.hasAttribute("inert")).toBe(true);
+    expect(account()?.getAttribute("aria-hidden")).toBe("true");
+  });
+
+  it("leaves the way into the app out where none is given", () => {
+    renderPage(t, { title: { text: "Turfer", display: true }, centred: true });
+
+    expect(account()).toBeNull();
+    expect([...(document.querySelector("header .page-header__end")?.children ?? [])]).toEqual([document.querySelector("header .menu")]);
   });
 
   // A short screen, such as sign-in, sits in the middle; a list begins at the top.

@@ -25,6 +25,11 @@ export function popup({ root, panel, opener, focusBack = opener, onClose }: Popu
   panel.hidden = true;
   opener.setAttribute("aria-expanded", "false");
 
+  // A tap beside it, or the keyboard that lands elsewhere in the page. The
+  // keyboard can leave the page itself, as with Tab past the last thing on
+  // it: the browser then names nowhere to go, and the panel stayed open, out
+  // of reach of Escape, once the keyboard came back (A1 of the menu review of
+  // 3.9a).
   const outside = (event: Event) => {
     if (event.target instanceof Node && !root.contains(event.target)) close();
   };
@@ -33,12 +38,14 @@ export function popup({ root, panel, opener, focusBack = opener, onClose }: Popu
     panel.hidden = false;
     opener.setAttribute("aria-expanded", "true");
     document.addEventListener("pointerdown", outside);
+    document.addEventListener("focusin", outside);
   }
   function close({ focus = false }: { focus?: boolean } = {}) {
     if (!isOpen()) return;
     panel.hidden = true;
     opener.setAttribute("aria-expanded", "false");
     document.removeEventListener("pointerdown", outside);
+    document.removeEventListener("focusin", outside);
     onClose?.();
     if (focus) focusBack.focus();
   }

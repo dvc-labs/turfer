@@ -5,9 +5,11 @@
 // Turfer with lines.
 import { themeChoices } from "@turfer/core";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { accountLink } from "../../apps/web/src/components/account-link.ts";
 import { button } from "../../apps/web/src/components/button.ts";
 import { choiceGroup } from "../../apps/web/src/components/choice-group.ts";
-import { menu, setMenuMark } from "../../apps/web/src/components/menu.ts";
+import { lineIcon } from "../../apps/web/src/components/line-icon.ts";
+import { menu, menuAction, setMenuMark } from "../../apps/web/src/components/menu.ts";
 import { themeIcon } from "../../apps/web/src/components/theme-icon.ts";
 
 beforeEach(() => document.body.replaceChildren());
@@ -81,6 +83,51 @@ describe("menu", () => {
     expect(document.activeElement).toBe(built.opener);
   });
 
+  // The keyboard can leave the page itself, as with Tab past the last thing
+  // on the home page: the browser then names nowhere to go, and the menu
+  // stayed open, out of reach of Escape (A1 of the menu review of 3.9a).
+  // Once the keyboard is back somewhere else in the page, it closes.
+  it("closes once the keyboard comes back elsewhere, after it left the page", () => {
+    const { built, elsewhere, panel } = openable();
+    built.opener.click();
+    // To the browser around the page: nothing in the page has the focus.
+    built.opener.blur();
+    expect(document.activeElement).toBe(document.body);
+    expect(panel()?.hidden).toBe(false);
+
+    elsewhere.focus();
+    expect(panel()?.hidden).toBe(true);
+    expect(document.activeElement).toBe(elsewhere);
+
+    // Inside it, the keyboard keeps it open.
+    built.opener.click();
+    panel()?.querySelector<HTMLInputElement>("input")?.focus();
+    expect(panel()?.hidden).toBe(false);
+  });
+
+  // On an iPhone SE turned sideways the panel, with sign-out and the four
+  // themes, ended 18 px below the screen (A2 of the menu review of 3.9a).
+  // Its button gives it the room it has, to the bottom of the screen; the
+  // stylesheet keeps it that high at most, and lets it scroll in itself.
+  it("knows the room under its button once it opens, and again when the screen turns", () => {
+    const { built, panel } = openable();
+    const room = () => panel()?.style.getPropertyValue("--menu-room");
+    expect(room()).toBe("");
+
+    built.opener.click();
+    const top = panel()?.getBoundingClientRect().top ?? 0;
+    expect(room()).toBe(`${String(Math.floor(window.innerHeight - top))}px`);
+
+    panel()?.style.removeProperty("--menu-room");
+    window.dispatchEvent(new Event("resize"));
+    expect(room()).toBe(`${String(Math.floor(window.innerHeight - top))}px`);
+
+    built.opener.click();
+    panel()?.style.removeProperty("--menu-room");
+    window.dispatchEvent(new Event("resize"));
+    expect(room()).toBe("");
+  });
+
   it("closes on a tap beside it", () => {
     const { built, elsewhere, panel } = openable();
     built.opener.click();
@@ -129,6 +176,61 @@ describe("menu", () => {
   });
 });
 
+// An action in the menu, such as sign-out, is a row like the choices of the
+// theme, with an icon before its word (A5 of the menu review of 3.9a).
+describe("an action in the menu", () => {
+  it("is a button with an icon before its word, that hands itself to its work and closes the menu", () => {
+    const used = vi.fn();
+    const action = menuAction({ label: "Afmelden", icon: lineIcon("sign-out"), onClick: used });
+    const built = menu({ label: "Menu", items: [action] });
+    document.body.append(built.root);
+    built.opener.click();
+    action.click();
+
+    expect(action.tagName).toBe("BUTTON");
+    expect(action.getAttribute("type")).toBe("button");
+    expect(action.className).toBe("menu__action");
+    expect(action.textContent).toBe("Afmelden");
+    expect(action.firstElementChild?.getAttribute("aria-hidden")).toBe("true");
+    expect(action.firstElementChild?.querySelector(".line-icon--sign-out")).not.toBeNull();
+    expect(used).toHaveBeenCalledWith(action);
+    expect(built.opener.getAttribute("aria-expanded")).toBe("false");
+  });
+});
+
+// The way into the app, in the header before the menu (one step less to
+// sign in, Beslissingen 2026-12-31): only a link, in the look of the
+// menu's button.
+describe("the way into the app", () => {
+  it("is a link in the look of the menu's button, to an address of this site only", () => {
+    const link = accountLink({ label: "Aanmelden", href: "/app" });
+
+    expect(link.tagName).toBe("A");
+    expect(link.getAttribute("href")).toBe("/app");
+    expect(link.className).toBe("button button--secondary button--compact account-link");
+    expect(link.textContent).toBe("Aanmelden");
+    expect(link.querySelector("svg")).toBeNull();
+    expect(() => accountLink({ label: "Aanmelden", href: "//elders.example" })).toThrow();
+  });
+
+  it("puts a person before the words of a signed-in Turfer, for the eye only", () => {
+    const link = accountLink({ label: "Mijn ritten", href: "/app/rides", person: true });
+
+    expect(link.textContent).toBe("Mijn ritten");
+    expect(link.firstElementChild?.getAttribute("aria-hidden")).toBe("true");
+    expect(link.firstElementChild?.querySelector(".line-icon--person")).not.toBeNull();
+  });
+
+  it("says that its screen is on show, and keeps only its place where asked", () => {
+    expect(accountLink({ label: "Mijn ritten", href: "/app/rides", current: true }).getAttribute("aria-current")).toBe("page");
+
+    const kept = accountLink({ label: "Aanmelden", href: "/app", kept: true });
+    expect(kept.classList.contains("account-link--kept")).toBe(true);
+    expect(kept.hasAttribute("inert")).toBe(true);
+    expect(kept.getAttribute("aria-hidden")).toBe("true");
+  });
+});
+
 describe("the icons of the themes", () => {
   it("are drawn by Turfer with lines, for the eye only, one of its own for each theme", () => {
     const icons = themeChoices.map((choice) => themeIcon(choice));
@@ -146,6 +248,23 @@ describe("the icons of the themes", () => {
     }
     const drawing = (icon: Element) => [...icon.children].map((part) => [part.tagName, ...[...part.attributes].map((attribute) => `${attribute.name}=${attribute.value}`)].join(" ")).join("|");
     expect(new Set(icons.map(drawing)).size).toBe(themeChoices.length);
+  });
+
+  // The person before the way into the app and the door before sign-out
+  // are drawn the same way, each with a shape of its own.
+  it("share their lines with the person and the door of sign-out", () => {
+    const icons = [lineIcon("person"), lineIcon("sign-out")];
+    for (const icon of icons) {
+      expect(icon.namespaceURI).toBe("http://www.w3.org/2000/svg");
+      expect(icon.getAttribute("aria-hidden")).toBe("true");
+      expect(icon.getAttribute("focusable")).toBe("false");
+      expect(icon.getAttribute("fill")).toBe("none");
+      expect(icon.getAttribute("stroke")).toBe("currentColor");
+      expect(icon.getAttribute("stroke-width")).toBe(themeIcon("system").getAttribute("stroke-width"));
+    }
+    expect(icons.map((icon) => icon.getAttribute("class"))).toEqual(["line-icon line-icon--person", "line-icon line-icon--sign-out"]);
+    expect(icons[0]?.querySelectorAll("circle")).toHaveLength(1);
+    expect(icons[1]?.querySelectorAll("path")).toHaveLength(2);
   });
 
   it("are a computer, a sun, a moon and a light bulb", () => {

@@ -413,6 +413,37 @@ describe("a screen whose session is gone", () => {
   });
 });
 
+// An address under /app that the app does not know (A3 of the menu review
+// of 3.9a): not-found, with the frame of whoever is there, as on every
+// screen. A signed-in Turfer could not sign out there, and a theme chosen
+// there stayed out of the account.
+describe("an address of the app that has nothing", () => {
+  const wayIn = () => document.querySelector("header .account-link");
+  const menuButtons = () => [...document.querySelectorAll("header .menu__panel button")].map((button) => button.textContent);
+
+  it("offers a signed-in Turfer sign-out, the theme of the account and the way to the rides", async () => {
+    const api = start("/app/does-not-exist", { me: { locale: "nl", theme: "dark", share_dashboard: false, version: 1 } });
+    await vi.waitFor(() => expect(wayIn()?.textContent).toBe("Mijn ritten"));
+    await settle();
+
+    expect(document.querySelector("h1")?.textContent).toBe("Niet gevonden");
+    expect(menuButtons()).toEqual(["Afmelden"]);
+    expect(document.documentElement.dataset["theme"]).toBe("dark");
+
+    document.querySelector<HTMLInputElement>("header input[value=light]")?.click();
+    await vi.waitFor(() => expect(api.state.me.theme).toBe("light"));
+  });
+
+  it("offers a visitor not-found with the link to sign in, never sign-in itself", async () => {
+    start("/app/does-not-exist", { signedIn: false });
+    await vi.waitFor(() => expect(wayIn()?.textContent).toBe("Aanmelden"));
+
+    expect(document.querySelector("h1")?.textContent).toBe("Niet gevonden");
+    expect(menuButtons()).toEqual([]);
+    expect(document.body.textContent).not.toContain("Aanmelden met Google");
+  });
+});
+
 describe("the keyboard on another screen", () => {
   it("starts at the content once the screen has loaded", async () => {
     const api = start("/app/rides");

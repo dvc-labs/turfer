@@ -1,19 +1,23 @@
 // The layout of every screen, with the same zones in the same order, so the
 // same thing sits in the same place everywhere: a skip link; the header with
-// the name (a link to the home page) and the menu, which holds sign-in or
-// sign-out and the theme (wish (b) of 2026-12-30); then
-// back, the title, the content and the one main action; and the footnote.
+// the name (a link to the home page), the way into the app (one step less to
+// sign in, Beslissingen 2026-12-31) and the menu, which holds sign-out and
+// the theme (wish (b) of 2026-12-30); then back, the title, the content and
+// the one main action; and the footnote.
 // A screen fills the zones; it never moves them. Back is a link to the
 // screen the visitor came from, or else to the screen's own place before
 // it (wayBack in router.ts); a main action that goes somewhere else is a
 // link too. What follows a wait comes in gently.
 import { themeChoices } from "@turfer/core";
 import type { Translator } from "@turfer/i18n";
+import { appAddress, ridesAddress } from "../addresses.ts";
 import { el } from "../dom.ts";
 import { pickTheme, storedChoice, type ThemeChoice } from "../theme.ts";
+import { accountLink } from "./account-link.ts";
 import { button, buttonLink, buttonRow } from "./button.ts";
 import { choiceGroup, setChoice } from "./choice-group.ts";
-import { menu, setMenuMark } from "./menu.ts";
+import { lineIcon } from "./line-icon.ts";
+import { menu, menuAction, setMenuMark } from "./menu.ts";
 import { wayBack } from "./router.ts";
 import { themeIcon } from "./theme-icon.ts";
 import { titleBlock } from "./title-block.ts";
@@ -39,9 +43,13 @@ export interface PageOptions {
     | { button: HTMLButtonElement; cancel?: Cancel };
   // Only for someone who is signed in: first in the menu of the header.
   signOut?: (button: HTMLButtonElement) => void;
-  // A link to sign in, first in the menu, such as /app on the home page. It
-  // is only a link: signing in itself happens on the screen it opens.
-  signIn?: string;
+  // The way into the app, in the header before the menu: for a visitor a
+  // link to sign in (/app), for a signed-in Turfer one to the rides. Only a
+  // link: signing in itself happens on the screen it opens. Only its place
+  // ("kept") while the page asks who is there, and on sign-in, where
+  // signing in is the main action: the header then stands as on every other
+  // screen, also where it wraps on the narrowest phone.
+  account?: "visitor" | "signedIn" | "kept";
   // A short screen, such as sign-in, sits in the middle of the page.
   centred?: boolean;
   // After the visitor picks a theme: a signed-in Turfer keeps it in the
@@ -77,9 +85,16 @@ export interface Cancel {
   back?: string;
 }
 
-export function renderPage(t: T, { title, content = [], back, mainAction, signOut, signIn, centred = false, onThemeChosen }: PageOptions): HTMLButtonElement | HTMLAnchorElement | null {
-  const out = signOut ? button({ label: t("signIn.signOut"), kind: "text", size: "compact", onClick: () => signOut(out as HTMLButtonElement) }) : null;
-  const into = !out && signIn ? buttonLink({ label: t("menu.signIn"), href: signIn, kind: "text", size: "compact" }) : null;
+// No name until phase 4 brings one the Turfer chooses: "Mijn ritten" for
+// whoever is signed in (Beslissingen 2026-12-31).
+function wayIn(t: T, account: PageOptions["account"]): HTMLAnchorElement | null {
+  if (account === undefined) return null;
+  if (account === "signedIn") return accountLink({ label: t("account.rides"), href: ridesAddress, person: true, current: window.location.pathname === ridesAddress });
+  return accountLink({ label: t("account.signIn"), href: appAddress, kept: account === "kept" });
+}
+
+export function renderPage(t: T, { title, content = [], back, mainAction, signOut, account, centred = false, onThemeChosen }: PageOptions): HTMLButtonElement | HTMLAnchorElement | null {
+  const out = signOut ? menuAction({ label: t("signIn.signOut"), icon: lineIcon("sign-out"), onClick: (action) => signOut(action) }) : null;
   const main = !mainAction
     ? null
     : "button" in mainAction
@@ -113,7 +128,12 @@ export function renderPage(t: T, { title, content = [], back, mainAction, signOu
     "header",
     { class: "page-header" },
     el("a", { class: "brand", attrs: { href: "/" } }, t("app.name")),
-    menu({ label: t("menu.label"), mark: themeIcon(storedChoice()), items: [out ?? into, themeControl(t, onThemeChosen, () => header)] }).root,
+    el(
+      "div",
+      { class: "page-header__end" },
+      wayIn(t, account),
+      menu({ label: t("menu.label"), mark: themeIcon(storedChoice()), items: [out, themeControl(t, onThemeChosen, () => header)] }).root,
+    ),
   );
   document.body.replaceChildren(
     el("a", { class: "skip-link", attrs: { href: "#main" } }, t("app.skipToContent")),

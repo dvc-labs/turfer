@@ -389,20 +389,19 @@
   text-align: center;
 }
 
-/* The bus: a block of Turfer's yellow with three windows, standing over
-   the stop it reached. Before the first ride it waits, faded. */
+/* The bus of the artefact (wish (e) of the UI review of 3.9a): a body of
+   Turfer's yellow, four windows and the hubs of its wheels in the colour of
+   the card, a band and two wheels in the dark of the letters on yellow,
+   standing over the stop it reached. Flat, the same shape in every theme.
+   Before the first ride it waits, faded. How it moves stands with the
+   motion, below. */
 .route-line__bus {
   position: absolute;
   z-index: var(--layer-raised);
   inset-block-end: var(--full);
   inset-inline-start: var(--half);
-  display: flex;
-  gap: var(--space-1);
   width: var(--bus-width);
   height: var(--bus-height);
-  padding: var(--space-1);
-  border-radius: var(--radius-small);
-  background: var(--accent);
   transform: translateX(calc(-1 * var(--half)));
 }
 
@@ -410,11 +409,46 @@
   opacity: var(--faded);
 }
 
-.route-line__window {
-  flex: 1;
-  height: var(--half);
-  border-radius: var(--radius-small);
-  background: var(--on-accent);
+.route-line__drawing {
+  display: block;
+  width: var(--full);
+  height: var(--full);
+}
+
+.route-line__body {
+  fill: var(--accent);
+}
+
+.route-line__window,
+.route-line__hub {
+  fill: var(--surface);
+}
+
+.route-line__band,
+.route-line__wheel {
+  fill: var(--on-accent);
+}
+
+/* It rocks as it stands, drives from where it stood to where it stands
+   now, and each stop it passes pops: only for who does not mind motion. */
+@keyframes route-line-rock {
+  to {
+    translate: 0 calc(-1 * var(--bus-rock));
+  }
+}
+
+@keyframes route-line-drive {
+  from {
+    translate: var(--drive-x) var(--drive-y);
+  }
+}
+
+/* A stop pops: it grows from small to past its size and settles, by the
+   curve of its timing rather than a step of its own. */
+@keyframes route-line-pop {
+  from {
+    scale: 0.6;
+  }
 }
 
 /* Confetti: pieces in Turfer's colours over the page, only for who does not
@@ -1398,7 +1432,8 @@
   font-size: var(--text-m);
 }
 
-.theme-icon {
+.theme-icon,
+.line-icon {
   flex: none;
   width: var(--icon);
   height: var(--icon);
@@ -1432,12 +1467,18 @@
   transform: rotate(calc(-3 * var(--turn)));
 }
 
+/* Never higher than the room under its button, which the menu measures:
+   it scrolls in itself, and a few rows always show (A2 of the menu review
+   of 3.9a). */
 .menu__panel.popup {
   inset-inline: auto 0;
   display: grid;
   gap: var(--space-2);
   width: max-content;
   max-width: calc(var(--screen-width) - 2 * var(--page-edge));
+  max-height: max(calc(var(--menu-room, var(--screen)) - var(--page-edge)), calc(3 * var(--touch)));
+  overflow-y: auto;
+  overscroll-behavior: contain;
   padding: var(--space-2);
 }
 
@@ -1447,6 +1488,49 @@
 
 .menu__item > .button {
   justify-content: flex-start;
+}
+
+/* An action in the menu, such as sign-out: a row like the choices of the
+   theme, with its icon before its word (A5 of the menu review of 3.9a). */
+.menu__action {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  min-height: var(--touch);
+  padding-inline: var(--space-3);
+  border: none;
+  border-radius: var(--radius-small);
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--text-m);
+  font-weight: var(--weight-strong);
+  text-align: start;
+  cursor: pointer;
+}
+
+.menu__action:disabled {
+  opacity: var(--faded);
+  cursor: default;
+}
+
+.menu__action[aria-busy="true"] {
+  cursor: progress;
+}
+
+/* The way into the app, beside the menu: in the look of its button, with a
+   person before the words for whoever is signed in. Only its place, where
+   nothing shows: while the page asks who is there, and on sign-in. */
+.account-link {
+  gap: var(--space-2);
+}
+
+.account-link__mark {
+  display: inline-flex;
+}
+
+.account-link--kept {
+  visibility: hidden;
 }
 
 /* Sign-in or sign-out above the theme, with a line between them. */
@@ -1904,6 +1988,22 @@
 @media (prefers-reduced-motion: no-preference) {
   .confetti {
     display: block;
+  }
+
+  .route-line__drawing {
+    animation: route-line-rock calc(var(--bus-rock-time) / 2) ease-in-out infinite alternate;
+  }
+
+  .route-line__bus--setting-off {
+    visibility: hidden;
+  }
+
+  .route-line__bus--driving {
+    animation: route-line-drive var(--bus-drive) cubic-bezier(0.3, 0.8, 0.3, 1) both;
+  }
+
+  .route-line__stop--pop .route-line__dot {
+    animation: route-line-pop var(--stop-pop) cubic-bezier(0.34, 1.56, 0.64, 1) calc(var(--pop-share) * var(--bus-drive)) both;
   }
 
   .confetti__piece {

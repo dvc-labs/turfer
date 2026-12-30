@@ -152,6 +152,48 @@ test("shows the payback of the pass with the figures of the artefact", async ({ 
   expect(errors).toEqual([]);
 });
 
+// The bus as in the artefact (wish (e) of the UI review of 3.9a,
+// Beslissingen 2026-12-31): it drives on from the stop of the last visit,
+// and each stop on the way pops; nothing moves for less motion.
+for (const motion of ["no-preference", "reduce"] as const) {
+  test(`drives the bus on from the last visit, with motion: ${motion}`, async ({ page }) => {
+    const errors = errorsOf(page);
+    await page.emulateMedia({ reducedMotion: motion });
+    const api = await playApi(page, { ...account, rides: structuredClone(account.rides.slice(0, 6)) });
+    await page.goto("/app/payback");
+    await expect(page.locator(".route-line__stop--done")).toHaveCount(6);
+    await expect(page.locator(".route-line__bus--driving")).toHaveCount(0);
+
+    // Three rides come in on another device; the next visit drives on.
+    api.state.rides.push(...structuredClone(account.rides.slice(6, 9)));
+    await page.evaluate(() => document.fonts.ready);
+    await page.reload();
+    await expect(page.locator(".route-line__stop--done")).toHaveCount(9);
+    const bus = page.locator(".route-line__bus");
+    if (motion === "reduce") {
+      await expect(page.locator(".route-line__bus--driving, .route-line__stop--pop")).toHaveCount(0);
+      expect(await bus.evaluate((element) => getComputedStyle(element).animationName)).toBe("none");
+      expect(await bus.locator("svg").evaluate((element) => getComputedStyle(element).animationName)).toBe("none");
+    } else {
+      await expect(bus).toHaveClass(/route-line__bus--driving/);
+      expect(await bus.evaluate((element) => getComputedStyle(element).animationName)).toBe("route-line-drive");
+      expect(await bus.locator("svg").evaluate((element) => getComputedStyle(element).animationName)).toBe("route-line-rock");
+      await expect(page.locator(".route-line__stop--pop .route-line__dot")).toHaveText(["7", "8", "9"]);
+    }
+    // Wherever it drove, it ends over stop 9, inside the screen.
+    await expect(bus).toBeVisible();
+    await page.waitForTimeout(1200);
+    const at = await page.evaluate(() => {
+      const bus = document.querySelector(".route-line__bus")?.getBoundingClientRect();
+      const dot = document.querySelectorAll(".route-line__dot")[8]?.getBoundingClientRect();
+      return { bus: (bus?.left ?? 0) + (bus?.width ?? 0) / 2, dot: (dot?.left ?? 0) + (dot?.width ?? 0) / 2, right: bus?.right ?? Infinity, width: window.innerWidth };
+    });
+    expect(Math.abs(at.bus - at.dot)).toBeLessThanOrEqual(1);
+    expect(at.right).toBeLessThanOrEqual(at.width);
+    expect(errors).toEqual([]);
+  });
+}
+
 test("reaches both screens from the rides, and back", async ({ page }) => {
   await playApi(page, account);
   await page.goto("/app/rides");

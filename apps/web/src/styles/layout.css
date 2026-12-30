@@ -52,7 +52,15 @@
   padding: var(--page-gap) var(--page-edge);
 }
 
-.page-header .menu {
+/* The way into the app and the menu, together at the far end. On the
+   narrowest phone with large text they go under the name, and under each
+   other, still at the far end. */
+.page-header__end {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+  justify-content: flex-end;
   margin-inline-start: auto;
 }
 
@@ -62,7 +70,18 @@
   text-decoration: none;
 }
 
+/* A link to the home page, 28 px high: the edge for a finger reaches a full
+   touch, as a compact button's does, without making the header taller (A4
+   of the menu review of 3.9a). */
+.brand::after {
+  position: absolute;
+  inset-block: calc((var(--leading-title) * var(--text-xl) - var(--touch)) / 2);
+  inset-inline: 0;
+  content: "";
+}
+
 .brand {
+  position: relative;
   font-family: var(--font-title);
   font-size: var(--text-xl);
   font-weight: var(--weight-title);

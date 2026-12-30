@@ -4,6 +4,7 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "./test.ts";
 import { openMenu } from "./menu.ts";
+import { playApi } from "./played.ts";
 
 const errorsOf = (page: Page) => {
   const errors: string[] = [];
@@ -134,23 +135,28 @@ test("follows the system when it changes, while nothing is chosen", async ({ pag
 
 // The menu of the header (wish (b) of 2026-12-30): one button with the icon
 // of the theme, "Menu" and an arrow, that opens a panel of Turfer's own with
-// sign-in and the theme, inside the screen on every device. Sign-in is only
-// a link to the app, which shows the screen to sign in.
-test("opens the menu with the pointer and the keyboard, inside the screen, and leads to sign-in", async ({ page }) => {
+// the theme, inside the screen on every device. Beside it the way into the
+// app (one step less to sign in, Beslissingen 2026-12-31): for a visitor
+// only a link to the app, which shows the screen to sign in.
+test("opens the menu with the pointer and the keyboard, inside the screen, and leads to sign-in beside it", async ({ page }) => {
   const errors = errorsOf(page);
   await page.emulateMedia({ colorScheme: "dark" });
   await page.goto("/");
   const opener = page.getByRole("banner").getByRole("button", { name: "Menu" });
+  const signIn = page.getByRole("banner").getByRole("link", { name: "Aanmelden" });
   await expect(opener).toHaveAttribute("aria-expanded", "false");
   await expect(opener.locator(".theme-icon--system")).toBeVisible();
+  await expect(signIn).toHaveAttribute("href", "/app");
 
   await opener.click();
   await expect(opener).toHaveAttribute("aria-expanded", "true");
   const panel = page.locator(".menu__panel");
   const box = await panel.boundingBox();
   const width = page.viewportSize()?.width ?? 0;
+  const height = page.viewportSize()?.height ?? 0;
   expect(box && box.x >= 0 && box.x + box.width <= width).toBe(true);
-  await expect(panel.getByRole("link", { name: "Aanmelden" })).toHaveAttribute("href", "/app");
+  expect(box && box.y + box.height <= height).toBe(true);
+  await expect(panel.getByRole("link")).toHaveCount(0);
   await expect(panel.getByRole("radio")).toHaveCount(4);
 
   // Escape closes it, and the keyboard is on its button again.
@@ -171,9 +177,73 @@ test("opens the menu with the pointer and the keyboard, inside the screen, and l
   await expect(opener).toBeFocused();
   await expect(opener.locator(".theme-icon--light")).toBeVisible();
 
-  await opener.click();
-  await panel.getByRole("link", { name: "Aanmelden" }).click();
+  await signIn.click();
   await expect(page).toHaveURL(/\/app$/);
   await expect(page.getByRole("button", { name: "Aanmelden met Google" })).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+// The keyboard can leave the page itself, with Tab past the last thing on
+// it. The menu stayed open then, out of reach of Escape (A1 of the menu
+// review of 3.9a): once the keyboard is back in the page, it is closed.
+test("closes the menu once the keyboard comes back from leaving the page", async ({ page, browserName }) => {
+  const errors = errorsOf(page);
+  await page.goto("/");
+  await expect(page.getByRole("banner").getByRole("link", { name: "Aanmelden" })).toBeVisible();
+  const opener = page.getByRole("banner").getByRole("button", { name: "Menu" });
+  await opener.focus();
+  await page.keyboard.press("Enter");
+  await expect(opener).toHaveAttribute("aria-expanded", "true");
+  // Safari moves the keyboard to links only with Alt.
+  const tab = browserName === "webkit" ? "Alt+Tab" : "Tab";
+  // Through the menu, out of the page, and back in at its start.
+  for (let step = 0; step < 6 && !(await page.evaluate(() => document.activeElement?.classList.contains("skip-link"))); step++) {
+    await page.keyboard.press(tab);
+  }
+  await expect(page.locator(".skip-link")).toBeFocused();
+  await expect(opener).toHaveAttribute("aria-expanded", "false");
+  await expect(page.locator(".menu__panel")).toBeHidden();
+  expect(errors).toEqual([]);
+});
+
+// For a visitor the home page asks only whether this browser is signed in,
+// and nothing about any account.
+test("asks only who is there, and keeps the place of the way in until it knows", async ({ page }) => {
+  const errors = errorsOf(page);
+  const asked: string[] = [];
+  page.on("request", (request) => {
+    const path = new URL(request.url()).pathname;
+    if (path.startsWith("/v1/")) asked.push(path);
+  });
+  await page.goto("/");
+
+  await expect(page.getByRole("banner").getByRole("link", { name: "Aanmelden" })).toBeVisible();
+  expect(asked).toEqual(["/v1/session"]);
+  expect(errors).toEqual([]);
+});
+
+// One step less to sign in (Beslissingen 2026-12-31): a signed-in Turfer
+// sees "Mijn ritten" on the home page, which goes straight to the rides,
+// without the stop at /app.
+test("offers a signed-in Turfer the way to the rides, straight there", async ({ page }) => {
+  const errors = errorsOf(page);
+  await playApi(page);
+  const pages: string[] = [];
+  page.on("request", (request) => {
+    if (request.resourceType() === "document") pages.push(new URL(request.url()).pathname);
+  });
+  await page.goto("/");
+  const rides = page.getByRole("banner").getByRole("link", { name: "Mijn ritten" });
+  await expect(rides).toHaveAttribute("href", "/app/rides");
+  await expect(page.getByRole("banner").getByRole("link", { name: "Aanmelden" })).toHaveCount(0);
+  await openMenu(page);
+  await expect(page.getByRole("banner").getByRole("button", { name: "Afmelden" })).toBeVisible();
+  await page.keyboard.press("Escape");
+
+  await rides.click();
+  await expect(page.getByRole("heading", { level: 1, name: "Ritten" })).toBeVisible();
+  await expect(page).toHaveURL(/\/app\/rides$/);
+  expect(pages).toEqual(["/", "/app/rides"]);
+  await expect(page.getByRole("banner").getByRole("link", { name: "Mijn ritten" })).toHaveAttribute("aria-current", "page");
   expect(errors).toEqual([]);
 });

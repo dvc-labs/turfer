@@ -31,6 +31,8 @@ export function appScreens(app: App): RouterOptions {
       [stopAddress]: (still) => void showStop(app, still),
       [exportAddress]: (still) => void showExportImport(app, still),
     },
-    notFound: () => showNotFound(app.t),
+    // An address under /app that the app does not know: not-found, with the
+    // frame of whoever is there, never sign-in.
+    notFound: (still) => void app.session.forAnyone(still, (frame) => showNotFound(app.t, frame)),
   };
 }

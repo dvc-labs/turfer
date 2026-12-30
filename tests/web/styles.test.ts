@@ -296,11 +296,63 @@ describe("styles of the shared blocks", () => {
 
   // The header wraps within itself: the menu goes under the name, still at
   // the far end. The name itself never breaks.
+  // The way into the app and the menu stay together at the far end, and wrap
+  // within themselves on the narrowest phone with large text.
   it("let the header wrap, with the menu at the far end, and never break the name", () => {
     const layout = read("layout.css");
     expect(rule(layout, ".page-header")).toMatch(/flex-wrap:\s*wrap;/);
-    expect(rule(layout, ".page-header .menu")).toMatch(/margin-inline-start:\s*auto;/);
+    expect(rule(layout, ".page-header__end")).toMatch(/margin-inline-start:\s*auto;/);
+    expect(rule(layout, ".page-header__end")).toMatch(/flex-wrap:\s*wrap;/);
+    expect(rule(layout, ".page-header__end")).toMatch(/justify-content:\s*flex-end;/);
     expect(rule(layout, ".brand")).not.toMatch(/overflow-wrap|word-break/);
+  });
+
+  // The name in the header is a link to the home page, 28 px high: it gets
+  // the edge of a compact button for a finger, as tall as a touch, without
+  // making the header taller (A4 of the menu review of 3.9a).
+  it("give the name in the header the edge of a full touch", () => {
+    const layout = read("layout.css");
+    expect(rule(layout, ".brand")).toMatch(/position:\s*relative;/);
+    expect(rule(layout, ".brand::after")).toMatch(/inset-block:\s*calc\(\(var\(--leading-title\) \* var\(--text-xl\) - var\(--touch\)\) \/ 2\);/);
+    expect(rule(layout, ".brand::after")).toMatch(/content:\s*"";/);
+  });
+
+  // Sign-out in the menu is a row like the choices of the theme: as tall as
+  // a touch, the same size of letters (A5 of the menu review of 3.9a).
+  it("draw an action in the menu as a row like the themes", () => {
+    const components = read("components.css");
+    const action = rule(components, ".menu__action");
+    const choice = rule(components, ".choice-group--list .choice-group__option label");
+    for (const property of ["min-height", "font-size", "gap", "border-radius"]) {
+      const value = (css: string) => new RegExp(`${property}:\\s*([^;]+);`).exec(css)?.[1];
+      expect(value(action), property).toBe(value(choice));
+    }
+  });
+
+  // The panel of the menu is never higher than the room its button names,
+  // to the bottom of the screen, and scrolls in itself (A2 of the menu
+  // review of 3.9a): on an iPhone SE turned sideways Dark (OLED) fell below
+  // the screen. A few rows always show, also on the lowest screen.
+  it("keep the panel of the menu on the screen, scrolling in itself", () => {
+    const panel = rule(read("components.css"), ".menu__panel.popup");
+    expect(panel).toMatch(/max-height:\s*max\(calc\(var\(--menu-room, var\(--screen\)\) - var\(--page-edge\)\), calc\(3 \* var\(--touch\)\)\);/);
+    expect(panel).toMatch(/overflow-y:\s*auto;/);
+    expect(panel).toMatch(/overscroll-behavior:\s*contain;/);
+  });
+
+  // The bus of the artefact (wish (e) of the UI review of 3.9a) rocks,
+  // drives on and pops the stops it passes, only for who does not mind
+  // motion; for anyone else it is set off nowhere and stands still.
+  it("move the bus only for who does not mind motion", () => {
+    const { still, moving } = split(read("components.css"));
+    for (const selector of [".route-line__drawing", ".route-line__bus--driving", ".route-line__stop--pop .route-line__dot", ".route-line__bus--setting-off"]) {
+      expect(nested(still, selector), selector).not.toMatch(/animation|visibility/);
+    }
+    expect(nested(moving, ".route-line__drawing")).toMatch(/animation:\s*route-line-rock calc\(var\(--bus-rock-time\) \/ 2\) ease-in-out infinite alternate;/);
+    expect(nested(moving, ".route-line__bus--driving")).toMatch(/animation:\s*route-line-drive var\(--bus-drive\)/);
+    expect(nested(moving, ".route-line__stop--pop .route-line__dot")).toMatch(/animation:\s*route-line-pop var\(--stop-pop\) cubic-bezier\(0\.34, 1\.56, 0\.64, 1\) calc\(var\(--pop-share\) \* var\(--bus-drive\)\) both;/);
+    expect(nested(moving, ".route-line__bus--setting-off")).toMatch(/visibility:\s*hidden;/);
+    expect(still).toMatch(/@keyframes route-line-drive\s*\{\s*from\s*\{\s*translate:\s*var\(--drive-x\) var\(--drive-y\);/);
   });
 
   it("keep the name Turfer in its yellow block as wide as a narrow phone at most", () => {

@@ -104,6 +104,101 @@ describe("the line with its stops", () => {
   });
 });
 
+// The bus as in the artefact (wish (e) of the UI review of 3.9a,
+// Beslissingen 2026-12-31): drawn anew by Turfer with a body, four windows,
+// a band and two wheels, rocking gently; it drives on from the stop where it
+// stood at the last visit, and each stop it passes pops in turn. Nothing
+// moves for who asked for less motion.
+describe("the bus on the line", () => {
+  const motion = (reduced: boolean) =>
+    vi.stubGlobal("matchMedia", (query: string) => ({ matches: query.includes("reduce") ? reduced : !reduced, media: query }));
+  const drawn = (reached: number, from?: number, stops = 15) => {
+    const root = routeLine({ stops, reached, marks: [], summary: "", ...(from === undefined ? {} : { from }) });
+    document.body.replaceChildren(root);
+    return root;
+  };
+  const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+  const popped = (root: HTMLElement) =>
+    [...root.querySelectorAll<HTMLElement>(".route-line__stop--pop")].map((stop) => [stop.querySelector(".route-line__dot")?.textContent, stop.style.getPropertyValue("--pop-share")]);
+
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("is drawn by Turfer: a body, four windows, a band and two wheels, for the eye only", () => {
+    motion(false);
+    const bus = drawn(3).querySelector(".route-line__bus");
+    const drawing = bus?.querySelector("svg");
+
+    expect(drawing?.getAttribute("aria-hidden")).toBe("true");
+    expect(drawing?.getAttribute("focusable")).toBe("false");
+    expect(drawing?.querySelectorAll(".route-line__body")).toHaveLength(1);
+    expect(drawing?.querySelectorAll(".route-line__window")).toHaveLength(4);
+    expect(drawing?.querySelectorAll(".route-line__band")).toHaveLength(1);
+    expect(drawing?.querySelectorAll(".route-line__wheel")).toHaveLength(2);
+    expect(drawing?.querySelectorAll(".route-line__hub")).toHaveLength(2);
+  });
+
+  it("drives on from the stop of the last visit, and pops each stop on the way in turn", async () => {
+    motion(false);
+    const root = drawn(9, 6);
+    const bus = root.querySelector<HTMLElement>(".route-line__bus");
+    // Out of sight until it is set off from where it stood.
+    expect(bus?.classList.contains("route-line__bus--setting-off")).toBe(true);
+    await frame();
+
+    expect(bus?.classList.contains("route-line__bus--setting-off")).toBe(false);
+    expect(bus?.classList.contains("route-line__bus--driving")).toBe(true);
+    expect(bus?.style.getPropertyValue("--drive-x")).toMatch(/^-?\d+(\.\d+)?px$/);
+    expect(bus?.style.getPropertyValue("--drive-y")).toMatch(/^-?\d+(\.\d+)?px$/);
+    expect(popped(root)).toEqual([
+      ["7", "0.333"],
+      ["8", "0.667"],
+      ["9", "1"],
+    ]);
+  });
+
+  it("drives only to the end of the line, also past it", async () => {
+    motion(false);
+    const root = drawn(20, 13);
+    await frame();
+
+    expect(root.querySelector(".route-line__bus--driving")).not.toBeNull();
+    expect(popped(root).map(([stop]) => stop)).toEqual(["14", "15"]);
+  });
+
+  it.each([
+    ["on a first visit", 9, undefined],
+    ["when no ride came in", 9, 9],
+    ["when there are fewer rides", 9, 12],
+    ["past the end of the line, where it already stood", 20, 16],
+  ])("stands where it is %s", async (_, reached, from) => {
+    motion(false);
+    const root = drawn(reached, from);
+    await frame();
+
+    expect(root.querySelector(".route-line__bus--driving, .route-line__bus--setting-off")).toBeNull();
+    expect(popped(root)).toEqual([]);
+  });
+
+  it("stays still for who asked for less motion", async () => {
+    motion(true);
+    const root = drawn(9, 6);
+    await frame();
+
+    expect(root.querySelector(".route-line__bus--driving, .route-line__bus--setting-off")).toBeNull();
+    expect(popped(root)).toEqual([]);
+  });
+
+  // A line that is drawn again before it is on show, as when the screen is
+  // drawn anew: nothing to measure, so it stands where it is.
+  it("stands where it is when it is not on show once it can set off", async () => {
+    motion(false);
+    const root = routeLine({ stops: 15, reached: 9, marks: [], summary: "", from: 6 });
+    await frame();
+
+    expect(root.querySelector(".route-line__bus--driving, .route-line__bus--setting-off")).toBeNull();
+  });
+});
+
 describe("confetti", () => {
   const motion = (reduced: boolean) =>
     vi.stubGlobal("matchMedia", (query: string) => ({ matches: query.includes("reduce") ? reduced : !reduced, media: query }));

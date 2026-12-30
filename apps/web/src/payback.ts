@@ -9,6 +9,7 @@ import { formatDay, formatMoney } from "@turfer/i18n";
 import { paybackAddress } from "./addresses.ts";
 import { type Book, type Shared, readBoth } from "./api.ts";
 import type { App, Still } from "./app.ts";
+import { keepRides, lastRides } from "./bus-stop.ts";
 import { card } from "./components/card.ts";
 import { emptyState } from "./components/empty-state.ts";
 import { renderPage } from "./components/page.ts";
@@ -75,12 +76,16 @@ function draw(app: App, book: Book, shared: Shared, pass: WalletItem): Node[] {
           onChange: (id) => app.go(`${paybackAddress}?id=${id}`, { replace: true }),
         }).root
       : null;
-  return [picker, ...(state.kind === "priced" ? priced(app, state) : unpriced(app, state, pass))].filter((node) => node !== null);
+  return [picker, ...(state.kind === "priced" ? priced(app, state, pass) : unpriced(app, state, pass))].filter((node) => node !== null);
 }
 
-function priced(app: App, state: Extract<PassState<Ride>, { kind: "priced" }>): Node[] {
+function priced(app: App, state: Extract<PassState<Ride>, { kind: "priced" }>, pass: WalletItem): Node[] {
   const { t, locale } = app;
   const view = state.payback;
+  // The bus drives on from where it stood at the last visit, in this
+  // browser, and stands there next time.
+  const from = lastRides(pass.id);
+  keepRides(pass.id, view.rides);
   const { title, sub } = stageText(t, locale, view);
   const marks = [
     { at: view.minimum, label: t("payback.mark.minimum") },
@@ -97,6 +102,7 @@ function priced(app: App, state: Extract<PassState<Ride>, { kind: "priced" }>): 
         routeLine({
           stops: view.routeStops,
           reached: view.rides,
+          ...(from === undefined ? {} : { from }),
           marks,
           summary: t("payback.route", { rides: Math.min(view.rides, view.routeStops), stops: view.routeStops }),
         }),
