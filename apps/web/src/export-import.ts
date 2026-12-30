@@ -21,6 +21,7 @@ import { saveFile } from "./components/save-file.ts";
 import { subheading } from "./components/section.ts";
 import { columns, region, stack, text } from "./components/text.ts";
 import { showToast } from "./components/toast.ts";
+import { loadScreen } from "./load-screen.ts";
 import { outcomeOf } from "./outcome.ts";
 import { rideFacts, rideTitle, ridesText } from "./ride-text.ts";
 import { ridesAddress } from "./rides.ts";
@@ -34,16 +35,7 @@ export async function showExportImport(app: App, still: Still): Promise<void> {
   await app.session.open(still, async (frame) => {
     document.title = t("export.title");
     const page = (content: Node[]) => renderPage(t, { title: { text: t("export.heading"), label: t("rides.heading") }, back: ridesAddress, content, ...frame });
-    page([loadingState(t("export.loading"))]);
-    try {
-      await client.load();
-    } catch (error) {
-      if (!still()) return;
-      if (failureOf(error) === "unauthenticated") app.session.expired();
-      else page([text(t(outcomeOf(failureOf(error)) === "updated" ? "app.outdated" : "export.unreachable"))]);
-      return;
-    }
-    if (!still()) return;
+    if (!(await loadScreen(app, still, { read: () => client.load(), page, waiting: "export.loading", unreachable: "export.unreachable" }))) return;
     // Two cards side by side, each with its own action: the import's comes
     // at the end of its card, once a preview says it writes something
     // (Beslissingen, 2026-12-25). The screen has no main action of its own.

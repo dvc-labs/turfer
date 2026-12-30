@@ -247,6 +247,24 @@ describe("a new route", () => {
     expect(document.activeElement).toBe(distanceOf("Teststad Station", "Teststad Brug"));
   });
 
+  // The heading of the screen while it reads, and when it cannot load: never
+  // the title of the browser tab, never the words of the ring.
+  it("has its own heading while it loads, and when it cannot load", async () => {
+    const api = playedApi({ today, ...network, routes: [structuredClone(route)] });
+    let release: (() => void) | undefined;
+    api.hooks.wait = (request) => (request.url.startsWith("/v1/changes") ? new Promise<void>((resolve) => (release = resolve)) : undefined);
+    api.hooks.after = (request) => (request.url.startsWith("/v1/changes") ? { status: 500, body: { code: "internal_error" } } : undefined);
+    const { app } = appAround(api, { search: `?id=${route.id}` });
+    const shown = showRouteEdit(app, still);
+    await vi.waitFor(() => expect(release).toBeDefined());
+    expect(document.querySelector("h1")?.textContent).toBe(t("routeForm.headingOpen"));
+    release?.();
+    await shown;
+
+    expect(document.querySelector("h1")?.textContent).toBe(t("routeForm.headingOpen"));
+    expect(document.querySelector("main")?.textContent).toContain(t("routes.unreachable"));
+  });
+
   it("asks a line and a stop before it sends anything", async () => {
     const { api } = await openNew();
 

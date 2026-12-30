@@ -43,7 +43,6 @@ import { delayField, parseDelay } from "./components/delay-field.ts";
 import { disclosure } from "./components/disclosure.ts";
 import { type Field, field, parseClockTime } from "./components/field.ts";
 import { form, formWide } from "./components/form.ts";
-import { loadingState } from "./components/loading-state.ts";
 import { renderPage } from "./components/page.ts";
 import { select } from "./components/select.ts";
 import { card } from "./components/card.ts";
@@ -55,9 +54,9 @@ import { timeField } from "./components/time-field.ts";
 import { showToast } from "./components/toast.ts";
 import { toggle } from "./components/toggle.ts";
 import { idsOnce, notKeptText, saySignedOut } from "./form-save.ts";
+import { loadScreen } from "./load-screen.ts";
 import { knownLines, lineColour, lineField, lineNamed, linesNumbered, modeNeed, modeQuestion, stopField, stopNamed, stopOption, stopOptions } from "./network-fields.ts";
 import { showNotFound } from "./not-found.ts";
-import { outcomeOf } from "./outcome.ts";
 import { type BeforeTry, pendingWrite } from "./pending-write.ts";
 import { cheerText, milestoneOf } from "./payback-text.ts";
 import { clockAfter, explainRule, minutesText, rideRuleOf } from "./ride-text.ts";
@@ -80,19 +79,8 @@ async function open(app: App, still: Still, editing: boolean): Promise<void> {
   await app.session.open(still, async (frame) => {
     const heading = editing ? t("rideForm.headingEdit") : t("rideForm.headingNew");
     document.title = editing ? t("rideForm.titleEdit") : t("rideForm.titleNew");
-    const page = (content: Node) => renderPage(t, { title: { text: heading, label: t("rides.heading") }, content: [content], back: ridesAddress, ...frame });
-    page(loadingState(t("rides.loading")));
-    try {
-      await client.load();
-    } catch (error) {
-      if (!still()) return;
-      // Nobody is signed in any more: sign-in, not a screen that cannot load.
-      if (failureOf(error) === "unauthenticated") app.session.expired();
-      // Not something that just happened but what this screen is.
-      else page(text(t(outcomeOf(failureOf(error)) === "updated" ? "app.outdated" : "rides.unreachable")));
-      return;
-    }
-    if (!still()) return;
+    const page = (content: Node[]) => renderPage(t, { title: { text: heading, label: t("rides.heading") }, content, back: ridesAddress, ...frame });
+    if (!(await loadScreen(app, still, { read: () => client.load(), page, waiting: "rides.loading", unreachable: "rides.unreachable" }))) return;
     const query = new URLSearchParams(app.search());
     const rideAt = (name: string) => {
       const id = Uuid.safeParse(query.get(name));
@@ -104,11 +92,11 @@ async function open(app: App, still: Still, editing: boolean): Promise<void> {
       // id, as long as it is there.
       const stopId = Uuid.safeParse(query.get("from"));
       const boardsAt = stopId.success ? client.book().stops.find((stop) => stop.id === stopId.data) : undefined;
-      page(draw(app, still, heading, { returnOf: rideAt("return"), boardsAt }));
+      page([draw(app, still, heading, { returnOf: rideAt("return"), boardsAt })]);
       return;
     }
     const ride = rideAt("id");
-    if (ride) page(draw(app, still, heading, { ride }));
+    if (ride) page([draw(app, still, heading, { ride })]);
     else showNotFound(t);
   });
 }

@@ -664,6 +664,7 @@
     "titleNew": "Turfer · nieuwe route",
     "titleEdit": "Turfer · route bewerken",
     "headingNew": "Nieuwe route",
+    "headingOpen": "Route bewerken",
     "headingEdit": "Route van lijn {{line}}",
     "label": "Routes",
     "loading": "Route laden…",

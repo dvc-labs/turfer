@@ -24,9 +24,10 @@ const sources = filesOf(web).map((file) => ({ file: relative(web, file), text: r
 const matching = (pattern: RegExp, allowed: readonly string[] = []) =>
   sources.filter(({ file, text }) => !allowed.includes(file) && pattern.test(text)).map(({ file }) => file);
 
-// Not yet on the shared modules: the two lists that the repair of the UI
-// review changes at the same time. They move once that repair is merged.
-const waiting = ["rides.ts", "routes.ts"];
+// Not yet on the shared modules: the two lists and the payback screen that
+// the repair of the UI review changes at the same time. They move once that
+// repair is merged.
+const waiting = ["rides.ts", "routes.ts", "payback.ts"];
 
 describe("the screens of the web app", () => {
   it("read the source of every file of the web app", () => {
@@ -60,6 +61,14 @@ describe("the screens of the web app", () => {
 
     expect(matching(own, ["network-fields.ts", "form-save.ts"])).toEqual([]);
     expect(matching(/t\(\s*["']signIn\.formStays["']/, ["form-save.ts"])).toEqual([]);
+  });
+
+  // Every screen opens with loadScreen and follows the book with followBook
+  // (load-screen.ts): a ring while it reads, sign-in once the session is
+  // gone, a newer build said as such, else its own sentence.
+  it("never open or follow the book in their own way", () => {
+    expect(matching(/outcomeOf\(failureOf\(\w+\)\)\s*===\s*"updated"\s*\?\s*"app\.outdated"/, waiting)).toEqual([]);
+    expect(matching(/\bclient\.onChange\(/, [...waiting, "load-screen.ts"])).toEqual([]);
   });
 
   // Numbers, decimals and lists are written with formatNumber,

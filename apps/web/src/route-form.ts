@@ -29,14 +29,13 @@ import {
   withoutControls,
 } from "@turfer/core";
 import { routesAddress } from "./addresses.ts";
-import { ApiFailure, failureOf, forgetWiped } from "./api.ts";
+import { ApiFailure, forgetWiped } from "./api.ts";
 import { byNumber, stopNameOf } from "./book-text.ts";
 import type { App, Still } from "./app.ts";
 import { button, setBusy } from "./components/button.ts";
 import { card } from "./components/card.ts";
 import { form, formWide } from "./components/form.ts";
 import { lineBadge, setLineColour } from "./components/line-badge.ts";
-import { loadingState } from "./components/loading-state.ts";
 import { renderPage } from "./components/page.ts";
 import { routeStops } from "./components/route-stops.ts";
 import { type SegmentFields, segmentFields } from "./components/segment-fields.ts";
@@ -44,9 +43,9 @@ import { select } from "./components/select.ts";
 import { columns, hint, region, row, setHint, text } from "./components/text.ts";
 import { showToast } from "./components/toast.ts";
 import { idsOnce, notKeptText, saySignedOut } from "./form-save.ts";
+import { loadScreen } from "./load-screen.ts";
 import { lineColour, lineField, lineNamed, modeNeed, modeQuestion, stopField, stopNamed, stopOptions } from "./network-fields.ts";
 import { showNotFound } from "./not-found.ts";
-import { outcomeOf } from "./outcome.ts";
 import { type Failed, pendingWrite } from "./pending-write.ts";
 import { routeFacts } from "./route-text.ts";
 
@@ -57,22 +56,15 @@ async function open(app: App, still: Still, editing: boolean): Promise<void> {
   const { t, client } = app;
   await app.session.open(still, async (frame) => {
     document.title = editing ? t("routeForm.titleEdit") : t("routeForm.titleNew");
-    const page = (heading: string, content: Node, mainAction?: { label: string; onClick: (button: HTMLButtonElement) => void }) =>
-      renderPage(t, { title: { text: heading, label: t("routeForm.label") }, content: [content], back: routesAddress, ...(mainAction ? { mainAction } : {}), ...frame });
-    const waiting = editing ? t("routeForm.loading") : t("routeForm.headingNew");
-    page(editing ? t("routeForm.titleEdit") : waiting, loadingState(t("routeForm.loading")));
-    try {
-      await client.load();
-    } catch (error) {
-      if (!still()) return;
-      if (failureOf(error) === "unauthenticated") app.session.expired();
-      else page(waiting, text(t(outcomeOf(failureOf(error)) === "updated" ? "app.outdated" : "routes.unreachable")));
-      return;
-    }
-    if (!still()) return;
+    const page = (heading: string, content: Node[], mainAction?: { label: string; onClick: (button: HTMLButtonElement) => void }) =>
+      renderPage(t, { title: { text: heading, label: t("routeForm.label") }, content, back: routesAddress, ...(mainAction ? { mainAction } : {}), ...frame });
+    // The heading while it reads, and when it cannot load: what the screen
+    // is, never the title of the tab or the words of the ring.
+    const opening = (content: Node[]) => page(editing ? t("routeForm.headingOpen") : t("routeForm.headingNew"), content);
+    if (!(await loadScreen(app, still, { read: () => client.load(), page: opening, waiting: "routeForm.loading", unreachable: "routes.unreachable" }))) return;
     if (!editing) {
       const maker = draw(app, still, undefined);
-      page(t("routeForm.headingNew"), maker.root, maker.save);
+      page(t("routeForm.headingNew"), [maker.root], maker.save);
       return;
     }
     const id = Uuid.safeParse(new URLSearchParams(app.search()).get("id"));
@@ -80,7 +72,7 @@ async function open(app: App, still: Still, editing: boolean): Promise<void> {
     const line = route ? client.book().lines.find((known) => known.id === route.line_id) : undefined;
     if (!route || !line) return showNotFound(t);
     const maker = draw(app, still, { route, line });
-    page(t("routeForm.headingEdit", { line: line.public_number }), maker.root, maker.save);
+    page(t("routeForm.headingEdit", { line: line.public_number }), [maker.root], maker.save);
   });
 }
 

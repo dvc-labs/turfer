@@ -4,20 +4,19 @@
 // packages/core, the screen only rounds and words them.
 import { inLanguage, inRewardOrder, passState, punctuality, rewardEarned, rewardProgress, rideStatistics } from "@turfer/core";
 import { stopAddress } from "./addresses.ts";
-import { type Book, type Shared, failureOf, readBoth } from "./api.ts";
+import { type Book, type Shared, readBoth } from "./api.ts";
 import { lineNumberOf, stopNameOf } from "./book-text.ts";
 import type { App, Still } from "./app.ts";
 import { bars } from "./components/bars.ts";
 import { card } from "./components/card.ts";
 import { emptyState } from "./components/empty-state.ts";
 import { lineBadge } from "./components/line-badge.ts";
-import { loadingState } from "./components/loading-state.ts";
 import { renderPage } from "./components/page.ts";
 import { progressList } from "./components/progress-list.ts";
 import { ranking } from "./components/ranking.ts";
 import { columns, link, sign, text } from "./components/text.ts";
 import { tile, tileGrid } from "./components/tile.ts";
-import { outcomeOf } from "./outcome.ts";
+import { loadScreen } from "./load-screen.ts";
 import { conditionText, progressWords } from "./reward-text.ts";
 import { ridesAddress } from "./rides.ts";
 import { type TileFacts, statTiles } from "./stat-tiles.ts";
@@ -29,18 +28,8 @@ export async function showStats(app: App, still: Still): Promise<void> {
   await app.session.open(still, async (frame) => {
     document.title = t("stats.title");
     const page = (content: Node[]) => renderPage(t, { title: { text: t("stats.heading"), label: t("rides.heading") }, back: ridesAddress, content, ...frame });
-    page([loadingState(t("stats.loading"))]);
-    let shared: Shared;
-    try {
-      [, shared] = await readBoth(client.load(), client.shared());
-    } catch (error) {
-      if (!still()) return;
-      // Nobody is signed in any more: sign-in, not a screen that cannot load.
-      if (failureOf(error) === "unauthenticated") app.session.expired();
-      else page([text(t(outcomeOf(failureOf(error)) === "updated" ? "app.outdated" : "stats.unreachable"))]);
-      return;
-    }
-    if (still()) page(draw(app, client.book(), shared));
+    const read = await loadScreen(app, still, { read: () => readBoth(client.load(), client.shared()), page, waiting: "stats.loading", unreachable: "stats.unreachable" });
+    if (read) page(draw(app, client.book(), read.value[1]));
   });
 }
 
