@@ -3,11 +3,10 @@
 // ride that breaks one of the four rules for rides.
 import { type Ride, type RideWrite, firstRideDay, travelMinutes } from "@turfer/core";
 import { counted, formatDay, formatDistance } from "@turfer/i18n";
-import type { FailureCode } from "./api.ts";
+import { type FailureCode, passName } from "./api.ts";
 import type { App } from "./app.ts";
+import { badgeFor, lineNumberOf, stopNameOf, stopsBetween } from "./book-text.ts";
 import { messageDialog } from "./components/dialog.ts";
-import { lineBadge } from "./components/line-badge.ts";
-import { sign } from "./components/text.ts";
 
 type T = App["t"];
 
@@ -85,7 +84,7 @@ export const rideValues = (ride: Ride): Omit<RideWrite, "base_version"> => ({
 // A ride as the list of rides shows it, wherever a ride is shown: its line in
 // its colour, and its stops with the arrow between them, said as a word.
 export function rideTitle(t: T, { line, colour, from, to }: { line: string; colour: string | undefined; from: string; to: string }): (Node | string)[] {
-  return [lineBadge({ line, name: t("rides.line", { line }), colour }), ` ${from} `, sign("→", t("rides.to")), ` ${to}`];
+  return [badgeFor(t, line, colour), " ", ...stopsBetween(t, from, to)];
 }
 
 type RideFacts = Pick<
@@ -114,4 +113,18 @@ export function rideFacts({ t, locale }: Pick<App, "t" | "locale">, ride: RideFa
     ride.vehicle_number === null ? null : t("rides.vehicle", { number: ride.vehicle_number }),
     ride.note,
   ].filter((part): part is string => part !== null);
+}
+
+// A ride of the book as every list shows it: its title, and in one line its
+// times, minutes, distance, product, vehicle and note. The list of rides,
+// the screen of a stop and the preview of an import show a ride alike. A
+// ride keeps the product it was logged with, also once that is wiped.
+export function rideSummary(app: Pick<App, "t" | "locale" | "client">, ride: Ride): { title: (Node | string)[]; facts: string[] } {
+  const { t, client } = app;
+  const book = client.book();
+  const product = ride.wallet_item_id === null ? undefined : passName(client.product(ride.wallet_item_id));
+  return {
+    title: rideTitle(t, { line: lineNumberOf(t, book, ride.line_id), colour: book.colours.get(ride.line_id), from: stopNameOf(t, book, ride.from_stop_id), to: stopNameOf(t, book, ride.to_stop_id) }),
+    facts: rideFacts(app, ride, product),
+  };
 }

@@ -33,6 +33,8 @@
   },
   "network": {
     "line": "Lijn",
+    "lineName": "Lijn {{line}}",
+    "to": "naar",
     "yourLines": "Je lijnen",
     "mode": "Soort voertuig",
     "modes": {

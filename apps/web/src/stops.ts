@@ -7,17 +7,16 @@
 // what the Turfer typed counts, no data from elsewhere.
 import { type Line, type Stop, Uuid, findStops, linesAtStops, nameKey, stopsAhead } from "@turfer/core";
 import { stopAddress, stopsAddress } from "./addresses.ts";
-import { byLineNumber, byStopName, stopNameOf } from "./book-text.ts";
 import type { App, Still } from "./app.ts";
+import { byLineNumber, byStopName, lineBadgeOf, stopNameOf } from "./book-text.ts";
 import { card } from "./components/card.ts";
 import { field } from "./components/field.ts";
-import { lineBadge } from "./components/line-badge.ts";
 import { list, listRow } from "./components/list.ts";
 import { renderPage } from "./components/page.ts";
 import { columns, hint, link, region, setHint, text } from "./components/text.ts";
 import { followBook, loadScreen } from "./load-screen.ts";
 import { showNotFound } from "./not-found.ts";
-import { dayLead, latestFirst, rideFacts, rideTitle, ridesText } from "./ride-text.ts";
+import { dayLead, latestFirst, rideSummary, ridesText } from "./ride-text.ts";
 import { newRideAddress, ridesAddress } from "./rides.ts";
 import { counted, routeOrder } from "./route-text.ts";
 
@@ -72,7 +71,7 @@ function draw(app: App, still: Still): HTMLElement {
       book.lines
         .filter((line) => lines.get(stop.id)?.has(line.id))
         .sort(byNumber)
-        .map((line) => lineBadge({ line: line.public_number, name: t("routes.line", { line: line.public_number }), colour: book.colours.get(line.id) }));
+        .map((line) => lineBadgeOf(t, book, line.id));
     // The name opens the screen of the stop: the one thing to press.
     const row = (stop: Stop) => {
       const here = badges(stop);
@@ -128,7 +127,7 @@ function drawStop(app: App, stop: Stop): HTMLElement {
   const { t, locale, client } = app;
   const book = client.book();
   const name = (id: string) => stopNameOf(t, book, id);
-  const badge = (line: Line) => lineBadge({ line: line.public_number, name: t("routes.line", { line: line.public_number }), colour: book.colours.get(line.id) });
+  const badge = (line: Line) => lineBadgeOf(t, book, line.id);
   const byNumber = byLineNumber(locale);
 
   // Each line that stops here, with each direction of its routes and the
@@ -151,13 +150,10 @@ function drawStop(app: App, stop: Stop): HTMLElement {
   // The rides from and to this stop, the newest first, only to read.
   const rides = book.rides.filter((ride) => ride.from_stop_id === stop.id || ride.to_stop_id === stop.id).sort(latestFirst);
   const lead = dayLead(locale, app.today());
+  // A ride as the list of rides shows it, without its buttons.
   const rideRow = (ride: (typeof rides)[number]) => {
-    const line = book.lines.find((known) => known.id === ride.line_id);
-    return listRow({
-      lead: lead(ride.service_date),
-      title: rideTitle(t, { line: line?.public_number ?? t("rides.unknown"), colour: book.colours.get(ride.line_id), from: name(ride.from_stop_id), to: name(ride.to_stop_id) }),
-      meta: rideFacts(app, ride).join(" · "),
-    });
+    const { title, facts } = rideSummary(app, ride);
+    return listRow({ lead: lead(ride.service_date), title, meta: facts.join(" · ") });
   };
 
   return columns([

@@ -5,16 +5,15 @@
 import { inLanguage, inRewardOrder, passState, punctuality, rewardEarned, rewardProgress, rideStatistics } from "@turfer/core";
 import { stopAddress } from "./addresses.ts";
 import { type Book, type Shared, readBoth } from "./api.ts";
-import { lineNumberOf, stopNameOf } from "./book-text.ts";
 import type { App, Still } from "./app.ts";
+import { lineBadgeOf, lineNumberOf, stopNameOf, stopsBetween } from "./book-text.ts";
 import { bars } from "./components/bars.ts";
 import { card } from "./components/card.ts";
 import { emptyState } from "./components/empty-state.ts";
-import { lineBadge } from "./components/line-badge.ts";
 import { renderPage } from "./components/page.ts";
 import { progressList } from "./components/progress-list.ts";
 import { ranking } from "./components/ranking.ts";
-import { columns, link, sign, text } from "./components/text.ts";
+import { columns, link, text } from "./components/text.ts";
 import { tile, tileGrid } from "./components/tile.ts";
 import { loadScreen } from "./load-screen.ts";
 import { conditionText, progressWords } from "./reward-text.ts";
@@ -39,7 +38,7 @@ function draw(app: App, book: Book, shared: Shared): Node[] {
   const lineOf = (id: string) => book.lines.find((line) => line.id === id);
   const lineName = (id: string) => lineNumberOf(t, book, id);
   const stopName = (id: string) => stopNameOf(t, book, id);
-  const badgeOf = (id: string) => lineBadge({ line: lineName(id), name: t("rides.line", { line: lineName(id) }), colour: book.colours.get(id) });
+  const badgeOf = (id: string) => lineBadgeOf(t, book, id);
 
   const rewards = rewardList(app, book, shared);
   if (rides.length === 0) return [emptyState({ title: t("stats.empty.title"), text: t("stats.empty.text") }), rewards];
@@ -62,7 +61,7 @@ function draw(app: App, book: Book, shared: Shared): Node[] {
       return tile({
         label: t(module.label),
         value,
-        ...(detail === undefined ? {} : { detail: typeof detail === "string" ? detail : [`${detail.from} `, sign("→", t("rides.to")), ` ${detail.to}`] }),
+        ...(detail === undefined ? {} : { detail: typeof detail === "string" ? detail : stopsBetween(t, detail.from, detail.to) }),
       });
     }),
   );

@@ -30,12 +30,12 @@ import {
 } from "@turfer/core";
 import { routesAddress } from "./addresses.ts";
 import { ApiFailure, forgetWiped } from "./api.ts";
-import { byNumber, stopNameOf } from "./book-text.ts";
 import type { App, Still } from "./app.ts";
+import { byNumber, lineBadgeOf, stopNameOf } from "./book-text.ts";
 import { button, setBusy } from "./components/button.ts";
 import { card } from "./components/card.ts";
 import { form, formWide } from "./components/form.ts";
-import { lineBadge, setLineColour } from "./components/line-badge.ts";
+import { setLineColour } from "./components/line-badge.ts";
 import { renderPage } from "./components/page.ts";
 import { routeStops } from "./components/route-stops.ts";
 import { type SegmentFields, segmentFields } from "./components/segment-fields.ts";
@@ -120,7 +120,7 @@ function draw(app: App, still: Still, editing: { route: Route; line: Line } | un
   // show, also one just picked and not kept yet, so the pick shows at once;
   // only keeping the route writes it.
   const routeBadge = editing
-    ? lineBadge({ line: editing.line.public_number, name: t("routes.line", { line: editing.line.public_number }), colour: book().colours.get(editing.line.id) })
+    ? lineBadgeOf(t, book(), editing.line.id)
     : null;
   // The colour of the line: one that is picked holds for every ride of it.
   // Only a colour the visitor picked is written: one the screen showed, as

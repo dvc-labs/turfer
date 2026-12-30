@@ -7,9 +7,9 @@
 import { type ExportFile, type ImportCounts, type ImportPreview, type ImportResult, firstRideDay, importedText, noteAfterImport, parseExport } from "@turfer/core";
 import { type Countable, type Key, counted, formatDay } from "@turfer/i18n";
 import { type FailureCode, failureOf, passName } from "./api.ts";
-import { lineNumberOf, stopNameOf } from "./book-text.ts";
 import { notKeptText } from "./form-save.ts";
 import type { App, Still } from "./app.ts";
+import { lineNumberOf, stopNameOf } from "./book-text.ts";
 import { button, buttonRow, setBusy, setKind } from "./components/button.ts";
 import { card } from "./components/card.ts";
 import { choiceGroup } from "./components/choice-group.ts";
@@ -23,7 +23,7 @@ import { columns, region, stack, text } from "./components/text.ts";
 import { showToast } from "./components/toast.ts";
 import { loadScreen } from "./load-screen.ts";
 import { outcomeOf } from "./outcome.ts";
-import { rideFacts, rideTitle, ridesText } from "./ride-text.ts";
+import { rideFacts, rideSummary, rideTitle, ridesText } from "./ride-text.ts";
 import { ridesAddress } from "./rides.ts";
 
 export { exportAddress } from "./addresses.ts";
@@ -184,14 +184,8 @@ function importCard(app: App, still: Still): HTMLElement {
           subheading(t("export.conflict.when", at)),
           mine
             ? stack([
-                text([t("export.conflict.mine"), " ", ...rideTitle(t, { line: lineOfBook(mine.line_id), colour: book.colours.get(mine.line_id), from: stopOfBook(mine.from_stop_id), to: stopOfBook(mine.to_stop_id) })]),
-                text(
-                  [
-                    ...rideFacts(app, mine, mine.wallet_item_id === null ? undefined : passName(client.product(mine.wallet_item_id))),
-                    ...routeText(mineRoute, inFull),
-                  ].join(" · "),
-                  { soft: true },
-                ),
+                text([t("export.conflict.mine"), " ", ...rideSummary(app, mine).title]),
+                text([...rideSummary(app, mine).facts, ...routeText(mineRoute, inFull)].join(" · "), { soft: true }),
               ])
             : null,
           theirs

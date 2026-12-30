@@ -32,8 +32,8 @@ import {
 } from "@turfer/core";
 import { counted, formatDistance, formatList } from "@turfer/i18n";
 import { ApiFailure, type FailureCode, type Shared, failureOf, forgetWiped, passName } from "./api.ts";
-import { stopNameOf } from "./book-text.ts";
 import type { App, Still } from "./app.ts";
+import { stopNameOf } from "./book-text.ts";
 import { button, buttonLink, setBusy } from "./components/button.ts";
 import { celebrate } from "./components/confetti.ts";
 import { choiceGroup, setChoice, setChoiceColour, showChoices } from "./components/choice-group.ts";
@@ -179,7 +179,7 @@ function draw(app: App, still: Still, heading: string, start: Start): HTMLElemen
           name: "quick_line",
           options: offered.map((known) => ({
             value: known.public_number,
-            label: t("rides.line", { line: known.public_number }),
+            label: t("network.lineName", { line: known.public_number }),
             colour: book().colours.get(known.id),
           })),
           value: first.line?.public_number ?? null,

@@ -71,6 +71,18 @@ describe("the screens of the web app", () => {
     expect(matching(/\bclient\.onChange\(/, [...waiting, "load-screen.ts"])).toEqual([]);
   });
 
+  // A line shows as its badge named "Lijn 3", and two stops with the arrow,
+  // through book-text.ts; a ride as every list shows it through
+  // rideSummary (ride-text.ts).
+  it("never build the badge of a line or the arrow between two stops themselves", () => {
+    // A block may build on another block; a screen may not.
+    const screens = (files: string[]) => files.filter((file) => !file.startsWith("components/"));
+
+    expect(screens(matching(/\blineBadge\(/, [...waiting, "book-text.ts"]))).toEqual([]);
+    expect(screens(matching(/\bsign\(\s*["']→/, [...waiting, "book-text.ts"]))).toEqual([]);
+    expect(matching(/\brideTitle\(/, [...waiting, "ride-text.ts", "export-import.ts"])).toEqual([]);
+  });
+
   // Numbers, decimals and lists are written with formatNumber,
   // formatDecimal, formatDistance, formatMoney and formatList of
   // @turfer/i18n. The fields of a segment write kilometres as someone types
