@@ -82,6 +82,11 @@
     "to": "naar",
     "times": "{{from}} tot {{to}}",
     "real": "echt {{from}} tot {{to}}",
+    "month": {
+      "rides": "Ritten",
+      "none": "Geen ritten in {{month}}.",
+      "more": "Alle cijfers in Statistieken"
+    },
     "lateBy": {
       "one": "{{count}} minuut te laat",
       "other": "{{count}} minuten te laat"

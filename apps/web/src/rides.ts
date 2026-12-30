@@ -14,9 +14,11 @@ import { loadingState } from "./components/loading-state.ts";
 import { monthGrid } from "./components/month-grid.ts";
 import { renderPage } from "./components/page.ts";
 import { columns, link, region, row, text } from "./components/text.ts";
+import { tile, tileGrid } from "./components/tile.ts";
 import { outcomeOf } from "./outcome.ts";
 import { dayLead, explainRule, factsLine, latestFirst, rideFacts, rideRuleOf, rideTitle, rideValues, ridesText } from "./ride-text.ts";
 import type { Frame } from "./sign-in.ts";
+import { statTile, statTiles, tileFacts } from "./stat-tiles.ts";
 import { type Counts, type Wiped, wipeUndo } from "./wipe-undo.ts";
 
 export const ridesAddress = "/app/rides";
@@ -75,7 +77,42 @@ function draw(app: App, frame: Frame, still: Still): void {
     counts = perDay();
     rides.show([rideList(follow)]);
     grid.refresh();
+    showMonth();
   };
+
+  // The month beside the list, where three columns fit (wish (d),
+  // Beslissingen 2026-12-30): the month the calendar shows, in four tiles
+  // worked out as Statistieken works them out, never estimated, and a link
+  // there. Where two columns fit, or one, nothing more: a laptop and a phone
+  // keep the page they had.
+  let calendarMonth = today.slice(0, 7);
+  let threeColumns = false;
+  const month = region([]);
+  const monthName = new Intl.DateTimeFormat(locale, { month: "long", year: "numeric", timeZone: "UTC" });
+  const shownIn = ["total-time", "total-distance", "on-time"];
+  function monthCard(): HTMLElement {
+    const name = monthName.format(new Date(`${calendarMonth}-01T12:00:00Z`));
+    const ofMonth = book.rides.filter((ride) => ride.service_date.startsWith(`${calendarMonth}-`));
+    const more = text([link({ label: t("rides.month.more"), href: statsAddress })]);
+    if (ofMonth.length === 0) return card({ title: name, children: [text(t("rides.month.none", { month: name }), { soft: true }), more] });
+    const facts = tileFacts(app, book, ofMonth);
+    return card({
+      title: name,
+      children: [
+        tileGrid(
+          [
+            tile({ label: t("rides.month.rides"), value: String(ofMonth.length) }),
+            ...statTiles.filter((module) => shownIn.includes(module.id)).map((module) => statTile(module, facts)),
+          ],
+          { across: 2 },
+        ),
+        more,
+      ],
+    });
+  }
+  function showMonth(): void {
+    month.show(threeColumns ? [monthCard()] : []);
+  }
 
   // A write of another screen may end while this list is on show: a ride
   // kept in a form that was left before its answer came. The list read the
@@ -295,6 +332,11 @@ function draw(app: App, frame: Frame, still: Still): void {
     max: today,
     locale,
     labels: { previousMonth: t("date.previousMonth"), nextMonth: t("date.nextMonth") },
+    // The month beside the list follows the month on show.
+    onMonth: (shown) => {
+      calendarMonth = shown;
+      showMonth();
+    },
     onPick: (day) => {
       picked = day;
       page = 0;
@@ -320,15 +362,18 @@ function draw(app: App, frame: Frame, still: Still): void {
         link({ label: t("rides.stops"), href: stopsAddress }),
         link({ label: t("rides.export"), href: exportAddress }),
       ]),
-      columns([rides.root, card({ title: t("rides.calendar"), children: [grid.root] })], {
+      columns([rides.root, card({ title: t("rides.calendar"), children: [grid.root] }), month.root], {
         // Side by side there is room: eight rides at a time, and the month
         // before in the calendar. On a phone neither, to keep the page short.
+        // Where three columns fit, the month beside them.
         onColumns: (count) => {
           const sideBySide = count > 1;
           perPage = sideBySide ? perPageSideBySide : perPageOnPhone;
           page = 0;
           rides.show([rideList()]);
           grid.setPrevious(sideBySide);
+          threeColumns = count > 2;
+          showMonth();
         },
       }),
     ],

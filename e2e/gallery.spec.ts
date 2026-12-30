@@ -156,16 +156,17 @@ test("uses the width of a wide screen, and keeps one column on a phone", async (
 
   expect(layout.sides).toHaveLength(2);
   if (layout.screen >= 1024) {
-    // Side by side, and the page takes the screen up to its widest.
+    // Side by side, and the page takes the screen up to its widest: 1600 px
+    // since wish (d) of the UI review of 3.9a.
     expect(second.top).toBe(first.top);
     expect(second.left).toBeGreaterThan(first.right);
-    expect(layout.main.width).toBeGreaterThanOrEqual(Math.min(layout.screen, 1200) - 1);
+    expect(layout.main.width).toBeGreaterThanOrEqual(Math.min(layout.screen - 32, 1600) - 1);
   }
   if (layout.screen <= 860) {
     expect(second.top).toBeGreaterThan(first.bottom);
     expect(second.left).toBe(first.left);
   }
-  expect(layout.main.width).toBeLessThanOrEqual(1200);
+  expect(layout.main.width).toBeLessThanOrEqual(1600);
   expect(layout.widestText).toBeLessThanOrEqual(720);
 });
 

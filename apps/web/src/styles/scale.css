@@ -72,9 +72,14 @@
      of a wide screen; a line of text, a form and a short screen stay as wide
      as in the prototype, which reads well. Columns stand side by side as
      soon as two of them fit. */
-  --page-width: 75rem;
+  /* 1600 px: a wide screen gets more columns where a screen has more blocks,
+     never wider blocks alone (wish (d)); a laptop of 1280 px shows what it
+     did. */
+  --page-width: 100rem;
   --content-width: 45rem;
   --column-width: 26rem;
+  /* A narrow column, for cards that stand four in a row on a wide screen. */
+  --column-narrow: 22rem;
   --message-width: 30rem;
   --dialog-width: 32rem;
   --popup-height: 16.5rem;

@@ -358,6 +358,20 @@ describe("month grid", () => {
   const day = (name: string) => days().find((candidate) => candidate.getAttribute("aria-label") === name);
   const title = () => document.querySelector(".month-grid__title")?.textContent;
 
+  // A screen may follow the month on show, as the month beside the rides on
+  // a wide screen (wish (d)): at first, after Vorige and Volgende, and after
+  // a month the screen shows itself.
+  it("says which month it shows, at first and whenever that changes", () => {
+    const heard: string[] = [];
+    const grid = build({ min: "2026-11-01", max: "2026-12-21", onMonth: (month) => heard.push(month) });
+    document.querySelector<HTMLButtonElement>('[aria-label="Vorige maand"]')?.click();
+    document.querySelector<HTMLButtonElement>('[aria-label="Volgende maand"]')?.click();
+    grid.show("2026-11");
+    grid.show("2026-11");
+
+    expect(heard).toEqual(["2026-12", "2026-11", "2026-12", "2026-11"]);
+  });
+
   it("shows a month from Monday on, with every day named in full", () => {
     build();
 

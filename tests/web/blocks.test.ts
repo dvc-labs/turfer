@@ -528,6 +528,18 @@ describe("text", () => {
     expect(sides.className).toBe("columns");
     expect([...sides.children].map((side) => side.textContent)).toEqual(["links", "rechts"]);
   });
+
+  // Wide screens (wish (d), Beslissingen 2026-12-30): four cards side by side
+  // where they fit, else two by two as before, never three and one. Two pairs
+  // of narrow columns: a pair stands beside the other once both fit.
+  it("sets narrow columns, and pairs of them that stand side by side once both pairs fit", () => {
+    const pair = (a: string, b: string) => columns([card({ children: [text(a)] }), card({ children: [text(b)] })], { size: "narrow" });
+    const pairs = columns([pair("lijnen", "stiptheid"), pair("haltes", "beloningen")], { size: "pairs" });
+
+    expect(pairs.className).toBe("columns columns--pairs");
+    expect([...pairs.children].map((each) => each.className)).toEqual(["columns columns--narrow", "columns columns--narrow"]);
+    expect(pairs.textContent).toBe("lijnenstiptheidhaltesbeloningen");
+  });
 });
 
 describe("link", () => {
@@ -625,6 +637,17 @@ describe("line badge", () => {
     expect(rule(".line-badge")).not.toMatch(/(^|[\s;])width:/);
     expect(rule(".line-badge")).not.toMatch(/overflow:\s*hidden/);
     expect(rule(".line-badge")).toMatch(/padding-inline:\s*var\(--space-1\);/);
+  });
+});
+
+// Four tiles on a card, as the month beside the rides: two by two, whatever
+// the width of the screen (wish (d)).
+describe("a grid of tiles two by two", () => {
+  it("sets its tiles two by two", () => {
+    const grid = tileGrid([tile({ label: "Ritten", value: "4" }), tile({ label: "Afstand", value: "2,3 km" })], { across: 2 });
+
+    expect(grid.className).toBe("tile-grid tile-grid--two");
+    expect(tileGrid([]).className).toBe("tile-grid");
   });
 });
 

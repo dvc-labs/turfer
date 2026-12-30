@@ -53,6 +53,8 @@ export function tile({ label, value, of, detail, tone = "plain", progress }: Til
   );
 }
 
-export function tileGrid(tiles: HTMLElement[]): HTMLElement {
-  return el("dl", { class: "tile-grid" }, ...tiles);
+// Two tiles a row on a phone, four from 560 px on; or two by two whatever the
+// width (across 2), as four tiles on a card beside the rides (wish (d)).
+export function tileGrid(tiles: HTMLElement[], { across }: { across?: 2 } = {}): HTMLElement {
+  return el("dl", { class: across === 2 ? "tile-grid tile-grid--two" : "tile-grid" }, ...tiles);
 }

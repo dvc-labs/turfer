@@ -27,6 +27,10 @@ export interface MonthGridOptions {
   // room for it. Its days can be picked with a pointer; the keyboard reaches
   // each of them through the month above, so it adds no stop for the Tab key.
   previous?: boolean;
+  // Hears the month on show (2026-12): at first, and whenever it changes, by
+  // Vorige, Volgende, the keyboard or show(), as the month beside the rides
+  // on a wide screen follows it.
+  onMonth?: (month: string) => void;
 }
 
 export interface MonthGrid {
@@ -43,7 +47,7 @@ export interface MonthGrid {
 const { PlainDate, PlainYearMonth } = Temporal;
 const atNoon = (day: Temporal.PlainDate) => new Date(`${day.toString()}T12:00:00Z`);
 
-export function monthGrid({ month, today, selected, min, max, locale, labels, onPick, cell, previous: withPrevious = false }: MonthGridOptions): MonthGrid {
+export function monthGrid({ month, today, selected, min, max, locale, labels, onPick, cell, previous: withPrevious = false, onMonth }: MonthGridOptions): MonthGrid {
   const format = (options: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat(locale, { ...options, timeZone: "UTC" });
   const monthName = format({ month: "long", year: "numeric" });
   const dayName = format({ weekday: "long", day: "numeric", month: "long", year: "numeric" });
@@ -61,6 +65,8 @@ export function monthGrid({ month, today, selected, min, max, locale, labels, on
     (!first || PlainDate.compare(day, first) >= 0) && (!last || PlainDate.compare(day, last) <= 0);
 
   let shown = PlainYearMonth.from(month);
+  // The month the screen last heard of (onMonth).
+  let told = "";
   let chosen = selected ? PlainDate.from(selected) : null;
   // The one day the Tab key reaches.
   let current = chosen ?? PlainDate.from(todayIs);
@@ -104,6 +110,10 @@ export function monthGrid({ month, today, selected, min, max, locale, labels, on
     } else if (range && first && PlainDate.compare(asked.add({ months: 1 }).subtract({ days: 1 }), first) < 0) {
       shown = monthOf(first);
       current = first;
+    }
+    if (shown.toString() !== told) {
+      told = shown.toString();
+      onMonth?.(told);
     }
     const start = shown.toPlainDate({ day: 1 });
     const inMonth = (day: Temporal.PlainDate | null): day is Temporal.PlainDate =>

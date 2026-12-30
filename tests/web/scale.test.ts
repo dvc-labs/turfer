@@ -60,9 +60,12 @@ describe("the scale of sizes", () => {
   // A screen of the app uses a wide screen; a line of text stays as wide as
   // in the prototype, which reads well.
   it("uses the width of a wide screen, and keeps a line of text readable", () => {
-    expect(sizes.get("--page-width")).toBe("75rem");
+    // 1600 px since wish (d): a wide screen gets more columns, not wider
+    // blocks; a laptop of 1280 px shows what it did.
+    expect(sizes.get("--page-width")).toBe("100rem");
     expect(sizes.get("--content-width")).toBe("45rem");
     expect(sizes.get("--column-width")).toBe("26rem");
+    expect(sizes.get("--column-narrow")).toBe("22rem");
   });
 });
 

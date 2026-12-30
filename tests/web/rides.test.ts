@@ -291,6 +291,66 @@ describe("a long list of rides", () => {
     expect(position()).toBe("1 tot 5 van 12");
   });
 
+  // Wide screens (wish (d), Beslissingen 2026-12-30): where three columns fit,
+  // a third card shows the month the calendar shows, in four tiles worked
+  // out as Statistieken works them out, with a link there. Where two fit, or
+  // one, nothing more: a laptop and a phone show what they did.
+  describe("the month beside the list", () => {
+    const threeColumns = () => vi.spyOn(window, "getComputedStyle").mockReturnValue({ gridTemplateColumns: "416px 416px 416px" } as CSSStyleDeclaration);
+    const month = () => [...document.querySelectorAll<HTMLElement>("main .card")].find((card) => card.querySelector(".tile-grid--two") || card.textContent?.includes("Geen ritten in"));
+    const tiles = () => [...(month()?.querySelectorAll(".tile") ?? [])].map((tile) => [tile.querySelector(".tile__label")?.textContent, tile.querySelector(".tile__value")?.textContent]);
+
+    it("shows the month of the calendar in four tiles where three columns fit", async () => {
+      threeColumns();
+      await open();
+
+      expect(month()?.querySelector(".section-header h2")?.textContent).toBe("december 2026");
+      expect(tiles()).toEqual([
+        ["Ritten", "3"],
+        ["Totale reistijd", "47 min"],
+        ["Totale afstand", "12,6 km"],
+        ["Op tijd", "0%"],
+      ]);
+      const more = month()?.querySelector("a");
+      expect([more?.textContent, more?.getAttribute("href")]).toEqual(["Alle cijfers in Statistieken", "/app/stats"]);
+    });
+
+    it("follows the month the calendar shows, and says so when it has no ride", async () => {
+      threeColumns();
+      const day = "2027-01-10";
+      const api = playedApi({ today: day, ...network, rides: structuredClone(rides) });
+      const { app } = appAround(api, { day });
+      await showRides(app, still);
+      expect(month()?.querySelector(".section-header h2")?.textContent).toBe("januari 2027");
+      expect(month()?.querySelector(".tile")).toBeNull();
+      expect(month()?.textContent).toContain("Geen ritten in januari 2027.");
+
+      document.querySelector<HTMLButtonElement>('[aria-label="Vorige maand"]')?.click();
+
+      await vi.waitFor(() => expect(month()?.querySelector(".section-header h2")?.textContent).toBe("december 2026"));
+      expect(tiles()[0]).toEqual(["Ritten", "3"]);
+    });
+
+    it("counts a ride wiped from the list no more", async () => {
+      threeColumns();
+      await open();
+      named("Wis", rows()[0]).click();
+
+      await vi.waitFor(() => expect(tiles()[0]).toEqual(["Ritten", "2"]));
+    });
+
+    it("shows nothing more where two columns fit, or one", async () => {
+      wideScreen();
+      await open();
+      expect(month()).toBeUndefined();
+
+      document.body.replaceChildren();
+      vi.restoreAllMocks();
+      await open();
+      expect(month()).toBeUndefined();
+    });
+  });
+
   it("shows the month before in the calendar only where there is room beside the list", async () => {
     const months = () => texts(".month-grid__title");
     await open();

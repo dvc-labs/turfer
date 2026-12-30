@@ -435,7 +435,24 @@ function blocks(): Node[] {
       toggle({ label: "Een schakelaar die aan staat", name: "on", checked: true }).root,
     ],
   });
-  const tiles = card({ title: "Tegels", children: [rideTiles()] });
+  const tiles = card({
+    title: "Tegels",
+    children: [
+      rideTiles(),
+      // Two by two, whatever the width: four tiles on a card, as the month
+      // beside the rides on a wide screen.
+      subheading("Twee bij twee, op een kaart"),
+      tileGrid(
+        [
+          tile({ label: "Ritten", value: "4" }),
+          tile({ label: "Totale reistijd", value: "7 min" }),
+          tile({ label: "Totale afstand", value: "2,3 km" }),
+          tile({ label: "Op tijd", value: "75%", detail: "3 van 4" }),
+        ],
+        { across: 2 },
+      ),
+    ],
+  });
   const routes = card({
     title: "Route",
     children: [
@@ -706,8 +723,17 @@ if (screen === "short") {
     content: [
       card({ title: "Minimumdoel gehaald", count: "9", children: [text("Nog 1 rit tot je pas goedkoper is dan losse tickets."), payback(), hint("Elke halte is een rit.")] }),
       rideTiles(),
-      columns([card({ title: "Lijnen", children: [lineBars()] }), card({ title: "Stiptheid per lijn", children: [lateBars()] })]),
-      columns([card({ title: "Meest bezochte haltes", children: [visitedStops()] }), card({ title: "Beloningen", count: "2 van 8", children: [rewardList()] })]),
+      // Two pairs of narrow columns: four cards in a row on a wide screen,
+      // two by two below that.
+      columns(
+        [
+          columns([card({ title: "Lijnen", children: [lineBars()] }), card({ title: "Stiptheid per lijn", children: [lateBars()] })], { size: "narrow" }),
+          columns([card({ title: "Meest bezochte haltes", children: [visitedStops()] }), card({ title: "Beloningen", count: "2 van 8", children: [rewardList()] })], {
+            size: "narrow",
+          }),
+        ],
+        { size: "pairs" },
+      ),
     ],
     back: overview,
     signOut: nothing,

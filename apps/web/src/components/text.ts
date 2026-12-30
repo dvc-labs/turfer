@@ -65,9 +65,18 @@ export function stack(content: (Node | null | false)[]): HTMLDivElement {
 // to a list: a wide screen is used, a phone keeps one column.
 // A screen may show more where there is room: onColumns tells it how many
 // columns stand side by side, once the block is in the page and whenever
-// that changes, as when a phone is turned.
-export function columns(content: (Node | null | false)[], { onColumns }: { onColumns?: (count: number) => void } = {}): HTMLDivElement {
-  const root = el("div", { class: "columns" }, ...content);
+// that changes, as when a phone is turned. It counts the columns that fit,
+// also where fewer blocks stand in them, as the third column of a wide
+// screen (wish (d)).
+// Narrow columns (size "narrow") hold smaller cards; pairs of them (size
+// "pairs", each a block of narrow columns) stand side by side once both
+// pairs fit, so four cards stand in a row or two by two, never three and
+// one (wish (d), Beslissingen 2026-12-30).
+export function columns(
+  content: (Node | null | false)[],
+  { onColumns, size = "regular" }: { onColumns?: (count: number) => void; size?: "regular" | "narrow" | "pairs" } = {},
+): HTMLDivElement {
+  const root = el("div", { class: size === "regular" ? "columns" : `columns columns--${size}` }, ...content);
   if (onColumns) {
     let told = 0;
     const tell = () => {

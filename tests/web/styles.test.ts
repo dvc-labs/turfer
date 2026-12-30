@@ -141,6 +141,15 @@ describe("styles of the shared blocks", () => {
     for (const look of [".month-grid__day--marked", ".month-grid__day--chosen"]) expect(rule(blocks, look), look).not.toMatch(/outline/);
   });
 
+  // Narrow columns, and pairs of them (wish (d)): a pair stands beside the
+  // other once two pairs of narrow columns fit, so four cards stand in a row
+  // or two by two, never three and one. Tiles two by two on a card.
+  it("set narrow columns, pairs of them, and tiles two by two", () => {
+    expect(rule(blocks, ".columns--narrow")).toMatch(/grid-template-columns:\s*repeat\(auto-fit, minmax\(min\(var\(--full\), var\(--column-narrow\)\), 1fr\)\);/);
+    expect(rule(blocks, ".columns--pairs")).toMatch(/grid-template-columns:\s*repeat\(auto-fit, minmax\(min\(var\(--full\), calc\(2 \* var\(--column-narrow\) \+ var\(--flow\)\)\), 1fr\)\);/);
+    expect(blocks).toMatch(/\.tile-grid--two\s*\{[^}]*grid-template-columns:\s*repeat\(2, minmax\(0, 1fr\)\)/);
+  });
+
   // A field stays as wide as a form, also where it stands on its own in a
   // card of the full width, as the search of the stops (L5 of the UI review
   // of 3.9a: 1168 px on a desktop).
