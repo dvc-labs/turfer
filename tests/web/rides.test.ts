@@ -315,20 +315,98 @@ describe("a long list of rides", () => {
       expect([more?.textContent, more?.getAttribute("href")]).toEqual(["Alle cijfers in Statistieken", "/app/stats"]);
     });
 
-    it("follows the month the calendar shows, and says so when it has no ride", async () => {
+    // Rides in two months with other totals, so that each month counts its
+    // own rides only (CodeRabbit on #106).
+    it("follows the month the calendar shows, counts its own rides only, and says so when it has none", async () => {
       threeColumns();
-      const day = "2027-01-10";
-      const api = playedApi({ today: day, ...network, rides: structuredClone(rides) });
+      const day = "2027-02-10";
+      const twoMonths = [
+        rideOf(1, { service_date: "2026-12-20", planned_departure: "17:05", planned_arrival: "17:31", distance_m: 8400, departure_delay_min: 3, arrival_delay_min: 4 }),
+        rideOf(2, { service_date: "2026-12-21", planned_departure: "07:00", planned_arrival: "07:10", distance_m: 2000, departure_delay_min: 0, arrival_delay_min: 0 }),
+        rideOf(3, { service_date: "2027-01-12", planned_departure: "10:00", planned_arrival: "10:20", distance_m: 5200, departure_delay_min: 0, arrival_delay_min: 0 }),
+      ];
+      const api = playedApi({ today: day, ...network, rides: twoMonths });
       const { app } = appAround(api, { day });
       await showRides(app, still);
-      expect(month()?.querySelector(".section-header h2")?.textContent).toBe("januari 2027");
+      const title = () => month()?.querySelector(".section-header h2")?.textContent;
+      const back = () => document.querySelector<HTMLButtonElement>('[aria-label="Vorige maand"]')?.click();
+      expect(title()).toBe("februari 2027");
       expect(month()?.querySelector(".tile")).toBeNull();
-      expect(month()?.textContent).toContain("Geen ritten in januari 2027.");
+      expect(month()?.textContent).toContain("Geen ritten in februari 2027.");
 
-      document.querySelector<HTMLButtonElement>('[aria-label="Vorige maand"]')?.click();
+      back();
+      await vi.waitFor(() => expect(title()).toBe("januari 2027"));
+      expect(tiles()).toEqual([
+        ["Ritten", "1"],
+        ["Totale reistijd", "20 min"],
+        ["Totale afstand", "5,2 km"],
+        ["Op tijd", "100%"],
+      ]);
 
-      await vi.waitFor(() => expect(month()?.querySelector(".section-header h2")?.textContent).toBe("december 2026"));
-      expect(tiles()[0]).toEqual(["Ritten", "3"]);
+      back();
+      await vi.waitFor(() => expect(title()).toBe("december 2026"));
+      expect(tiles()).toEqual([
+        ["Ritten", "2"],
+        // 27 and 10 minutes: Statistieken counts the real times.
+        ["Totale reistijd", "37 min"],
+        ["Totale afstand", "10,4 km"],
+        ["Op tijd", "50%"],
+      ]);
+    });
+
+    // The link to Statistieken is a new element when the month is drawn
+    // anew, as after a write of another screen: the keyboard stays on it
+    // (CodeRabbit on #106).
+    it("keeps the keyboard on the link to Statistieken when the month is drawn anew", async () => {
+      threeColumns();
+      const { api, app } = await open();
+      const more = () => [...document.querySelectorAll<HTMLAnchorElement>("main a")].find((link) => link.textContent === "Alle cijfers in Statistieken");
+      more()?.focus();
+      const before = more();
+      Object.assign(api.state.lines[0] ?? {}, { version: 950 });
+      await app.client.load();
+
+      expect(more()).not.toBe(before);
+      expect(document.activeElement).toBe(more());
+    });
+
+    // From three columns to two the list keeps eight rides a part: it stays
+    // on the part on show, with the keyboard where it was; only the month
+    // goes (CodeRabbit on #106).
+    it("keeps the part of the list and the keyboard where only the month beside it comes or goes", async () => {
+      const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+      let resized: (() => void) | undefined;
+      vi.stubGlobal(
+        "ResizeObserver",
+        class {
+          constructor(callback: () => void) {
+            resized = callback;
+          }
+          observe() {
+            return undefined;
+          }
+          disconnect() {
+            return undefined;
+          }
+        },
+      );
+      const tracks = threeColumns();
+      const twelve = Array.from({ length: 12 }, (_, index) => rideOf(index + 1, { service_date: `2026-12-${String(21 - index).padStart(2, "0")}` }));
+      await open({ rides: twelve });
+      const position = () => document.querySelector(".pager p")?.textContent;
+      named("Volgende").click();
+      expect(position()).toBe("9 tot 12 van 12");
+      const on = document.activeElement;
+      expect(on).toBe(named("Vorige"));
+
+      tracks.mockReturnValue({ gridTemplateColumns: "616px 616px" } as CSSStyleDeclaration);
+      resized?.();
+      await frame();
+
+      expect(month()).toBeUndefined();
+      expect(position()).toBe("9 tot 12 van 12");
+      expect(document.activeElement).toBe(on);
+      expect(on?.isConnected).toBe(true);
     });
 
     it("counts a ride wiped from the list no more", async () => {
