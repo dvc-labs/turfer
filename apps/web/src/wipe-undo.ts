@@ -20,9 +20,15 @@
 //   back, and offers again only those that may still come back.
 // - Nothing is said on a screen that is no longer on show (rule 5), and a
 //   session that is gone shows sign-in (rule 6).
+// - The keyboard never falls to the page (H1 of the UI review of 3.9a):
+//   after Wis it goes to the same action in the row that took the place of
+//   the wiped one (keepingFocus); a wipe with the keyboard puts it on the
+//   undo, and back in the list once the message goes; after the undo it is
+//   on Wis of the row that came back.
 import { type FailureCode, failureOf } from "./api.ts";
 import type { App, Still } from "./app.ts";
 import { setBusy } from "./components/button.ts";
+import { type Held, heldAt, keepingFocus } from "./components/list.ts";
 import { toastShown } from "./components/toast.ts";
 import { writeMessages } from "./components/write-message.ts";
 import { type Outcome, mayGoThrough, outcomeOf } from "./outcome.ts";
@@ -100,8 +106,14 @@ export interface WipeUndoOptions<K extends string> {
   app: App;
   still: Still;
   words: WipeWords<K>;
-  // Draws the list as the book has it now.
-  redraw: () => void;
+  // Draws the list as the book has it now. It hears the key of the control
+  // the keyboard is on, to leaf to the part of the list that holds its row.
+  redraw: (held: string | null) => void;
+  // The controls of the list on show, each by a key that says what it is for
+  // ("r1 wipe"), and the block the list is drawn in, which stays: the
+  // keyboard follows them (keepingFocus in components/list.ts).
+  controls: () => ReadonlyMap<string, HTMLElement>;
+  within: () => HTMLElement;
   // Loads the list again, and draws it: whether it could, or null for
   // someone who went elsewhere meanwhile or whose session is gone.
   reload: () => Promise<boolean | null>;
@@ -134,7 +146,16 @@ interface Failure<K extends string> {
   text: string | null;
 }
 
-export function wipeUndo<K extends string>({ app, still, words, redraw, reload, explain }: WipeUndoOptions<K>) {
+// Whether a click came from a key on a focused button (or a screen reader),
+// not from a pointer: a pointer counts its clicks, a key does not.
+const byKeyboard = (control: HTMLElement, event: MouseEvent | undefined) => event?.detail === 0 && document.activeElement === control;
+
+// Whether the keyboard has nowhere of its own to be: on the page, or on a
+// control of the list, as after the message gave it back.
+const loose = (controls: ReadonlyMap<string, HTMLElement>) =>
+  document.activeElement === null || document.activeElement === document.body || [...controls.values()].includes(document.activeElement as HTMLElement);
+
+export function wipeUndo<K extends string>({ app, still, words, redraw, reload, explain, controls, within }: WipeUndoOptions<K>) {
   const { t } = app;
   const close = t("message.close");
   // The rows the message on show offers to bring back, and that message.
@@ -147,6 +168,15 @@ export function wipeUndo<K extends string>({ app, still, words, redraw, reload, 
   const aboutRow = (key: string) => ofRow.get(key) ?? ofRow.set(key, writeMessages()).get(key)!;
   // The rows whose wipe is on its way, by their key.
   const busy = new Set<string>();
+  // The key of the control each wiped row had, as Wis: the keyboard goes
+  // back to it once the row is back.
+  const controlOf = new WeakMap<Wiped<K>, string>();
+  const keyOf = (control: Element | null) => [...controls()].find(([, each]) => each === control)?.[0] ?? null;
+  // Draws the list, with the keyboard on the control named, or where it is.
+  const draw = (held: Held | string | null = null) => keepingFocus(controls, redraw, { held, within: within() });
+  // Puts the keyboard on the control named, after the list drew itself, as
+  // after loading again.
+  const settle = (held: Held | string | null) => keepingFocus(controls, () => undefined, { held, within: within() });
 
   // Brings rows back, the last one first, and says what became of them. The
   // writes go on for someone who went elsewhere meanwhile: an undo that was
@@ -194,8 +224,12 @@ export function wipeUndo<K extends string>({ app, still, words, redraw, reload, 
       }
     }
     if (!still()) return;
+    // The keyboard goes to Wis of the row that came back, the last one
+    // wiped, unless it went elsewhere meanwhile.
+    const lastBack = [...rows].reverse().find((row) => back.includes(row));
+    const onBack = lastBack && loose(controls()) ? (controlOf.get(lastBack) ?? null) : null;
     if (failed.length === 0 && remarks.size === 0) {
-      redraw();
+      draw(onBack);
       if (!updated) about.say({ outcome: "kept", text: words.restored(countsOf(back)), close, still });
       else about.say({ outcome: "updated", text: rows.length === 1 ? t("app.outdated") : `${words.restored(countsOf(back))} ${t("app.outdated")}`, close, still });
       return;
@@ -217,7 +251,8 @@ export function wipeUndo<K extends string>({ app, still, words, redraw, reload, 
     if (failed.some((each) => each.why === "conflict" || each.why === "gone")) {
       loaded = await reload();
       if (loaded === null) return;
-    } else redraw();
+      settle(onBack);
+    } else draw(onBack);
     // Offered again in the order they were wiped, so that the next try, too,
     // brings the last one back first (Codex on #94): a row that did not come
     // back and may, or what a remark offers once more.
@@ -249,29 +284,45 @@ export function wipeUndo<K extends string>({ app, still, words, redraw, reload, 
   // Wipes one row, known by its key: send wipes it, and gives the row as it
   // can come back, or null when the list said itself what happened (tell)
   // and nothing is to undo.
-  async function wipe(kind: K, key: string, send: (tell: Tell) => Promise<Wiped<K> | null>, control: HTMLButtonElement): Promise<void> {
+  // The click on the control, if any: a wipe with the keyboard puts the
+  // keyboard on its undo.
+  async function wipe(kind: K, key: string, send: (tell: Tell) => Promise<Wiped<K> | null>, control: HTMLButtonElement, event?: MouseEvent): Promise<void> {
     // One wipe of a row at a time. A try from its message while one from its
     // own button is on its way would answer out of order, and an older
     // failure could take the place of a newer success (Codex on #94).
     if (busy.has(key)) return;
     busy.add(key);
     try {
-      await wipeOnce(kind, key, send, control);
+      await wipeOnce(kind, key, send, control, event);
     } finally {
       busy.delete(key);
     }
   }
 
-  async function wipeOnce(kind: K, key: string, send: (tell: Tell) => Promise<Wiped<K> | null>, control: HTMLButtonElement): Promise<void> {
+  async function wipeOnce(kind: K, key: string, send: (tell: Tell) => Promise<Wiped<K> | null>, control: HTMLButtonElement, event?: MouseEvent): Promise<void> {
     const about = aboutRow(key);
     const tryAgain = { label: t("message.again"), onClick: () => void wipe(kind, key, send, control) };
     const tell: Tell = (outcome, text, again = false) => void about.say({ outcome, text, close, still, ...(again ? { again: tryAgain } : {}) });
+    // Where the keyboard is when the wipe begins: the control is off while it
+    // waits, and loses the focus.
+    const keyboard = byKeyboard(control, event);
+    const held = document.activeElement === control ? heldAt(controls(), control, within()) : null;
+    // The keyboard follows the control, unless it went elsewhere meanwhile:
+    // where the list was drawn anew meanwhile and the keyboard is on one of
+    // its controls by then (client.onChange), it stays there.
+    const follow = () => {
+      const now = keyOf(document.activeElement);
+      if (now !== null) return now;
+      const lost = document.activeElement === null || document.activeElement === document.body || document.activeElement === control;
+      return lost ? held : null;
+    };
     setBusy(control, true);
     let wiped: Wiped<K> | null;
     try {
       wiped = await send(tell);
     } catch (error) {
       setBusy(control, false);
+      if (held !== null && (document.activeElement === null || document.activeElement === document.body) && control.isConnected) control.focus();
       if (!still()) return;
       const code = failureOf(error);
       const outcome = outcomeOf(code);
@@ -281,7 +332,10 @@ export function wipeUndo<K extends string>({ app, still, words, redraw, reload, 
         // a wipe on the version this list saw stays refused. The list loads
         // again, and the message waits for that, since it says what happened.
         const loaded = await reload();
-        if (loaded !== null) about.say({ outcome, text: words.wipeConflict(kind, loaded, code), close, still });
+        if (loaded !== null) {
+          settle(follow());
+          about.say({ outcome, text: words.wipeConflict(kind, loaded, code), close, still });
+        }
         return;
       }
       // The server runs a newer build and answered: the row is wiped, and
@@ -294,9 +348,16 @@ export function wipeUndo<K extends string>({ app, still, words, redraw, reload, 
     // row, if still there, gets its Wis back (Codex on #97).
     if (wiped === null) setBusy(control, false);
     // Its message and its undo belong to this list.
-    if (!still() || wiped === null) return;
+    if (!still() || wiped === null) {
+      if (wiped === null) settle(follow());
+      return;
+    }
     about.done();
-    redraw();
+    if (held !== null) controlOf.set(wiped, held.key);
+    draw(follow());
+    // Where the keyboard landed: it goes back there once the message goes.
+    const landed = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const landedKey = keyOf(landed);
     // Counted along while the message of the last wipe is still on show.
     const rows = group && toastShown(group.message) ? [...group.rows, wiped] : [wiped];
     const mine = { rows, message: null as HTMLElement | null };
@@ -314,6 +375,16 @@ export function wipeUndo<K extends string>({ app, still, words, redraw, reload, 
           void bringBack(rows);
         },
       },
+      ...(keyboard
+        ? {
+            focus: {
+              back: () => {
+                if (landed?.isConnected) landed.focus();
+                else settle(landedKey);
+              },
+            },
+          }
+        : {}),
     });
   }
 

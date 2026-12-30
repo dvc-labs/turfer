@@ -49,11 +49,11 @@ export async function showRoutes(app: App, still: Still): Promise<void> {
     if (!still()) return;
     const routes = region([]);
     page([routes.root]);
-    draw(app, still, routes.show);
+    draw(app, still, routes.show, routes.root);
   });
 }
 
-function draw(app: App, still: Still, show: (content: (Node | null)[]) => void): void {
+function draw(app: App, still: Still, show: (content: (Node | null)[]) => void, within: HTMLElement): void {
   const { t, locale, client } = app;
 
   const redraw = () => show([routeList(), looseList()]);
@@ -108,6 +108,8 @@ function draw(app: App, still: Still, show: (content: (Node | null)[]) => void):
     still,
     redraw,
     reload,
+    controls: () => controls,
+    within: () => within,
     words: {
       undo: t("routes.undo"),
       wiped: (counts) => {
@@ -400,7 +402,7 @@ function draw(app: App, still: Still, show: (content: (Node | null)[]) => void):
       label: t("routes.wipe"),
       kind: "text",
       size: "compact",
-      onClick: () => void wipes.wipe(how.kind, `${how.kind} ${row.id}`, (tell) => wipeLoose(how, row, tell), wipeButton),
+      onClick: (event) => void wipes.wipe(how.kind, `${how.kind} ${row.id}`, (tell) => wipeLoose(how, row, tell), wipeButton, event),
     });
     if (rides === 0) controls.set(`${how.kind} ${row.id} wipe`, wipeButton);
     const meta = [about, rides > 0 ? counted(t, "routes.loose.inRides", rides) : null].filter((part): part is string => part !== null && part !== "");
@@ -443,7 +445,7 @@ function draw(app: App, still: Still, show: (content: (Node | null)[]) => void):
     const number = line?.public_number ?? "?";
     const stop = (id: string | undefined) => book.stops.find((candidate) => candidate.id === id)?.name ?? "?";
     const [first, last] = [route.stop_ids[0], route.stop_ids.at(-1)];
-    const wipeButton = button({ label: t("routes.wipe"), kind: "text", size: "compact", onClick: () => void wipes.wipe("route", `route ${route.id}`, () => wipeRoute(route), wipeButton) });
+    const wipeButton = button({ label: t("routes.wipe"), kind: "text", size: "compact", onClick: (event) => void wipes.wipe("route", `route ${route.id}`, () => wipeRoute(route), wipeButton, event) });
     const edit = buttonLink({ label: t("routes.edit"), href: `${editRouteAddress}?id=${route.id}`, kind: "text", size: "compact" });
     controls.set(`${route.id} edit`, edit).set(`${route.id} wipe`, wipeButton);
     return listRow({

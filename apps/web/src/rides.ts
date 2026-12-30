@@ -119,8 +119,10 @@ function draw(app: App, frame: Frame, still: Still): void {
   const wipes = wipeUndo<"ride">({
     app,
     still,
-    redraw: () => redraw(),
+    redraw: (held) => redraw(held?.split(" ")[0] ?? null),
     reload,
+    controls: () => controls,
+    within: () => rides.root,
     // A full day or a departure that is taken, as in the form.
     explain: async (code) => {
       const rule = rideRuleOf(code);
@@ -191,7 +193,7 @@ function draw(app: App, frame: Frame, still: Still): void {
     // A ride keeps the product it was logged with, also once that is wiped.
     const product = ride.wallet_item_id === null ? undefined : passName(client.product(ride.wallet_item_id));
     const meta = rideFacts(app, ride, product);
-    const wipeButton = button({ label: t("rides.wipe"), kind: "text", size: "compact", onClick: () => void wipes.wipe("ride", ride.id, () => wipeRide(ride), wipeButton) });
+    const wipeButton = button({ label: t("rides.wipe"), kind: "text", size: "compact", onClick: (event) => void wipes.wipe("ride", ride.id, () => wipeRide(ride), wipeButton, event) });
     const [back, edit] = [
       buttonLink({ label: t("rides.return"), href: `${newRideAddress}?return=${ride.id}`, kind: "text", size: "compact" }),
       buttonLink({ label: t("rides.edit"), href: `${editRideAddress}?id=${ride.id}`, kind: "text", size: "compact" }),

@@ -48,18 +48,107 @@ export function listRow({ title, lead, meta, actions = [] }: ListRowOptions): HT
   );
 }
 
-// Draws a list anew for a change the visitor did not make, such as a write of
-// another screen that ends late, and keeps the keyboard where it was. Every
-// control of the list is a new element after the drawing, so the screen names
-// its controls by a key that says what each is for, such as the id of a ride
-// and its action: the control with the key that had the focus gets it back,
-// whatever row it stands in by then. The drawing hears which key that is, to
-// leaf to the part of the list that holds it. A focus elsewhere on the page
-// is left alone.
-export function keepingFocus(controls: () => ReadonlyMap<string, HTMLElement>, draw: (held: string | null) => void): void {
-  const held = [...controls()].find(([, control]) => control === document.activeElement)?.[0] ?? null;
+export interface KeepingFocusOptions {
+  // The control the keyboard was on, where it lost the focus before the
+  // drawing: as Wis, which is off while it waits for the server, held where
+  // it stood when it was clicked (heldAt), since the list may be drawn
+  // anew meanwhile; or the key of a control to go to once it is drawn, as
+  // Wis of a row that comes back. Without it, the control that has the
+  // focus now.
+  held?: Held | HTMLElement | string | null;
+  // The block the list is drawn in, which stays: its headings are where the
+  // keyboard goes when no row of its list is left.
+  within?: HTMLElement | undefined;
+}
+
+// What a control does: the last word of its key ("wipe" of "r1 wipe"). A
+// key of one word, such as "next", belongs to no row.
+const actionOf = (key: string): string | null => {
+  const words = key.split(" ");
+  return words.length > 1 ? (words.at(-1) ?? null) : null;
+};
+const listOf = (control: Element): string => control.closest("ul, ol")?.getAttribute("aria-label") ?? "";
+const off = (control: HTMLElement) => control instanceof HTMLButtonElement && control.disabled;
+
+// Where a control stood: what it does, in which list, as how many-th of the
+// controls there that do the same, and in which card.
+interface Place {
+  action: string;
+  list: string;
+  at: number;
+  card: number;
+}
+
+// A control the keyboard was on: its key, and where it stood then.
+export interface Held {
+  key: string;
+  place: Place | null;
+}
+
+function placeOf(controls: ReadonlyMap<string, HTMLElement>, key: string, within: HTMLElement | undefined): Place | null {
+  const control = controls.get(key);
+  const action = actionOf(key);
+  if (!control || action === null) return null;
+  const list = listOf(control);
+  const alike = [...controls].filter(([other, each]) => actionOf(other) === action && listOf(each) === list).map(([, each]) => each);
+  const cards = within ? [...within.querySelectorAll(".card")] : [];
+  const card = control.closest(".card");
+  return { action, list, at: alike.indexOf(control), card: card ? cards.indexOf(card) : -1 };
+}
+
+// Where the keyboard goes when the control it was on is gone, as after Wis
+// (H1 of the UI review of 3.9a): the same action in the row that took its
+// place, or in the row before where it was the last of its list, and where
+// no row of that list is left, the heading of its card, or else the first
+// heading that is left. Never the page: a keyboard or a screen reader loses
+// its way there.
+function landing(controls: ReadonlyMap<string, HTMLElement>, place: Place, within: HTMLElement | undefined): HTMLElement | null {
+  const alike = [...controls].filter(([key, each]) => actionOf(key) === place.action && listOf(each) === place.list && !off(each)).map(([, each]) => each);
+  const row = alike[Math.min(place.at, alike.length - 1)];
+  if (row) return row;
+  if (!within) return null;
+  const card = within.querySelectorAll(".card")[place.card];
+  const heading = card?.querySelector<HTMLElement>("h2, h3") ?? within.querySelector<HTMLElement>("h2, h3");
+  // A heading takes the focus from a script, not from Tab.
+  heading?.setAttribute("tabindex", "-1");
+  return heading ?? null;
+}
+
+// The control of a list the keyboard is on, held with where it stands now:
+// the keyboard can follow it after the list is drawn anew, also when the
+// list was drawn once more meanwhile. Null for a control of no list.
+export function heldAt(controls: ReadonlyMap<string, HTMLElement>, control: Element | null, within?: HTMLElement): Held | null {
+  const key = [...controls].find(([, each]) => each === control)?.[0];
+  return key === undefined ? null : { key, place: placeOf(controls, key, within) };
+}
+
+// Draws a list anew and keeps the keyboard where it was: for a change the
+// visitor did not make, such as a write of another screen that ends late,
+// and after Wis. Every control of the list is a new element after the
+// drawing, so the screen names its controls by a key that says what each is
+// for: the id of a ride and its action ("r1 wipe"), or a word of its own
+// for what is of no row ("next"). The control with the key that had the
+// focus gets it back, whatever row it stands in by then; gone, the keyboard
+// goes to the same action of the row that took its place (landing). The
+// drawing hears which key it is, to leaf to the part of the list that holds
+// it. A focus elsewhere on the page is left alone.
+export function keepingFocus(
+  controls: () => ReadonlyMap<string, HTMLElement>,
+  draw: (held: string | null) => void,
+  { held: given, within }: KeepingFocusOptions = {},
+): void {
+  const before = controls();
+  const named = given ?? document.activeElement;
+  const holding =
+    typeof named === "string" ? { key: named, place: placeOf(before, named, within) } : named instanceof Element || named === null ? heldAt(before, named, within) : named;
+  const held = holding?.key ?? null;
+  const place = holding?.place ?? null;
   draw(held);
-  if (held !== null) controls().get(held)?.focus();
+  if (held === null) return;
+  const after = controls();
+  const found = after.get(held);
+  const target = found && !off(found) ? found : place ? landing(after, place, within) : null;
+  target?.focus();
 }
 
 export interface PagerOptions {

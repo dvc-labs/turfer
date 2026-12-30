@@ -287,6 +287,74 @@ describe("wiping a ride", () => {
     expect(toast()?.querySelector(".toast__mark")).toBeNull();
   });
 
+  // H1 of the UI review of 3.9a: after Wis the keyboard fell to the page,
+  // and the undo was some 29 presses of Tab away, gone after its time. With
+  // the keyboard the wipe could not be undone, and a wiped ride lost its
+  // note for good.
+  describe("with the keyboard", () => {
+    // A key on a focused button clicks it without a pointer: detail 0.
+    const press = (control: HTMLElement) => {
+      control.focus();
+      control.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 0 }));
+    };
+    const undoButton = () => named("Ongedaan maken", toast() ?? document);
+
+    it("puts the keyboard on the undo, which says what it undoes", async () => {
+      await open();
+      press(named("Wis", rows()[1]));
+
+      await vi.waitFor(() => expect(document.activeElement).toBe(undoButton()));
+      expect(document.getElementById(undoButton().getAttribute("aria-describedby") ?? "")?.textContent).toBe("Rit gewist");
+    });
+
+    it("goes to Wis of the ride that takes its place when the message is closed", async () => {
+      await open();
+      press(named("Wis", rows()[1]));
+      await vi.waitFor(() => expect(document.activeElement).toBe(undoButton()));
+
+      toast()?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+
+      expect(rows()).toHaveLength(2);
+      expect(document.activeElement).toBe(named("Wis", rows()[1]));
+    });
+
+    it("goes to Wis of the ride before when the last ride is wiped, and to the heading of the list when none is left", async () => {
+      await open({ rides: [structuredClone(rides[0]!), structuredClone(rides[1]!)] });
+      press(named("Wis", rows()[1]));
+      await vi.waitFor(() => expect(rows()).toHaveLength(1));
+      toast()?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      expect(document.activeElement).toBe(named("Wis", rows()[0]));
+
+      press(named("Wis", rows()[0]));
+      await vi.waitFor(() => expect(rows()).toHaveLength(0));
+      toast()?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      expect(document.activeElement?.textContent).toBe("Alle ritten");
+    });
+
+    it("puts the keyboard on Wis of the ride that came back after the undo", async () => {
+      await open();
+      const id = rides[1]?.id ?? "";
+      press(named("Wis", rows()[1]));
+      await vi.waitFor(() => expect(document.activeElement).toBe(undoButton()));
+
+      press(undoButton());
+
+      await vi.waitFor(() => expect(rows()).toHaveLength(3));
+      await vi.waitFor(() => expect(toast()?.querySelector(".toast__text")?.textContent).toBe("Rit teruggezet"));
+      const back = rows().find((each) => each.querySelector(`a[href$="id=${id}"]`));
+      expect(document.activeElement).toBe(named("Wis", back));
+    });
+
+    it("leaves the message where it is after a wipe with a pointer", async () => {
+      await open();
+      named("Wis", rows()[1]).dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 }));
+
+      await vi.waitFor(() => expect(rows()).toHaveLength(2));
+      expect(toast()).toBeTruthy();
+      expect(toast()?.contains(document.activeElement)).toBe(false);
+    });
+  });
+
   it("brings the same ride back on undo, without making a new one", async () => {
     const { api } = await open();
     named("Wis", rows()[1]).click();
@@ -519,7 +587,7 @@ describe("wiping a ride", () => {
       named("Wis", rows()[1]).click();
       await vi.waitFor(() => expect(toast()?.querySelector(".toast__text")?.textContent).toBe("Rit gewist"));
 
-      vi.advanceTimersByTime(7_000);
+      vi.advanceTimersByTime(8_000);
 
       expect(document.querySelector(".toast--shown")).toBeNull();
     } finally {
@@ -789,7 +857,7 @@ describe("wiping more rides in a row", () => {
       const { api } = await open();
       named("Wis", rows()[1]).click();
       await vi.waitFor(() => expect(toast()?.querySelector(".toast__text")?.textContent).toBe("Rit gewist"));
-      vi.advanceTimersByTime(7_000);
+      vi.advanceTimersByTime(8_000);
       named("Wis", rows()[0]).click();
       await vi.waitFor(() => expect(toast()?.className).toContain("toast--shown"));
       expect(toast()?.querySelector(".toast__text")?.textContent).toBe("Rit gewist");

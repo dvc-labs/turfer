@@ -100,6 +100,35 @@ describe("the list of routes", () => {
 });
 
 describe("wiping a route", () => {
+  // H1 of the UI review of 3.9a, as in the list of rides: the keyboard goes
+  // to the undo, and back to the list, never to the page.
+  it("puts the keyboard on the undo, and on Wis of the route that takes its place once the message is closed", async () => {
+    await open({ lines: [...network.lines, lineOf(9, "9")], routes: [...structuredClone(routes), routeOf(3, lineOf(9, "9").id, [stops.market.id, stops.church.id])] });
+    const wipe = named("Wis", rows()[0]);
+    wipe.focus();
+    wipe.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 0 }));
+
+    await vi.waitFor(() => expect(document.activeElement).toBe(named("Ongedaan maken", toast() ?? document)));
+    toast()?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+
+    expect(rows()).toHaveLength(2);
+    expect(document.activeElement).toBe(named("Wis", rows()[0]));
+  });
+
+  it("puts the keyboard on Wis of a line without a route that takes the place of the one wiped", async () => {
+    await open({ lines: [...network.lines, lineOf(8, "8"), lineOf(9, "9")] });
+    const lineRows = () => [...document.querySelectorAll<HTMLElement>('[aria-label="Lijnen zonder route"] .list-row')];
+    const wipe = named("Wis", lineRows()[0]);
+    wipe.focus();
+    wipe.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 0 }));
+
+    await vi.waitFor(() => expect(document.activeElement).toBe(named("Ongedaan maken", toast() ?? document)));
+    toast()?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+
+    expect(lineRows()).toHaveLength(1);
+    expect(document.activeElement).toBe(named("Wis", lineRows()[0]));
+  });
+
   it("wipes at once on the version it saw, and brings the same route back", async () => {
     const { api } = await open();
 

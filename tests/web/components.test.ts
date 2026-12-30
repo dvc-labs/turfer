@@ -167,8 +167,108 @@ describe("message", () => {
     const older = showToast({ kind: "warning", text: "Niet zeker.", close: "Sluiten" });
     showToast({ text: "Rit gewist", action: { label: "Ongedaan maken", onClick: () => undefined }, close: "Sluiten" });
     closeToast(older);
-    vi.advanceTimersByTime(7_000);
+    vi.advanceTimersByTime(8_000);
     expect(shown()).toEqual([]);
+  });
+
+  // An undo needs time to be read and reached: a message with an action
+  // stays 8 s, a plain one 2.6 s (Beslissingen 2026-12-30).
+  it("stays 8 s with an action, and 2.6 s without", () => {
+    showToast({ text: "Rit gewist", action: { label: "Ongedaan maken", onClick: () => undefined }, close: "Sluiten" });
+    vi.advanceTimersByTime(7_900);
+    expect(shown()).toHaveLength(1);
+    vi.advanceTimersByTime(100);
+    expect(shown()).toEqual([]);
+
+    showToast({ text: "Rit bewaard", close: "Sluiten" });
+    vi.advanceTimersByTime(2_500);
+    expect(shown()).toHaveLength(1);
+    vi.advanceTimersByTime(100);
+    expect(shown()).toEqual([]);
+  });
+
+  // A wipe from the keyboard puts the keyboard on its undo (H1 of the UI
+  // review of 3.9a): the message is at the end of the page, some 29 presses
+  // of Tab away, and gone after its time. The action names what it is about,
+  // and the keyboard goes back to where it came from when the message goes:
+  // by its cross, Escape or its action.
+  describe("that takes the keyboard", () => {
+    const keyboardOn = () => {
+      const back = vi.fn();
+      const undo = vi.fn();
+      const message = showToast({ text: "Rit gewist", action: { label: "Ongedaan maken", onClick: undo }, close: "Sluiten", focus: { back } });
+      const action = message.querySelector<HTMLButtonElement>(".toast__body .button");
+      return { back, undo, message, action };
+    };
+
+    it("puts the keyboard on its action, which names what it is about", () => {
+      const { message, action } = keyboardOn();
+
+      expect(document.activeElement).toBe(action);
+      expect(action?.textContent).toBe("Ongedaan maken");
+      const about = document.getElementById(action?.getAttribute("aria-describedby") ?? "");
+      expect(about?.textContent).toBe("Rit gewist");
+      expect(message.contains(about)).toBe(true);
+    });
+
+    it("stays while the keyboard is on it", () => {
+      keyboardOn();
+      vi.advanceTimersByTime(60_000);
+
+      expect(shown()).toHaveLength(1);
+    });
+
+    it("gives the keyboard back when it is closed with Escape", () => {
+      const { back, message } = keyboardOn();
+      message.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+
+      expect(back).toHaveBeenCalledTimes(1);
+      expect(shown()).toEqual([]);
+    });
+
+    it("gives the keyboard back when it is closed with its cross", () => {
+      const { back } = keyboardOn();
+      cross()?.click();
+
+      expect(back).toHaveBeenCalledTimes(1);
+    });
+
+    it("gives the keyboard back before its action runs, so that the action can take it on", () => {
+      const { back, undo, action } = keyboardOn();
+      const order: string[] = [];
+      back.mockImplementation(() => order.push("back"));
+      undo.mockImplementation(() => order.push("undo"));
+      action?.click();
+
+      expect(order).toEqual(["back", "undo"]);
+    });
+
+    it("gives the keyboard back when another message takes its place", () => {
+      const { back } = keyboardOn();
+      showToast({ kind: "error", text: "Dat lukte niet.", close: "Sluiten" });
+
+      expect(back).toHaveBeenCalledTimes(1);
+    });
+
+    it("leaves the keyboard where it is once it went elsewhere", () => {
+      const { back } = keyboardOn();
+      const elsewhere = button({ label: "Elders" });
+      document.body.append(elsewhere);
+      elsewhere.focus();
+      cross()?.click();
+
+      expect(back).not.toHaveBeenCalled();
+      expect(document.activeElement).toBe(elsewhere);
+    });
+  });
+
+  // Escape closes any message the keyboard is in, as the cross does.
+  it("closes with Escape while the keyboard is in it", () => {
+    const message = showToast({ kind: "warning", text: "Niet zeker.", close: "Sluiten" });
+    message.querySelector<HTMLButtonElement>(".button--close")?.focus();
+    message.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+
+    expect(toasts()).toEqual([]);
   });
 
   // A message that may wait, such as one about the theme in the header,
@@ -320,7 +420,7 @@ describe("message", () => {
     showToast({ kind: "error", text: "Niet teruggezet.", action: { label: "Opnieuw proberen", onClick: again }, returns: true, close: "Sluiten" });
     showToast({ text: "Rit gewist", action: { label: "Ongedaan maken", onClick: () => undefined }, close: "Sluiten" });
     expect(texts()).toEqual(["Rit gewist"]);
-    vi.advanceTimersByTime(7_000);
+    vi.advanceTimersByTime(8_000);
     expect(shown().map((toast) => toast.querySelector(".toast__text")?.textContent)).toEqual(["Niet teruggezet."]);
 
     // Two of them come back in turn, the newest first.
@@ -492,7 +592,7 @@ describe("message", () => {
     toast?.dispatchEvent(new MouseEvent("mouseleave"));
     vi.advanceTimersByTime(5_000);
     expect(shown()).toHaveLength(1);
-    vi.advanceTimersByTime(2_000);
+    vi.advanceTimersByTime(3_000);
     expect(shown()).toHaveLength(0);
   });
 
@@ -599,7 +699,7 @@ describe("message", () => {
     vi.advanceTimersByTime(60_000);
     expect(shown()).toHaveLength(1);
     toast?.dispatchEvent(new MouseEvent("mouseleave"));
-    vi.advanceTimersByTime(7_000);
+    vi.advanceTimersByTime(8_000);
     expect(shown()).toHaveLength(0);
 
     showToast({ text: "Rit gewist", action: { label: "Ongedaan maken", onClick: vi.fn() }, close: "Sluiten" });
@@ -607,7 +707,7 @@ describe("message", () => {
     vi.advanceTimersByTime(60_000);
     expect(shown()).toHaveLength(1);
     toasts()[0]?.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
-    vi.advanceTimersByTime(7_000);
+    vi.advanceTimersByTime(8_000);
     expect(shown()).toHaveLength(0);
   });
 });

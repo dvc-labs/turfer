@@ -44,6 +44,9 @@ export interface WriteMessage {
   waits?: boolean;
   // An earlier message about the same write, which this one makes untrue.
   replaces?: HTMLElement | null;
+  // Takes the keyboard, as after a wipe with the keyboard: its action gets
+  // the focus, and back puts it back once the message goes (toast.ts).
+  focus?: { back: () => void };
 }
 
 const kinds = {
@@ -59,7 +62,7 @@ const kinds = {
 // Says what became of a write, and gives the message, or null when nothing
 // was shown.
 export function sayWrite(message: WriteMessage): HTMLElement | null {
-  const { outcome, text, close, still, action, again, signIn, plain = false, waits = false, replaces = null } = message;
+  const { outcome, text, close, still, action, again, signIn, plain = false, waits = false, replaces = null, focus } = message;
   if (!still()) return null;
   if (outcome === "signedOut" && signIn && !signIn.asked) {
     if (replaces) closeToast(replaces);
@@ -75,6 +78,7 @@ export function sayWrite(message: WriteMessage): HTMLElement | null {
     returns: offered !== undefined && offered === again,
     ...(waits ? { waits: { still } } : {}),
     replaces,
+    ...(focus && offered ? { focus } : {}),
   });
 }
 

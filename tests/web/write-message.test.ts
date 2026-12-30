@@ -85,7 +85,7 @@ describe("what a screen says of a write", () => {
     sayWrite({ outcome: "kept", text: "Rit gewist", close, still: onShow, action: { label: "Ongedaan maken", onClick: undo } });
 
     expect(buttons()).toEqual(["Ongedaan maken"]);
-    vi.advanceTimersByTime(7_000);
+    vi.advanceTimersByTime(8_000);
     expect(toasts().filter((toast) => toast.classList.contains("toast--shown"))).toEqual([]);
   });
 

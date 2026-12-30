@@ -156,6 +156,54 @@ test("wipes a ride and brings the same ride back", async ({ page }) => {
   expect(errors).toEqual([]);
 });
 
+// H1 of the UI review of 3.9a: after Wis the keyboard fell to the page, and
+// the undo was some 29 presses of Tab away and gone after its time. With the
+// keyboard a wipe could not be undone, and a wiped ride lost its note.
+test("keeps the keyboard on the list after a wipe, and undoes it with the keyboard", async ({ page }) => {
+  const errors = errorsOf(page);
+  const api = await playApi(page, {
+    ...network,
+    rides: [rideOf(1), rideOf(2, { planned_departure: "17:05", planned_arrival: "17:20" }), rideOf(3, { planned_departure: "18:10", planned_arrival: "18:20" })],
+  });
+  await page.goto("/app/rides");
+  await expect(page.getByRole("listitem")).toHaveCount(3);
+
+  // The keyboard goes to the undo, which says what it undoes.
+  await row(page, "17:05").getByRole("button", { name: "Wis" }).focus();
+  await page.keyboard.press("Enter");
+  const undo = page.getByRole("status").filter({ hasText: "Rit gewist" }).getByRole("button", { name: "Ongedaan maken" });
+  await expect(undo).toBeFocused();
+  await expect(undo).toHaveAccessibleDescription("Rit gewist");
+  await expect(page.getByRole("listitem")).toHaveCount(2);
+
+  // Closed with Escape, the keyboard is on Wis of the ride that took the
+  // place of the wiped one.
+  await page.keyboard.press("Escape");
+  await expect(row(page, "07:42").getByRole("button", { name: "Wis" })).toBeFocused();
+
+  // Wiped again, and undone with the keyboard: the keyboard is on Wis of the
+  // ride that came back.
+  await page.keyboard.press("Enter");
+  await expect(undo).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("listitem")).toHaveCount(2);
+  await expect(page.getByRole("status").filter({ hasText: "Rit teruggezet" })).toBeVisible();
+  await expect(row(page, "07:42").getByRole("button", { name: "Wis" })).toBeFocused();
+  expect(api.state.rides.filter((ride) => !ride.deleted).map((ride) => ride.planned_departure)).toEqual(["07:42", "18:10"]);
+
+  // The last ride gone, the keyboard is on the heading of the list.
+  await row(page, "18:10").getByRole("button", { name: "Wis" }).focus();
+  await page.keyboard.press("Enter");
+  await expect(undo).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(row(page, "07:42").getByRole("button", { name: "Wis" })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(undo).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("heading", { name: "Alle ritten" })).toBeFocused();
+  expect(errors).toEqual([]);
+});
+
 // A wipe while the message of the last one stands counts along: one undo
 // brings both back.
 test("wipes two rides in a row and brings both back with one undo", async ({ page }) => {

@@ -13,7 +13,7 @@ import { messageDialog } from "../../apps/web/src/components/dialog.ts";
 import { disclosure } from "../../apps/web/src/components/disclosure.ts";
 import { form, formWide } from "../../apps/web/src/components/form.ts";
 import { lineBadge, setLineColour } from "../../apps/web/src/components/line-badge.ts";
-import { keepingFocus, list, listRow, pager } from "../../apps/web/src/components/list.ts";
+import { heldAt, keepingFocus, list, listRow, pager } from "../../apps/web/src/components/list.ts";
 import { loadingState } from "../../apps/web/src/components/loading-state.ts";
 import { palette, themeColours } from "../../apps/web/src/components/palette.ts";
 import { pill } from "../../apps/web/src/components/pill.ts";
@@ -215,17 +215,135 @@ describe("a list that is drawn anew", () => {
     expect(document.activeElement).toBe(elsewhere);
   });
 
-  it("takes the focus nowhere when the control it was on is gone", () => {
-    const { controls, draw } = listOf(["a", "b"]);
-    controls.get("b edit")?.focus();
-    keepingFocus(
-      () => controls,
-      () => {
-        draw(["a"]);
-      },
-    );
+  // A row that goes, as after Wis (H1 of the UI review of 3.9a): the
+  // keyboard goes to the same action in the row that takes its place, or in
+  // the row before where it was the last, or to the heading of its list
+  // where no row is left. Never to the page, where a keyboard or a screen
+  // reader loses its way.
+  describe("when the control it was on is gone", () => {
+    // Two lists in two cards, as the routes and the lines without a route,
+    // drawn in a block that stays.
+    // Lines null: no card of lines; an empty list keeps its card.
+    function cardsOf(first: { routes: string[]; lines: string[] | null }) {
+      const controls = new Map<string, HTMLElement>();
+      const within = document.createElement("div");
+      const draw = ({ routes, lines }: { routes: string[]; lines: string[] | null }) => {
+        controls.clear();
+        const rowsOf = (ids: string[], prefix: string) =>
+          ids.map((id) => {
+            const edit = button({ label: `Bewerk ${id}`, kind: "text" });
+            const wipe = button({ label: `Wis ${id}`, kind: "text" });
+            controls.set(`${prefix}${id} edit`, edit).set(`${prefix}${id} wipe`, wipe);
+            return listRow({ title: id, actions: [edit, wipe] });
+          });
+        within.replaceChildren(
+          card({ title: "Alle routes", children: routes.length > 0 ? [list({ label: "Routes", items: rowsOf(routes, "") })] : [] }),
+          ...(lines ? [card({ title: "Lijnen zonder route", children: lines.length > 0 ? [list({ label: "Lijnen", items: rowsOf(lines, "line ") })] : [] })] : []),
+        );
+      };
+      draw(first);
+      document.body.replaceChildren(within);
+      return { controls, draw, within };
+    }
 
-    expect(document.activeElement).toBe(document.body);
+    it("goes to the same action in the row that takes its place", () => {
+      const { controls, draw, within } = cardsOf({ routes: ["a", "b", "c"], lines: ["x"] });
+      controls.get("b wipe")?.focus();
+      keepingFocus(() => controls, () => draw({ routes: ["a", "c"], lines: ["x"] }), { within });
+
+      expect(document.activeElement?.textContent).toBe("Wis c");
+    });
+
+    it("goes to the same action in the row before when the row was the last of its list, never to another list", () => {
+      const { controls, draw, within } = cardsOf({ routes: ["a", "b"], lines: ["x"] });
+      controls.get("b edit")?.focus();
+      keepingFocus(() => controls, () => draw({ routes: ["a"], lines: ["x"] }), { within });
+
+      expect(document.activeElement?.textContent).toBe("Bewerk a");
+    });
+
+    it("goes to the heading of its list when no row of it is left", () => {
+      const { controls, draw, within } = cardsOf({ routes: ["a"], lines: ["x"] });
+      controls.get("a wipe")?.focus();
+      keepingFocus(() => controls, () => draw({ routes: [], lines: ["x"] }), { within });
+
+      expect(document.activeElement?.tagName).toBe("H2");
+      expect(document.activeElement?.textContent).toBe("Alle routes");
+      expect(document.activeElement?.getAttribute("tabindex")).toBe("-1");
+    });
+
+    it("goes to the heading of the card of its list, also when it is not the first", () => {
+      const { controls, draw, within } = cardsOf({ routes: ["a"], lines: ["x"] });
+      controls.get("line x wipe")?.focus();
+      keepingFocus(() => controls, () => draw({ routes: ["a"], lines: [] }), { within });
+
+      expect(document.activeElement?.textContent).toBe("Lijnen zonder route");
+    });
+
+    it("goes to the first heading that is left when its card is gone", () => {
+      const { controls, draw, within } = cardsOf({ routes: ["a"], lines: ["x"] });
+      controls.get("line x wipe")?.focus();
+      keepingFocus(() => controls, () => draw({ routes: ["a"], lines: null }), { within });
+
+      expect(document.activeElement?.textContent).toBe("Alle routes");
+    });
+
+    // In a browser Wis loses the focus once it is off, and the list may be
+    // drawn anew before the wipe ends, for the change it made in the book:
+    // the place where it stood is held from the click on.
+    it("follows a control held where it stood, also after the list was drawn once more meanwhile", () => {
+      const { controls, draw, within } = cardsOf({ routes: ["a", "b", "c"], lines: null });
+      const held = heldAt(controls, controls.get("b wipe") ?? null, within);
+      draw({ routes: ["a", "c"], lines: null });
+      keepingFocus(() => controls, () => draw({ routes: ["a", "c"], lines: null }), { held, within });
+
+      expect(document.activeElement?.textContent).toBe("Wis c");
+    });
+
+    // A button that was busy, as Wis while it waits for the server, has lost
+    // the focus by the time the list is drawn anew: the list names it.
+    it("follows a control that lost the focus before the drawing, when it is named", () => {
+      const { controls, draw, within } = cardsOf({ routes: ["a", "b", "c"], lines: [] });
+      const wipe = controls.get("b wipe");
+      wipe?.focus();
+      wipe?.blur();
+      const heard: (string | null)[] = [];
+      keepingFocus(
+        () => controls,
+        (held) => {
+          heard.push(held);
+          draw({ routes: ["a", "c"], lines: [] });
+        },
+        { held: wipe ?? null, within },
+      );
+
+      expect(heard).toEqual(["b wipe"]);
+      expect(document.activeElement?.textContent).toBe("Wis c");
+    });
+
+    // A row that comes back, as after Ongedaan maken: named by its key, the
+    // keyboard goes to it once it is drawn.
+    it("puts the keyboard on a control that is named by its key once it is drawn", () => {
+      const { controls, draw, within } = cardsOf({ routes: ["a", "c"], lines: [] });
+      keepingFocus(() => controls, () => draw({ routes: ["a", "b", "c"], lines: [] }), { held: "b wipe", within });
+
+      expect(document.activeElement?.textContent).toBe("Wis b");
+    });
+
+    it("skips a control that is off, as a Wis that is busy in another row", () => {
+      const { controls, draw, within } = cardsOf({ routes: ["a", "b", "c"], lines: [] });
+      controls.get("b wipe")?.focus();
+      keepingFocus(
+        () => controls,
+        () => {
+          draw({ routes: ["a", "c"], lines: [] });
+          (controls.get("c wipe") as HTMLButtonElement).disabled = true;
+        },
+        { within },
+      );
+
+      expect(document.activeElement?.textContent).toBe("Wis a");
+    });
   });
 });
 

@@ -5,7 +5,7 @@
 // error stays until it is closed, so nobody misses it by looking away. Every
 // message has the same cross to close it. What is wrong with one field
 // stands with that field, and a question is a dialog.
-import { el } from "../dom.ts";
+import { el, uniqueId } from "../dom.ts";
 import { button, closeButton } from "./button.ts";
 
 export interface ToastOptions {
@@ -44,10 +44,18 @@ export interface ToastOptions {
   // sure" from a try before: this one takes its place, wherever it is, on
   // show, set aside or waiting for its turn, and it never comes back.
   replaces?: HTMLElement | null;
+  // Takes the keyboard, as after a wipe with the keyboard (H1 of the UI
+  // review of 3.9a): its action gets the focus at once and is described by
+  // the text, so a screen reader says what it undoes. The message stays
+  // while the focus is in it. When it goes with the focus in it, by its
+  // cross, Escape, its action or another message in its place, back puts
+  // the keyboard back where it came from, before the action runs.
+  focus?: { back: () => void };
 }
 
 const shownMs = 2_600;
-const withActionMs = 6_000;
+// Time to read an undo and to reach it (Beslissingen 2026-12-30).
+const withActionMs = 8_000;
 
 let timer: ReturnType<typeof setTimeout> | undefined;
 // The message on show, and the message about the whole page until it is
@@ -68,13 +76,22 @@ const counts = new WeakMap<HTMLElement, () => void>();
 // or one with an action, about what just happened. A message about the whole
 // page steps aside for it, as for any other.
 const holds = new WeakSet<HTMLElement>();
+// How a message that took the keyboard gives it back.
+const givesBack = new WeakMap<HTMLElement, () => void>();
+
+// Gives the keyboard back, if it is still in the message that took it.
+function giveBack(toast: HTMLElement): void {
+  if (toast.contains(document.activeElement)) givesBack.get(toast)?.();
+}
 
 // Puts a message on show, in the place of the one before. One that comes
 // back is set aside, if it is still in the page.
 function put(toast: HTMLElement): void {
   clearTimeout(timer);
   if (current && current !== toast && current.isConnected && returning.has(current)) aside.push(current);
-  document.querySelector(".toast")?.remove();
+  const before = document.querySelector<HTMLElement>(".toast");
+  if (before && before !== toast) giveBack(before);
+  before?.remove();
   document.body.append(toast);
   toast.classList.add("toast--shown");
   current = toast;
@@ -101,13 +118,14 @@ function forget(toast: HTMLElement): void {
 }
 
 export function showToast(options: ToastOptions): HTMLElement {
-  const { text, kind = "info", action, close, lasting = false, waits, returns = false, replaces = null } = options;
+  const { text, kind = "info", action, close, lasting = false, waits, returns = false, replaces = null, focus } = options;
   if (lasting) lastingOne = options;
   // The message it replaces goes for good: not set aside, and nothing else
   // gets its turn in between.
   if (replaces) {
     forget(replaces);
     if (current === replaces) {
+      giveBack(replaces);
       replaces.remove();
       current = null;
     }
@@ -116,6 +134,7 @@ export function showToast(options: ToastOptions): HTMLElement {
   const stays = lasting || kind === "warning" || kind === "error";
   const hide = () => {
     clearTimeout(timer);
+    giveBack(toast);
     toast.classList.remove("toast--shown");
     // A message that stays takes room at the end of the page: closed, it
     // gives that room back.
@@ -138,12 +157,24 @@ export function showToast(options: ToastOptions): HTMLElement {
         },
       })
     : null;
+  const words = el("span", { class: "toast__text", attrs: { id: uniqueId("toast") } }, text);
+  // The action says what it is about: "Ongedaan maken", described by "Rit
+  // gewist".
+  undo?.setAttribute("aria-describedby", words.id);
   const toast = el(
     "div",
     {
       class: ["toast", kind === "info" ? null : `toast--${kind}`, stays ? "toast--stays" : null].filter(Boolean).join(" "),
       // An error is announced at once; the rest when the reader is ready.
       attrs: kind === "error" ? { role: "alert" } : { role: "status", "aria-live": "polite" },
+      // Escape closes it, as its cross does.
+      on: {
+        keydown: (event) => {
+          if (event.key !== "Escape") return;
+          event.preventDefault();
+          hide();
+        },
+      },
     },
     // A colour accent per kind, with a sign of its own: a check for good
     // news, an exclamation mark for a warning or an error. For the eye only:
@@ -152,10 +183,11 @@ export function showToast(options: ToastOptions): HTMLElement {
       ? null
       : el("span", { class: `toast__mark toast__mark--${kind === "success" ? "check" : "alert"}`, attrs: { "aria-hidden": "true" } }),
     // The action goes under the text when there is no room beside it.
-    el("div", { class: "toast__body" }, el("span", { class: "toast__text" }, text), undo),
+    el("div", { class: "toast__body" }, words, undo),
     closeButton({ name: close, onClick: hide }),
   );
   hides.set(toast, hide);
+  if (focus) givesBack.set(toast, focus.back);
   if ((kind === "error" || action) && !lasting) holds.add(toast);
   if (returns) returning.add(toast);
 
@@ -200,6 +232,7 @@ export function showToast(options: ToastOptions): HTMLElement {
     // of Codex on #93). Without it, neither showed until another message.
     if (!current?.isConnected) next();
   } else put(toast);
+  if (focus && toast.isConnected) undo?.focus();
   return toast;
 }
 
