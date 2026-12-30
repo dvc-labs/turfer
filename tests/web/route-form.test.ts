@@ -88,6 +88,9 @@ describe("a new route", () => {
     expect(facts()).toBe("");
     // One main action: keeping the route. Adding a stop is a step on the way.
     expect([...document.querySelectorAll(".button--primary")].map((button) => button.textContent)).toEqual(["Route bewaren"]);
+    // As the ride form: Annuleren beside it, back to where the maker came from.
+    expect(texts(".page-action .button-row > *")).toEqual(["Route bewaren", "Annuleren"]);
+    expect(named("Annuleren").getAttribute("href")).toBe("/app/routes");
 
     type(inputOf("Lijn"), "71");
     expect(document.querySelector("main")?.textContent).toContain("Deze lijn is nieuw: kies of het een bus of een tram is.");

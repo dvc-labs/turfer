@@ -29,7 +29,8 @@
     }
   },
   "form": {
-    "check": "Kijk de velden na."
+    "check": "Kijk de velden na.",
+    "cancel": "Annuleren"
   },
   "undo": {
     "back": "{{back}} teruggezet.",
@@ -211,6 +212,7 @@
     "titleEdit": "Turfer · rit bewerken",
     "headingNew": "Nieuwe rit",
     "headingEdit": "Rit bewerken",
+    "card": "Rit",
     "optional": "optioneel",
     "date": "Datum",
     "linePlaceholder": "bv. 3",
@@ -260,7 +262,6 @@
     "travelTimeBackwards": "Met deze vertragingen kom je aan vóór je vertrekt: kijk de uren en de vertragingen na.",
     "save": "Rit bewaren",
     "saveEdit": "Wijziging bewaren",
-    "cancel": "Annuleren",
     "kept": {
       "line": "lijn {{line}}",
       "stop": "halte {{stop}}",

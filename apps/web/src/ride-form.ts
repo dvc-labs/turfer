@@ -34,7 +34,7 @@ import { counted, formatDistance, formatList } from "@turfer/i18n";
 import { ApiFailure, type FailureCode, type Shared, failureOf, forgetWiped, passName } from "./api.ts";
 import type { App, Still } from "./app.ts";
 import { stopNameOf } from "./book-text.ts";
-import { button, buttonLink, setBusy } from "./components/button.ts";
+import { button, setBusy } from "./components/button.ts";
 import { celebrate } from "./components/confetti.ts";
 import { choiceGroup, setChoice, setChoiceColour, showChoices } from "./components/choice-group.ts";
 import type { ComboboxGroup } from "./components/combobox.ts";
@@ -43,7 +43,7 @@ import { delayField, parseDelay } from "./components/delay-field.ts";
 import { disclosure } from "./components/disclosure.ts";
 import { type Field, field, parseClockTime } from "./components/field.ts";
 import { form, formWide } from "./components/form.ts";
-import { renderPage } from "./components/page.ts";
+import { type Cancel, type PageOptions, renderPage } from "./components/page.ts";
 import { select } from "./components/select.ts";
 import { card } from "./components/card.ts";
 import { routeStops } from "./components/route-stops.ts";
@@ -80,7 +80,11 @@ async function open(app: App, still: Still, editing: boolean): Promise<void> {
   await app.session.open(still, async (frame) => {
     const heading = editing ? t("rideForm.headingEdit") : t("rideForm.headingNew");
     document.title = editing ? t("rideForm.titleEdit") : t("rideForm.titleNew");
-    const page = (content: Node[]) => renderPage(t, { title: { text: heading, label: t("rides.heading") }, content, back: ridesAddress, ...frame });
+    const page = (content: Node[], mainAction?: PageOptions["mainAction"]) =>
+      renderPage(t, { title: { text: heading, label: t("rides.heading") }, content, back: ridesAddress, ...(mainAction ? { mainAction } : {}), ...frame });
+    // The form in its card, and Rit bewaren with Annuleren as the main action
+    // of the page, after it (Beslissingen 2026-12-30, choice 1).
+    const shown = (form: RideForm) => page([form.root], { button: form.save, cancel: form.cancel });
     if (!(await loadScreen(app, still, { read: () => client.load(), page, waiting: "rides.loading", unreachable: "rides.unreachable" }))) return;
     const query = new URLSearchParams(app.search());
     const rideAt = (name: string) => {
@@ -93,16 +97,24 @@ async function open(app: App, still: Still, editing: boolean): Promise<void> {
       // id, as long as it is there.
       const stopId = Uuid.safeParse(query.get("from"));
       const boardsAt = stopId.success ? client.book().stops.find((stop) => stop.id === stopId.data) : undefined;
-      page([draw(app, still, heading, { returnOf: rideAt("return"), boardsAt })]);
+      shown(draw(app, still, heading, { returnOf: rideAt("return"), boardsAt }));
       return;
     }
     const ride = rideAt("id");
-    if (ride) page([draw(app, still, heading, { ride })]);
+    if (ride) shown(draw(app, still, heading, { ride }));
     else showNotFound(t);
   });
 }
 
-function draw(app: App, still: Still, heading: string, start: Start): HTMLElement {
+// The form of a ride on its screen: the form in its card beside the
+// overview, and its main action, which sends the form from outside it.
+interface RideForm {
+  root: HTMLElement;
+  save: HTMLButtonElement;
+  cancel: Cancel;
+}
+
+function draw(app: App, still: Still, heading: string, start: Start): RideForm {
   const { t, locale, client } = app;
   // The day the form opens on. Whether a ride lies in the future is asked at
   // the click: a form may stay open past midnight.
@@ -556,7 +568,6 @@ function draw(app: App, still: Still, heading: string, start: Start): HTMLElemen
     tripChanged();
   }
 
-  const save = button({ label: editing ? t("rideForm.saveEdit") : t("rideForm.save"), type: "submit" });
   const fields = [date, line, fromStop, toStop, departure, arrival, departureDelay, arrivalDelay, distance, vehicle, note];
   // The id of a new ride, made once: a second try is the same ride. So with
   // a line or a stop the form makes: when the server made it and its answer
@@ -886,11 +897,13 @@ function draw(app: App, still: Still, heading: string, start: Start): HTMLElemen
       // What the form filled in or worked out, said in one place.
       formWide(detour.root, doubtHint, distanceHint, arrivalHint, travelTime),
     ],
-    // Leaving unsaved goes back as Back does: to a stop a ride was started
-    // at, else to the rides.
-    actions: [save, buttonLink({ label: t("rideForm.cancel"), href: wayBack(ridesAddress), kind: "secondary", back: ridesAddress })],
+    // Rit bewaren and Annuleren are the main action of the page.
+    actions: [],
     onSubmit: () => void submitted(),
   });
+  // Sends the form from outside it, by its form attribute: Enter in a field
+  // sends it too.
+  const save = button({ label: editing ? t("rideForm.saveEdit") : t("rideForm.save"), type: "submit", form: ride.root });
   // Whatever changes, the travel time follows.
   ride.root.addEventListener("input", showTravelTime);
   ride.root.addEventListener("change", showTravelTime);
@@ -905,10 +918,16 @@ function draw(app: App, still: Still, heading: string, start: Start): HTMLElemen
   showColours();
   modeAsk.ask(modeNeed(book(), lineTyped()));
   showTravelTime();
-  return columns([ride.root, overview.root], {
-    onColumns: (count) => {
-      wide = count > 1;
-      showOverview();
-    },
-  });
+  return {
+    root: columns([card({ title: t("rideForm.card"), children: [ride.root] }), overview.root], {
+      onColumns: (count) => {
+        wide = count > 1;
+        showOverview();
+      },
+    }),
+    save,
+    // Leaving unsaved goes back as Back does: to a stop a ride was started
+    // at, else to the rides.
+    cancel: { label: t("form.cancel"), href: wayBack(ridesAddress), back: ridesAddress },
+  };
 }

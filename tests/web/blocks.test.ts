@@ -886,6 +886,16 @@ describe("form", () => {
     expect(alert?.textContent).toBe("");
   });
 
+  // A button outside the form can still send it, as the main action of the
+  // page sends the ride form: by the id of the form.
+  it("has an id that a submit button outside it can name", () => {
+    const ride = build();
+    const save = button({ label: "Rit bewaren", type: "submit", form: ride.root });
+
+    expect(ride.root.id).toMatch(/^form-\d+$/);
+    expect(save.getAttribute("form")).toBe(ride.root.id);
+  });
+
   // One who checks the fields starts where the first fault is, in the order
   // of the page, also on a screen of two forms, as the route maker is.
   it("shows what keeps it from being sent, with the keyboard on the first wrong field of the page", () => {

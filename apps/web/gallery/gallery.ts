@@ -128,7 +128,10 @@ function toStops() {
   return to;
 }
 
-function rideForm() {
+// The form of a ride. On the overview with its own buttons, as a form that
+// keeps itself; on the sample screen in its card, with the main action of
+// the page (main), as the ride form of the app (Beslissingen 2026-12-30).
+function rideForm(main = false): { root: HTMLElement; save: HTMLButtonElement } {
   const quick = choiceGroup({ legend: "Lijn snel kiezen", name: "quick-line", options: lines, value: "34", onChange: nothing, look: "lines", legendShown: true });
   setChoiceColour(quick, "34", "#19A070");
   const departure = timeField({
@@ -148,6 +151,7 @@ function rideForm() {
   });
   const distance = field({ label: "Afstand in km", name: "distance", type: "decimal", optional: "optioneel", hint: "Bijvoorbeeld 6,5." });
   const line = combobox({ label: "Lijn", name: "line", options: lines.map((known) => known.value), labels: { toggle: t("list.show") }, heading: "Je lijnen" });
+  const inForm = button({ label: "Rit bewaren", type: "submit" });
   const ride = form({
     name: "Rit toevoegen",
     children: [
@@ -188,7 +192,7 @@ function rideForm() {
       distance.root,
       formWide(toggle({ label: "Omleiding of extra route", name: "detour", hint: "Die afstand wordt niet hergebruikt voor andere ritten." }).root),
     ],
-    actions: [button({ label: "Rit bewaren", type: "submit" }), button({ label: "Annuleren", kind: "secondary" })],
+    actions: main ? [] : [inForm, button({ label: "Annuleren", kind: "secondary" })],
     // What a check finds: the field says what, the form says to check, and
     // the keyboard goes to the first wrong field.
     onSubmit: () => {
@@ -196,7 +200,9 @@ function rideForm() {
       ride.showWrong(t("form.check"));
     },
   });
-  return ride.root;
+  return main
+    ? { root: card({ title: "Rit", children: [ride.root] }), save: button({ label: "Rit bewaren", type: "submit", form: ride.root }) }
+    : { root: ride.root, save: inForm };
 }
 
 // The quick choice once Van names a stop: only the lines that stop there,
@@ -424,7 +430,7 @@ function blocks(): Node[] {
   const fields = card({
     title: "Velden",
     children: [
-      rideForm(),
+      rideForm().root,
       quickAtStops(),
       wrong.root,
       // A date without a first or a last day, as in the settings of a pass.
@@ -727,8 +733,16 @@ if (screen === "short") {
   // The screen of Turfer itself, as an address that has nothing shows it.
   showNotFound(t);
 } else if (screen === "form") {
-  // The main action of a form is its own first button.
-  renderPage(t, { title: { text: "Nieuwe rit", label: "Ritten" }, content: [rideForm()], back: overview, signOut: nothing });
+  // A form in its card, with Rit bewaren and Annuleren as the main action
+  // of the page, as the ride form and the route maker of the app.
+  const ride = rideForm(true);
+  renderPage(t, {
+    title: { text: "Nieuwe rit", label: "Ritten" },
+    content: [ride.root],
+    back: overview,
+    signOut: nothing,
+    mainAction: { button: ride.save, cancel: { label: "Annuleren", href: overview } },
+  });
 } else {
   renderPage(t, {
     title: { text: "Bouwstenen", label: "Overzicht", subtitle: "Elke bouwsteen van Turfer, in elke toestand." },

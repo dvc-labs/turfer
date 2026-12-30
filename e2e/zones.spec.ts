@@ -16,7 +16,7 @@ interface Box {
   width: number;
   height: number;
 }
-type Measured = Partial<Record<"menu" | "back" | "title" | "main" | "wait" | "footer", Box>> & {
+type Measured = Partial<Record<"menu" | "back" | "title" | "main" | "cancel" | "wait" | "footer", Box>> & {
   primaryButtons: number;
   // What the menu of the header offers first: sign out, sign in, or nothing.
   account?: string;
@@ -42,6 +42,8 @@ async function measure(page: Page, waits = false): Promise<Measured> {
       back: box(named("Terug", "main")),
       title: box(document.querySelector("h1")),
       main: box(document.querySelector("main .button--primary")),
+      // The way out of a form, beside its main action in the zone of the page.
+      cancel: box(named("Annuleren", "main .page-action")),
       // The ring of a page that waits, not one inside a block.
       wait: box(document.querySelector("main > .page-content > .loading-state .loading-state__spinner")),
       footer: box(document.querySelector("footer")),
@@ -213,6 +215,14 @@ test("keeps the menu, back, the title and the main action in their place on ever
     if (short.includes(name)) expect(Math.abs(centre(box) - centre(screens[name]?.title)), name).toBeLessThanOrEqual(1);
     else expect(box.x, name).toBe(screens[name]?.title?.x);
     expect(box.height, name).toBe(48);
+  }
+  // A form keeps with the main action of the page, with Annuleren beside
+  // it on the same row: the ride form and the route maker alike
+  // (Beslissingen 2026-12-30, choice 1).
+  expect(having("cancel").map(([name]) => name)).toEqual(["sample: form", "ride form", "ride edit form", "route form"]);
+  for (const [name, box] of having("cancel")) {
+    expect(box.y, name).toBe(screens[name]?.main?.y);
+    expect(box.x, name).toBeGreaterThan(screens[name]?.main?.x ?? 0);
   }
   const narrow = (page.viewportSize()?.width ?? 0) < 560;
   const alone = mains.filter(([name]) => !name.endsWith("form")).map(([, box]) => box.width);

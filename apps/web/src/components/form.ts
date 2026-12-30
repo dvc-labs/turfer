@@ -1,6 +1,6 @@
 // A form: its fields, one place for what went wrong and its buttons, with
 // the main action first. The page checks and sends it, never the browser.
-import { el } from "../dom.ts";
+import { el, uniqueId } from "../dom.ts";
 import type { Outcome } from "../outcome.ts";
 import { buttonRow } from "./button.ts";
 import { kindOf } from "./write-message.ts";
@@ -35,7 +35,9 @@ export function form({ name, children, actions, onSubmit }: FormOptions): Form {
     "form",
     {
       class: "form",
-      attrs: { "aria-label": name, novalidate: "" },
+      // An id, so that a submit button outside the form can send it, as the
+      // main action of the page sends the ride form.
+      attrs: { id: uniqueId("form"), "aria-label": name, novalidate: "" },
       on: {
         submit: (event) => {
           event.preventDefault();
@@ -45,7 +47,9 @@ export function form({ name, children, actions, onSubmit }: FormOptions): Form {
     },
     el("div", { class: "form__fields" }, ...children),
     error,
-    buttonRow(...actions),
+    // A form whose main action is the one of the page has no row of its
+    // own: what keeps it from being sent is then right above that action.
+    actions.length > 0 ? buttonRow(...actions) : null,
   );
   const setError = (message: string | null, outcome?: Outcome) => {
     const warns = outcome !== undefined && kindOf(outcome) === "warning";

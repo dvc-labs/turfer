@@ -119,10 +119,21 @@ describe("the form for a new ride", () => {
     expect(folded?.querySelectorAll("input[type=radio]")).toHaveLength(20);
   });
 
-  it("has the form's first button as its one main action, a link to cancel and a link back", async () => {
+  // As the route maker: Save is the main action of the page, after the card
+  // of the form, with Annuleren beside it (Beslissingen 2026-12-30, choice
+  // 1). It still keeps the ride with Enter in a field: it is the submit
+  // button of the form, by its form attribute.
+  it("has Rit bewaren as the one main action of the page, with Annuleren beside it, and a link back", async () => {
     await open();
+    const form = document.querySelector<HTMLFormElement>("form[aria-label='Nieuwe rit']");
 
-    expect(texts("form .button-row > *")).toEqual(["Rit bewaren", "Annuleren"]);
+    expect(texts(".page-action .button-row > *")).toEqual(["Rit bewaren", "Annuleren"]);
+    expect(form?.querySelector(".button-row")).toBeNull();
+    expect(named("Rit bewaren").getAttribute("type")).toBe("submit");
+    expect(named("Rit bewaren").getAttribute("form")).toBe(form?.id);
+    expect(form?.id).not.toBe("");
+    // The form stands in a card, as every form of Turfer.
+    expect(form?.closest(".card")?.querySelector("h2")?.textContent).toBe("Rit");
     expect(document.querySelectorAll(".button--primary")).toHaveLength(1);
     expect(named("Annuleren").getAttribute("href")).toBe("/app/rides");
     expect(named("Terug").getAttribute("href")).toBe("/app/rides");
@@ -2633,7 +2644,7 @@ describe("the form of a ride that exists", () => {
 
     expect(document.querySelector("h1")?.textContent).toBe("Rit bewerken");
     expect(document.title).toBe("Turfer · rit bewerken");
-    expect(texts("form .button-row > *")).toEqual(["Wijziging bewaren", "Annuleren"]);
+    expect(texts(".page-action .button-row > *")).toEqual(["Wijziging bewaren", "Annuleren"]);
     expect(fieldOf("Datum").value).toBe("20/12/2026");
     expect(fieldOf("Lijn").value).toBe("3");
     expect(fieldOf("Van (halte)").value).toBe("Teststad Station");

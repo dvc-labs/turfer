@@ -37,8 +37,9 @@ import { card } from "./components/card.ts";
 import { form, formWide } from "./components/form.ts";
 import { setLineColour } from "./components/line-badge.ts";
 import { focusStays, keepingFocus, rowButton } from "./components/list.ts";
-import { renderPage } from "./components/page.ts";
+import { type Cancel, type PageOptions, renderPage } from "./components/page.ts";
 import { routeStops } from "./components/route-stops.ts";
+import { wayBack } from "./components/router.ts";
 import { type SegmentFields, segmentFields } from "./components/segment-fields.ts";
 import { select } from "./components/select.ts";
 import { columns, hint, region, row, setHint, text } from "./components/text.ts";
@@ -58,7 +59,7 @@ async function open(app: App, still: Still, editing: boolean): Promise<void> {
   const { t, client } = app;
   await app.session.open(still, async (frame) => {
     document.title = editing ? t("routeForm.titleEdit") : t("routeForm.titleNew");
-    const page = (heading: string, content: Node[], mainAction?: { label: string; onClick: (button: HTMLButtonElement) => void }) =>
+    const page = (heading: string, content: Node[], mainAction?: PageOptions["mainAction"]) =>
       renderPage(t, { title: { text: heading, label: t("routeForm.label") }, content, back: routesAddress, ...(mainAction ? { mainAction } : {}), ...frame });
     // The heading while it reads, and when it cannot load: what the screen
     // is, never the title of the tab or the words of the ring.
@@ -100,7 +101,7 @@ type Place = "end" | "start" | `after ${string}`;
 
 interface Maker {
   root: HTMLElement;
-  save: { label: string; onClick: (button: HTMLButtonElement) => void };
+  save: { label: string; onClick: (button: HTMLButtonElement) => void; cancel: Cancel };
 }
 
 function draw(app: App, still: Still, editing: { route: Route; line: Line } | undefined): Maker {
@@ -689,6 +690,8 @@ function draw(app: App, still: Still, editing: { route: Route; line: Line } | un
   redraw();
   return {
     root,
-    save: { label: t("routeForm.save"), onClick: (control) => void submitted(control) },
+    // Annuleren beside it, back to where the maker came from, as in the
+    // ride form (Beslissingen 2026-12-30, choice 1).
+    save: { label: t("routeForm.save"), onClick: (control) => void submitted(control), cancel: { label: t("form.cancel"), href: wayBack(routesAddress), back: routesAddress } },
   };
 }
