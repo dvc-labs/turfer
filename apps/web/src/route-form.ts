@@ -485,6 +485,15 @@ function draw(app: App, still: Still, editing: { route: Route; line: Line } | un
     if (lineInput && at.number === "") {
       lineInput.setError(t("routeForm.error.line"));
       wrong = true;
+    } else if (lineInput && at.need === null && modeNeed(book(), at.number) === "both") {
+      // A read since the line was typed, such as the one after a conflict
+      // on the colour, can bring a line of the other kind: bus or tram is
+      // asked then, never refused as two lines of one kind (review of
+      // CodeRabbit on turfer#105). The same question after the read of a
+      // next try is asked below.
+      modeAsk.ask("both");
+      lineInput.setError(t("routeForm.error.modeNow", { line: at.number }));
+      wrong = true;
     } else if (lineInput && lineMeant(at.number, at.mode, at.modeAsked) === null) {
       lineInput.setError(t("routeForm.error.lineUnclear", { line: at.number }));
       wrong = true;

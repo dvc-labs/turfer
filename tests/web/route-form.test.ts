@@ -1000,6 +1000,34 @@ describe("keeping a route", () => {
     expect(api.state.routes).toMatchObject([{ line_id: lines.three.id, stop_ids: [stops.station.id] }]);
   });
 
+  // The read after a conflict on the colour can bring a tram of the number
+  // the visitor typed for a bus. The next save asks bus or tram, as for a
+  // line that came in between two tries, and never says that two lines of
+  // one kind carry it (review of CodeRabbit on turfer#105).
+  it("asks bus or tram when the read after a colour conflict brought a line of the other kind", async () => {
+    const colour = { line_id: lines.three.id, color: "#0056A4", version: 50, deleted: false };
+    const { api } = await openNew({ lineColors: [colour] });
+    type(inputOf("Lijn"), "3");
+    pickColour("Rood");
+    addStop("Teststad Station");
+    // Another device paints bus 3 and adds a tram 3.
+    api.state.lineColors[0] = { ...colour, color: "#15882E", version: 990 };
+    api.state.lines.push({ ...lines.three, id: playedId(19), mode: "tram", version: 991 });
+
+    save();
+    await vi.waitFor(() => expect(formError()).toBe(t("routeForm.error.colourConflict", { line: "3" })));
+    save();
+
+    await vi.waitFor(() => expect(fieldErrors()).toEqual([t("routeForm.error.modeNow", { line: "3" })]));
+    expect(document.querySelector("main")?.textContent).toContain(t("routeForm.modeHintBoth"));
+    expect(api.state.routes).toEqual([]);
+    [...document.querySelectorAll<HTMLLabelElement>("fieldset label")].find((label) => label.textContent === "Bus")?.click();
+    save();
+
+    await vi.waitFor(() => expect(api.state.routes).toHaveLength(1));
+    expect(api.state.routes[0]?.line_id).toBe(lines.three.id);
+  });
+
   // Picked again, now knowing the other colour, it goes on the version the
   // screen then read.
   it("writes a colour picked again after a conflict, on the version it then saw", async () => {
