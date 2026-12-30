@@ -307,6 +307,14 @@ describe("the screen of a stop", () => {
     expect(card("Je ritten hier")?.querySelectorAll("a, button")).toHaveLength(0);
   });
 
+  // A ride shows here as the list of rides shows it: its product too.
+  it("shows a ride as the list of rides does, with its product", async () => {
+    const pass = { id: playedId(40), kind: "own" as const, name: "Winterpas", price_cents: 3100, first_day: "2026-12-01", last_day: "2027-02-28", minimum_rides: 10, version: 30, deleted: false };
+    await openStop(stops.station.id, { rides: [rideOf(1, { wallet_item_id: pass.id })], wallet: [pass] });
+
+    expect(rowsOf("Je ritten hier")).toEqual([["3Lijn 3 Teststad Station →naar Teststad Markt", "07:42 tot 07:51 · 9 min · 2,1 km · Winterpas"]]);
+  });
+
   it("says when no line is known and no ride passes the stop", async () => {
     await openStop(park.id);
 

@@ -247,9 +247,12 @@ test("opens the month grid and the lists inside the screen, and takes what is pi
   await detour.click();
   await expect(detour).toBeChecked();
 
-  // The form says what is wrong above its buttons, and is not sent anywhere.
-  await page.getByRole("button", { name: "Rit opslaan" }).click();
-  await expect(page.getByRole("alert")).toHaveText("Vul een lijn in.");
+  // The form says what is wrong above its buttons, puts the keyboard on the
+  // first wrong field, and is not sent anywhere.
+  await page.getByRole("button", { name: "Rit bewaren" }).click();
+  await expect(page.getByRole("alert")).toHaveText("Kijk de velden na.");
+  await expect(page.getByRole("combobox", { name: "Lijn" })).toBeFocused();
+  await expect(page.getByRole("combobox", { name: "Lijn" })).toHaveAttribute("aria-invalid", "true");
   expect(new URL(page.url()).search).toBe("?screen=form");
   expect(errors).toEqual([]);
 });

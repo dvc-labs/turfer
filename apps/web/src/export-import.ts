@@ -5,9 +5,12 @@
 // only then, in one transaction on the server. What a client must do is in
 // api/client.md, part 10, in turfer-ops.
 import { type ExportFile, type ImportCounts, type ImportPreview, type ImportResult, firstRideDay, importedText, noteAfterImport, parseExport } from "@turfer/core";
-import { type Key, formatDay } from "@turfer/i18n";
+import { type Countable, type Key, counted, formatDay } from "@turfer/i18n";
 import { type FailureCode, failureOf, passName } from "./api.ts";
+import { sayWrite } from "./components/write-message.ts";
+import { notKeptText } from "./form-save.ts";
 import type { App, Still } from "./app.ts";
+import { lineNumberOf, stopNameOf } from "./book-text.ts";
 import { button, buttonRow, setBusy, setKind } from "./components/button.ts";
 import { card } from "./components/card.ts";
 import { choiceGroup } from "./components/choice-group.ts";
@@ -19,8 +22,9 @@ import { saveFile } from "./components/save-file.ts";
 import { subheading } from "./components/section.ts";
 import { columns, region, stack, text } from "./components/text.ts";
 import { showToast } from "./components/toast.ts";
-import { outcomeOf } from "./outcome.ts";
-import { factsLine, rideFacts, rideTitle, ridesText } from "./ride-text.ts";
+import { loadScreen } from "./load-screen.ts";
+import { type Outcome, outcomeOf } from "./outcome.ts";
+import { factsLine, rideFacts, rideSummary, rideTitle, ridesText } from "./ride-text.ts";
 import { ridesAddress } from "./rides.ts";
 
 export { exportAddress } from "./addresses.ts";
@@ -32,16 +36,7 @@ export async function showExportImport(app: App, still: Still): Promise<void> {
   await app.session.open(still, async (frame) => {
     document.title = t("export.title");
     const page = (content: Node[]) => renderPage(t, { title: { text: t("export.heading"), label: t("rides.heading") }, back: ridesAddress, content, ...frame });
-    page([loadingState(t("export.loading"))]);
-    try {
-      await client.load();
-    } catch (error) {
-      if (!still()) return;
-      if (failureOf(error) === "unauthenticated") app.session.expired();
-      else page([text(t(outcomeOf(failureOf(error)) === "updated" ? "app.outdated" : "export.unreachable"))]);
-      return;
-    }
-    if (!still()) return;
+    if (!(await loadScreen(app, still, { read: () => client.load(), page, waiting: "export.loading", unreachable: "export.unreachable" }))) return;
     // Two cards side by side, each with its own action: the import's comes
     // at the end of its card, once a preview says it writes something
     // (Beslissingen, 2026-12-25). The screen has no main action of its own.
@@ -85,6 +80,8 @@ function exportCard(app: App, still: Still): HTMLElement {
 // was read in: the server refused the whole import. A refusal without words
 // of its own says the same in general words (export.import.refused): what
 // it means comes from outcomeOf, never from whether a code has words here.
+// The screen shows sign-in for a session that is gone, so it has no words
+// for it (form-save.ts).
 const refusals: Partial<Record<FailureCode, Key>> = {
   import_file_invalid: "export.import.damaged",
   import_version_unsupported: "export.import.newer",
@@ -99,7 +96,9 @@ const refusals: Partial<Record<FailureCode, Key>> = {
 function importCard(app: App, still: Still): HTMLElement {
   const { t, client } = app;
   const preview = region([]);
-  const fail = (key: Key) => showToast({ kind: "error", text: t(key), close: t("message.close") });
+  // What became of a preview or an import, by its outcome; a file that
+  // cannot be read here is refused before anything is sent.
+  const fail = (text: string, outcome: Exclude<Outcome, "kept"> = "refused") => sayWrite({ outcome, text, close: t("message.close"), still });
   // Each file picked gets the next number. What comes back for an earlier
   // one, later than a newer pick, changes nothing on the screen.
   let picks = 0;
@@ -129,13 +128,13 @@ function importCard(app: App, still: Still): HTMLElement {
       // nothing about that, and the screen still says what it does not know.
       // A refusal without words of its own is no connection that failed:
       // trying again changes nothing.
-      const general = outcome === "unsure" ? "export.import.unreachable" : "export.import.refused";
-      fail(outcome === "updated" ? "app.outdated" : (refusals[code] ?? (said === "export.import.unknown" ? "export.import.unknownUnreachable" : general)));
+      const unknown = said === "export.import.unknown" ? "export.import.unknownUnreachable" : null;
+      fail(notKeptText(t, { code, outcome }, { unsure: unknown ?? "export.import.unreachable", refused: unknown ?? "export.import.refused", codes: refusals }), outcome);
       return;
     }
     if (!current(pick)) return;
     preview.show(drawPreview(file, pick, result));
-    if (said) fail(said);
+    if (said) fail(t(said), said === "export.import.unknown" ? "unsure" : "conflict");
   }
 
   function drawPreview(file: unknown, pick: number, result: ImportPreview) {
@@ -145,8 +144,8 @@ function importCard(app: App, still: Still): HTMLElement {
     const read = importedText(file as ExportFile) ?? (file as ExportFile);
     const fileRides = new Map(read.rides.map((ride) => [ride.id, ride]));
     const book = client.book();
-    const lineOfBook = (id: string) => book.lines.find((line) => line.id === id)?.public_number ?? t("rides.unknown");
-    const stopOfBook = (id: string) => book.stops.find((stop) => stop.id === id)?.name ?? t("rides.unknown");
+    const lineOfBook = (id: string) => lineNumberOf(t, book, id);
+    const stopOfBook = (id: string) => stopNameOf(t, book, id);
     const lineOfFile = (id: string) => read.lines.find((line) => line.id === id);
     // The route of a ride, by its first and last stop and its length. Two
     // rides that differ only in their route must not look alike: where the
@@ -158,10 +157,10 @@ function importCard(app: App, still: Still): HTMLElement {
         ? []
         : inFull
           ? [t("export.conflict.routeAlong", { stops: names.join(", ") })]
-          : [t("export.conflict.route", { from: names[0]!, to: names.at(-1)!, stops: counted(t, "routes.stops", names.length) })];
-    const bookRoute = (id: string | null) => (id === null ? undefined : client.book().routes.find((route) => route.id === id)?.stop_ids);
+          : [t("export.conflict.route", { from: names[0]!, to: names.at(-1)!, stops: counted(t, "count.stops", names.length) })];
+    const bookRoute = (id: string | null) => (id === null ? undefined : book.routes.find((route) => route.id === id)?.stop_ids);
     const fileRoute = (id: string | null) => (id === null ? undefined : read.routes.find((route) => route.id === id)?.stop_ids);
-    const stopOfFile = (id: string) => read.stops.find((stop) => stop.id === id)?.name ?? t("rides.unknown");
+    const stopOfFile = (id: string) => stopNameOf(t, read, id);
 
     // At each ride of the account the file has another ride for: keep the
     // account's, unless the Turfer chooses the file's. The import is red
@@ -171,6 +170,9 @@ function importCard(app: App, still: Still): HTMLElement {
     const conflicts = result.conflicts.map((conflict) => {
       const known = client.ride(conflict.ride_id);
       const mine = known && !known.deleted ? known : undefined;
+      // The ride of the account as the list of rides shows it, from the book
+      // this preview read once.
+      const mineShown = mine ? rideSummary(app, book, mine) : undefined;
       const theirs = fileRides.get(conflict.file_ride_id);
       const when = theirs ?? mine;
       // The stops of the route of each ride, as the import would leave them.
@@ -186,12 +188,10 @@ function importCard(app: App, still: Still): HTMLElement {
       return card({
         children: [
           subheading(t("export.conflict.when", at)),
-          mine
+          mineShown
             ? stack([
-                text([t("export.conflict.mine"), " ", ...rideTitle(t, { line: lineOfBook(mine.line_id), colour: book.colours.get(mine.line_id), from: stopOfBook(mine.from_stop_id), to: stopOfBook(mine.to_stop_id) })]),
-                text(factsLine([...rideFacts(app, mine, mine.wallet_item_id === null ? undefined : passName(client.product(mine.wallet_item_id))), ...routeText(mineRoute, inFull)]), {
-                  soft: true,
-                }),
+                text([t("export.conflict.mine"), " ", ...mineShown.title]),
+                text(factsLine([...mineShown.facts, ...routeText(mineRoute, inFull)]), { soft: true }),
               ])
             : null,
           theirs
@@ -287,13 +287,13 @@ function importCard(app: App, still: Still): HTMLElement {
             // the page anew. Any other refusal wrote nothing, whatever its
             // code.
             setBusy(go, false);
-            fail(outcome === "updated" ? "app.outdated" : (refusals[code] ?? "export.import.refused"));
+            fail(notKeptText(t, { code, outcome }, { unsure: "export.import.unreachable", refused: "export.import.refused", codes: refusals }), outcome);
             return;
           }
           if (!still()) return;
           setFileBusy(picker, false);
-          app.go(ridesAddress);
-          showToast({ kind: "success", text: doneText(t, done.counts), close: t("message.close") });
+          // Said on the list of rides, where the import goes.
+          sayWrite({ outcome: "kept", text: doneText(t, done.counts), close: t("message.close"), still, goes: () => app.go(ridesAddress) });
         })();
       },
     });
@@ -321,7 +321,7 @@ function importCard(app: App, still: Still): HTMLElement {
         } catch {
           if (!current(pick)) return;
           preview.show([]);
-          fail("export.import.damaged");
+          fail(t("export.import.damaged"));
           return;
         }
         if (!current(pick)) return;
@@ -330,7 +330,7 @@ function importCard(app: App, still: Still): HTMLElement {
         const reading = parseExport(content);
         if (!reading.ok) {
           preview.show([]);
-          fail(reading.reason === "newer" ? "export.import.newer" : reading.reason === "damaged" ? "export.import.damaged" : "export.import.notTurfer");
+          fail(t(reading.reason === "newer" ? "export.import.newer" : reading.reason === "damaged" ? "export.import.damaged" : "export.import.notTurfer"));
           return;
         }
         await previewOf(reading.file, pick);
@@ -341,9 +341,6 @@ function importCard(app: App, still: Still): HTMLElement {
   return card({ title: t("export.import.title"), children: [text(t("export.import.text")), buttonRow(picker), preview.root] });
 }
 
-// A key with a form for one and a form for more.
-const counted = (t: T, key: string, count: number, values: Record<string, string> = {}) => t(`${key}.${count === 1 ? "one" : "other"}` as Key, { count, ...values });
-
 const networkAdded = ({ lines, stops, routes, segments, line_colors }: ImportCounts) =>
   lines.added + stops.added + routes.added + segments.added + line_colors.added;
 
@@ -352,7 +349,7 @@ const networkUnclear = ({ lines, stops, routes, segments }: ImportCounts) => lin
 // What the preview says, one line each, only what is more than none.
 function countLines(t: T, locale: App["locale"], counts: ImportCounts): string[] {
   const { rides } = counts;
-  const lines: [number, string, Record<string, string>?][] = [
+  const lines: [number, Countable, Record<string, string>?][] = [
     [rides.added, "export.preview.rides.added"],
     [rides.present, "export.preview.rides.present"],
     [rides.kept + rides.replaced, "export.preview.rides.conflict"],
@@ -380,10 +377,10 @@ function doneText(t: T, counts: ImportCounts): string {
     counts.rides.replaced > 0 ? t("export.done.replaced", { rides: ridesText(t, counts.rides.replaced) }) : null,
     ...(
       [
-        [counts.lines.added, "export.done.lines"],
-        [counts.stops.added, "export.done.stops"],
-        [counts.routes.added, "export.done.routes"],
-        [counts.segments.added, "export.done.segments"],
+        [counts.lines.added, "count.lines"],
+        [counts.stops.added, "count.stops"],
+        [counts.routes.added, "count.routes"],
+        [counts.segments.added, "count.segments"],
       ] as const
     ).map(([count, key]) => (count > 0 ? t("export.done.added", { what: counted(t, key, count) }) : null)),
   ].filter((part): part is string => part !== null);

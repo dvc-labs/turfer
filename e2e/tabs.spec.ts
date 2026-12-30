@@ -102,7 +102,7 @@ test("sends no ride from a tab in the background after another tab signed in, an
   await other.waitForURL((url) => url.origin !== own);
 
   // Still the old page: nothing loaded again.
-  await page.getByRole("button", { name: "Rit opslaan" }).click();
+  await page.getByRole("button", { name: "Rit bewaren" }).click();
   // The form says it above its buttons, and a message that stays offers to
   // sign in again (step 3.9b).
   await expect(page.getByRole("alert").filter({ hasText: "De rit is niet bewaard: je bent niet meer aangemeld" })).toBeVisible();

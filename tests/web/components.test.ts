@@ -912,7 +912,7 @@ describe("the page", () => {
       title: { text: "Nieuwe rit", label: "Ritten" },
       content: [text("Inhoud")],
       back: "/app/rides",
-      mainAction: { label: "Rit opslaan", onClick: vi.fn() },
+      mainAction: { label: "Rit bewaren", onClick: vi.fn() },
     });
 
     expect(zones()).toEqual(["page-back", "title-block", "page-content", "page-action"]);
@@ -947,6 +947,26 @@ describe("the page", () => {
     expect(primary[0]?.tagName).toBe("A");
     expect(primary[0]?.getAttribute("href")).toBe("/");
     expect(primary[0]?.parentElement?.parentElement?.className).toBe("page-action");
+  });
+
+  // A form keeps with the main action of the page, with the way out beside
+  // it: the ride form and the route maker alike (Beslissingen 2026-12-30).
+  it("puts Annuleren beside the main action of a form, as a link back", () => {
+    const form = document.createElement("form");
+    const save = button({ label: "Rit bewaren", type: "submit" });
+    const shown = renderPage(t, { title: { text: "Nieuwe rit" }, content: [form], mainAction: { button: save, cancel: { label: "Annuleren", href: "/app/rides" } } });
+    const row = [...document.querySelectorAll(".page-action .button-row > *")];
+
+    expect(shown).toBe(save);
+    expect(row.map((each) => [each.tagName, each.textContent])).toEqual([
+      ["BUTTON", "Rit bewaren"],
+      ["A", "Annuleren"],
+    ]);
+    expect(row[1]?.getAttribute("href")).toBe("/app/rides");
+
+    document.body.replaceChildren();
+    renderPage(t, { title: { text: "Nieuwe route" }, mainAction: { label: "Route bewaren", onClick: vi.fn(), cancel: { label: "Annuleren", href: "/app/routes" } } });
+    expect([...document.querySelectorAll(".page-action .button-row > *")].map((each) => each.textContent)).toEqual(["Route bewaren", "Annuleren"]);
   });
 
   it("has one main action, the only primary button, and hands it over to switch it off while it works", () => {

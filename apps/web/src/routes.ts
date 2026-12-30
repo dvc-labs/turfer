@@ -6,17 +6,17 @@
 // the ride form: they are wiped the same way, once no ride uses them either.
 import { type Line, type Route, type Segment, type SegmentTombstone, type Stop, type Tombstone, lineKey, pairKey, stretchAlong } from "@turfer/core";
 import { ridesAddress } from "./rides.ts";
+import { formatList } from "@turfer/i18n";
 import { ApiFailure, failureOf } from "./api.ts";
 import type { App, Still } from "./app.ts";
-import { button, buttonLink } from "./components/button.ts";
+import { byLineNumber, byStopName, lineBadgeOf, lineNumberOf, stopNameOf, stopsBetween } from "./book-text.ts";
 import { card } from "./components/card.ts";
 import { emptyState } from "./components/empty-state.ts";
-import { lineBadge } from "./components/line-badge.ts";
-import { keepingFocus, list, listRow } from "./components/list.ts";
-import { loadingState } from "./components/loading-state.ts";
+import { keepingFocus, list, listRow, rowButton, rowLink } from "./components/list.ts";
 import { renderPage } from "./components/page.ts";
-import { region, sign, text } from "./components/text.ts";
+import { region } from "./components/text.ts";
 import { subheading } from "./components/section.ts";
+import { followBook, loadScreen, readBook } from "./load-screen.ts";
 import { mayGoThrough, outcomeOf } from "./outcome.ts";
 import { counted, routeFacts, routeOrder } from "./route-text.ts";
 import { type Counts, NotBrought, type Remark, type Tell, type Wiped, wipeUndo } from "./wipe-undo.ts";
@@ -37,16 +37,8 @@ export async function showRoutes(app: App, still: Still): Promise<void> {
         ...(main ? { mainAction: { label: t("routes.new"), href: newRouteAddress } } : {}),
         ...frame,
       });
-    page([loadingState(t("routes.loading"))], false);
-    try {
-      await client.load();
-    } catch (error) {
-      if (!still()) return;
-      if (failureOf(error) === "unauthenticated") app.session.expired();
-      else page([text(t(outcomeOf(failureOf(error)) === "updated" ? "app.outdated" : "routes.unreachable"))], false);
-      return;
-    }
-    if (!still()) return;
+    const waiting = (content: Node[]) => page(content, false);
+    if (!(await loadScreen(app, still, { read: () => client.load(), page: waiting, waiting: "routes.loading", unreachable: "routes.unreachable" }))) return;
     const routes = region([]);
     page([routes.root]);
     draw(app, still, routes.show, routes.root);
@@ -62,10 +54,7 @@ function draw(app: App, still: Still, show: (content: (Node | null)[]) => void, 
   // book changes, for as long as it is the screen on show.
   // Every control of the list is a new element then, so the keyboard stays
   // on the control it was on, by what that control is for.
-  const stopHearing = client.onChange(() => {
-    if (still()) keepingFocus(() => controls, redraw);
-    else stopHearing();
-  });
+  followBook(client, still, () => keepingFocus(() => controls, redraw));
   // The controls of the list on show, each by the id of its route and what
   // it does.
   const controls = new Map<string, HTMLElement>();
@@ -74,17 +63,9 @@ function draw(app: App, still: Still, show: (content: (Node | null)[]) => void, 
   // on show is the new one; null for someone who went elsewhere meanwhile,
   // or whose session is gone.
   async function reload(): Promise<boolean | null> {
-    try {
-      await client.load();
-    } catch (error) {
-      if (!still()) return null;
-      if (failureOf(error) !== "unauthenticated") return false;
-      app.session.expired();
-      return null;
-    }
-    if (!still()) return null;
-    redraw();
-    return true;
+    const read = await readBook(app, still);
+    if (read) redraw();
+    return read;
   }
 
   // Wiping a route, a line or a stop and bringing them back, as every list
@@ -93,13 +74,14 @@ function draw(app: App, still: Still, show: (content: (Node | null)[]) => void, 
   // screen shows wiped rows: an undo that failed and may still go through is
   // offered again from its message (part 2).
   type Row = "route" | "line" | "stop";
-  const listed = new Intl.ListFormat(locale, { type: "conjunction" });
+  const countOf = { route: "count.routes", line: "count.lines", stop: "count.stops" } as const;
   const many = (counts: Counts<Row>) =>
-    listed.format(
+    formatList(
       (["route", "line", "stop"] as const).flatMap((kind) => {
         const count = counts.get(kind) ?? 0;
-        return count === 0 ? [] : [t(`routes.many.${kind}.${count === 1 ? "one" : "other"}`, { count })];
+        return count === 0 ? [] : [counted(t, countOf[kind], count)];
       }),
+      locale,
     );
   const total = (counts: Counts<Row>) => [...counts.values()].reduce((sum, count) => sum + count, 0);
   const only = (counts: Counts<Row>): Row | undefined => (total(counts) === 1 ? [...counts.keys()][0] : undefined);
@@ -111,7 +93,6 @@ function draw(app: App, still: Still, show: (content: (Node | null)[]) => void, 
     controls: () => controls,
     within: () => within,
     words: {
-      undo: t("routes.undo"),
       wiped: (counts) => {
         const kind = only(counts);
         if (kind === "route") return t("routes.wiped");
@@ -165,24 +146,10 @@ function draw(app: App, still: Still, show: (content: (Node | null)[]) => void, 
             return t(`routes.loose.${kind}.undoRefused`);
         }
       },
-      // As the list of rides: without an answer a row may be back, and is
-      // never counted as not back (rule 7).
-      notAllBack: (back, notBack, again, loaded) => {
-        const sure = (["notNow", "waits", "conflict", "gone", "refused"] as const).flatMap((reason) => {
-          const counts = notBack.get(reason);
-          return counts ? [t(`routes.notBackAs.${reason}`, { what: many(counts) })] : [];
-        });
-        const unsure = notBack.get("unsure");
-        return [
-          total(back) > 0 ? t("routes.undoBack", { back: many(back) }) : null,
-          sure.length > 0 ? t("routes.undoNotBack", { which: listed.format(sure) }) : null,
-          unsure ? t("routes.undoUnsureOf", { what: many(unsure) }) : null,
-          again ? t("routes.undoTail.again") : null,
-          loaded === true ? t("routes.undoTail.loaded") : loaded === false ? t("routes.undoTail.notLoaded") : null,
-        ]
-          .filter((part) => part !== null)
-          .join(" ");
-      },
+      // What an undo of more rows says is the same on every list
+      // (wipe-undo.ts); these are its words for the routes, lines and stops.
+      many,
+      reloaded: (loaded) => t(loaded ? "routes.undoTail.loaded" : "routes.undoTail.notLoaded"),
     },
   });
 
@@ -234,17 +201,7 @@ function draw(app: App, still: Still, show: (content: (Node | null)[]) => void, 
 
   // A read, as the list does before it writes what it needs to know first.
   // Null for someone who went elsewhere meanwhile, or whose session is gone.
-  async function read(): Promise<boolean | null> {
-    try {
-      await client.load();
-      return still() ? true : null;
-    } catch (error) {
-      if (!still()) return null;
-      if (failureOf(error) !== "unauthenticated") return false;
-      app.session.expired();
-      return null;
-    }
-  }
+  const read = () => readBook(app, still);
 
   // The segments a stop took along when it was wiped, written back once the
   // stop is back, each on the version of its tombstone that the answer to
@@ -398,11 +355,9 @@ function draw(app: App, still: Still, show: (content: (Node | null)[]) => void, 
   // A line or a stop that no route uses. One that a live ride uses has no
   // Wis, which the server would refuse (in_use), but says what to do first.
   function looseRow<R extends Line | Stop>(how: Kind<R>, row: R, title: (Node | string)[], about: string | null, rides: number, name: string): HTMLLIElement {
-    const wipeButton = button({
-      label: t("routes.wipe"),
+    const wipeButton = rowButton({
+      label: t("list.wipe"),
       name,
-      kind: "text",
-      size: "compact",
       onClick: (event) => void wipes.wipe(how.kind, `${how.kind} ${row.id}`, (tell) => wipeLoose(how, row, tell), wipeButton, event),
     });
     if (rides === 0) controls.set(`${how.kind} ${row.id} wipe`, wipeButton);
@@ -414,21 +369,17 @@ function draw(app: App, still: Still, show: (content: (Node | null)[]) => void, 
     const book = client.book();
     const routeLines = new Set(book.routes.map((route) => route.line_id));
     const routeStops = new Set(book.routes.flatMap((route) => route.stop_ids));
-    const lines = book.lines
-      .filter((line) => !routeLines.has(line.id))
-      .sort((a, b) => a.public_number.localeCompare(b.public_number, locale, { numeric: true }) || a.mode.localeCompare(b.mode) || a.id.localeCompare(b.id));
-    const stops = book.stops
-      .filter((stop) => !routeStops.has(stop.id))
-      .sort((a, b) => a.name.localeCompare(b.name, locale) || (a.municipality ?? "").localeCompare(b.municipality ?? "", locale) || a.id.localeCompare(b.id));
+    const lines = book.lines.filter((line) => !routeLines.has(line.id)).sort(byLineNumber(locale));
+    const stops = book.stops.filter((stop) => !routeStops.has(stop.id)).sort(byStopName(locale));
     if (lines.length === 0 && stops.length === 0) return null;
     const lineRow = (line: Line) =>
       looseRow(
         lineKind,
         line,
-        [lineBadge({ line: line.public_number, name: t("routes.line", { line: line.public_number }), colour: book.colours.get(line.id) }), ` ${t(`rideForm.modes.${line.mode}`)}`],
+        [lineBadgeOf(t, book, line.id), ` ${t(`network.modes.${line.mode}`)}`],
         null,
         book.rides.filter((ride) => ride.line_id === line.id).length,
-        t("routes.named.line", { line: line.public_number, mode: t(`rideForm.modes.${line.mode}`).toLowerCase() }),
+        t("routes.named.line", { line: line.public_number, mode: t(`network.modes.${line.mode}`).toLowerCase() }),
       );
     const stopRow = (stop: Stop) =>
       looseRow(
@@ -450,29 +401,23 @@ function draw(app: App, still: Still, show: (content: (Node | null)[]) => void, 
 
   function routeRow(route: Route): HTMLLIElement {
     const book = client.book();
-    const line = book.lines.find((candidate) => candidate.id === route.line_id);
-    const number = line?.public_number ?? "?";
-    const stop = (id: string | undefined) => book.stops.find((candidate) => candidate.id === id)?.name ?? "?";
+    const number = lineNumberOf(t, book, route.line_id);
+    const stop = (id: string | undefined) => stopNameOf(t, book, id ?? "");
     const [first, last] = [route.stop_ids[0], route.stop_ids.at(-1)];
     // Which route each action is for, for a screen reader: its line and its
     // first and last stop (L7 of the UI review of 3.9a).
     const which =
       route.stop_ids.length > 1 ? t("routes.named.route", { line: number, from: stop(first), to: stop(last) }) : t("routes.named.single", { line: number, from: stop(first) });
-    const wipeButton = button({
-      label: t("routes.wipe"),
+    const wipeButton = rowButton({
+      label: t("list.wipe"),
       name: t("routes.named.wipe", { route: which }),
-      kind: "text",
-      size: "compact",
       onClick: (event) => void wipes.wipe("route", `route ${route.id}`, () => wipeRoute(route), wipeButton, event),
     });
-    const edit = buttonLink({ label: t("routes.edit"), name: t("routes.named.edit", { route: which }), href: `${editRouteAddress}?id=${route.id}`, kind: "text", size: "compact" });
+    const edit = rowLink({ label: t("list.edit"), name: t("routes.named.edit", { route: which }), href: `${editRouteAddress}?id=${route.id}` });
     controls.set(`${route.id} edit`, edit).set(`${route.id} wipe`, wipeButton);
     return listRow({
-      title: [
-        lineBadge({ line: number, name: t("routes.line", { line: number }), colour: book.colours.get(route.line_id) }),
-        ` ${stop(first)}`,
-        ...(route.stop_ids.length > 1 ? [" ", sign("→", t("routes.to")), ` ${stop(last)}`] : []),
-      ],
+      // The first and the last stop with the arrow between them, as a ride.
+      title: [lineBadgeOf(t, book, route.line_id), ...(route.stop_ids.length > 1 ? [" ", ...stopsBetween(t, stop(first), stop(last))] : [` ${stop(first)}`])],
       meta: routeFacts(t, locale, route.stop_ids.length, stretchAlong(route.stop_ids, book.segments)),
       actions: [edit, wipeButton],
     });
@@ -484,7 +429,7 @@ function draw(app: App, still: Still, show: (content: (Node | null)[]) => void, 
     const shown = [...book.routes].sort(routeOrder(book, locale));
     return card({
       title: t("routes.all"),
-      count: counted(t, "routes.count", shown.length),
+      count: counted(t, "count.routes", shown.length),
       children: [
         shown.length > 0
           ? list({ label: t("routes.heading"), items: shown.map(routeRow) })

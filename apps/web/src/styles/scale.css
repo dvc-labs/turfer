@@ -135,8 +135,12 @@
   --spinner: 2rem;
   --spinner-line: 4px;
 
-  /* What lies on top of what. Raised: a stop of the line over the line
-     that joins it to the next. */
+  /* What lies on top of what, from the bottom up (tests/web/layers.test.ts).
+     Raised: a stop of the line card over the line that joins it to the
+     next. Popup: a list that opens under a field, and the menu of the
+     header. Toast: a message, and the confetti. A dialog lies over all of
+     them, in the top layer of the browser (showModal), without a layer of
+     its own here. */
   --layer-raised: 1;
   --layer-popup: 20;
   --layer-toast: 30;

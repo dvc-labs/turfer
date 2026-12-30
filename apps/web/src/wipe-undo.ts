@@ -25,6 +25,7 @@
 //   the wiped one (keepingFocus); a wipe with the keyboard puts it on the
 //   undo, and back in the list once the message goes; after the undo it is
 //   on Wis of the row that came back.
+import { formatList } from "@turfer/i18n";
 import { type FailureCode, failureOf } from "./api.ts";
 import type { App, Still } from "./app.ts";
 import { setBusy } from "./components/button.ts";
@@ -81,8 +82,6 @@ export type Tell = (outcome: Outcome, text: string, again?: boolean) => void;
 export type Counts<K extends string> = Map<K, number>;
 
 export interface WipeWords<K extends string> {
-  // The undo in the message of a wipe: "Ongedaan maken".
-  undo: string;
   // "Rit gewist", "3 ritten gewist"; and "Rit teruggezet".
   wiped: (counts: Counts<K>) => string;
   restored: (counts: Counts<K>) => string;
@@ -92,14 +91,13 @@ export interface WipeWords<K extends string> {
   wipeUnsure: (kind: K) => string;
   wipeConflict: (kind: K, loaded: boolean, code: FailureCode) => string;
   wipeFailed: (kind: K) => string;
-  // An undo of one row that did not come back. And of more rows of which
-  // some or none did: how many came back, and of the others how many for
-  // each reason, so that a row refused for good is never said to be only
-  // not sure, or the other way round (Codex on #94); whether the same undo
-  // is offered again for some, and whether the list loaded again (null when
-  // it did not need to).
+  // An undo of one row that did not come back.
   notBack: (kind: K, why: NotBack, loaded: boolean, code: FailureCode) => string;
-  notAllBack: (back: Counts<K>, notBack: Map<NotBack, Counts<K>>, again: boolean, loaded: boolean | null) => string;
+  // How many rows of each kind, in words: "2 ritten", "1 route en 1 lijn".
+  many: (counts: Counts<K>) => string;
+  // Whether the list could load again, in its words: "Je ritten zijn
+  // opnieuw geladen."
+  reloaded: (loaded: boolean) => string;
 }
 
 export interface WipeUndoOptions<K extends string> {
@@ -152,8 +150,34 @@ const byKeyboard = (control: HTMLElement, event: MouseEvent | undefined) => even
 
 
 export function wipeUndo<K extends string>({ app, still, words, redraw, reload, explain, controls, within }: WipeUndoOptions<K>) {
-  const { t } = app;
+  const { t, locale } = app;
   const close = t("message.close");
+  const total = (counts: Counts<K>) => [...counts.values()].reduce((sum, count) => sum + count, 0);
+  // An undo of more rows of which some or none came back, the same on every
+  // list: how many came back, and of the others how many for each reason,
+  // so that a row refused for good is never said to be only not sure, or
+  // the other way round (Codex on #94); whether the same undo is offered
+  // again for some, and whether the list loaded again (null when it did not
+  // need to). "1 rit teruggezet. Niet teruggezet: 1 rit op een ander toestel
+  // gewijzigd. Niet zeker voor 1 rit: er kwam geen antwoord. Probeer het
+  // opnieuw. Je ritten zijn opnieuw geladen." Without an answer a row may be
+  // back: it is never counted as not back (rule 7).
+  const notAllBack = (back: Counts<K>, notBack: Map<NotBack, Counts<K>>, again: boolean, loaded: boolean | null): string => {
+    const sure = (["notNow", "waits", "conflict", "gone", "refused"] as const).flatMap((reason) => {
+      const counts = notBack.get(reason);
+      return counts && total(counts) > 0 ? [t(`undo.notBackAs.${reason}`, { what: words.many(counts) })] : [];
+    });
+    const unsure = notBack.get("unsure");
+    return [
+      total(back) > 0 ? t("undo.back", { back: words.many(back) }) : null,
+      sure.length > 0 ? t("undo.notBack", { which: formatList(sure, locale) }) : null,
+      unsure && total(unsure) > 0 ? t("undo.unsureOf", { what: words.many(unsure) }) : null,
+      again ? t("undo.again") : null,
+      loaded === null ? null : words.reloaded(loaded),
+    ]
+      .filter((part) => part !== null)
+      .join(" ");
+  };
   // The rows the message on show offers to bring back, and that message.
   // The keyboard goes back to where it was held before that message took it.
   let group: { rows: Wiped<K>[]; message: HTMLElement | null; back: Held | null } | null = null;
@@ -282,7 +306,7 @@ export function wipeUndo<K extends string>({ app, still, words, redraw, reload, 
         : [
             single
               ? (single.text ?? words.notBack(single.row.kind, single.why, loaded ?? true, single.code ?? "internal_error"))
-              : words.notAllBack(countsOf(back), new Map([...reasons].map(([why, which]) => [why, countsOf(which)])), again.length > 0, loaded),
+              : notAllBack(countsOf(back), new Map([...reasons].map(([why, which]) => [why, countsOf(which)])), again.length > 0, loaded),
             ...notes,
           ].join(" ");
     about.say({ outcome, text, close, still, again: { label: t("message.again"), onClick: () => void bringBack(again, about) } });
@@ -389,7 +413,7 @@ export function wipeUndo<K extends string>({ app, still, words, redraw, reload, 
       close,
       still,
       action: {
-        label: words.undo,
+        label: t("message.undo"),
         onClick: () => {
           if (group === mine) group = null;
           void bringBack(rows);

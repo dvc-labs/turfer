@@ -22,7 +22,7 @@ import { emptyState } from "../src/components/empty-state.ts";
 import { field } from "../src/components/field.ts";
 import { form, formWide } from "../src/components/form.ts";
 import { lineBadge } from "../src/components/line-badge.ts";
-import { list, listRow, pager } from "../src/components/list.ts";
+import { list, listRow, pager, rowButton, rowLink } from "../src/components/list.ts";
 import { loadingState } from "../src/components/loading-state.ts";
 import { menu, setMenuMark } from "../src/components/menu.ts";
 import { monthGrid } from "../src/components/month-grid.ts";
@@ -80,10 +80,11 @@ const rideRows = () => [
     lead: ["ma", "21/12"],
     title: [lineBadge({ line: "3", name: "Lijn 3", colour: "#0056A4" }), " Gent Zuid ", sign("→", "naar"), " Gent Korenmarkt"],
     meta: "07:42 tot 07:51 · 9 min · 2,1 km",
+    // The actions of a row, each named for the row it is for.
     actions: [
-      button({ label: "Terugrit", kind: "text", size: "compact" }),
-      button({ label: "Bewerk", kind: "text", size: "compact" }),
-      button({ label: "Wis", kind: "text", size: "compact" }),
+      rowLink({ label: "Terugrit", name: "Terugrit voor de rit van 21 december 2026 om 07:42", href: "/" }),
+      rowLink({ label: "Bewerk", name: "Bewerk de rit van 21 december 2026 om 07:42", href: "/" }),
+      rowButton({ label: "Wis", name: "Wis de rit van 21 december 2026 om 07:42", onClick: nothing }),
     ],
   }),
   listRow({
@@ -100,7 +101,7 @@ const rideRows = () => [
         " · 31 min · 8,4 km",
       ],
     },
-    actions: [button({ label: "Bewerk", kind: "text", size: "compact" })],
+    actions: [rowLink({ label: "Bewerk", name: "Bewerk de rit van 20 december 2026 om 17:05", href: "/" })],
   }),
   listRow({ title: "Een rij zonder dag ervoor", meta: "Zoals een halte in een route" }),
 ];
@@ -127,7 +128,10 @@ function toStops() {
   return to;
 }
 
-function rideForm() {
+// The form of a ride. On the overview with its own buttons, as a form that
+// keeps itself; on the sample screen in its card, with the main action of
+// the page (main), as the ride form of the app (Beslissingen 2026-12-30).
+function rideForm(main = false): { root: HTMLElement; save: HTMLButtonElement } {
   const quick = choiceGroup({ legend: "Lijn snel kiezen", name: "quick-line", options: lines, value: "34", onChange: nothing, look: "lines", legendShown: true });
   setChoiceColour(quick, "34", "#19A070");
   const departure = timeField({
@@ -146,6 +150,8 @@ function rideForm() {
     labels: { less: t("rideForm.less"), more: t("rideForm.more") },
   });
   const distance = field({ label: "Afstand in km", name: "distance", type: "decimal", optional: "optioneel", hint: "Bijvoorbeeld 6,5." });
+  const line = combobox({ label: "Lijn", name: "line", options: lines.map((known) => known.value), labels: { toggle: t("list.show") }, heading: "Je lijnen" });
+  const inForm = button({ label: "Rit bewaren", type: "submit" });
   const ride = form({
     name: "Rit toevoegen",
     children: [
@@ -160,7 +166,7 @@ function rideForm() {
         labels: calendar,
         placeholder: t("date.placeholder"),
       }).root,
-      combobox({ label: "Lijn", name: "line", options: lines.map((line) => line.value), labels: { toggle: t("list.show") }, heading: "Je lijnen" }).root,
+      line.root,
       formWide(quick),
       // A colour picked for the chosen line shows on its badge at once.
       formWide(
@@ -186,10 +192,17 @@ function rideForm() {
       distance.root,
       formWide(toggle({ label: "Omleiding of extra route", name: "detour", hint: "Die afstand wordt niet hergebruikt voor andere ritten." }).root),
     ],
-    actions: [button({ label: "Rit opslaan", type: "submit" }), button({ label: "Annuleren", kind: "secondary" })],
-    onSubmit: () => ride.setError("Vul een lijn in."),
+    actions: main ? [] : [inForm, button({ label: "Annuleren", kind: "secondary" })],
+    // What a check finds: the field says what, the form says to check, and
+    // the keyboard goes to the first wrong field.
+    onSubmit: () => {
+      line.setError("Vul een lijn in.");
+      ride.showWrong(t("form.check"));
+    },
   });
-  return ride.root;
+  return main
+    ? { root: card({ title: "Rit", children: [ride.root] }), save: button({ label: "Rit bewaren", type: "submit", form: ride.root }) }
+    : { root: ride.root, save: inForm };
 }
 
 // The quick choice once Van names a stop: only the lines that stop there,
@@ -264,7 +277,7 @@ const routeEditor = () =>
       actions: [
         button({ label: "Omhoog", kind: "text", size: "compact", name: `${name} omhoog`, disabled: at === 0 }),
         button({ label: "Omlaag", kind: "text", size: "compact", name: `${name} omlaag`, disabled: at === route.length - 1 }),
-        button({ label: "Wis", kind: "text", size: "compact", name: `${name} uit de route wissen` }),
+        button({ label: "Haal weg", kind: "text", size: "compact", name: `${name} uit de route halen` }),
       ],
       segment: segments[at]
         ? [
@@ -309,7 +322,7 @@ const lateBars = () =>
   });
 
 function blocks(): Node[] {
-  const busy = button({ label: "Bezig met opslaan" });
+  const busy = button({ label: "Bezig met bewaren" });
   setBusy(busy, true);
   const wrong = field({ label: "Afstand in km", name: "wrong", type: "decimal", value: "veel" });
   wrong.setError("Vul een afstand in, zoals 6,5.");
@@ -417,7 +430,7 @@ function blocks(): Node[] {
   const fields = card({
     title: "Velden",
     children: [
-      rideForm(),
+      rideForm().root,
       quickAtStops(),
       wrong.root,
       // A date without a first or a last day, as in the settings of a pass.
@@ -720,8 +733,16 @@ if (screen === "short") {
   // The screen of Turfer itself, as an address that has nothing shows it.
   showNotFound(t);
 } else if (screen === "form") {
-  // The main action of a form is its own first button.
-  renderPage(t, { title: { text: "Nieuwe rit", label: "Ritten" }, content: [rideForm()], back: overview, signOut: nothing });
+  // A form in its card, with Rit bewaren and Annuleren as the main action
+  // of the page, as the ride form and the route maker of the app.
+  const ride = rideForm(true);
+  renderPage(t, {
+    title: { text: "Nieuwe rit", label: "Ritten" },
+    content: [ride.root],
+    back: overview,
+    signOut: nothing,
+    mainAction: { button: ride.save, cancel: { label: "Annuleren", href: overview } },
+  });
 } else {
   renderPage(t, {
     title: { text: "Bouwstenen", label: "Overzicht", subtitle: "Elke bouwsteen van Turfer, in elke toestand." },

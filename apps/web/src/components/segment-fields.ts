@@ -7,21 +7,22 @@
 // "Afstand van Gent Zuid naar Gent Korenmarkt, in km". A value the fields
 // start with stays as it was until its field changes: 90 seconds show as 2
 // minutes, and are still 90 seconds when nobody touched them.
-import type { Locale } from "@turfer/core";
+import { type Locale, mostSegmentMetres, mostSegmentSeconds } from "@turfer/core";
 import { el, uniqueId } from "../dom.ts";
 
 // The most a segment may be, as the server has it: 200 km and 4 hours.
-const mostMetres = 200_000;
-const mostMinutes = 240;
+const mostMinutes = mostSegmentSeconds / 60;
 
-// Kilometres as someone types them, with a comma or a point, in metres. Null
-// for an empty field, undefined for what is no distance of a segment.
-export function parseKilometres(typed: string): number | null | undefined {
+// Kilometres as someone types them, with a comma or a point, in metres, up to
+// the most there may be: that of a segment, or of a ride for the ride form
+// (mostRideMetres). Null for an empty field, undefined for what is no
+// distance. The one way Turfer reads kilometres.
+export function parseKilometres(typed: string, most = mostSegmentMetres): number | null | undefined {
   const value = typed.trim();
   if (value === "") return null;
-  if (!/^\d{1,3}([.,]\d{1,3})?$/.test(value)) return undefined;
+  if (!/^\d{1,4}([.,]\d{1,3})?$/.test(value)) return undefined;
   const metres = Math.round(Number(value.replace(",", ".")) * 1000);
-  return metres >= 1 && metres <= mostMetres ? metres : undefined;
+  return metres >= 1 && metres <= most ? metres : undefined;
 }
 
 // Whole minutes, in seconds. Null for an empty field, undefined for what is

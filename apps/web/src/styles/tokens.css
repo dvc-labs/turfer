@@ -7,6 +7,20 @@
  * has to stay readable on a light background.
  * The inline script in index.html sets data-theme before the page is drawn;
  * without it, the dark theme applies.
+ *
+ * The surfaces, from the bottom up, the same in every theme
+ * (tests/web/layers.test.ts):
+ * - the page: --background;
+ * - a block on it: --surface, lighter than the page: a card, a tile, a
+ *   dialog, a list that opens under a field, the menu of the header;
+ * - a control in a block: back to --background, so that a field, a day of
+ *   the month or a tile on a card stands apart from the block around it;
+ * - a marked surface: --deep, apart from both without being picked, as a day
+ *   with rides; in Dark (OLED) lighter than a block, as black cannot go
+ *   darker;
+ * - a message: --message, the block of the theme next to it; behind a
+ *   dialog, the shade --backdrop.
+ * What lies over what is in scale.css (--layer-…).
  */
 :root,
 :root[data-theme="dark"] {

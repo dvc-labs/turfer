@@ -1,6 +1,6 @@
 // A form: its fields, one place for what went wrong and its buttons, with
 // the main action first. The page checks and sends it, never the browser.
-import { el } from "../dom.ts";
+import { el, uniqueId } from "../dom.ts";
 import type { Outcome } from "../outcome.ts";
 import { buttonRow } from "./button.ts";
 import { kindOf } from "./write-message.ts";
@@ -22,6 +22,11 @@ export interface Form {
   // said politely; what was not written, or a form to check, an error in
   // red, said at once.
   setError: (message: string | null, outcome?: Outcome) => void;
+  // What keeps the form from being sent, with the keyboard on the first
+  // field that says it is wrong, in the order of the page: one who checks
+  // the fields starts where the first fault is. also: the other forms of a
+  // screen of more than one, such as the two cards of the route maker.
+  showWrong: (message: string, ...also: HTMLElement[]) => void;
 }
 
 export function form({ name, children, actions, onSubmit }: FormOptions): Form {
@@ -30,7 +35,9 @@ export function form({ name, children, actions, onSubmit }: FormOptions): Form {
     "form",
     {
       class: "form",
-      attrs: { "aria-label": name, novalidate: "" },
+      // An id, so that a submit button outside the form can send it, as the
+      // main action of the page sends the ride form.
+      attrs: { id: uniqueId("form"), "aria-label": name, novalidate: "" },
       on: {
         submit: (event) => {
           event.preventDefault();
@@ -40,15 +47,24 @@ export function form({ name, children, actions, onSubmit }: FormOptions): Form {
     },
     el("div", { class: "form__fields" }, ...children),
     error,
-    buttonRow(...actions),
+    // A form whose main action is the one of the page has no row of its
+    // own: what keeps it from being sent is then right above that action.
+    actions.length > 0 ? buttonRow(...actions) : null,
   );
+  const setError = (message: string | null, outcome?: Outcome) => {
+    const warns = outcome !== undefined && kindOf(outcome) === "warning";
+    error.className = warns ? "form__error form__error--warning" : "form__error";
+    error.setAttribute("role", warns ? "status" : "alert");
+    error.textContent = message ?? "";
+  };
   return {
     root,
-    setError(message, outcome) {
-      const warns = outcome !== undefined && kindOf(outcome) === "warning";
-      error.className = warns ? "form__error form__error--warning" : "form__error";
-      error.setAttribute("role", warns ? "status" : "alert");
-      error.textContent = message ?? "";
+    setError,
+    showWrong(message, ...also) {
+      setError(message);
+      const wrong = [root, ...also].flatMap((part) => [...part.querySelectorAll<HTMLElement>('[aria-invalid="true"]')]);
+      wrong.sort((a, b) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1));
+      wrong[0]?.focus();
     },
   };
 }
