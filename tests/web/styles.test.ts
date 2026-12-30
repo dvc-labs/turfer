@@ -282,6 +282,15 @@ describe("styles of the shared blocks", () => {
     expect(rule(components, ".title-block")).toMatch(/min-width:\s*0;/);
   });
 
+  // The header wraps within itself: the menu goes under the name, still at
+  // the far end. The name itself never breaks.
+  it("let the header wrap, with the menu at the far end, and never break the name", () => {
+    const layout = read("layout.css");
+    expect(rule(layout, ".page-header")).toMatch(/flex-wrap:\s*wrap;/);
+    expect(rule(layout, ".page-header .menu")).toMatch(/margin-inline-start:\s*auto;/);
+    expect(rule(layout, ".brand")).not.toMatch(/overflow-wrap|word-break/);
+  });
+
   it("keep the name Turfer in its yellow block as wide as a narrow phone at most", () => {
     expect(read("scale.css")).toMatch(/--text-display:\s*clamp\(min\(3rem, 26vw\),/);
   });

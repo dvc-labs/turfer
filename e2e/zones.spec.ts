@@ -204,8 +204,11 @@ test("keeps the menu, back, the title and the main action in their place on ever
     "route form",
     "stop",
   ]);
+  // Under the title: on a short screen in the middle, as the title
+  // (Beslissingen 2026-12-30); on a screen of the app at its left edge.
   for (const [name, box] of mains) {
-    expect(box.x, name).toBe(screens[name]?.title?.x);
+    if (short.includes(name)) expect(Math.abs(centre(box) - centre(screens[name]?.title)), name).toBeLessThanOrEqual(1);
+    else expect(box.x, name).toBe(screens[name]?.title?.x);
     expect(box.height, name).toBe(48);
   }
   const narrow = (page.viewportSize()?.width ?? 0) < 560;

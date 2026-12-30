@@ -649,7 +649,11 @@ test("says that it does not know whether a ride is kept when the server does not
   api.hooks.before = (request) => (request.method === "PUT" ? "offline" : undefined);
   await page.getByRole("button", { name: "Rit opslaan" }).click();
 
-  await expect(page.getByRole("alert").filter({ hasText: "Het is niet zeker of de rit bewaard is" })).toBeVisible();
+  // Not sure is a warning, in orange, said politely, as everywhere (L8 of
+  // the UI review of 3.9a): it was a red alert.
+  const unsure = page.getByRole("status").filter({ hasText: "Het is niet zeker of de rit bewaard is" });
+  await expect(unsure).toBeVisible();
+  await expect(unsure).toHaveClass("form__error form__error--warning");
   await expect(page).toHaveURL(/\/app\/rides\/new$/);
   await expect(field(page, "Lijn")).toHaveValue("3");
   await expect(field(page, "Van (halte)")).toHaveValue("Teststad Station");
