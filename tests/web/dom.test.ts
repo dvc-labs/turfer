@@ -2,7 +2,7 @@
 // The helper that builds the page. Text always becomes a text node, so
 // nothing a user typed can turn into HTML.
 import { describe, expect, it, vi } from "vitest";
-import { el } from "../../apps/web/src/dom.ts";
+import { el, svg } from "../../apps/web/src/dom.ts";
 
 describe("el()", () => {
   it("makes an element with a class, attributes and children", () => {
@@ -57,4 +57,33 @@ describe("el()", () => {
       expect(() => el("a", { attrs: { href } })).toThrow();
     },
   );
+});
+
+// A drawing, such as the icon of a theme, is made the same way, with the
+// same refusals, and never holds a script or HTML.
+describe("svg()", () => {
+  it("makes a drawing with a class, attributes and shapes", () => {
+    const icon = svg("svg", { class: "theme-icon", attrs: { viewBox: "0 0 24 24", "aria-hidden": "true" } }, svg("circle", { attrs: { cx: "12", cy: "12", r: "4" } }));
+
+    expect(icon.namespaceURI).toBe("http://www.w3.org/2000/svg");
+    expect(icon.getAttribute("class")).toBe("theme-icon");
+    expect(icon.getAttribute("viewBox")).toBe("0 0 24 24");
+    expect(icon.firstElementChild?.namespaceURI).toBe("http://www.w3.org/2000/svg");
+    expect(icon.firstElementChild?.getAttribute("r")).toBe("4");
+  });
+
+  it("puts text in as text, never as markup", () => {
+    const words = svg("text", {}, "<script>alert(1)</script>");
+
+    expect(words.textContent).toBe("<script>alert(1)</script>");
+    expect(words.children).toHaveLength(0);
+  });
+
+  it("refuses an event handler, a style, a script link, a script and HTML", () => {
+    expect(() => svg("circle", { attrs: { onclick: "alert(1)" } })).toThrow(/listener/);
+    expect(() => svg("circle", { attrs: { style: "fill: red" } })).toThrow(/style/);
+    expect(() => svg("a", { attrs: { href: "javascript:alert(1)" } })).toThrow(/script link/);
+    expect(() => svg("script" as "circle")).toThrow(/Refused script/);
+    expect(() => svg("foreignObject" as "circle")).toThrow(/Refused foreignObject/);
+  });
 });

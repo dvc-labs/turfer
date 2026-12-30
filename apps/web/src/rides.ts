@@ -230,8 +230,8 @@ function draw(app: App, frame: Frame, still: Still): void {
     const filter = all ? row([all]) : null;
     const empty =
       picked === null
-        ? emptyState({ title: t("rides.empty.title"), text: t("rides.empty.text") })
-        : emptyState({ title: t("rides.emptyDay.title"), text: t("rides.emptyDay.text") });
+        ? emptyState({ title: t("rides.empty.title"), text: t("rides.empty.text"), action: { label: t("rides.new"), href: newRideAddress }, level: 3 })
+        : emptyState({ title: t("rides.emptyDay.title"), text: t("rides.emptyDay.text"), level: 3 });
     // The part that holds the ride the keyboard is on, where the list is
     // drawn anew for a change the visitor did not make.
     const followed = shown.findIndex((ride) => ride.id === follow);

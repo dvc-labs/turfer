@@ -5,7 +5,7 @@
 // out. It is a screen like any other: made of blocks alone. Its words are
 // invented sample data, not text of Turfer.
 import "../src/components/styles.ts";
-import { themes } from "@turfer/core";
+import { themeChoices, themes } from "@turfer/core";
 import { createTranslator, pickLocale } from "@turfer/i18n";
 import { bars } from "../src/components/bars.ts";
 import { button, buttonLink, buttonRow, setBusy, setKind } from "../src/components/button.ts";
@@ -24,6 +24,7 @@ import { form, formWide } from "../src/components/form.ts";
 import { lineBadge } from "../src/components/line-badge.ts";
 import { list, listRow, pager } from "../src/components/list.ts";
 import { loadingState } from "../src/components/loading-state.ts";
+import { menu, setMenuMark } from "../src/components/menu.ts";
 import { monthGrid } from "../src/components/month-grid.ts";
 import { renderPage } from "../src/components/page.ts";
 import { routeLine } from "../src/components/route-line.ts";
@@ -36,6 +37,7 @@ import { subheading } from "../src/components/section.ts";
 import { segmentFields } from "../src/components/segment-fields.ts";
 import { select } from "../src/components/select.ts";
 import { columns, hint, label, link, row, sign, stack, text } from "../src/components/text.ts";
+import { themeIcon } from "../src/components/theme-icon.ts";
 import { tile, tileGrid } from "../src/components/tile.ts";
 import { timeField } from "../src/components/time-field.ts";
 import { closeToast, showToast } from "../src/components/toast.ts";
@@ -314,6 +316,8 @@ function blocks(): Node[] {
       // A ranking; the list of the rewards has a card of its own.
       visitedStops(),
       row(lines.map((line) => lineBadge({ line: line.value, name: line.label, colour: line.colour }))),
+      // The longest name the API allows: the block grows, never clips it.
+      row([lineBadge({ line: "ABCDEFGHIJKL", name: "Lijn ABCDEFGHIJKL" })]),
     ],
   });
   const progress = card({
@@ -372,6 +376,31 @@ function blocks(): Node[] {
         buttonLink({ label: "Secundaire link", href: "/", kind: "secondary" }),
         buttonLink({ label: "Terug", href: "/", kind: "text", size: "compact" }),
       ]),
+    ],
+  });
+  // The menu of the header: sign-out or sign-in, then the theme as a list
+  // with the icon of each theme. Its button shows the icon of the theme on
+  // show; setMenuMark puts another.
+  const menuTheme = (name: string) =>
+    choiceGroup({
+      legend: "Thema",
+      name,
+      legendShown: true,
+      look: "list",
+      options: themeChoices.map((choice) => ({ value: choice, label: { system: "Systeem", light: "Licht", dark: "Donker", oled: "Donker (OLED)" }[choice], icon: themeIcon(choice) })),
+      value: "dark",
+      onChange: nothing,
+    });
+  const signedInMenu = menu({ label: "Menu", mark: themeIcon("dark"), items: [button({ label: "Afmelden", kind: "text", size: "compact" }), menuTheme("gallery-menu-in")] });
+  const homeMenu = menu({ label: "Menu", mark: themeIcon("dark"), items: [buttonLink({ label: "Aanmelden", href: "/app", kind: "text", size: "compact" }), menuTheme("gallery-menu-home")] });
+  const menus = card({
+    title: "Menu van de kop",
+    children: [
+      text("Aangemeld: Afmelden en het thema. Op de startpagina: Aanmelden en het thema. Op het aanmeldscherm alleen het thema."),
+      row([signedInMenu.root, homeMenu.root]),
+      label("De iconen van de thema's"),
+      row(themeChoices.map((choice) => themeIcon(choice))),
+      button({ label: "Toon het icoon van Licht op de eerste knop", kind: "secondary", size: "compact", onClick: () => setMenuMark(signedInMenu.root, themeIcon("light")) }),
     ],
   });
   const fields = card({
@@ -571,7 +600,7 @@ function blocks(): Node[] {
         }),
       ]),
       subheading("Toestanden"),
-      emptyState({ title: "Nog geen ritten", text: "Turf je eerste rit.", action: { label: "Rit toevoegen", onClick: nothing } }),
+      emptyState({ title: "Nog geen ritten", text: "Turf je eerste rit met Nieuwe rit.", action: { label: "Nieuwe rit", href: "/" } }),
       loadingState("Ritten laden…"),
       text("De ring toont pas na een korte wachttijd. Met beweging beperken staat ze stil, met de tekst ernaast; anders draait ze en is de tekst alleen voor een schermlezer."),
     ],
@@ -628,7 +657,7 @@ function blocks(): Node[] {
   // Two columns on a wide screen, one under the other on a phone.
   // The rewards, as one list that scrolls in its card.
   const rewards = card({ title: "Beloningen", count: "2 van 8", children: [rewardList()] });
-  return [columns([stack([words, buttons, tiles, rides, folded, colours]), stack([fields, routes, month, messages, progress, rewards])])];
+  return [columns([stack([words, buttons, menus, tiles, rides, folded, colours]), stack([fields, routes, month, messages, progress, rewards])])];
 }
 
 const screen = new URLSearchParams(window.location.search).get("screen");

@@ -552,6 +552,20 @@ describe("line badge", () => {
     expect(rule(".line-badge--small")).toMatch(/font-size:\s*var\(--line-badge-text-small\);/);
     expect(rule(".line-badge--small")).toMatch(/letter-spacing:\s*var\(--line-badge-tracking-small\);/);
   });
+
+  // The API allows a name of 12 characters, and the block clipped anything
+  // longer than about 6 on both sides: ABCDEFGHIJKL showed DEFGHI (L3 of the
+  // UI review of 3.9a). The block is as wide as line 34 at least, and grows
+  // with a longer name, never clipping it.
+  it("grows with a name longer than its block, and never clips it", () => {
+    const rule = (selector: string) =>
+      new RegExp(`\\${selector}\\s*\\{([^}]*)\\}`).exec(readFileSync(join(import.meta.dirname, "../../apps/web/src/styles/components.css"), "utf8"))?.[1] ?? "";
+
+    expect(rule(".line-badge")).toMatch(/min-width:\s*var\(--line-badge-width\);/);
+    expect(rule(".line-badge")).not.toMatch(/(^|[\s;])width:/);
+    expect(rule(".line-badge")).not.toMatch(/overflow:\s*hidden/);
+    expect(rule(".line-badge")).toMatch(/padding-inline:\s*var\(--space-1\);/);
+  });
 });
 
 describe("pill", () => {

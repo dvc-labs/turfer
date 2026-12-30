@@ -469,7 +469,7 @@ function draw(app: App, still: Still, show: (content: (Node | null)[]) => void, 
       children: [
         shown.length > 0
           ? list({ label: t("routes.heading"), items: shown.map(routeRow) })
-          : emptyState({ title: t("routes.empty.title"), text: t("routes.empty.text") }),
+          : emptyState({ title: t("routes.empty.title"), text: t("routes.empty.text"), level: 3 }),
       ],
     });
   }

@@ -123,13 +123,23 @@ describe("the list of rides", () => {
     ]);
   });
 
-  it("says so while there is no ride yet", async () => {
+  // The empty list is a part of the card Alle ritten: its heading is one
+  // level below the card's (L10 of the UI review of 3.9a). It offers the
+  // way to the first ride itself, where its sentence names it (M4): on an
+  // iPhone SE the main action stood 891 px below. The main action stays the
+  // one primary button.
+  it("says so while there is no ride yet, and offers the first one right there", async () => {
     await open({ rides: [] });
 
     expect(rows()).toEqual([]);
-    expect(document.querySelector(".empty-state h2")?.textContent).toBe("Nog geen ritten");
+    expect(document.querySelector(".card .empty-state h3")?.textContent).toBe("Nog geen ritten");
+    expect(document.querySelector(".empty-state h2")).toBeNull();
+    const first = named("Nieuwe rit", document.querySelector(".empty-state") ?? undefined);
+    expect(first.getAttribute("href")).toBe("/app/rides/new");
     expect(document.querySelectorAll(".button--primary")).toHaveLength(1);
   });
+
+
 
   it("leaves out a ride that was wiped elsewhere", async () => {
     await open({ rides: [rideOf(1), rideOf(2, { deleted: true, planned_departure: "09:00" })] });
@@ -1051,7 +1061,9 @@ describe("the calendar of the rides", () => {
     day("zaterdag 19 december 2026")?.click();
 
     expect(rows()).toEqual([]);
-    expect(document.querySelector(".empty-state h2")?.textContent).toBe("Geen ritten op deze dag");
+    expect(document.querySelector(".card .empty-state h3")?.textContent).toBe("Geen ritten op deze dag");
+    // The main action is there; the sentence offers another day or all rides.
+    expect(document.querySelector(".empty-state a")).toBeNull();
   });
 
   it("counts a day one less once a ride of it is wiped", async () => {

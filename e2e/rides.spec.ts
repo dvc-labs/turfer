@@ -776,7 +776,7 @@ for (const [name, address, ready] of [
         height: window.innerHeight,
         scrollWidth: document.documentElement.scrollWidth,
         title: box("h1").height,
-        themeRight: box("header fieldset").right,
+        menuRight: box("header .menu__opener").right,
         left: Math.min(...controls.map((rect) => rect.left)),
         right: Math.max(...controls.map((rect) => rect.right)),
       };
@@ -784,7 +784,7 @@ for (const [name, address, ready] of [
 
     // Nothing sticks out to the side, so nobody scrolls sideways.
     expect(layout.scrollWidth).toBeLessThanOrEqual(layout.width);
-    expect(layout.themeRight).toBeLessThanOrEqual(layout.width);
+    expect(layout.menuRight).toBeLessThanOrEqual(layout.width);
     expect(layout.left).toBeGreaterThanOrEqual(0);
     expect(layout.right).toBeLessThanOrEqual(layout.width);
     // Sideways, the title must not eat the screen: at most a third of it.

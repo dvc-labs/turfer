@@ -713,12 +713,29 @@ describe("message", () => {
 });
 
 describe("empty state", () => {
-  it("has a title, a sentence and at most one action", () => {
-    const empty = emptyState({ title: "Nog geen ritten", text: "Turf je eerste rit.", action: { label: "Rit toevoegen", onClick: vi.fn() } });
+  // Its one action leads where to begin, as Nieuwe rit (M4 of the UI review
+  // of 3.9a: on an iPhone SE the main action stood 891 px below the empty
+  // list that named it). A link, secondary: the screen keeps one main action.
+  it("has a title, a sentence and at most one action, a link to where to begin", () => {
+    const empty = emptyState({ title: "Nog geen ritten", text: "Turf je eerste rit.", action: { label: "Nieuwe rit", href: "/app/rides/new" } });
+    const action = empty.querySelector("a");
 
     expect(empty.querySelector("h2")?.textContent).toBe("Nog geen ritten");
     expect(empty.querySelector("p")?.textContent).toBe("Turf je eerste rit.");
-    expect(empty.querySelectorAll("button")).toHaveLength(1);
+    expect(empty.querySelectorAll("a, button")).toHaveLength(1);
+    expect(action?.textContent).toBe("Nieuwe rit");
+    expect(action?.getAttribute("href")).toBe("/app/rides/new");
+    expect(action?.className).toBe("button button--secondary");
+  });
+
+  // In a card it is a part of that section: a heading one level below the
+  // title of the card (L10 of the UI review of 3.9a: an h2 beside the h2 of
+  // its card).
+  it("takes a heading one level below its card when it stands in one", () => {
+    const empty = emptyState({ title: "Nog geen ritten", text: "Turf je eerste rit.", level: 3 });
+
+    expect(empty.querySelector("h2")).toBeNull();
+    expect(empty.querySelector("h3")?.textContent).toBe("Nog geen ritten");
   });
 });
 
@@ -821,55 +838,65 @@ describe("the page", () => {
   const { t } = createTranslator("nl");
   const zones = () => [...(document.querySelector("main")?.children ?? [])].map((zone) => zone.className);
 
-  it("has a skip link, a header with the theme choice, the content and the footnote", () => {
+  // The header has the name and one menu (wish (b) of 2026-12-30): sign-in
+  // or sign-out and the theme together, behind one button that fits the
+  // header of a narrow phone, also with text at 200 % (M3 of the UI review
+  // of 3.9a: Systeem fell off the left of the header).
+  const opener = () => document.querySelector<HTMLButtonElement>("header .menu__opener");
+  const panel = () => document.getElementById(opener()?.getAttribute("aria-controls") ?? "");
+
+  it("has a skip link, a header with the name and a menu, the content and the footnote", () => {
     renderPage(t, { title: { text: "Ritten" }, content: [text("Inhoud")] });
 
     const skip = document.querySelector("a");
     expect(skip?.getAttribute("href")).toBe("#main");
-    // Three buttons in Turfer's own style, not a list the browser draws.
-    expect(document.querySelector("header select")).toBeNull();
-    expect(document.querySelector("header legend")?.textContent).toBe("Thema");
-    const themeLabels = [...document.querySelectorAll<HTMLInputElement>("header input[type=radio]")].map((radio) => radio.labels?.[0]);
-    // What a screen reader says: the whole name of each theme.
-    expect(themeLabels.map((label) => label?.querySelector(".visually-hidden")?.textContent ?? label?.textContent)).toEqual([
-      "Systeem",
-      "Licht",
-      "Donker",
-      "Donker (OLED)",
-    ]);
-    // What the eye sees: the longest name in a short form, so four choices
-    // fit the header of a narrow phone.
-    expect(themeLabels.map((label) => label?.querySelector("[aria-hidden=true]")?.textContent ?? label?.textContent)).toEqual([
-      "Systeem",
-      "Licht",
-      "Donker",
-      "OLED",
-    ]);
-    expect(document.querySelector("main")?.id).toBe("main");
-    expect(document.querySelector("main .page-content")?.textContent).toBe("Inhoud");
-    expect(document.querySelector("footer")?.textContent).toBe("© 2026 Turfer");
     // The name in the header leads back to the home page.
     expect(document.querySelector("header .brand")?.tagName).toBe("A");
     expect(document.querySelector("header .brand")?.getAttribute("href")).toBe("/");
     expect(document.querySelector("header .brand")?.textContent).toBe("Turfer");
+    // One button in the header: the menu, with the icon of the theme.
+    expect([...document.querySelectorAll("header button")].filter((each) => !panel()?.contains(each))).toEqual([opener()]);
+    expect(opener()?.textContent).toBe("Menu");
+    expect(opener()?.querySelector(".theme-icon--system")).not.toBeNull();
+    expect(panel()?.hidden).toBe(true);
+    // The theme as four choices in Turfer's own style, each with its icon and
+    // its whole name, not a list the browser draws.
+    expect(document.querySelector("header select")).toBeNull();
+    expect(panel()?.querySelector("legend")?.textContent).toBe("Thema");
+    const themeLabels = [...document.querySelectorAll<HTMLInputElement>("header input[type=radio]")].map((radio) => radio.labels?.[0]);
+    expect(themeLabels.map((label) => label?.textContent)).toEqual(["Systeem", "Licht", "Donker", "Donker (OLED)"]);
+    expect(themeLabels.map((label) => label?.querySelector("svg")?.getAttribute("class"))).toEqual(
+      ["system", "light", "dark", "oled"].map((choice) => `theme-icon theme-icon--${choice}`),
+    );
+    expect(document.querySelector("main")?.id).toBe("main");
+    expect(document.querySelector("main .page-content")?.textContent).toBe("Inhoud");
+    expect(document.querySelector("footer")?.textContent).toBe("© 2026 Turfer");
   });
 
   // The account may name its theme after the page was drawn: the header
-  // then shows that one as chosen, without a pick of the visitor.
+  // then shows that one as chosen, without a pick of the visitor, and its
+  // icon on the menu.
   it("shows another theme as chosen when the account names it later", () => {
     renderPage(t, { title: { text: "Ritten" } });
     showThemeChoice("oled");
 
     expect(document.querySelector<HTMLInputElement>("header input[value=oled]")?.checked).toBe(true);
     expect(document.querySelector<HTMLInputElement>("header input[value=system]")?.checked).toBe(false);
+    expect(opener()?.querySelector(".theme-icon--oled")).not.toBeNull();
+    expect(opener()?.querySelector(".theme-icon--system")).toBeNull();
   });
 
-  it("changes the theme when the visitor picks one", () => {
+  it("changes the theme when the visitor picks one, shows its icon on the menu and closes it", () => {
     renderPage(t, { title: { text: "Ritten" } });
+    opener()?.click();
+    expect(panel()?.hidden).toBe(false);
     document.querySelector<HTMLInputElement>("header input[value=light]")?.click();
 
     expect(document.documentElement.dataset["theme"]).toBe("light");
     expect(localStorage.getItem("turfer.theme")).toBe("light");
+    expect(opener()?.querySelector(".theme-icon--light")).not.toBeNull();
+    expect(panel()?.hidden).toBe(true);
+    expect(document.activeElement).toBe(opener());
   });
 
   it("offers Dark (OLED), a black theme, as a choice like the others", () => {
@@ -893,11 +920,11 @@ describe("the page", () => {
     expect(document.querySelector("h1")?.textContent).toBe("Nieuwe rit");
   });
 
-  it("leaves out the zones a screen does not use", () => {
+  it("leaves out the zones a screen does not use, and offers neither sign-in nor sign-out where none is given", () => {
     renderPage(t, { title: { text: "Turfer", display: true } });
 
     expect(zones()).toEqual(["title-block"]);
-    expect(document.querySelector("header button")).toBeNull();
+    expect([...(panel()?.children ?? [])].map((part) => part.firstElementChild?.tagName)).toEqual(["FIELDSET"]);
   });
 
   // A real link, so that it works as every link does: opened in a new tab,
@@ -933,15 +960,26 @@ describe("the page", () => {
     expect(onClick).toHaveBeenCalledWith(primary[0]);
   });
 
-  it("offers sign out in the header, as a text button, only when signed in", () => {
+  it("offers sign out first in the menu, only when signed in", () => {
     const signOut = vi.fn();
     renderPage(t, { title: { text: "Ritten" }, signOut });
-    const control = document.querySelector<HTMLButtonElement>("header button");
-    control?.click();
+    const control = panel()?.firstElementChild?.firstElementChild;
+    (control as HTMLButtonElement | null)?.click();
 
+    expect(control?.tagName).toBe("BUTTON");
     expect(control?.textContent).toBe("Afmelden");
-    expect(control?.className).toBe("button button--text button--compact");
     expect(signOut).toHaveBeenCalledWith(control);
+  });
+
+  // On the home page (wish (b) of 2026-12-30): a link, so it changes nothing
+  // of signing in itself.
+  it("offers sign in first in the menu as a link to the app, where asked", () => {
+    renderPage(t, { title: { text: "Turfer", display: true }, signIn: "/app" });
+    const control = panel()?.firstElementChild?.firstElementChild;
+
+    expect(control?.tagName).toBe("A");
+    expect(control?.textContent).toBe("Aanmelden");
+    expect(control?.getAttribute("href")).toBe("/app");
   });
 
   // A short screen, such as sign-in, sits in the middle; a list begins at the top.
@@ -961,7 +999,7 @@ describe("the page", () => {
 
     expect(document.querySelector("h1")).toBeNull();
     expect(document.querySelector("main [role=status]")?.textContent).toBe("Laden…");
-    expect(document.querySelector("header .page-header__theme")).not.toBeNull();
+    expect(document.querySelector("header .menu__opener")).not.toBeNull();
     expect(document.querySelector("footer")?.textContent).toBe("© 2026 Turfer");
   });
 

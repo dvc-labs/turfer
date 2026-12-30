@@ -1,5 +1,7 @@
 // Every page fits every screen it runs on: desktop, phones and the small
 // iPhone SE, upright and turned sideways.
+import { network, rideOf, stopOf } from "../tests/web/invented.ts";
+import { errorsOf, playApi } from "./played.ts";
 import { expect, test } from "./test.ts";
 
 // The coming-soon page, the page of the app, the not-found screen under /app
@@ -31,13 +33,13 @@ for (const path of [
         height: window.innerHeight,
         scrollWidth: document.documentElement.scrollWidth,
         title: box("h1").height,
-        themeRight: box("header fieldset").right,
+        menuRight: box("header .menu__opener").right,
       };
     });
 
     // Nothing sticks out to the side, so nobody scrolls sideways.
     expect(layout.scrollWidth).toBeLessThanOrEqual(layout.width);
-    expect(layout.themeRight).toBeLessThanOrEqual(layout.width);
+    expect(layout.menuRight).toBeLessThanOrEqual(layout.width);
     // Sideways, the title must not eat the screen: at most a third of it.
     expect(layout.title).toBeLessThanOrEqual(layout.height / 3);
     if (!path.includes("error=")) {
@@ -67,5 +69,46 @@ for (const path of [
     expect(ends.action).toBeLessThanOrEqual(ends.message);
     expect(ends.footnote).toBeLessThanOrEqual(ends.message + 0.5);
     expect(ends.messageEnd).toBeLessThanOrEqual(ends.height);
+  });
+}
+
+// Text at 200 %, as with a larger text size in the browser (M3 of the UI
+// review of 3.9a): on an iPhone SE the theme fell off the left of the
+// header, titles such as Statistieken and Terugverdienen and a long stop
+// name stuck out up to 445 px, and so did Volgende of the pager. Every
+// screen of the app fits, with its menu open too, on every device.
+const longStop = stopOf(9, "Gent Jubileumlaan (Verenigde-Natieslaan)");
+const played = {
+  ...network,
+  stops: [...network.stops, longStop],
+  rides: [1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => rideOf(n, { planned_departure: `0${String(n)}:10`, planned_arrival: `0${String(n)}:30`, to_stop_id: longStop.id })),
+};
+for (const path of ["/", "/app/rides", "/app/rides/new", "/app/stats", "/app/payback", "/app/routes", "/app/stops", `/app/stops/stop?id=${longStop.id}`, "/app/export"]) {
+  test(`fits the screen with text at 200 %, its menu open too, at ${path}`, async ({ page }) => {
+    const errors = errorsOf(page);
+    await playApi(page, played);
+    await page.goto(path);
+    await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+    await page.evaluate(() => {
+      document.documentElement.style.fontSize = "200%";
+    });
+    const width = page.viewportSize()?.width ?? 0;
+
+    const sticking = () =>
+      page.evaluate((edge) => {
+        const out = [...document.querySelectorAll("body *")].filter((element) => {
+          const box = element.getBoundingClientRect();
+          return box.width > 0 && (box.right > edge + 0.5 || box.left < -0.5);
+        });
+        return out.map((element) => `${element.tagName}.${element.className} ${(element.textContent ?? "").slice(0, 30)}`).slice(0, 3);
+      }, width);
+    expect(await sticking()).toEqual([]);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+
+    await page.getByRole("button", { name: "Menu" }).click();
+    await expect(page.getByRole("radio", { name: "Licht" })).toBeAttached();
+    expect(await sticking()).toEqual([]);
+    await page.keyboard.press("Escape");
+    expect(errors).toEqual([]);
   });
 }

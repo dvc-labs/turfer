@@ -85,6 +85,8 @@ describe("the list of routes", () => {
     await open({ routes: [] });
 
     expect(document.querySelector(".empty-state")?.textContent).toContain("Nog geen routes");
+    // A part of the card of the routes: a heading one level below its own.
+    expect(document.querySelector(".card .empty-state h3")?.textContent).toBe("Nog geen routes");
     expect(rows()).toEqual([]);
   });
 

@@ -9,6 +9,7 @@
 import type { Page } from "@playwright/test";
 import { buildHeader } from "@turfer/core";
 import { expect, test } from "./test.ts";
+import { openMenu } from "./menu.ts";
 import { network, rideOf } from "../tests/web/invented.ts";
 import { playApi } from "./played.ts";
 
@@ -56,7 +57,8 @@ test("offers to stay signed in, and sends the choice with the start of the sign-
 
   const stay = page.getByRole("switch", { name: "Aangemeld blijven" });
   await expect(stay).not.toBeChecked();
-  await expect(page.getByText("Aan: hoogstens 30 dagen. Uit: hoogstens een dag.")).toBeVisible();
+  // Only the longest: the server holds both limits (wish (a) of 2026-12-30).
+  await expect(page.getByText("Hoogstens 30 dagen.", { exact: true })).toBeVisible();
   await page.getByText("Aangemeld blijven").click();
   await expect(stay).toBeChecked();
 
@@ -193,6 +195,7 @@ test("signs out, and says so once on the home page", async ({ page }) => {
   const session = await signedInAtTheRides(page);
   session.signedIn = false;
   const out = page.waitForResponse((response) => new URL(response.url()).pathname === "/v1/auth/sign-out");
+  await openMenu(page);
   await page.getByRole("button", { name: "Afmelden" }).click();
 
   // The home page, at its own address: nothing about signing out is in it.
@@ -222,6 +225,7 @@ test("says that you are signed out once, not again after a reload", async ({ pag
   const errors = errorsOf(page);
   const session = await signedInAtTheRides(page);
   session.signedIn = false;
+  await openMenu(page);
   await page.getByRole("button", { name: "Afmelden" }).click();
   await page.waitForURL((url) => url.pathname === "/");
   await expect(page.getByRole("status")).toHaveText("Je bent afgemeld.");
@@ -259,6 +263,7 @@ test("offers to sign in, and shows no rides, on going back after signing out", a
   await page.goto("/app/rides");
   await expect(page.getByRole("listitem").filter({ hasText: "07:42" })).toBeVisible();
   await lettersLoaded(page);
+  await openMenu(page);
   await page.getByRole("button", { name: "Afmelden" }).click();
   await page.waitForURL((url) => url.pathname === "/");
   expect(api.state.signedIn).toBe(false);
@@ -309,6 +314,7 @@ test("takes the theme from the account, and keeps a new choice there", async ({ 
 
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Ritten");
   await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+  await openMenu(page);
   await expect(page.getByRole("radio", { name: "Licht" })).toBeChecked();
 
   await page.getByText("Donker", { exact: true }).click();
@@ -349,10 +355,12 @@ test("hears a newer build in the answer that keeps the theme, and says nothing o
   await page.route("**/v1/changes*", (route) => route.fulfill({ json: nothingYet }));
   await page.goto("/app");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Ritten");
+  await openMenu(page);
   await expect(page.getByRole("radio", { name: "Licht" })).toBeChecked();
 
   await page.getByText("Donker", { exact: true }).click();
   await expect(page.getByText("Turfer is intussen bijgewerkt. Herlaad de pagina om verder te gaan.")).toBeVisible();
+  await openMenu(page);
   await page.getByRole("banner").locator("label", { hasText: "OLED" }).click();
 
   await expect.poll(() => saved).toEqual([

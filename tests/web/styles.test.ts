@@ -105,6 +105,28 @@ describe("styles of the shared blocks", () => {
     expect(blocks.indexOf(".month-grid__day--chosen {")).toBeGreaterThan(blocks.indexOf(".month-grid__day--marked {"));
   });
 
+  // The sentence of an empty state shows with its title (L2 of the UI review
+  // of 3.9a): its selector stood before the comment of the loading state and
+  // shared its rule, so it waited 0.3 s and was laid out as a ring.
+  it("show the sentence of an empty state with its title, never after a wait", () => {
+    const css = read("components.css");
+    const loading = new RegExp(`(?:^|\\n)([^{}]*)\\.loading-state\\s*\\{`).exec(css)?.[1] ?? "";
+    expect(loading).not.toMatch(/empty-state/);
+    expect(rule(css, ".empty-state p")).toMatch(/color:\s*var\(--text-soft\)/);
+    expect(rule(css, ".empty-state p")).not.toMatch(/animation|display/);
+    expect(rule(css, ".empty-state :is(h2, h3)")).toMatch(/font-size:\s*var\(--text-xl\)/);
+  });
+
+  // Today keeps its blue edge, also on a day with rides or the day that was
+  // picked (L1 of the UI review of 3.9a): a border of its own lost to the
+  // border of a day with rides, which comes later. As in the artefact, it is
+  // an outline, which no other look of a day sets.
+  it("mark today with a blue edge of its own, also on a day with rides or the day picked", () => {
+    expect(rule(blocks, ".month-grid__day--today")).toMatch(/outline:\s*var\(--border-strong\) solid var\(--focus\);/);
+    expect(rule(blocks, ".month-grid__day--today")).not.toMatch(/(^|[\s;])border(-[a-z]+)*\s*:/);
+    for (const look of [".month-grid__day--marked", ".month-grid__day--chosen"]) expect(rule(blocks, look), look).not.toMatch(/outline/);
+  });
+
   // The line that joins two stops runs under both, never over the number
   // of the stop before it.
   it("lay each stop of the line over the line that joins it", () => {
@@ -225,6 +247,31 @@ describe("styles of the shared blocks", () => {
     expect(field).toMatch(/grid-row:\s*span 2;/);
     expect(field).toMatch(/grid-template-rows:\s*subgrid;/);
     expect(field).toMatch(/row-gap:\s*var\(--space-1\);/);
+  });
+
+  // Text at 200 % on an iPhone SE (M3 of the UI review of 3.9a): titles
+  // such as Statistieken and Terugverdienen and a long stop name stuck out
+  // up to 445 px, the count of a card beside its title, the name Turfer in
+  // its yellow block, and Volgende of the pager. All of it wraps within the
+  // screen, without a breakpoint of its own.
+  it("break a title within the screen, by syllable where the language allows", () => {
+    const components = read("components.css");
+    for (const selector of [".title", ".section-header h2", ".tile__label,\n.tile__detail"]) {
+      expect(rule(components, selector), selector).toMatch(/overflow-wrap:\s*anywhere;/);
+      expect(rule(components, selector), selector).toMatch(/hyphens:\s*auto;/);
+    }
+    expect(rule(components, ".section-header")).toMatch(/flex-wrap:\s*wrap;/);
+    expect(rule(components, ".title-block")).toMatch(/min-width:\s*0;/);
+  });
+
+  it("keep the name Turfer in its yellow block as wide as a narrow phone at most", () => {
+    expect(read("scale.css")).toMatch(/--text-display:\s*clamp\(min\(3rem, 26vw\),/);
+  });
+
+  it("let the pager wrap, with its buttons at the ends", () => {
+    const components = read("components.css");
+    expect(rule(components, ".pager")).toMatch(/flex-wrap:\s*wrap;/);
+    expect(rule(components, ".pager > :last-child")).toMatch(/margin-inline-start:\s*auto;/);
   });
 
   it("show that a button is off", () => {

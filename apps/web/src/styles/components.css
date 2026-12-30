@@ -10,9 +10,17 @@
   display: grid;
   gap: var(--space-1);
   justify-items: start;
+  min-width: 0;
 }
 
+/* A title breaks within the screen, by syllable where the language of the
+   page allows and anywhere else: with large text on a narrow phone,
+   Statistieken, Terugverdienen and a long stop name stuck out up to 445 px
+   (M3 of the UI review of 3.9a). */
 .title {
+  max-width: var(--full);
+  overflow-wrap: anywhere;
+  hyphens: auto;
   font-size: var(--text-title);
   font-weight: var(--weight-display);
   letter-spacing: var(--tracking-title);
@@ -113,12 +121,16 @@
 
 .section-header {
   display: flex;
+  flex-wrap: wrap;
   gap: var(--space-3);
   align-items: baseline;
   justify-content: space-between;
 }
 
 .section-header h2 {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  hyphens: auto;
   font-size: var(--text-xl);
   font-weight: var(--weight-display);
   letter-spacing: var(--tracking-title);
@@ -180,8 +192,13 @@
   background: var(--background);
 }
 
+/* With large text on a narrow phone a long word, such as Gemiddelde, is
+   wider than half the screen: it breaks within its tile (M3 of the UI
+   review of 3.9a). */
 .tile__label,
 .tile__detail {
+  overflow-wrap: anywhere;
+  hyphens: auto;
   color: var(--text-soft);
   font-size: var(--text-s);
 }
@@ -627,13 +644,20 @@
 
 /* Pager: back, where the list stands, on. The two buttons keep their place
    at the ends, also when one of them is off. */
+/* With large text on a narrow phone Volgende goes to the next row, still at
+   the far end (M3 of the UI review of 3.9a: it stuck out). */
 .pager {
   display: flex;
+  flex-wrap: wrap;
   gap: var(--space-2);
   align-items: center;
   justify-content: space-between;
   padding-block-start: var(--space-3);
   border-top: var(--border) solid var(--line);
+}
+
+.pager > :last-child {
+  margin-inline-start: auto;
 }
 
 .pager__position {
@@ -690,14 +714,17 @@
 
 /* Line badge and pill */
 
+/* As wide as the block of line 34 at least; a longer name, up to the 12
+   characters the API allows, makes it grow instead of being clipped (L3 of
+   the UI review of 3.9a). */
 .line-badge {
   display: inline-flex;
   flex: none;
   align-items: center;
   justify-content: center;
-  width: var(--line-badge-width);
+  min-width: var(--line-badge-width);
   height: var(--line-badge-height);
-  overflow: hidden;
+  padding-inline: var(--space-1);
   border-radius: var(--line-badge-radius);
   background: var(--line-colour, var(--accent));
   color: var(--on-line-colour, var(--on-accent));
@@ -1299,6 +1326,95 @@
   color: var(--background);
 }
 
+/* A list of choices under each other, each with its icon before the words,
+   as the theme in the menu of the header. The chosen one is a block in the
+   accent, as everywhere. */
+.choice-group--list .choice-group__options {
+  display: grid;
+  gap: var(--space-1);
+  min-height: 0;
+  padding: 0;
+  border: none;
+  background: none;
+}
+
+/* Each choice of a list is as tall as a finger needs already: no edge round
+   it, which would lie over the words of the choice next to it. */
+.choice-group--list .choice-group__option label::after {
+  content: none;
+}
+
+.choice-group--list .choice-group__option label {
+  flex: 1 1 auto;
+  gap: var(--space-2);
+  min-height: var(--touch);
+  border-radius: var(--radius-small);
+  color: var(--text);
+  font-size: var(--text-m);
+}
+
+.theme-icon {
+  flex: none;
+  width: var(--icon);
+  height: var(--icon);
+}
+
+/* Menu: one button that opens a panel under it, at the far end, never past
+   the edge of the screen. */
+.menu {
+  position: relative;
+}
+
+.menu__opener {
+  gap: var(--space-2);
+}
+
+.menu__mark {
+  display: inline-flex;
+}
+
+.menu__arrow {
+  width: var(--space-2);
+  height: var(--space-2);
+  margin-block-end: var(--space-1);
+  border-block-end: var(--border-strong) solid currentColor;
+  border-inline-end: var(--border-strong) solid currentColor;
+  transform: rotate(var(--turn));
+}
+
+.menu__opener[aria-expanded="true"] .menu__arrow {
+  margin-block: var(--space-1) 0;
+  transform: rotate(calc(-3 * var(--turn)));
+}
+
+.menu__panel.popup {
+  inset-inline: auto 0;
+  display: grid;
+  gap: var(--space-2);
+  width: max-content;
+  max-width: calc(var(--screen-width) - 2 * var(--page-edge));
+  padding: var(--space-2);
+}
+
+.menu__item {
+  display: grid;
+}
+
+.menu__item > .button {
+  justify-content: flex-start;
+}
+
+/* Sign-in or sign-out above the theme, with a line between them. */
+.menu__item + .menu__item {
+  padding-block-start: var(--space-2);
+  border-top: var(--border) solid var(--line);
+}
+
+/* The heading of a list of choices lines up with the words of its choices. */
+.choice-group--list .choice-group__legend {
+  padding-inline: var(--space-3);
+}
+
 /* Lines and colours: loose blocks, the chosen one with a ring around it. */
 .choice-group--lines .choice-group__options,
 .choice-group--swatches .choice-group__options {
@@ -1462,9 +1578,12 @@
   cursor: default;
 }
 
+/* Today: a blue edge round the day, as in the artefact. An outline, so that
+   the border of a day with rides or of the day picked, which come later,
+   never takes it away (L1 of the UI review of 3.9a). */
 .month-grid__day--today {
-  border-width: var(--border-strong);
-  border-color: var(--focus);
+  outline: var(--border-strong) solid var(--focus);
+  outline-offset: var(--border);
 }
 
 /* A day with rides, as in the calendar of the rides: a flat block of its
@@ -1683,11 +1802,16 @@
   border-radius: var(--radius-medium);
 }
 
-.empty-state h2 {
+.empty-state :is(h2, h3) {
   font-size: var(--text-xl);
 }
 
-.empty-state p,
+/* Its sentence shows with its title: it once shared the rule of the
+   loading state below, and so waited 0.3 s (L2 of the UI review of 3.9a). */
+.empty-state p {
+  color: var(--text-soft);
+}
+
 /* While something is on its way: a flat ring in the colour of a control's
    edge, with a quarter in Turfer's yellow, and the text beside it. A wait
    that is over within a moment shows nothing at all. For who does not mind

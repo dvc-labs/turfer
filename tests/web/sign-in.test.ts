@@ -154,8 +154,10 @@ describe("the page of the app, signed out", () => {
 
   // Finding M1 of the D2 review of step 3.8b: whoever signs in chooses how
   // long the session lasts. Off, the choice that is made when nobody looks:
-  // at most a day. The server holds the limit (apps/server/src/auth/sessions.ts).
-  it("offers to stay signed in, off until it is switched on, and says how long each lasts", async () => {
+  // at most a day. The server holds both limits (apps/server/src/auth/sessions.ts);
+  // the hint names only the longest, on one line also on an iPhone SE (wish
+  // (a) of 2026-12-30).
+  it("offers to stay signed in, off until it is switched on, and says how long it lasts at most", async () => {
     await open({ "GET /v1/session": signedOut });
 
     const stay = document.querySelector<HTMLInputElement>("main input[type=checkbox]");
@@ -164,8 +166,7 @@ describe("the page of the app, signed out", () => {
     expect(stay?.checked).toBe(false);
     expect(document.querySelector(`label[for="${stay?.id ?? ""}"]`)?.textContent).toBe("Aangemeld blijven");
     expect(hint?.textContent).toBe(t("signIn.stayHint"));
-    expect(hint?.textContent).toMatch(/30 dagen/);
-    expect(hint?.textContent).toMatch(/een dag/);
+    expect(hint?.textContent).toBe("Hoogstens 30 dagen.");
   });
 
   it.each([
@@ -473,11 +474,12 @@ describe("the query of the address, back from signing in", () => {
 });
 
 describe("the page of the app, signed in", () => {
-  const headerButtons = () => [...document.querySelectorAll<HTMLButtonElement>("header button")];
+  // The buttons in the menu of the header: sign out.
+  const headerButtons = () => [...document.querySelectorAll<HTMLButtonElement>("header .menu__panel button")];
 
-  // Sign out has its fixed place in the header, so the one main action of a
-  // screen stays free for the screen itself.
-  it("shows the screen and offers to sign out, in the header", async () => {
+  // Sign out has its fixed place in the menu of the header, so the one main
+  // action of a screen stays free for the screen itself.
+  it("shows the screen and offers to sign out, in the menu of the header", async () => {
     await open({ "GET /v1/session": signedInAnswer });
 
     expect(document.querySelector("main")?.textContent).toContain("Het scherm van wie aangemeld is.");
@@ -688,7 +690,7 @@ describe("the way into a screen", () => {
     expect(document.querySelector("main [role=status]")?.textContent).toBe("Laden…");
     expect(document.querySelector("h1")).toBeNull();
     // Nobody is known to be signed in yet: nothing to sign out of.
-    expect(document.querySelectorAll("header button")).toHaveLength(0);
+    expect(document.querySelectorAll("header .menu__panel button")).toHaveLength(0);
     gate.resolve();
     await opening;
     expect(document.querySelector("main")?.textContent).toContain("Het scherm van wie aangemeld is.");
@@ -882,7 +884,7 @@ describe("the message on the home page after signing out", () => {
 
   it("follows the note that signing out left", async () => {
     await open({ "GET /v1/session": signedInAnswer, "POST /v1/auth/sign-out": () => Response.json({ success: true }) });
-    document.querySelector<HTMLButtonElement>("header button")?.click();
+    document.querySelector<HTMLButtonElement>("header .menu__panel button")?.click();
     await settle();
     document.body.replaceChildren();
 

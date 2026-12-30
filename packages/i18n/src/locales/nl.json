@@ -26,17 +26,18 @@
       "dark": "Donker",
       "oled": "Donker (OLED)"
     },
-    "short": {
-      "oled": "OLED"
-    },
     "notSaved": "Je thema is niet in je account bewaard.",
     "notSure": "Het is niet zeker of je thema in je account bewaard is."
+  },
+  "menu": {
+    "label": "Menu",
+    "signIn": "Aanmelden"
   },
   "signIn": {
     "title": "Turfer · aanmelden",
     "google": "Aanmelden met Google",
     "stay": "Aangemeld blijven",
-    "stayHint": "Aan: hoogstens 30 dagen. Uit: hoogstens een dag.",
+    "stayHint": "Hoogstens 30 dagen.",
     "refused": "Dit Google-account heeft geen toegang tot Turfer.",
     "failed": "Aanmelden is niet gelukt. Probeer het opnieuw.",
     "unreachable": "Turfer is nu niet bereikbaar. Probeer het later.",
