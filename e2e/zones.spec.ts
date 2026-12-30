@@ -165,8 +165,11 @@ test("keeps the menu, back, the title and the main action in their place on ever
   // height.
   const short = ["coming soon", "sign in", "not found", "sample: short", "sample: not found"];
   const full = ["sample: list", "sample: form", "sample: stats", "sample: blocks", "ride form", "ride edit form", "routes", "route form", "export", "stops", "stop", "stats", "payback"];
-  const centre = (box: Box | undefined) => Math.round((box?.x ?? 0) + (box?.width ?? 0) / 2);
-  expect(new Set(short.map((name) => centre(screens[name]?.title))).size, short.join()).toBe(1);
+  // The middle of a box measured in whole pixels may round to either side:
+  // one pixel apart is the same middle.
+  const centre = (box: Box | undefined) => (box?.x ?? 0) + (box?.width ?? 0) / 2;
+  const centres = short.map((name) => centre(screens[name]?.title));
+  expect(Math.max(...centres) - Math.min(...centres), short.join()).toBeLessThanOrEqual(1);
   expect(Math.abs(centre(screens["sign in"]?.title) - (page.viewportSize()?.width ?? 0) / 2)).toBeLessThanOrEqual(8);
   expect(new Set(full.map((name) => screens[name]?.title?.x)).size, full.join()).toBe(1);
   // A page that waits shows nothing else: its ring stands in the middle of

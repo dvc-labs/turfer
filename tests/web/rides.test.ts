@@ -387,6 +387,24 @@ describe("wiping a ride", () => {
       expect(document.activeElement).toBe(named("Wis", back));
     });
 
+    // The visitor may go on while the wipe is on its way, as into the
+    // calendar or the menu of the header: the message that comes then takes
+    // the keyboard from nobody (review of Codex on #104).
+    it("leaves the keyboard where the visitor put it while the wipe was on its way", async () => {
+      const { api } = await open();
+      const held: (() => void)[] = [];
+      api.hooks.wait = (request) => (request.method === "DELETE" ? new Promise<void>((resolve) => held.push(resolve)) : undefined);
+      press(named("Wis", rows()[1]));
+      await vi.waitFor(() => expect(held).toHaveLength(1));
+      const elsewhere = named("Statistieken");
+      elsewhere.focus();
+      held[0]?.();
+
+      await vi.waitFor(() => expect(rows()).toHaveLength(2));
+      await vi.waitFor(() => expect(toast()?.querySelector(".toast__text")?.textContent).toBe("Rit gewist"));
+      expect(document.activeElement).toBe(elsewhere);
+    });
+
     it("leaves the message where it is after a wipe with a pointer", async () => {
       await open();
       named("Wis", rows()[1]).dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 }));

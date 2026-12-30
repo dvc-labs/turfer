@@ -307,15 +307,20 @@ export function wipeUndo<K extends string>({ app, still, words, redraw, reload, 
     // waits, and loses the focus.
     const keyboard = byKeyboard(control, event);
     const held = document.activeElement === control ? heldAt(controls(), control, within()) : null;
-    // The keyboard follows the control, unless it went elsewhere meanwhile:
-    // where the list was drawn anew meanwhile and the keyboard is on one of
-    // its controls by then (client.onChange), it stays there.
-    const follow = () => {
-      const now = keyOf(document.activeElement);
-      if (now !== null) return now;
-      const lost = document.activeElement === null || document.activeElement === document.body || document.activeElement === control;
-      return lost ? held : null;
+    // Where the keyboard is by the time the wipe is through: still with the
+    // wipe (on the control, on the page it fell to, or where a drawing of
+    // the list meanwhile put it, on the same action of another row: ours),
+    // or where the visitor put it, who went on meanwhile, as into the
+    // calendar or the menu (review of Codex on #104). The keyboard follows
+    // the control only while it is ours, and stays where it is otherwise.
+    const actionOf = (key: string) => key.split(" ").at(-1);
+    const whose = (): { at: Held | string | null; ours: boolean } => {
+      const now = document.activeElement;
+      if (now === null || now === document.body || now === control) return { at: held, ours: held !== null };
+      const key = keyOf(now);
+      return { at: key, ours: key !== null && held !== null && actionOf(key) === actionOf(held.key) };
     };
+    const follow = () => whose().at;
     setBusy(control, true);
     let wiped: Wiped<K> | null;
     try {
@@ -354,7 +359,10 @@ export function wipeUndo<K extends string>({ app, still, words, redraw, reload, 
     }
     about.done();
     if (held !== null) controlOf.set(wiped, held.key);
-    draw(follow());
+    // The undo takes the keyboard only from a wipe with the keyboard, and
+    // only while the keyboard is still with it.
+    const { at, ours } = whose();
+    draw(at);
     // Where the keyboard landed: it goes back there once the message goes.
     const landed = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const landedKey = keyOf(landed);
@@ -375,7 +383,7 @@ export function wipeUndo<K extends string>({ app, still, words, redraw, reload, 
           void bringBack(rows);
         },
       },
-      ...(keyboard
+      ...(keyboard && ours
         ? {
             focus: {
               back: () => {
