@@ -216,13 +216,22 @@ test("keeps the menu, back, the title and the main action in their place on ever
     else expect(box.x, name).toBe(screens[name]?.title?.x);
     expect(box.height, name).toBe(48);
   }
-  // A form keeps with the main action of the page, with Annuleren beside
-  // it on the same row: the ride form and the route maker alike
-  // (Beslissingen 2026-12-30, choice 1).
+  // A form keeps with the main action of the page, with Annuleren after
+  // it: the ride form and the route maker alike (Beslissingen 2026-12-30,
+  // choice 1). On the same row where both fit; on the narrowest phone a
+  // long main action, as "Wijziging bewaren", leaves Annuleren the row
+  // under it, at the same edge, as every row of buttons does.
   expect(having("cancel").map(([name]) => name)).toEqual(["sample: form", "ride form", "ride edit form", "route form"]);
+  const phone = (page.viewportSize()?.width ?? 0) < 560;
   for (const [name, box] of having("cancel")) {
-    expect(box.y, name).toBe(screens[name]?.main?.y);
-    expect(box.x, name).toBeGreaterThan(screens[name]?.main?.x ?? 0);
+    const main = screens[name]?.main;
+    if (!phone || box.y === main?.y) {
+      expect(box.y, name).toBe(main?.y);
+      expect(box.x, name).toBeGreaterThan(main?.x ?? 0);
+    } else {
+      expect(box.y, name).toBeGreaterThan(main?.y ?? 0);
+      expect(box.x, name).toBe(main?.x);
+    }
   }
   const narrow = (page.viewportSize()?.width ?? 0) < 560;
   const alone = mains.filter(([name]) => !name.endsWith("form")).map(([, box]) => box.width);
