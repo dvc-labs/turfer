@@ -212,6 +212,21 @@ describe("styles of the shared blocks", () => {
     expect(rule(blocks, ".button--close")).toMatch(/width:\s*var\(--touch\)/);
   });
 
+  // Two fields side by side line up their controls, however long their
+  // labels: a field spans two rows of the form as a subgrid, its label and
+  // the rest, so the label of one row is as tall as the tallest label of
+  // that row (M2 of the UI review of 3.9a: a label on two lines put the two
+  // delays 21 px apart). Two rows, not four: an empty row of a hint or an
+  // error would add the gap of the form under every field.
+  it("line up the controls of the fields side by side in a form", () => {
+    const wide = /@media \(min-width: 560px\) \{([\s\S]*?)\n\}/g;
+    const blocks = [...read("components.css").matchAll(wide)].map((match) => match[1] ?? "").join("\n");
+    const field = nested(blocks, ".form__fields > .field");
+    expect(field).toMatch(/grid-row:\s*span 2;/);
+    expect(field).toMatch(/grid-template-rows:\s*subgrid;/);
+    expect(field).toMatch(/row-gap:\s*var\(--space-1\);/);
+  });
+
   it("show that a button is off", () => {
     expect(rule(blocks, ".button:disabled")).toMatch(/opacity:\s*var\(--faded\)/);
   });

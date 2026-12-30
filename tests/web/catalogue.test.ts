@@ -78,6 +78,8 @@ const drawsNothing = new Set([
   "saveFile",
   // Keeps the keyboard on a control of a list that is drawn anew.
   "keepingFocus",
+  // Holds where the control the keyboard is on stands, for keepingFocus.
+  "heldAt",
 ]);
 
 describe("the shared blocks", () => {

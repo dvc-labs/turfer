@@ -1056,6 +1056,17 @@
   .form__wide {
     grid-column: 1 / -1;
   }
+
+  /* Two fields side by side line up their controls, however long their
+     labels: a field spans two rows of the form as a subgrid, its label and
+     the rest (field__body), so the label row of one row of fields is as tall
+     as its tallest label. A label on two lines put the two delays of the
+     ride form 21 px apart (M2 of the UI review of 3.9a). */
+  .form__fields > .field {
+    grid-row: span 2;
+    grid-template-rows: subgrid;
+    row-gap: var(--space-1);
+  }
 }
 
 .form__error,
@@ -1065,7 +1076,8 @@
   font-weight: var(--weight-strong);
 }
 
-.field {
+.field,
+.field__body {
   display: grid;
   gap: var(--space-1);
   align-content: start;

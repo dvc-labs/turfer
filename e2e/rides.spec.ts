@@ -60,6 +60,29 @@ test("logs a ride, with a line and stops that are new", async ({ page }) => {
 
 // Typed on a keypad of digits, as on a phone: the colon comes as soon as the
 // digits make a time, before the field is left. A new ride starts on time.
+// Two fields side by side line up their controls, however long their
+// labels (M2 of the UI review of 3.9a): "Vertraging bij aankomst in minuten
+// (optioneel)" took two lines on a wide screen and put the two delays 21 px
+// apart.
+test("lines up the controls of the fields that stand side by side in the form", async ({ page }) => {
+  const errors = errorsOf(page);
+  await playApi(page, { ...network });
+  await page.goto("/app/rides/new");
+  await expect(field(page, "Datum")).toHaveValue("21/12/2026");
+
+  const fields = await page.locator(".form__fields > .field").evaluateAll((all) =>
+    all.map((each) => ({ top: Math.round(each.getBoundingClientRect().top), left: Math.round(each.getBoundingClientRect().left), control: Math.round(each.querySelector(".field__control")?.getBoundingClientRect().top ?? -1) })),
+  );
+  const rows = Map.groupBy(fields, (each) => each.top);
+  for (const [top, row] of rows) {
+    expect(new Set(row.map((each) => each.control)).size, `the controls of the row at ${top}`).toBe(1);
+  }
+  // Where the form has two columns, the two delays stand side by side.
+  const delays = await Promise.all(["Vertraging bij vertrek in minuten (optioneel)", "Vertraging bij aankomst in minuten (optioneel)"].map((label) => field(page, label).boundingBox()));
+  if (delays[0] && delays[1] && delays[0].x !== delays[1].x) expect(Math.round(delays[0].y)).toBe(Math.round(delays[1].y));
+  expect(errors).toEqual([]);
+});
+
 test("shows the colon while a time is typed, and starts a new ride on time", async ({ page }) => {
   const errors = errorsOf(page);
   await playApi(page, network);
