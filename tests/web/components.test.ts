@@ -167,8 +167,108 @@ describe("message", () => {
     const older = showToast({ kind: "warning", text: "Niet zeker.", close: "Sluiten" });
     showToast({ text: "Rit gewist", action: { label: "Ongedaan maken", onClick: () => undefined }, close: "Sluiten" });
     closeToast(older);
-    vi.advanceTimersByTime(7_000);
+    vi.advanceTimersByTime(8_000);
     expect(shown()).toEqual([]);
+  });
+
+  // An undo needs time to be read and reached: a message with an action
+  // stays 8 s, a plain one 2.6 s (Beslissingen 2026-12-30).
+  it("stays 8 s with an action, and 2.6 s without", () => {
+    showToast({ text: "Rit gewist", action: { label: "Ongedaan maken", onClick: () => undefined }, close: "Sluiten" });
+    vi.advanceTimersByTime(7_900);
+    expect(shown()).toHaveLength(1);
+    vi.advanceTimersByTime(100);
+    expect(shown()).toEqual([]);
+
+    showToast({ text: "Rit bewaard", close: "Sluiten" });
+    vi.advanceTimersByTime(2_500);
+    expect(shown()).toHaveLength(1);
+    vi.advanceTimersByTime(100);
+    expect(shown()).toEqual([]);
+  });
+
+  // A wipe from the keyboard puts the keyboard on its undo (H1 of the UI
+  // review of 3.9a): the message is at the end of the page, some 29 presses
+  // of Tab away, and gone after its time. The action names what it is about,
+  // and the keyboard goes back to where it came from when the message goes:
+  // by its cross, Escape or its action.
+  describe("that takes the keyboard", () => {
+    const keyboardOn = () => {
+      const back = vi.fn();
+      const undo = vi.fn();
+      const message = showToast({ text: "Rit gewist", action: { label: "Ongedaan maken", onClick: undo }, close: "Sluiten", focus: { back } });
+      const action = message.querySelector<HTMLButtonElement>(".toast__body .button");
+      return { back, undo, message, action };
+    };
+
+    it("puts the keyboard on its action, which names what it is about", () => {
+      const { message, action } = keyboardOn();
+
+      expect(document.activeElement).toBe(action);
+      expect(action?.textContent).toBe("Ongedaan maken");
+      const about = document.getElementById(action?.getAttribute("aria-describedby") ?? "");
+      expect(about?.textContent).toBe("Rit gewist");
+      expect(message.contains(about)).toBe(true);
+    });
+
+    it("stays while the keyboard is on it", () => {
+      keyboardOn();
+      vi.advanceTimersByTime(60_000);
+
+      expect(shown()).toHaveLength(1);
+    });
+
+    it("gives the keyboard back when it is closed with Escape", () => {
+      const { back, message } = keyboardOn();
+      message.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+
+      expect(back).toHaveBeenCalledTimes(1);
+      expect(shown()).toEqual([]);
+    });
+
+    it("gives the keyboard back when it is closed with its cross", () => {
+      const { back } = keyboardOn();
+      cross()?.click();
+
+      expect(back).toHaveBeenCalledTimes(1);
+    });
+
+    it("gives the keyboard back before its action runs, so that the action can take it on", () => {
+      const { back, undo, action } = keyboardOn();
+      const order: string[] = [];
+      back.mockImplementation(() => order.push("back"));
+      undo.mockImplementation(() => order.push("undo"));
+      action?.click();
+
+      expect(order).toEqual(["back", "undo"]);
+    });
+
+    it("gives the keyboard back when another message takes its place", () => {
+      const { back } = keyboardOn();
+      showToast({ kind: "error", text: "Dat lukte niet.", close: "Sluiten" });
+
+      expect(back).toHaveBeenCalledTimes(1);
+    });
+
+    it("leaves the keyboard where it is once it went elsewhere", () => {
+      const { back } = keyboardOn();
+      const elsewhere = button({ label: "Elders" });
+      document.body.append(elsewhere);
+      elsewhere.focus();
+      cross()?.click();
+
+      expect(back).not.toHaveBeenCalled();
+      expect(document.activeElement).toBe(elsewhere);
+    });
+  });
+
+  // Escape closes any message the keyboard is in, as the cross does.
+  it("closes with Escape while the keyboard is in it", () => {
+    const message = showToast({ kind: "warning", text: "Niet zeker.", close: "Sluiten" });
+    message.querySelector<HTMLButtonElement>(".button--close")?.focus();
+    message.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+
+    expect(toasts()).toEqual([]);
   });
 
   // A message that may wait, such as one about the theme in the header,
@@ -320,7 +420,7 @@ describe("message", () => {
     showToast({ kind: "error", text: "Niet teruggezet.", action: { label: "Opnieuw proberen", onClick: again }, returns: true, close: "Sluiten" });
     showToast({ text: "Rit gewist", action: { label: "Ongedaan maken", onClick: () => undefined }, close: "Sluiten" });
     expect(texts()).toEqual(["Rit gewist"]);
-    vi.advanceTimersByTime(7_000);
+    vi.advanceTimersByTime(8_000);
     expect(shown().map((toast) => toast.querySelector(".toast__text")?.textContent)).toEqual(["Niet teruggezet."]);
 
     // Two of them come back in turn, the newest first.
@@ -492,7 +592,7 @@ describe("message", () => {
     toast?.dispatchEvent(new MouseEvent("mouseleave"));
     vi.advanceTimersByTime(5_000);
     expect(shown()).toHaveLength(1);
-    vi.advanceTimersByTime(2_000);
+    vi.advanceTimersByTime(3_000);
     expect(shown()).toHaveLength(0);
   });
 
@@ -599,7 +699,7 @@ describe("message", () => {
     vi.advanceTimersByTime(60_000);
     expect(shown()).toHaveLength(1);
     toast?.dispatchEvent(new MouseEvent("mouseleave"));
-    vi.advanceTimersByTime(7_000);
+    vi.advanceTimersByTime(8_000);
     expect(shown()).toHaveLength(0);
 
     showToast({ text: "Rit gewist", action: { label: "Ongedaan maken", onClick: vi.fn() }, close: "Sluiten" });
@@ -607,18 +707,35 @@ describe("message", () => {
     vi.advanceTimersByTime(60_000);
     expect(shown()).toHaveLength(1);
     toasts()[0]?.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
-    vi.advanceTimersByTime(7_000);
+    vi.advanceTimersByTime(8_000);
     expect(shown()).toHaveLength(0);
   });
 });
 
 describe("empty state", () => {
-  it("has a title, a sentence and at most one action", () => {
-    const empty = emptyState({ title: "Nog geen ritten", text: "Turf je eerste rit.", action: { label: "Rit toevoegen", onClick: vi.fn() } });
+  // Its one action leads where to begin, as Nieuwe rit (M4 of the UI review
+  // of 3.9a: on an iPhone SE the main action stood 891 px below the empty
+  // list that named it). A link, secondary: the screen keeps one main action.
+  it("has a title, a sentence and at most one action, a link to where to begin", () => {
+    const empty = emptyState({ title: "Nog geen ritten", text: "Turf je eerste rit.", action: { label: "Nieuwe rit", href: "/app/rides/new" } });
+    const action = empty.querySelector("a");
 
     expect(empty.querySelector("h2")?.textContent).toBe("Nog geen ritten");
     expect(empty.querySelector("p")?.textContent).toBe("Turf je eerste rit.");
-    expect(empty.querySelectorAll("button")).toHaveLength(1);
+    expect(empty.querySelectorAll("a, button")).toHaveLength(1);
+    expect(action?.textContent).toBe("Nieuwe rit");
+    expect(action?.getAttribute("href")).toBe("/app/rides/new");
+    expect(action?.className).toBe("button button--secondary");
+  });
+
+  // In a card it is a part of that section: a heading one level below the
+  // title of the card (L10 of the UI review of 3.9a: an h2 beside the h2 of
+  // its card).
+  it("takes a heading one level below its card when it stands in one", () => {
+    const empty = emptyState({ title: "Nog geen ritten", text: "Turf je eerste rit.", level: 3 });
+
+    expect(empty.querySelector("h2")).toBeNull();
+    expect(empty.querySelector("h3")?.textContent).toBe("Nog geen ritten");
   });
 });
 
@@ -721,55 +838,65 @@ describe("the page", () => {
   const { t } = createTranslator("nl");
   const zones = () => [...(document.querySelector("main")?.children ?? [])].map((zone) => zone.className);
 
-  it("has a skip link, a header with the theme choice, the content and the footnote", () => {
+  // The header has the name and one menu (wish (b) of 2026-12-30): sign-in
+  // or sign-out and the theme together, behind one button that fits the
+  // header of a narrow phone, also with text at 200 % (M3 of the UI review
+  // of 3.9a: Systeem fell off the left of the header).
+  const opener = () => document.querySelector<HTMLButtonElement>("header .menu__opener");
+  const panel = () => document.getElementById(opener()?.getAttribute("aria-controls") ?? "");
+
+  it("has a skip link, a header with the name and a menu, the content and the footnote", () => {
     renderPage(t, { title: { text: "Ritten" }, content: [text("Inhoud")] });
 
     const skip = document.querySelector("a");
     expect(skip?.getAttribute("href")).toBe("#main");
-    // Three buttons in Turfer's own style, not a list the browser draws.
-    expect(document.querySelector("header select")).toBeNull();
-    expect(document.querySelector("header legend")?.textContent).toBe("Thema");
-    const themeLabels = [...document.querySelectorAll<HTMLInputElement>("header input[type=radio]")].map((radio) => radio.labels?.[0]);
-    // What a screen reader says: the whole name of each theme.
-    expect(themeLabels.map((label) => label?.querySelector(".visually-hidden")?.textContent ?? label?.textContent)).toEqual([
-      "Systeem",
-      "Licht",
-      "Donker",
-      "Donker (OLED)",
-    ]);
-    // What the eye sees: the longest name in a short form, so four choices
-    // fit the header of a narrow phone.
-    expect(themeLabels.map((label) => label?.querySelector("[aria-hidden=true]")?.textContent ?? label?.textContent)).toEqual([
-      "Systeem",
-      "Licht",
-      "Donker",
-      "OLED",
-    ]);
-    expect(document.querySelector("main")?.id).toBe("main");
-    expect(document.querySelector("main .page-content")?.textContent).toBe("Inhoud");
-    expect(document.querySelector("footer")?.textContent).toBe("© 2026 Turfer");
     // The name in the header leads back to the home page.
     expect(document.querySelector("header .brand")?.tagName).toBe("A");
     expect(document.querySelector("header .brand")?.getAttribute("href")).toBe("/");
     expect(document.querySelector("header .brand")?.textContent).toBe("Turfer");
+    // One button in the header: the menu, with the icon of the theme.
+    expect([...document.querySelectorAll("header button")].filter((each) => !panel()?.contains(each))).toEqual([opener()]);
+    expect(opener()?.textContent).toBe("Menu");
+    expect(opener()?.querySelector(".theme-icon--system")).not.toBeNull();
+    expect(panel()?.hidden).toBe(true);
+    // The theme as four choices in Turfer's own style, each with its icon and
+    // its whole name, not a list the browser draws.
+    expect(document.querySelector("header select")).toBeNull();
+    expect(panel()?.querySelector("legend")?.textContent).toBe("Thema");
+    const themeLabels = [...document.querySelectorAll<HTMLInputElement>("header input[type=radio]")].map((radio) => radio.labels?.[0]);
+    expect(themeLabels.map((label) => label?.textContent)).toEqual(["Systeem", "Licht", "Donker", "Donker (OLED)"]);
+    expect(themeLabels.map((label) => label?.querySelector("svg")?.getAttribute("class"))).toEqual(
+      ["system", "light", "dark", "oled"].map((choice) => `theme-icon theme-icon--${choice}`),
+    );
+    expect(document.querySelector("main")?.id).toBe("main");
+    expect(document.querySelector("main .page-content")?.textContent).toBe("Inhoud");
+    expect(document.querySelector("footer")?.textContent).toBe("© 2026 Turfer");
   });
 
   // The account may name its theme after the page was drawn: the header
-  // then shows that one as chosen, without a pick of the visitor.
+  // then shows that one as chosen, without a pick of the visitor, and its
+  // icon on the menu.
   it("shows another theme as chosen when the account names it later", () => {
     renderPage(t, { title: { text: "Ritten" } });
     showThemeChoice("oled");
 
     expect(document.querySelector<HTMLInputElement>("header input[value=oled]")?.checked).toBe(true);
     expect(document.querySelector<HTMLInputElement>("header input[value=system]")?.checked).toBe(false);
+    expect(opener()?.querySelector(".theme-icon--oled")).not.toBeNull();
+    expect(opener()?.querySelector(".theme-icon--system")).toBeNull();
   });
 
-  it("changes the theme when the visitor picks one", () => {
+  it("changes the theme when the visitor picks one, shows its icon on the menu and closes it", () => {
     renderPage(t, { title: { text: "Ritten" } });
+    opener()?.click();
+    expect(panel()?.hidden).toBe(false);
     document.querySelector<HTMLInputElement>("header input[value=light]")?.click();
 
     expect(document.documentElement.dataset["theme"]).toBe("light");
     expect(localStorage.getItem("turfer.theme")).toBe("light");
+    expect(opener()?.querySelector(".theme-icon--light")).not.toBeNull();
+    expect(panel()?.hidden).toBe(true);
+    expect(document.activeElement).toBe(opener());
   });
 
   it("offers Dark (OLED), a black theme, as a choice like the others", () => {
@@ -793,11 +920,11 @@ describe("the page", () => {
     expect(document.querySelector("h1")?.textContent).toBe("Nieuwe rit");
   });
 
-  it("leaves out the zones a screen does not use", () => {
+  it("leaves out the zones a screen does not use, and offers neither sign-in nor sign-out where none is given", () => {
     renderPage(t, { title: { text: "Turfer", display: true } });
 
     expect(zones()).toEqual(["title-block"]);
-    expect(document.querySelector("header button")).toBeNull();
+    expect([...(panel()?.children ?? [])].map((part) => part.firstElementChild?.tagName)).toEqual(["FIELDSET"]);
   });
 
   // A real link, so that it works as every link does: opened in a new tab,
@@ -833,15 +960,26 @@ describe("the page", () => {
     expect(onClick).toHaveBeenCalledWith(primary[0]);
   });
 
-  it("offers sign out in the header, as a text button, only when signed in", () => {
+  it("offers sign out first in the menu, only when signed in", () => {
     const signOut = vi.fn();
     renderPage(t, { title: { text: "Ritten" }, signOut });
-    const control = document.querySelector<HTMLButtonElement>("header button");
-    control?.click();
+    const control = panel()?.firstElementChild?.firstElementChild;
+    (control as HTMLButtonElement | null)?.click();
 
+    expect(control?.tagName).toBe("BUTTON");
     expect(control?.textContent).toBe("Afmelden");
-    expect(control?.className).toBe("button button--text button--compact");
     expect(signOut).toHaveBeenCalledWith(control);
+  });
+
+  // On the home page (wish (b) of 2026-12-30): a link, so it changes nothing
+  // of signing in itself.
+  it("offers sign in first in the menu as a link to the app, where asked", () => {
+    renderPage(t, { title: { text: "Turfer", display: true }, signIn: "/app" });
+    const control = panel()?.firstElementChild?.firstElementChild;
+
+    expect(control?.tagName).toBe("A");
+    expect(control?.textContent).toBe("Aanmelden");
+    expect(control?.getAttribute("href")).toBe("/app");
   });
 
   // A short screen, such as sign-in, sits in the middle; a list begins at the top.
@@ -861,7 +999,7 @@ describe("the page", () => {
 
     expect(document.querySelector("h1")).toBeNull();
     expect(document.querySelector("main [role=status]")?.textContent).toBe("Laden…");
-    expect(document.querySelector("header .page-header__theme")).not.toBeNull();
+    expect(document.querySelector("header .menu__opener")).not.toBeNull();
     expect(document.querySelector("footer")?.textContent).toBe("© 2026 Turfer");
   });
 

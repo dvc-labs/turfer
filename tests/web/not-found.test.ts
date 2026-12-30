@@ -34,8 +34,8 @@ describe("the not-found screen", () => {
 
     expect(document.querySelector("main")?.className).toBe("page-main page-main--centred");
     expect(document.querySelector(".page-back")).toBeNull();
-    expect(document.querySelector("header button")).toBeNull();
-    expect(document.querySelector("header fieldset")).not.toBeNull();
+    expect(document.querySelector("header .menu__panel button")).toBeNull();
+    expect(document.querySelector("header .menu__panel fieldset")).not.toBeNull();
     expect(document.querySelector("footer")?.textContent).toBe("© 2026 Turfer");
   });
 });

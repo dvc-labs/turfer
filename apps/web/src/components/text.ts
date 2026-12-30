@@ -21,10 +21,28 @@ export function hint(content: Content, { live = false }: { live?: boolean } = {}
   return el("p", { class: "hint", attrs: live ? { role: "status" } : {} }, ...children(content));
 }
 
+// How long a live hint waits for its changes to pause before it is said.
+const settleMs = 1_000;
+const settling = new WeakMap<HTMLParagraphElement, ReturnType<typeof setTimeout>>();
+
 // Gives a hint new words, or none: a screen never writes in the element
-// itself. A live hint announces the new words.
+// itself. A live hint shows the new words at once and says them once the
+// changes pause: the count of the stops found, or the arrival while the
+// departure is typed, was said at every key (L6 of the UI review of 3.9a).
+// It keeps quiet meanwhile (aria-live off), then speaks again and puts the
+// same words in once more, which a screen reader says once.
 export function setHint(target: HTMLParagraphElement, content: Content): void {
   target.replaceChildren(...children(content));
+  if (target.getAttribute("role") !== "status") return;
+  target.setAttribute("aria-live", "off");
+  clearTimeout(settling.get(target));
+  settling.set(
+    target,
+    setTimeout(() => {
+      target.setAttribute("aria-live", "polite");
+      target.replaceChildren(...target.childNodes);
+    }, settleMs),
+  );
 }
 
 export interface LinkOptions {

@@ -842,11 +842,11 @@ function draw(app: App, still: Still, heading: string, start: Start): HTMLElemen
       if (outcome === "signedOut") saySignedOut(app, still);
       // Why the ride is not kept, and then what of this save is.
       const also = keptAlready();
-      const say = (why: string) => ride.setError(also === null ? why : `${why} ${also}`);
+      const say = (why: string) => ride.setError(also === null ? why : `${why} ${also}`, outcome);
       const rule = rideRuleOf(code);
       if (rule) {
         await explainRule(app, rule);
-        if (also !== null && still()) ride.setError(also);
+        if (also !== null && still()) ride.setError(also, outcome);
       } else if (shown !== null) say(shown);
       // The server runs a newer build: this page cannot read what it kept,
       // and a new load of the page can (build.ts).

@@ -67,8 +67,26 @@ describe("the list of rides", () => {
       // Nothing is known to differ from the plan: no real times at all.
       "11:00 tot 11:10 · 10 min · 2,1 km",
       "10:00 tot 10:10 · 10 min · 2,1 km",
-      "09:00 tot 09:10 · echt ? tot 09:08 · 10 min · 2,1 km",
-      "07:42 tot 07:51 · echt 07:45 tot ? · 9 min · 2,1 km",
+      "09:00 tot 09:10 · echt ? tot 09:08 -2 (2 minuten te vroeg) · 10 min · 2,1 km",
+      "07:42 tot 07:51 · echt 07:45 +3 (3 minuten te laat) tot ? · 9 min · 2,1 km",
+    ]);
+  });
+
+  // As in the artefact (L9 of the UI review of 3.9a): a real time that
+  // differs from the plan is red when late and blue when early, with its
+  // delay after it; on time it is the time alone. The sign says it without
+  // colour, and a screen reader hears words instead.
+  it("shows a real time that differs from the plan in red or blue, with its delay", async () => {
+    await open({ rides: [rideOf(1, { departure_delay_min: 0, arrival_delay_min: 4 }), rideOf(2, { planned_departure: "09:00", planned_arrival: "09:10", departure_delay_min: -1, arrival_delay_min: 1 })] });
+    const real = (at: number) => [...(rows()[at]?.querySelectorAll(".real-time") ?? [])].map((time) => [time.className, time.textContent]);
+
+    expect(real(0)).toEqual([
+      ["real-time real-time--early", "08:59 -1 (1 minuut te vroeg)"],
+      ["real-time real-time--late", "09:11 +1 (1 minuut te laat)"],
+    ]);
+    expect(real(1)).toEqual([
+      ["real-time", "07:42"],
+      ["real-time real-time--late", "07:55 +4 (4 minuten te laat)"],
     ]);
   });
 
@@ -80,7 +98,7 @@ describe("the list of rides", () => {
     expect(titles()).toEqual(["3Lijn 3 Teststad Station →naar Teststad Markt", "3Lijn 3 Teststad Station →naar Teststad Markt", "70aLijn 70a Voorbeeldgem Kerk →naar Teststad Station"]);
     expect(texts(".list-row__lead")).toEqual(["ma 21/12", "ma 21/12", "zo 20/12"]);
     expect(texts(".list-row__meta")).toEqual([
-      "18:10 tot 18:20 · echt 18:13 tot 18:25 · 12 min · 2,1 km (omleiding) · voertuig 5512 · Druk",
+      "18:10 tot 18:20 · echt 18:13 +3 (3 minuten te laat) tot 18:25 +5 (5 minuten te laat) · 12 min · 2,1 km (omleiding) · voertuig 5512 · Druk",
       "07:42 tot 07:51 · 9 min · 2,1 km",
       "17:05 tot 17:31 · 26 min · 8,4 km",
     ]);
@@ -121,15 +139,39 @@ describe("the list of rides", () => {
       ["A", "Bewerk", `/app/rides/edit?id=${rides[1]?.id ?? ""}`],
       ["BUTTON", "Wis", null],
     ]);
+    // A screen reader hears which ride each is for, by its day and its time,
+    // which no other ride of the account shares; the words on show come
+    // first (L7 of the UI review of 3.9a).
+    expect(actions.map((action) => action.getAttribute("aria-label"))).toEqual([
+      "Terugrit voor de rit van 21 december 2026 om 07:42",
+      "Bewerk de rit van 21 december 2026 om 07:42",
+      "Wis de rit van 21 december 2026 om 07:42",
+    ]);
   });
 
-  it("says so while there is no ride yet", async () => {
+  it("names a ride without a time of departure by its day and its stops", async () => {
+    await open({ rides: [rideOf(1, { planned_departure: null, planned_arrival: null })] });
+
+    expect(named("Wis", rows()[0]).getAttribute("aria-label")).toBe("Wis de rit van 21 december 2026, Teststad Station naar Teststad Markt");
+  });
+
+  // The empty list is a part of the card Alle ritten: its heading is one
+  // level below the card's (L10 of the UI review of 3.9a). It offers the
+  // way to the first ride itself, where its sentence names it (M4): on an
+  // iPhone SE the main action stood 891 px below. The main action stays the
+  // one primary button.
+  it("says so while there is no ride yet, and offers the first one right there", async () => {
     await open({ rides: [] });
 
     expect(rows()).toEqual([]);
-    expect(document.querySelector(".empty-state h2")?.textContent).toBe("Nog geen ritten");
+    expect(document.querySelector(".card .empty-state h3")?.textContent).toBe("Nog geen ritten");
+    expect(document.querySelector(".empty-state h2")).toBeNull();
+    const first = named("Nieuwe rit", document.querySelector(".empty-state") ?? undefined);
+    expect(first.getAttribute("href")).toBe("/app/rides/new");
     expect(document.querySelectorAll(".button--primary")).toHaveLength(1);
   });
+
+
 
   it("leaves out a ride that was wiped elsewhere", async () => {
     await open({ rides: [rideOf(1), rideOf(2, { deleted: true, planned_departure: "09:00" })] });
@@ -285,6 +327,170 @@ describe("wiping a ride", () => {
     // Neutral: a wipe is no good news, only a fact that can still be undone.
     expect(toast()?.className).not.toContain("toast--success");
     expect(toast()?.querySelector(".toast__mark")).toBeNull();
+  });
+
+  // H1 of the UI review of 3.9a: after Wis the keyboard fell to the page,
+  // and the undo was some 29 presses of Tab away, gone after its time. With
+  // the keyboard the wipe could not be undone, and a wiped ride lost its
+  // note for good.
+  describe("with the keyboard", () => {
+    // A key on a focused button clicks it without a pointer: detail 0.
+    const press = (control: HTMLElement) => {
+      control.focus();
+      control.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 0 }));
+    };
+    const undoButton = () => named("Ongedaan maken", toast() ?? document);
+
+    it("puts the keyboard on the undo, which says what it undoes", async () => {
+      await open();
+      press(named("Wis", rows()[1]));
+
+      await vi.waitFor(() => expect(document.activeElement).toBe(undoButton()));
+      expect(document.getElementById(undoButton().getAttribute("aria-describedby") ?? "")?.textContent).toBe("Rit gewist");
+    });
+
+    it("goes to Wis of the ride that takes its place when the message is closed", async () => {
+      await open();
+      press(named("Wis", rows()[1]));
+      await vi.waitFor(() => expect(document.activeElement).toBe(undoButton()));
+
+      toast()?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+
+      expect(rows()).toHaveLength(2);
+      expect(document.activeElement).toBe(named("Wis", rows()[1]));
+    });
+
+    it("goes to Wis of the ride before when the last ride is wiped, and to the heading of the list when none is left", async () => {
+      await open({ rides: [structuredClone(rides[0]!), structuredClone(rides[1]!)] });
+      press(named("Wis", rows()[1]));
+      await vi.waitFor(() => expect(rows()).toHaveLength(1));
+      toast()?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      expect(document.activeElement).toBe(named("Wis", rows()[0]));
+
+      press(named("Wis", rows()[0]));
+      await vi.waitFor(() => expect(rows()).toHaveLength(0));
+      toast()?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      expect(document.activeElement?.textContent).toBe("Alle ritten");
+    });
+
+    it("puts the keyboard on Wis of the ride that came back after the undo", async () => {
+      await open();
+      const id = rides[1]?.id ?? "";
+      press(named("Wis", rows()[1]));
+      await vi.waitFor(() => expect(document.activeElement).toBe(undoButton()));
+
+      press(undoButton());
+
+      await vi.waitFor(() => expect(rows()).toHaveLength(3));
+      await vi.waitFor(() => expect(toast()?.querySelector(".toast__text")?.textContent).toBe("Rit teruggezet"));
+      const back = rows().find((each) => each.querySelector(`a[href$="id=${id}"]`));
+      expect(document.activeElement).toBe(named("Wis", back));
+    });
+
+    // The visitor may go on while the wipe is on its way, as into the
+    // calendar or the menu of the header: the message that comes then takes
+    // the keyboard from nobody (review of Codex on #104).
+    it("leaves the keyboard where the visitor put it while the wipe was on its way", async () => {
+      const { api } = await open();
+      const held: (() => void)[] = [];
+      api.hooks.wait = (request) => (request.method === "DELETE" ? new Promise<void>((resolve) => held.push(resolve)) : undefined);
+      press(named("Wis", rows()[1]));
+      await vi.waitFor(() => expect(held).toHaveLength(1));
+      const elsewhere = named("Statistieken");
+      elsewhere.focus();
+      held[0]?.();
+
+      await vi.waitFor(() => expect(rows()).toHaveLength(2));
+      await vi.waitFor(() => expect(toast()?.querySelector(".toast__text")?.textContent).toBe("Rit gewist"));
+      expect(document.activeElement).toBe(elsewhere);
+    });
+
+    // The same while an undo is on its way: the visitor who went on, into
+    // the header or onto another ride, keeps the keyboard there (CodeRabbit
+    // on #104).
+    it.each([
+      ["the header", () => named("Statistieken")],
+      ["another ride", () => named("Bewerk", rows()[0])],
+    ])("leaves the keyboard where the visitor put it while an undo was on its way: %s", async (_where, elsewhereOf) => {
+      const { api } = await open();
+      press(named("Wis", rows()[1]));
+      await vi.waitFor(() => expect(document.activeElement).toBe(undoButton()));
+      const held: (() => void)[] = [];
+      api.hooks.wait = (request) => (request.method === "PUT" ? new Promise<void>((resolve) => held.push(resolve)) : undefined);
+      press(undoButton());
+      await vi.waitFor(() => expect(held).toHaveLength(1));
+      const elsewhere = elsewhereOf();
+      elsewhere.focus();
+      held[0]?.();
+
+      await vi.waitFor(() => expect(rows()).toHaveLength(3));
+      await vi.waitFor(() => expect(toast()?.querySelector(".toast__text")?.textContent).toBe("Rit teruggezet"));
+      expect(document.activeElement?.textContent).toBe(elsewhere.textContent);
+      expect(document.activeElement?.getAttribute("href") ?? null).toBe(elsewhere.getAttribute("href"));
+    });
+
+    // Two wipes from the keyboard on their way at once: the second message
+    // never takes the keyboard from the first, and closing either brings the
+    // keyboard back to the list (CodeRabbit on #104).
+    it("brings the keyboard back to the list after two wipes that were on their way at once", async () => {
+      const { api } = await open();
+      const held: (() => void)[] = [];
+      api.hooks.wait = (request) => (request.method === "DELETE" ? new Promise<void>((resolve) => held.push(resolve)) : undefined);
+      press(named("Wis", rows()[0]));
+      press(named("Wis", rows()[2]));
+      await vi.waitFor(() => expect(held).toHaveLength(2));
+      held[0]?.();
+      await vi.waitFor(() => expect(document.activeElement).toBe(undoButton()));
+      held[1]?.();
+      await vi.waitFor(() => expect(rows()).toHaveLength(1));
+      await vi.waitFor(() => expect(toast()?.querySelector(".toast__text")?.textContent).toBe("2 ritten gewist"));
+      // The message that counts both takes the keyboard from the one before.
+      expect(document.activeElement).toBe(undoButton());
+
+      toast()?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      expect(document.activeElement).toBe(named("Wis", rows()[0]));
+    });
+
+    // With the last ride gone, the keyboard lands on the heading of the list.
+    // The list may be drawn anew while the undo has the keyboard, as when a
+    // phone turns: closing the message finds the new heading (Codex on #104).
+    it("goes back to the heading of the list after the last ride, also when the list was drawn anew meanwhile", async () => {
+      const { api, app } = await open({ rides: [structuredClone(rides[0]!)] });
+      press(named("Wis", rows()[0]));
+      await vi.waitFor(() => expect(document.activeElement).toBe(undoButton()));
+      Object.assign(api.state.lines[0] ?? {}, { version: 950 });
+      await app.client.load();
+
+      toast()?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      expect(document.activeElement?.tagName).toBe("H2");
+      expect(document.activeElement?.textContent).toBe("Alle ritten");
+      expect(document.activeElement?.isConnected).toBe(true);
+    });
+
+    // The row the keyboard would go back to may be gone by the time the
+    // message closes, as wiped on another device: the keyboard goes to the
+    // row that took its place (CodeRabbit on #104).
+    it("goes back to the row that took the place of the one it would have gone back to", async () => {
+      const { api, app } = await open();
+      press(named("Wis", rows()[0]));
+      await vi.waitFor(() => expect(document.activeElement).toBe(undoButton()));
+      const gone = api.state.rides.find((ride) => ride.id === rides[1]?.id);
+      Object.assign(gone ?? {}, { deleted: true, version: 900 });
+      await app.client.load();
+      await vi.waitFor(() => expect(rows()).toHaveLength(1));
+
+      toast()?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      expect(document.activeElement).toBe(named("Wis", rows()[0]));
+    });
+
+    it("leaves the message where it is after a wipe with a pointer", async () => {
+      await open();
+      named("Wis", rows()[1]).dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 }));
+
+      await vi.waitFor(() => expect(rows()).toHaveLength(2));
+      expect(toast()).toBeTruthy();
+      expect(toast()?.contains(document.activeElement)).toBe(false);
+    });
   });
 
   it("brings the same ride back on undo, without making a new one", async () => {
@@ -519,7 +725,7 @@ describe("wiping a ride", () => {
       named("Wis", rows()[1]).click();
       await vi.waitFor(() => expect(toast()?.querySelector(".toast__text")?.textContent).toBe("Rit gewist"));
 
-      vi.advanceTimersByTime(7_000);
+      vi.advanceTimersByTime(8_000);
 
       expect(document.querySelector(".toast--shown")).toBeNull();
     } finally {
@@ -789,7 +995,7 @@ describe("wiping more rides in a row", () => {
       const { api } = await open();
       named("Wis", rows()[1]).click();
       await vi.waitFor(() => expect(toast()?.querySelector(".toast__text")?.textContent).toBe("Rit gewist"));
-      vi.advanceTimersByTime(7_000);
+      vi.advanceTimersByTime(8_000);
       named("Wis", rows()[0]).click();
       await vi.waitFor(() => expect(toast()?.className).toContain("toast--shown"));
       expect(toast()?.querySelector(".toast__text")?.textContent).toBe("Rit gewist");
@@ -983,7 +1189,9 @@ describe("the calendar of the rides", () => {
     day("zaterdag 19 december 2026")?.click();
 
     expect(rows()).toEqual([]);
-    expect(document.querySelector(".empty-state h2")?.textContent).toBe("Geen ritten op deze dag");
+    expect(document.querySelector(".card .empty-state h3")?.textContent).toBe("Geen ritten op deze dag");
+    // The main action is there; the sentence offers another day or all rides.
+    expect(document.querySelector(".empty-state a")).toBeNull();
   });
 
   it("counts a day one less once a ride of it is wiped", async () => {

@@ -45,6 +45,8 @@ const stopsForm = () => document.querySelector('form[aria-label="Haltes"]');
 const facts = () => stopsForm()?.querySelector(".text")?.textContent;
 const status = () => stopsForm()?.querySelector("[role=status]")?.textContent;
 const formError = () => texts(".form__error").filter(Boolean).join(" ");
+// The kind of what a form says above its buttons, of the form that says it.
+const formErrorKind = () => [...document.querySelectorAll(".form__error")].find((said) => said.textContent)?.className;
 const fieldErrors = () => texts(".field__error").filter(Boolean);
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
@@ -676,6 +678,7 @@ describe("keeping a route", () => {
       await said();
 
       expect(formError()).toBe(t("routeForm.error.keptUnknown"));
+      expect(formErrorKind()).toBe("form__error form__error--warning");
     });
 
     // What was changed and put back is the route of the click again, and a
@@ -1284,6 +1287,9 @@ describe("keeping a route", () => {
     document.querySelector(".form__error")?.replaceChildren();
     save();
     await vi.waitFor(() => expect(formError()).toBe(t("routeForm.error.unknown")));
+    // Not sure is a warning, in orange, as everywhere (L8 of the UI review
+    // of 3.9a).
+    expect(formErrorKind()).toBe("form__error form__error--warning");
     expect(api.writes()).toHaveLength(written);
     expect(went).toEqual([]);
   });

@@ -49,11 +49,11 @@ export async function showRoutes(app: App, still: Still): Promise<void> {
     if (!still()) return;
     const routes = region([]);
     page([routes.root]);
-    draw(app, still, routes.show);
+    draw(app, still, routes.show, routes.root);
   });
 }
 
-function draw(app: App, still: Still, show: (content: (Node | null)[]) => void): void {
+function draw(app: App, still: Still, show: (content: (Node | null)[]) => void, within: HTMLElement): void {
   const { t, locale, client } = app;
 
   const redraw = () => show([routeList(), looseList()]);
@@ -108,6 +108,8 @@ function draw(app: App, still: Still, show: (content: (Node | null)[]) => void):
     still,
     redraw,
     reload,
+    controls: () => controls,
+    within: () => within,
     words: {
       undo: t("routes.undo"),
       wiped: (counts) => {
@@ -395,12 +397,13 @@ function draw(app: App, still: Still, show: (content: (Node | null)[]) => void):
 
   // A line or a stop that no route uses. One that a live ride uses has no
   // Wis, which the server would refuse (in_use), but says what to do first.
-  function looseRow<R extends Line | Stop>(how: Kind<R>, row: R, title: (Node | string)[], about: string | null, rides: number): HTMLLIElement {
+  function looseRow<R extends Line | Stop>(how: Kind<R>, row: R, title: (Node | string)[], about: string | null, rides: number, name: string): HTMLLIElement {
     const wipeButton = button({
       label: t("routes.wipe"),
+      name,
       kind: "text",
       size: "compact",
-      onClick: () => void wipes.wipe(how.kind, `${how.kind} ${row.id}`, (tell) => wipeLoose(how, row, tell), wipeButton),
+      onClick: (event) => void wipes.wipe(how.kind, `${how.kind} ${row.id}`, (tell) => wipeLoose(how, row, tell), wipeButton, event),
     });
     if (rides === 0) controls.set(`${how.kind} ${row.id} wipe`, wipeButton);
     const meta = [about, rides > 0 ? counted(t, "routes.loose.inRides", rides) : null].filter((part): part is string => part !== null && part !== "");
@@ -425,9 +428,17 @@ function draw(app: App, still: Still, show: (content: (Node | null)[]) => void):
         [lineBadge({ line: line.public_number, name: t("routes.line", { line: line.public_number }), colour: book.colours.get(line.id) }), ` ${t(`rideForm.modes.${line.mode}`)}`],
         null,
         book.rides.filter((ride) => ride.line_id === line.id).length,
+        t("routes.named.line", { line: line.public_number, mode: t(`rideForm.modes.${line.mode}`).toLowerCase() }),
       );
     const stopRow = (stop: Stop) =>
-      looseRow(stopKind, stop, [stop.name], stop.municipality, book.rides.filter((ride) => ride.from_stop_id === stop.id || ride.to_stop_id === stop.id).length);
+      looseRow(
+        stopKind,
+        stop,
+        [stop.name],
+        stop.municipality,
+        book.rides.filter((ride) => ride.from_stop_id === stop.id || ride.to_stop_id === stop.id).length,
+        stop.municipality === null ? t("routes.named.stop", { stop: stop.name }) : t("routes.named.stopIn", { stop: stop.name, municipality: stop.municipality }),
+      );
     return card({
       title: t("routes.loose.title"),
       children: [
@@ -443,8 +454,18 @@ function draw(app: App, still: Still, show: (content: (Node | null)[]) => void):
     const number = line?.public_number ?? "?";
     const stop = (id: string | undefined) => book.stops.find((candidate) => candidate.id === id)?.name ?? "?";
     const [first, last] = [route.stop_ids[0], route.stop_ids.at(-1)];
-    const wipeButton = button({ label: t("routes.wipe"), kind: "text", size: "compact", onClick: () => void wipes.wipe("route", `route ${route.id}`, () => wipeRoute(route), wipeButton) });
-    const edit = buttonLink({ label: t("routes.edit"), href: `${editRouteAddress}?id=${route.id}`, kind: "text", size: "compact" });
+    // Which route each action is for, for a screen reader: its line and its
+    // first and last stop (L7 of the UI review of 3.9a).
+    const which =
+      route.stop_ids.length > 1 ? t("routes.named.route", { line: number, from: stop(first), to: stop(last) }) : t("routes.named.single", { line: number, from: stop(first) });
+    const wipeButton = button({
+      label: t("routes.wipe"),
+      name: t("routes.named.wipe", { route: which }),
+      kind: "text",
+      size: "compact",
+      onClick: (event) => void wipes.wipe("route", `route ${route.id}`, () => wipeRoute(route), wipeButton, event),
+    });
+    const edit = buttonLink({ label: t("routes.edit"), name: t("routes.named.edit", { route: which }), href: `${editRouteAddress}?id=${route.id}`, kind: "text", size: "compact" });
     controls.set(`${route.id} edit`, edit).set(`${route.id} wipe`, wipeButton);
     return listRow({
       title: [
@@ -467,7 +488,7 @@ function draw(app: App, still: Still, show: (content: (Node | null)[]) => void):
       children: [
         shown.length > 0
           ? list({ label: t("routes.heading"), items: shown.map(routeRow) })
-          : emptyState({ title: t("routes.empty.title"), text: t("routes.empty.text") }),
+          : emptyState({ title: t("routes.empty.title"), text: t("routes.empty.text"), level: 3 }),
       ],
     });
   }

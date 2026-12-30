@@ -16,7 +16,7 @@ import { renderPage } from "./components/page.ts";
 import { columns, hint, link, region, setHint, text } from "./components/text.ts";
 import { followBook, loadScreen } from "./load-screen.ts";
 import { showNotFound } from "./not-found.ts";
-import { dayLead, latestFirst, rideSummary, ridesText } from "./ride-text.ts";
+import { dayLead, factsLine, latestFirst, rideSummary, ridesText } from "./ride-text.ts";
 import { newRideAddress, ridesAddress } from "./rides.ts";
 import { counted, routeOrder } from "./route-text.ts";
 
@@ -153,7 +153,7 @@ function drawStop(app: App, stop: Stop): HTMLElement {
   // A ride as the list of rides shows it, without its buttons.
   const rideRow = (ride: (typeof rides)[number]) => {
     const { title, facts } = rideSummary(app, book, ride);
-    return listRow({ lead: lead(ride.service_date), title, meta: facts.join(" · ") });
+    return listRow({ lead: lead(ride.service_date), title, meta: { inline: factsLine(facts) } });
   };
 
   return columns([

@@ -19,6 +19,7 @@ import { hint, text } from "./components/text.ts";
 import { tile, tileGrid } from "./components/tile.ts";
 import { outcomeOf } from "./outcome.ts";
 import { daysTile, paybackTiles, stageText } from "./payback-text.ts";
+import { ridesText } from "./ride-text.ts";
 import { ridesAddress } from "./rides.ts";
 
 export { paybackAddress } from "./addresses.ts";
@@ -99,7 +100,8 @@ function priced(app: App, state: Extract<PassState<Ride>, { kind: "priced" }>): 
   return [
     card({
       title,
-      count: String(view.rides),
+      // What it counts, beside the stage: "39 ritten" (Beslissingen 2026-12-30).
+      count: ridesText(t, view.rides),
       children: [
         text(sub),
         routeLine({
@@ -136,7 +138,7 @@ function unpriced(app: App, state: Extract<PassState<Ride>, { kind: "missing" }>
   const { t, locale } = app;
   const days = daysTile(t, locale, { breakEven: null, period: passPeriod(pass, app.today(), null) });
   return [
-    card({ title: t("payback.stage.noAmount"), count: String(state.rides.length), children: [text(t(`payback.missing.${state.missing}`))] }),
+    card({ title: t("payback.stage.noAmount"), count: ridesText(t, state.rides.length), children: [text(t(`payback.missing.${state.missing}`))] }),
     tileGrid([
       tile({ label: t("payback.tile.rides"), value: String(state.rides.length), detail: t("payback.tile.ridesMinimum", { minimum: pass.minimum_rides }) }),
       tile({ label: days.label, value: days.value, ...(days.detail ? { detail: days.detail } : {}) }),

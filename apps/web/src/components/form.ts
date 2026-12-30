@@ -1,7 +1,9 @@
 // A form: its fields, one place for what went wrong and its buttons, with
 // the main action first. The page checks and sends it, never the browser.
 import { el } from "../dom.ts";
+import type { Outcome } from "../outcome.ts";
 import { buttonRow } from "./button.ts";
+import { kindOf } from "./write-message.ts";
 
 export interface FormOptions {
   // One goal per form, and its name says which.
@@ -14,7 +16,12 @@ export interface FormOptions {
 
 export interface Form {
   root: HTMLFormElement;
-  setError: (message: string | null) => void;
+  // What keeps the form from being kept, above its buttons. What became of a
+  // write has the kind of message of its outcome, as everywhere (L8 of the
+  // UI review of 3.9a): not sure or a newer Turfer is a warning in orange,
+  // said politely; what was not written, or a form to check, an error in
+  // red, said at once.
+  setError: (message: string | null, outcome?: Outcome) => void;
   // What keeps the form from being sent, with the keyboard on the first
   // field that says it is wrong, in the order of the page: one who checks
   // the fields starts where the first fault is. also: the other forms of a
@@ -40,7 +47,10 @@ export function form({ name, children, actions, onSubmit }: FormOptions): Form {
     error,
     buttonRow(...actions),
   );
-  const setError = (message: string | null) => {
+  const setError = (message: string | null, outcome?: Outcome) => {
+    const warns = outcome !== undefined && kindOf(outcome) === "warning";
+    error.className = warns ? "form__error form__error--warning" : "form__error";
+    error.setAttribute("role", warns ? "status" : "alert");
     error.textContent = message ?? "";
   };
   return {

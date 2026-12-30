@@ -72,17 +72,18 @@
       "dark": "Donker",
       "oled": "Donker (OLED)"
     },
-    "short": {
-      "oled": "OLED"
-    },
     "notSaved": "Je thema is niet in je account bewaard.",
     "notSure": "Het is niet zeker of je thema in je account bewaard is."
+  },
+  "menu": {
+    "label": "Menu",
+    "signIn": "Aanmelden"
   },
   "signIn": {
     "title": "Turfer · aanmelden",
     "google": "Aanmelden met Google",
     "stay": "Aangemeld blijven",
-    "stayHint": "Aan: hoogstens 30 dagen. Uit: hoogstens een dag.",
+    "stayHint": "Hoogstens 30 dagen.",
     "refused": "Dit Google-account heeft geen toegang tot Turfer.",
     "failed": "Aanmelden is niet gelukt. Probeer het opnieuw.",
     "unreachable": "Turfer is nu niet bereikbaar. Probeer het later.",
@@ -123,6 +124,14 @@
     "to": "naar",
     "times": "{{from}} tot {{to}}",
     "real": "echt {{from}} tot {{to}}",
+    "lateBy": {
+      "one": "{{count}} minuut te laat",
+      "other": "{{count}} minuten te laat"
+    },
+    "earlyBy": {
+      "one": "{{count}} minuut te vroeg",
+      "other": "{{count}} minuten te vroeg"
+    },
     "unknown": "?",
     "detour": "omleiding",
     "detourDistance": "{{distance}} (omleiding)",
@@ -130,6 +139,13 @@
     "return": "Terugrit",
     "edit": "Bewerk",
     "wipe": "Wis",
+    "named": {
+      "return": "Terugrit voor de rit van {{ride}}",
+      "edit": "Bewerk de rit van {{ride}}",
+      "wipe": "Wis de rit van {{ride}}",
+      "at": "{{day}} om {{time}}",
+      "between": "{{day}}, {{from}} naar {{to}}"
+    },
     "wiped": "Rit gewist",
     "wipedMany": "{{count}} ritten gewist",
     "undo": "Ongedaan maken",
@@ -556,6 +572,15 @@
     "underAMinute": "minder dan een minuut",
     "edit": "Bewerk",
     "wipe": "Wis",
+    "named": {
+      "edit": "Bewerk de route van {{route}}",
+      "wipe": "Wis de route van {{route}}",
+      "route": "lijn {{line}}, {{from}} naar {{to}}",
+      "single": "lijn {{line}}, {{from}}",
+      "line": "Wis lijn {{line}} ({{mode}})",
+      "stop": "Wis halte {{stop}}",
+      "stopIn": "Wis halte {{stop}}, {{municipality}}"
+    },
     "wiped": "Route gewist",
     "wipedMany": "{{what}} gewist",
     "undo": "Ongedaan maken",

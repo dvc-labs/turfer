@@ -664,16 +664,16 @@ function draw(app: App, still: Still, editing: { route: Route; line: Line } | un
       const line = editing?.line.public_number ?? at.number;
       // The server runs a newer build: this page cannot read what it kept,
       // and a new load of the page can (build.ts).
-      if (outcome === "updated") stops.setError(t("app.outdated"));
-      else if (colourOnly) stops.setError(keptColour(failed, showedOther, line));
-      else if (showedOther) stops.setError(t("routeForm.error.colourConflict", { line }));
+      if (outcome === "updated") stops.setError(t("app.outdated"), outcome);
+      else if (colourOnly) stops.setError(keptColour(failed, showedOther, line), outcome);
+      else if (showedOther) stops.setError(t("routeForm.error.colourConflict", { line }), outcome);
       // A colour another device chose meanwhile that the screen could not
       // read, or did not show since another was chosen while it read: the
       // conflict is the reason, never the connection.
-      else if (code === "version_conflict" && about && "colour" in about) stops.setError(t("routeForm.error.colourConflictUnread", { line }));
-      else if (routeKept) stops.setError(!unsure ? keptWithout(failed) : t(signedOut ? "routeForm.error.keptUnknownSignedOut" : "routeForm.error.keptUnknown"));
-      else if (about && "route" in about && unsure) stops.setError(t(signedOut ? "routeForm.error.unknownSignedOut" : "routeForm.error.unknown"));
-      else stops.setError(notKeptText(t, failed, notKept));
+      else if (code === "version_conflict" && about && "colour" in about) stops.setError(t("routeForm.error.colourConflictUnread", { line }), outcome);
+      else if (routeKept) stops.setError(!unsure ? keptWithout(failed) : t(signedOut ? "routeForm.error.keptUnknownSignedOut" : "routeForm.error.keptUnknown"), outcome);
+      else if (about && "route" in about && unsure) stops.setError(t(signedOut ? "routeForm.error.unknownSignedOut" : "routeForm.error.unknown"), outcome);
+      else stops.setError(notKeptText(t, failed, notKept), outcome);
     }
   }
 

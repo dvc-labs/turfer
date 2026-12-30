@@ -23,7 +23,7 @@ import { columns, region, stack, text } from "./components/text.ts";
 import { showToast } from "./components/toast.ts";
 import { loadScreen } from "./load-screen.ts";
 import { outcomeOf } from "./outcome.ts";
-import { rideFacts, rideSummary, rideTitle, ridesText } from "./ride-text.ts";
+import { factsLine, rideFacts, rideSummary, rideTitle, ridesText } from "./ride-text.ts";
 import { ridesAddress } from "./rides.ts";
 
 export { exportAddress } from "./addresses.ts";
@@ -188,7 +188,7 @@ function importCard(app: App, still: Still): HTMLElement {
           mineShown
             ? stack([
                 text([t("export.conflict.mine"), " ", ...mineShown.title]),
-                text([...mineShown.facts, ...routeText(mineRoute, inFull)].join(" · "), { soft: true }),
+                text(factsLine([...mineShown.facts, ...routeText(mineRoute, inFull)]), { soft: true }),
               ])
             : null,
           theirs
@@ -209,7 +209,7 @@ function importCard(app: App, still: Still): HTMLElement {
                 // A route or a product that cannot come along is said to
                 // stay behind, never shown.
                 text(
-                  [
+                  factsLine([
                     ...rideFacts(
                       app,
                       // A note the file could not open says nothing: the
@@ -221,7 +221,7 @@ function importCard(app: App, still: Still): HTMLElement {
                     ),
                     ...(conflict.without_route ? [t("export.conflict.withoutRoute")] : routeText(theirRoute, inFull)),
                     ...(conflict.without_product ? [t("export.conflict.withoutProduct")] : []),
-                  ].join(" · "),
+                  ]),
                   { soft: true },
                 ),
               ])

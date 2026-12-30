@@ -36,7 +36,7 @@ async function expectInside(page: Page, part: Locator) {
   expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(width);
 }
 
-const cards = ["Tekst", "Knoppen", "Velden", "Tegels", "Lijst", "Maandrooster", "Meldingen", "Uitklapblok", "Kleuren"];
+const cards = ["Tekst", "Knoppen", "Menu van de kop", "Velden", "Tegels", "Lijst", "Maandrooster", "Meldingen", "Uitklapblok", "Kleuren"];
 
 // Light and dark follow the system; Dark (OLED) is only ever a choice, kept
 // in the browser.
@@ -66,6 +66,13 @@ for (const [theme, background] of [
     // Nothing sticks out to the side, so nobody scrolls sideways.
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()?.width ?? 0);
     expect(await stickingOut(page)).toEqual([]);
+    // No block of a line clips its name, also the longest the API allows
+    // (L3 of the UI review of 3.9a).
+    const clipped = await page.locator(".line-badge").evaluateAll((badges) =>
+      badges.filter((badge) => (badge.firstElementChild?.getBoundingClientRect().width ?? 0) > badge.getBoundingClientRect().width).map((badge) => badge.textContent),
+    );
+    expect(clipped).toEqual([]);
+    await expect(page.locator(".line-badge", { hasText: "ABCDEFGHIJKL" })).toBeVisible();
 
     expect(errors).toEqual([]);
 

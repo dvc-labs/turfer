@@ -4,6 +4,7 @@
 // screen at any other address the server sends this page for.
 import "./components/styles.ts";
 import { createTranslator, pickLocale } from "@turfer/i18n";
+import { appAddress } from "./addresses.ts";
 import { createClient } from "./api.ts";
 import type { App } from "./app.ts";
 import { watchBuild } from "./build.ts";
@@ -71,6 +72,9 @@ if (isAppPath(window.location.pathname)) {
     title: { text: t("app.name"), label: t("comingSoon.label"), display: true },
     content: [text(t("comingSoon.tagline"))],
     centred: true,
+    // A link to sign in, in the menu: only a link, signing in itself happens
+    // on the screen it opens.
+    signIn: appAddress,
   });
   showSignedOutMessage(t);
 } else {

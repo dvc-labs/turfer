@@ -50,6 +50,10 @@ export interface ButtonLinkOptions {
   // history where it can, and leads it along with a step to another visit
   // of the same screen (wayBack in router.ts).
   back?: string;
+  // What a screen reader says when the label alone does not say enough,
+  // such as Bewerk in a row: "Bewerk de rit van 21/12/2026 om 07:42". It
+  // starts with the label, so a voice command with the words on show works.
+  name?: string;
 }
 
 // Only an address of this site: a path that starts with one slash. Two
@@ -67,13 +71,13 @@ export const ownPlaceOf = (link: HTMLAnchorElement): string | undefined => ownPl
 // A link that looks like a button: for going to another screen, where a
 // button does something on this one. It stays a real link, so it can be
 // opened in a new tab, and the router shows the screen without a reload.
-export function buttonLink({ label, href, kind = "primary", size = "regular", back }: ButtonLinkOptions): HTMLAnchorElement {
+export function buttonLink({ label, href, kind = "primary", size = "regular", back, name }: ButtonLinkOptions): HTMLAnchorElement {
   for (const address of [href, ...(back === undefined ? [] : [back])]) {
     if (!isOwnAddress(address)) throw new Error(`A button link goes to an address of this site, not ${address}`);
   }
   const classes = ["button", `button--${kind}`, size === "compact" && "button--compact"];
   // The attribute only marks the link for the router; its own place stays here.
-  const link = el("a", { class: classes.filter(Boolean).join(" "), attrs: { href, ...(back === undefined ? {} : { "data-back": "" }) } }, label);
+  const link = el("a", { class: classes.filter(Boolean).join(" "), attrs: { href, ...(back === undefined ? {} : { "data-back": "" }), ...(name ? { "aria-label": name } : {}) } }, label);
   if (back !== undefined) ownPlaces.set(link, back);
   return link;
 }

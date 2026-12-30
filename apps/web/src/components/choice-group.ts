@@ -1,6 +1,7 @@
-// A small set of choices shown side by side: one of them is always on. As
-// segments (the theme), as line badges (pick a line quickly) or as dots of
-// colour (the colour of a line). Real radio buttons under Turfer's own style,
+// A small set of choices: one of them is always on. As segments side by
+// side, as line badges (pick a line quickly), as dots of colour (the colour
+// of a line), or as a list under each other with an icon before the words
+// (the theme in the menu of the header). Real radio buttons under Turfer's own style,
 // so the keyboard and screen readers work as everywhere, and no browser draws
 // its own list.
 import { el, uniqueId } from "../dom.ts";
@@ -10,14 +11,14 @@ export interface ChoiceGroupOptions<V extends string> {
   legend: string;
   name: string;
   // For lines the value is what the badge shows; the colour is the line's.
-  // A long label can show a short form: the whole label is still what a
-  // screen reader says.
+  // An icon stands before the words, for the eye only, such as the sun of
+  // the light theme.
   // A choice that cannot be undone, such as a ride of a file that takes the
   // place of one's own, is red once chosen (tone "danger").
-  options: readonly { value: V; label: string; colour?: string | undefined; short?: string | undefined; tone?: "danger" | undefined }[];
+  options: readonly { value: V; label: string; colour?: string | undefined; icon?: Element | undefined; tone?: "danger" | undefined }[];
   value: V | null;
   onChange: (value: V) => void;
-  look?: "segments" | "lines" | "swatches";
+  look?: "segments" | "lines" | "swatches" | "list";
   // The legend is always read; it shows only when asked.
   legendShown?: boolean;
 }
@@ -38,10 +39,7 @@ export function choiceGroup<V extends string>({
       paintLine(dot, option.colour);
       return [dot, el("span", { class: "visually-hidden" }, option.label)];
     }
-    if (option.short) {
-      return [el("span", { attrs: { "aria-hidden": "true" } }, option.short), el("span", { class: "visually-hidden" }, option.label)];
-    }
-    return [option.label];
+    return option.icon ? [option.icon, el("span", {}, option.label)] : [option.label];
   };
   return el(
     "fieldset",
