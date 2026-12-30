@@ -5,10 +5,13 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
+  counted,
   createTranslator,
   dictionaries,
   formatDay,
+  formatDecimal,
   formatDistance,
+  formatList,
   formatMoney,
   formatNumber,
   keysOf,
@@ -56,6 +59,38 @@ describe("formatting with Intl", () => {
     expect(formatMoney(2750, "nl")).toBe("€\u00a027,50");
     expect(formatMoney(237.5, "nl")).toBe("€\u00a02,38");
     expect(formatMoney(0, "nl")).toBe("€\u00a00,00");
+  });
+});
+
+// One way to say a count, a number with a decimal and a list, for every
+// screen: before, each screen picked the form of a count itself, in nine
+// places, and two screens each had their own copy.
+describe("counts, decimals and lists", () => {
+  const { t } = createTranslator("nl");
+
+  it("say one or more of something with the form that fits the count", () => {
+    expect(counted(t, "count.rides", 1)).toBe("1 rit");
+    expect(counted(t, "count.rides", 0)).toBe("0 ritten");
+    expect(counted(t, "count.rides", 39)).toBe("39 ritten");
+    expect(counted(t, "count.stops", 1)).toBe("1 halte");
+    expect(counted(t, "count.lines", 2)).toBe("2 lijnen");
+    expect(counted(t, "count.routes", 2)).toBe("2 routes");
+    expect(counted(t, "count.segments", 1)).toBe("1 stukje");
+  });
+
+  it("pass the values of a text along with the count", () => {
+    expect(counted(t, "export.preview.rides.beforeFirstDay", 2, { day: "1 december 2026" })).toContain("1 december 2026");
+  });
+
+  it("write a number with at most one decimal, the Belgian way", () => {
+    expect(formatDecimal(2.345, "nl")).toBe("2,3");
+    expect(formatDecimal(2, "nl")).toBe("2");
+    expect(formatDecimal(1234.56, "nl")).toBe("1.234,6");
+  });
+
+  it("join a list with commas and en", () => {
+    expect(formatList(["lijn 3", "halte Kerk", "de kleur"], "nl")).toBe("lijn 3, halte Kerk en de kleur");
+    expect(formatList(["lijn 3"], "nl")).toBe("lijn 3");
   });
 });
 

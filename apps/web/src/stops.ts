@@ -8,6 +8,7 @@
 import { type Line, type Stop, Uuid, findStops, linesAtStops, nameKey, stopsAhead } from "@turfer/core";
 import { stopAddress, stopsAddress } from "./addresses.ts";
 import { failureOf } from "./api.ts";
+import { byLineNumber, byStopName, stopNameOf } from "./book-text.ts";
 import type { App, Still } from "./app.ts";
 import { card } from "./components/card.ts";
 import { field } from "./components/field.ts";
@@ -20,7 +21,7 @@ import { showNotFound } from "./not-found.ts";
 import { outcomeOf } from "./outcome.ts";
 import { dayLead, latestFirst, rideFacts, rideTitle, ridesText } from "./ride-text.ts";
 import { newRideAddress, ridesAddress } from "./rides.ts";
-import { routeOrder } from "./route-text.ts";
+import { counted, routeOrder } from "./route-text.ts";
 
 export { stopAddress, stopsAddress };
 
@@ -56,8 +57,7 @@ function draw(app: App, still: Still): HTMLElement {
   const search = field({ label: t("stops.search"), name: "stop_search", placeholder: t("stops.placeholder"), hint: t("stops.searchHint"), maxLength: 60, autocomplete: "off" });
   const said = hint("", { live: true });
   const found = region([]);
-  const byName = (a: Stop, b: Stop) => a.name.localeCompare(b.name, locale) || (a.municipality ?? "").localeCompare(b.municipality ?? "", locale) || a.id.localeCompare(b.id);
-  const byNumber = (a: Line, b: Line) => a.public_number.localeCompare(b.public_number, locale, { numeric: true }) || a.mode.localeCompare(b.mode) || a.id.localeCompare(b.id);
+  const [byName, byNumber] = [byStopName(locale), byLineNumber(locale)];
 
   // The stops that hold what is typed, each with the lines that stop there,
   // and a line that says how many there are. Drawn again on each key, and
@@ -73,12 +73,12 @@ function draw(app: App, still: Still): HTMLElement {
     setHint(
       said,
       nameKey(typed) === ""
-        ? t(book.stops.length === 1 ? "stops.known.one" : "stops.known.other", { count: book.stops.length })
+        ? counted(t, "stops.known", book.stops.length)
         : stops.length === 0
           ? t("stops.notFound", { typed })
           : stops.length > shownAtMost
             ? t("stops.foundMany", { count: stops.length, shown: shownAtMost })
-            : t(stops.length === 1 ? "stops.found.one" : "stops.found.other", { count: stops.length }),
+            : counted(t, "stops.found", stops.length),
     );
     const lines = linesAtStops(book.routes, book.rides);
     const badges = (stop: Stop) =>
@@ -155,9 +155,9 @@ export async function showStop(app: App, still: Still): Promise<void> {
 function drawStop(app: App, stop: Stop): HTMLElement {
   const { t, locale, client } = app;
   const book = client.book();
-  const name = (id: string) => book.stops.find((known) => known.id === id)?.name ?? t("rides.unknown");
+  const name = (id: string) => stopNameOf(t, book, id);
   const badge = (line: Line) => lineBadge({ line: line.public_number, name: t("routes.line", { line: line.public_number }), colour: book.colours.get(line.id) });
-  const byNumber = (a: Line, b: Line) => a.public_number.localeCompare(b.public_number, locale, { numeric: true }) || a.mode.localeCompare(b.mode) || a.id.localeCompare(b.id);
+  const byNumber = byLineNumber(locale);
 
   // Each line that stops here, with each direction of its routes and the
   // stop after this one (stopsAhead, as the ride form offers them). A line

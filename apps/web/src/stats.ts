@@ -5,6 +5,7 @@
 import { inLanguage, inRewardOrder, passState, punctuality, rewardEarned, rewardProgress, rideStatistics } from "@turfer/core";
 import { stopAddress } from "./addresses.ts";
 import { type Book, type Shared, failureOf, readBoth } from "./api.ts";
+import { lineNumberOf, stopNameOf } from "./book-text.ts";
 import type { App, Still } from "./app.ts";
 import { bars } from "./components/bars.ts";
 import { card } from "./components/card.ts";
@@ -47,8 +48,8 @@ function draw(app: App, book: Book, shared: Shared): Node[] {
   const { t, locale } = app;
   const rides = book.rides;
   const lineOf = (id: string) => book.lines.find((line) => line.id === id);
-  const lineName = (id: string) => lineOf(id)?.public_number ?? t("rides.unknown");
-  const stopName = (id: string) => book.stops.find((stop) => stop.id === id)?.name ?? t("rides.unknown");
+  const lineName = (id: string) => lineNumberOf(t, book, id);
+  const stopName = (id: string) => stopNameOf(t, book, id);
   const badgeOf = (id: string) => lineBadge({ line: lineName(id), name: t("rides.line", { line: lineName(id) }), colour: book.colours.get(id) });
 
   const rewards = rewardList(app, book, shared);

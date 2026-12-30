@@ -20,6 +20,7 @@ import {
   lineStops,
   linesAtStops,
   modes,
+  mostRideMetres,
   nameKey,
   nameWithoutControls,
   routeFor,
@@ -32,8 +33,9 @@ import {
   travelMinutes,
   withoutControls,
 } from "@turfer/core";
-import { formatDistance } from "@turfer/i18n";
+import { counted, formatDistance, formatList } from "@turfer/i18n";
 import { ApiFailure, type FailureCode, type Shared, failureOf, forgetWiped, passName } from "./api.ts";
+import { byLineNumber, byStopName, stopNameOf } from "./book-text.ts";
 import type { App, Still } from "./app.ts";
 import { button, buttonLink, setBusy } from "./components/button.ts";
 import { celebrate } from "./components/confetti.ts";
@@ -49,6 +51,7 @@ import { renderPage } from "./components/page.ts";
 import { select } from "./components/select.ts";
 import { card } from "./components/card.ts";
 import { routeStops } from "./components/route-stops.ts";
+import { parseKilometres, showKilometres } from "./components/segment-fields.ts";
 import { wayBack } from "./components/router.ts";
 import { columns, hint, region, setHint, text } from "./components/text.ts";
 import { timeField } from "./components/time-field.ts";
@@ -112,15 +115,6 @@ async function open(app: App, still: Still, editing: boolean): Promise<void> {
   });
 }
 
-// Kilometres as someone types them, with a comma or a point, in metres.
-function parseDistance(typed: string): number | null | undefined {
-  const value = typed.trim();
-  if (value === "") return null;
-  if (!/^\d{1,4}([.,]\d{1,3})?$/.test(value)) return undefined;
-  const metres = Math.round(Number(value.replace(",", ".")) * 1000);
-  return metres >= 1 && metres <= 1_000_000 ? metres : undefined;
-}
-
 function draw(app: App, still: Still, heading: string, start: Start): HTMLElement {
   const { t, locale, client } = app;
   // The day the form opens on. Whether a ride lies in the future is asked at
@@ -139,7 +133,6 @@ function draw(app: App, still: Still, heading: string, start: Start): HTMLElemen
   );
   const optional = t("rideForm.optional");
   const listLabels = { toggle: t("list.show") };
-  const kilometres = new Intl.NumberFormat(locale, { maximumFractionDigits: 3, useGrouping: false });
 
   // Bus or tram, as chosen in the form. It starts as the line the form opens
   // with.
@@ -195,7 +188,7 @@ function draw(app: App, still: Still, heading: string, start: Start): HTMLElemen
   // Each number once, for the list and the quick choice.
   const knownLines = [...book().lines]
     .filter((known, at, all) => all.findIndex((other) => lineKey(other.public_number) === lineKey(known.public_number)) === at)
-    .sort((a, b) => a.public_number.localeCompare(b.public_number, locale, { numeric: true }));
+    .sort(byLineNumber(locale));
 
   // The ride the form opens with.
   const first = {
@@ -339,7 +332,7 @@ function draw(app: App, still: Still, heading: string, start: Start): HTMLElemen
   // Each stop by its name, with its municipality under it if it has one.
   const stopOption = (stop: Stop) => ({ label: stop.name, value: stop.id, ...(stop.municipality === null ? {} : { detail: stop.municipality }) });
   const stopOptions = () =>
-    [...book().stops].sort((a, b) => a.name.localeCompare(b.name, locale) || (a.municipality ?? "").localeCompare(b.municipality ?? "", locale)).map(stopOption);
+    [...book().stops].sort(byStopName(locale)).map(stopOption);
   const stopField = (label: string, name: string, value: string, picked: string | undefined) =>
     combobox({
       label,
@@ -419,7 +412,7 @@ function draw(app: App, still: Still, heading: string, start: Start): HTMLElemen
     type: "decimal",
     optional,
     placeholder: t("rideForm.distancePlaceholder"),
-    value: editing?.distance_m == null ? "" : kilometres.format(editing.distance_m / 1000),
+    value: editing?.distance_m == null ? "" : showKilometres(editing.distance_m, locale),
   });
   distance.input.addEventListener("input", () => {
     distanceFilled = false;
@@ -464,16 +457,15 @@ function draw(app: App, still: Still, heading: string, start: Start): HTMLElemen
   const doubtHint = hint("", { live: true });
 
   // A stop by its name, as a hint says it.
-  const stopName = (id: string) => book().stops.find((stop) => stop.id === id)?.name ?? "?";
+  const stopName = (id: string) => stopNameOf(t, book(), id);
   // Why the route of the ride gives no distance or no time: the segments on
   // the way that miss one, counted, and the first of them by its stops.
   // Empty when none misses it.
   const lacking = (what: "distance" | "duration", pairs: readonly [string, string][]): string => {
     const [first] = pairs;
     if (!first) return "";
-    const values = { line: meant?.public_number ?? "", count: pairs.length, from: stopName(first[0]), to: stopName(first[1]) };
-    if (what === "distance") return t(pairs.length === 1 ? "rideForm.routeWithoutDistance.one" : "rideForm.routeWithoutDistance.other", values);
-    return t(pairs.length === 1 ? "rideForm.routeWithoutDuration.one" : "rideForm.routeWithoutDuration.other", values);
+    const values = { line: meant?.public_number ?? "", from: stopName(first[0]), to: stopName(first[1]) };
+    return counted(t, what === "distance" ? "rideForm.routeWithoutDistance" : "rideForm.routeWithoutDuration", pairs.length, values);
   };
 
   // The ride as far as its line and both stops exist already.
@@ -504,16 +496,14 @@ function draw(app: App, still: Still, heading: string, start: Start): HTMLElemen
     // Nothing to fill in from: say which segment of the route misses its
     // distance. Routes in doubt have a hint of their own (sayDoubt).
     if (metres === null) return clear(stretch ? lacking("distance", stretch.withoutDistance) : "");
-    distance.setValue(kilometres.format(metres / 1000));
+    distance.setValue(showKilometres(metres, locale));
     distanceFilled = true;
     const number = meant?.public_number ?? "";
     setHint(
       distanceHint,
       stretch?.distance_m == null
         ? t("rideForm.distanceEarlier")
-        : stretch.parts === 1
-          ? t("rideForm.distanceFromRoute.one", { line: number })
-          : t("rideForm.distanceFromRoute.other", { line: number, count: stretch.parts }),
+        : counted(t, "rideForm.distanceFromRoute", stretch.parts, { line: number }),
     );
   }
 
@@ -792,7 +782,7 @@ function draw(app: App, still: Still, heading: string, start: Start): HTMLElemen
     if (painted && !painted.deleted && painted.color === colourKept?.color && line && !line.deleted && colour === painted.color && line.id === onShow) {
       what.push(t("rideForm.kept.colour", { line: line.public_number }));
     }
-    return what.length === 0 ? null : t("rideForm.error.keptAlready", { what: new Intl.ListFormat(app.locale, { type: "conjunction" }).format(what) });
+    return what.length === 0 ? null : t("rideForm.error.keptAlready", { what: formatList(what, app.locale) });
   };
 
   // Whether the ride the server has is the one this form sent.
@@ -907,7 +897,7 @@ function draw(app: App, still: Still, heading: string, start: Start): HTMLElemen
       return read ?? null;
     };
     const [late, lateIn] = [delay(departureDelay, at.late), delay(arrivalDelay, at.lateIn)];
-    const metres = parseDistance(at.distance);
+    const metres = parseKilometres(at.distance, mostRideMetres);
     if (metres === undefined) complain(distance, t("rideForm.error.distance"));
     if (wrong.length > 0 || day === null || metres === undefined) {
       ride.setError(t("rideForm.error.check"));

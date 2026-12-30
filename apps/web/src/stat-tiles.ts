@@ -5,7 +5,7 @@
 // or less is one module and one test, without opening the screen. Arranging
 // and hiding them per Turfer is step 6.3b; the ids are what it will keep.
 import { type Locale, type Mode, type RideStatistics, ridesByMode } from "@turfer/core";
-import { type Key, type Translator, formatDistance } from "@turfer/i18n";
+import { type Key, type Translator, counted, formatDecimal, formatDistance, formatNumber } from "@turfer/i18n";
 import { minutesText } from "./ride-text.ts";
 
 export interface TileFacts {
@@ -32,7 +32,6 @@ export interface StatTile {
   show: (facts: TileFacts) => Shown;
 }
 
-const oneDecimal = (value: number, locale: Locale) => new Intl.NumberFormat(locale, { maximumFractionDigits: 1 }).format(value);
 // Kilometres with one decimal: 18 450 m is 18,5 km, as in the artefact.
 const distance = (metres: number, locale: Locale) => formatDistance(metres, locale);
 
@@ -44,7 +43,7 @@ const byMode = (id: string, label: Key, mode: Mode): StatTile => ({
     if (stats.rides === 0) return { value: t("stats.value.none") };
     const count = ridesByMode(stats, lineMode)[mode];
     return {
-      value: new Intl.NumberFormat(locale).format(count),
+      value: formatNumber(count, locale),
       detail: t("stats.detail.share", { percent: Math.round((count / stats.rides) * 100) }),
     };
   },
@@ -123,10 +122,9 @@ export const statTiles: readonly StatTile[] = [
       if (delay.averageLateMinutes === null || delay.worst === null) {
         return { value: delay.known > 0 ? t("stats.value.noDelay") : t("stats.value.none") };
       }
-      const late = { count: delay.late, max: delay.worst.minutes };
       return {
-        value: t("stats.value.delay", { minutes: oneDecimal(delay.averageLateMinutes, locale) }),
-        detail: delay.late === 1 ? t("stats.detail.late.one", late) : t("stats.detail.late.other", late),
+        value: t("stats.value.delay", { minutes: formatDecimal(delay.averageLateMinutes, locale) }),
+        detail: counted(t, "stats.detail.late", delay.late, { max: delay.worst.minutes }),
       };
     },
   },
@@ -140,7 +138,7 @@ export const statTiles: readonly StatTile[] = [
             value: minutesText(t, delay.lateMinutes),
             detail:
               delay.late > 0 && delay.averageDelayMinutes !== null
-                ? t("stats.detail.perRide", { minutes: oneDecimal(delay.averageDelayMinutes, locale) })
+                ? t("stats.detail.perRide", { minutes: formatDecimal(delay.averageDelayMinutes, locale) })
                 : t("stats.detail.noneLate"),
           },
   },

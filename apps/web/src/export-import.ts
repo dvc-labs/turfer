@@ -5,8 +5,9 @@
 // only then, in one transaction on the server. What a client must do is in
 // api/client.md, part 10, in turfer-ops.
 import { type ExportFile, type ImportCounts, type ImportPreview, type ImportResult, firstRideDay, importedText, noteAfterImport, parseExport } from "@turfer/core";
-import { type Key, formatDay } from "@turfer/i18n";
+import { type Countable, type Key, counted, formatDay } from "@turfer/i18n";
 import { type FailureCode, failureOf, passName } from "./api.ts";
+import { lineNumberOf, stopNameOf } from "./book-text.ts";
 import type { App, Still } from "./app.ts";
 import { button, buttonRow, setBusy, setKind } from "./components/button.ts";
 import { card } from "./components/card.ts";
@@ -145,8 +146,8 @@ function importCard(app: App, still: Still): HTMLElement {
     const read = importedText(file as ExportFile) ?? (file as ExportFile);
     const fileRides = new Map(read.rides.map((ride) => [ride.id, ride]));
     const book = client.book();
-    const lineOfBook = (id: string) => book.lines.find((line) => line.id === id)?.public_number ?? t("rides.unknown");
-    const stopOfBook = (id: string) => book.stops.find((stop) => stop.id === id)?.name ?? t("rides.unknown");
+    const lineOfBook = (id: string) => lineNumberOf(t, book, id);
+    const stopOfBook = (id: string) => stopNameOf(t, book, id);
     const lineOfFile = (id: string) => read.lines.find((line) => line.id === id);
     // The route of a ride, by its first and last stop and its length. Two
     // rides that differ only in their route must not look alike: where the
@@ -158,10 +159,10 @@ function importCard(app: App, still: Still): HTMLElement {
         ? []
         : inFull
           ? [t("export.conflict.routeAlong", { stops: names.join(", ") })]
-          : [t("export.conflict.route", { from: names[0]!, to: names.at(-1)!, stops: counted(t, "routes.stops", names.length) })];
+          : [t("export.conflict.route", { from: names[0]!, to: names.at(-1)!, stops: counted(t, "count.stops", names.length) })];
     const bookRoute = (id: string | null) => (id === null ? undefined : client.book().routes.find((route) => route.id === id)?.stop_ids);
     const fileRoute = (id: string | null) => (id === null ? undefined : read.routes.find((route) => route.id === id)?.stop_ids);
-    const stopOfFile = (id: string) => read.stops.find((stop) => stop.id === id)?.name ?? t("rides.unknown");
+    const stopOfFile = (id: string) => stopNameOf(t, read, id);
 
     // At each ride of the account the file has another ride for: keep the
     // account's, unless the Turfer chooses the file's. The import is red
@@ -345,9 +346,6 @@ function importCard(app: App, still: Still): HTMLElement {
   return card({ title: t("export.import.title"), children: [text(t("export.import.text")), buttonRow(picker), preview.root] });
 }
 
-// A key with a form for one and a form for more.
-const counted = (t: T, key: string, count: number, values: Record<string, string> = {}) => t(`${key}.${count === 1 ? "one" : "other"}` as Key, { count, ...values });
-
 const networkAdded = ({ lines, stops, routes, segments, line_colors }: ImportCounts) =>
   lines.added + stops.added + routes.added + segments.added + line_colors.added;
 
@@ -356,7 +354,7 @@ const networkUnclear = ({ lines, stops, routes, segments }: ImportCounts) => lin
 // What the preview says, one line each, only what is more than none.
 function countLines(t: T, locale: App["locale"], counts: ImportCounts): string[] {
   const { rides } = counts;
-  const lines: [number, string, Record<string, string>?][] = [
+  const lines: [number, Countable, Record<string, string>?][] = [
     [rides.added, "export.preview.rides.added"],
     [rides.present, "export.preview.rides.present"],
     [rides.kept + rides.replaced, "export.preview.rides.conflict"],
@@ -384,10 +382,10 @@ function doneText(t: T, counts: ImportCounts): string {
     counts.rides.replaced > 0 ? t("export.done.replaced", { rides: ridesText(t, counts.rides.replaced) }) : null,
     ...(
       [
-        [counts.lines.added, "export.done.lines"],
-        [counts.stops.added, "export.done.stops"],
-        [counts.routes.added, "export.done.routes"],
-        [counts.segments.added, "export.done.segments"],
+        [counts.lines.added, "count.lines"],
+        [counts.stops.added, "count.stops"],
+        [counts.routes.added, "count.routes"],
+        [counts.segments.added, "count.segments"],
       ] as const
     ).map(([count, key]) => (count > 0 ? t("export.done.added", { what: counted(t, key, count) }) : null)),
   ].filter((part): part is string => part !== null);

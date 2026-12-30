@@ -4,11 +4,11 @@
 // did, with money first (Beslissingen, 2026-12-20).
 import { type Locale, type PassTerms, type Payback, type PaybackMilestone, milestoneBetween, passState } from "@turfer/core";
 import type { Book, Shared } from "./api.ts";
-import { type Translator, formatMoney } from "@turfer/i18n";
+import { type Translator, counted, formatDecimal, formatMoney, formatNumber } from "@turfer/i18n";
 
 type T = Translator["t"];
 
-const ridesText = (t: T, count: number) => (count === 1 ? t("payback.rides.one", { count }) : t("payback.rides.other", { count }));
+const ridesText = (t: T, count: number) => counted(t, "count.rides", count);
 
 export function stageText(t: T, locale: Locale, view: Payback): { title: string; sub: string } {
   const { stage } = view;
@@ -18,7 +18,7 @@ export function stageText(t: T, locale: Locale, view: Payback): { title: string;
     case "to_minimum":
       return {
         title: t("payback.stage.to_minimum", { rides: view.rides, minimum: view.minimum }),
-        sub: stage.ridesLeft === 1 ? t("payback.sub.toMinimum.one", { count: 1 }) : t("payback.sub.toMinimum.other", { count: stage.ridesLeft }),
+        sub: counted(t, "payback.sub.toMinimum", stage.ridesLeft),
       };
     case "minimum_reached":
       return {
@@ -38,7 +38,7 @@ export function stageText(t: T, locale: Locale, view: Payback): { title: string;
     case "paid_back":
       return { title: t("payback.stage.paid_back"), sub: t("payback.sub.paidBack") };
     case "bonus": {
-      const bonus = stage.bonusRides === 1 ? t("payback.sub.bonusRides.one", { count: 1 }) : t("payback.sub.bonusRides.other", { count: stage.bonusRides });
+      const bonus = counted(t, "payback.sub.bonusRides", stage.bonusRides);
       return { title: t("payback.stage.bonus"), sub: t("payback.sub.bonus", { rides: bonus, money: formatMoney(stage.profitCents, locale) }) };
     }
   }
@@ -54,8 +54,6 @@ export interface PaybackTile {
   progress?: number;
 }
 
-const oneDecimal = (value: number, locale: Locale) => new Intl.NumberFormat(locale, { maximumFractionDigits: 1 }).format(value);
-
 export function daysTile(t: T, locale: Locale, view: Pick<Payback, "period" | "breakEven">): PaybackTile {
   const label = t("payback.tile.days");
   const { period } = view;
@@ -64,19 +62,19 @@ export function daysTile(t: T, locale: Locale, view: Pick<Payback, "period" | "b
       return {
         label,
         value: t("payback.tile.start"),
-        detail: period.daysToStart === 1 ? t("payback.tile.startIn.one", { count: 1 }) : t("payback.tile.startIn.other", { count: period.daysToStart }),
+        detail: counted(t, "payback.tile.startIn", period.daysToStart),
       };
     case "ended":
-      return { label, value: "0", detail: t("payback.tile.ended") };
+      return { label, value: formatNumber(0, locale), detail: t("payback.tile.ended") };
     case "running":
       return {
         label,
-        value: String(period.daysLeft),
+        value: formatNumber(period.daysLeft, locale),
         ...(view.breakEven === null
           ? {}
           : period.ridesPerWeek === null
             ? { detail: t("payback.tile.reached") }
-            : { detail: t("payback.tile.perWeek", { breakEven: view.breakEven, perWeek: oneDecimal(period.ridesPerWeek, locale) }) }),
+            : { detail: t("payback.tile.perWeek", { breakEven: view.breakEven, perWeek: formatDecimal(period.ridesPerWeek, locale) }) }),
       };
   }
 }
@@ -88,10 +86,10 @@ export function paybackTiles(t: T, locale: Locale, view: Payback, terms: Pick<Pa
   return [
     {
       label: t("payback.tile.rides"),
-      value: String(view.rides),
+      value: formatNumber(view.rides, locale),
       ...(view.breakEven === null
         ? { detail: t("payback.tile.ridesMinimum", { minimum: view.minimum }) }
-        : { of: `/ ${String(view.breakEven)}`, detail: t("payback.tile.ridesDetail", { minimum: view.minimum, breakEven: view.breakEven }) }),
+        : { of: `/ ${formatNumber(view.breakEven, locale)}`, detail: t("payback.tile.ridesDetail", { minimum: view.minimum, breakEven: view.breakEven }) }),
     },
     {
       label: t("payback.tile.paidBack"),

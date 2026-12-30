@@ -6,6 +6,28 @@
     "outdated": "Turfer is intussen bijgewerkt. Herlaad de pagina om verder te gaan.",
     "reload": "Herlaad"
   },
+  "count": {
+    "rides": {
+      "one": "{{count}} rit",
+      "other": "{{count}} ritten"
+    },
+    "routes": {
+      "one": "{{count}} route",
+      "other": "{{count}} routes"
+    },
+    "lines": {
+      "one": "{{count}} lijn",
+      "other": "{{count}} lijnen"
+    },
+    "stops": {
+      "one": "{{count}} halte",
+      "other": "{{count}} haltes"
+    },
+    "segments": {
+      "one": "{{count}} stukje",
+      "other": "{{count}} stukjes"
+    }
+  },
   "nav": {
     "back": "Terug"
   },
@@ -59,10 +81,6 @@
     "new": "Nieuwe rit",
     "loading": "Ritten laden…",
     "unreachable": "Je ritten konden niet geladen worden. Probeer het later opnieuw.",
-    "count": {
-      "one": "{{count}} rit",
-      "other": "{{count}} ritten"
-    },
     "empty": {
       "title": "Nog geen ritten",
       "text": "Turf je eerste rit met Nieuwe rit."
@@ -490,10 +508,6 @@
       "perWeek": "voor {{breakEven}} ritten: ≈ {{perWeek}} per week",
       "reached": "break-even gehaald"
     },
-    "rides": {
-      "one": "{{count}} rit",
-      "other": "{{count}} ritten"
-    },
     "cheer": {
       "paid_back": "Terugverdiend! Vanaf nu is elke rit winst.",
       "minimum": "Minimumdoel gehaald: {{minimum}} ritten!",
@@ -519,10 +533,6 @@
     },
     "line": "Lijn {{line}}",
     "to": "naar",
-    "stops": {
-      "one": "{{count}} halte",
-      "other": "{{count}} haltes"
-    },
     "withoutDistance": {
       "one": "nog 1 stukje zonder afstand",
       "other": "nog {{count}} stukjes zonder afstand"
@@ -893,23 +903,7 @@
       "text": "Ingelezen: {{parts}}.",
       "nothing": "Ingelezen.",
       "added": "{{what}} erbij",
-      "replaced": "{{rides}} vervangen",
-      "lines": {
-        "one": "{{count}} lijn",
-        "other": "{{count}} lijnen"
-      },
-      "stops": {
-        "one": "{{count}} halte",
-        "other": "{{count}} haltes"
-      },
-      "routes": {
-        "one": "{{count}} route",
-        "other": "{{count}} routes"
-      },
-      "segments": {
-        "one": "{{count}} stukje",
-        "other": "{{count}} stukjes"
-      }
+      "replaced": "{{rides}} vervangen"
     }
   }
 }

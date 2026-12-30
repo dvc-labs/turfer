@@ -33,6 +33,7 @@ import {
 } from "@turfer/core";
 import { routesAddress } from "./addresses.ts";
 import { ApiFailure, failureOf, forgetWiped } from "./api.ts";
+import { byLineNumber, byNumber, byStopName, stopNameOf } from "./book-text.ts";
 import type { App, Still } from "./app.ts";
 import { button, setBusy } from "./components/button.ts";
 import { card } from "./components/card.ts";
@@ -140,7 +141,7 @@ function draw(app: App, still: Still, editing: { route: Route; line: Line } | un
 
   const knownLines = [...book().lines]
     .filter((known, at, all) => all.findIndex((other) => lineKey(other.public_number) === lineKey(known.public_number)) === at)
-    .sort((a, b) => a.public_number.localeCompare(b.public_number, locale, { numeric: true }));
+    .sort(byLineNumber(locale));
   const lineField = editing
     ? null
     : combobox({
@@ -234,7 +235,7 @@ function draw(app: App, still: Still, editing: { route: Route; line: Line } | un
   // The stops of the route, in order. A key holds no space, so that two keys
   // joined with one name one pair (second review of Codex on turfer#58).
   const keyOf = (id: string | null, name: string) => id ?? `new:${encodeURIComponent(nameKey(name))}`;
-  const nameOf = (id: string) => book().stops.find((stop) => stop.id === id)?.name ?? "?";
+  const nameOf = (id: string) => stopNameOf(t, book(), id);
   let entries: Entry[] = (editing?.route.stop_ids ?? []).map((id) => ({ key: id, id, name: nameOf(id) }));
 
   // The fields of each pair of neighbouring stops, made once and kept, so
@@ -279,7 +280,7 @@ function draw(app: App, still: Still, editing: { route: Route; line: Line } | un
       .filter((other) => other.stop_ids.some((stop, at) => (stop === x && other.stop_ids[at + 1] === y) || (stop === y && other.stop_ids[at + 1] === x)))
       .map((other) => book().lines.find((line) => line.id === other.line_id)?.public_number)
       .filter((number): number is string => number !== undefined);
-    return [...new Set(numbers)].sort((p, q) => p.localeCompare(q, locale, { numeric: true }));
+    return [...new Set(numbers)].sort(byNumber(locale));
   };
 
   // What the route knows and misses, from what the fields hold now.
@@ -388,7 +389,7 @@ function draw(app: App, still: Still, editing: { route: Route; line: Line } | un
   // Each stop by its name, with its municipality under it if it has one.
   const stopOptions = () =>
     [...book().stops]
-      .sort((a, b) => a.name.localeCompare(b.name, locale) || (a.municipality ?? "").localeCompare(b.municipality ?? "", locale))
+      .sort(byStopName(locale))
       .map((stop) => ({ label: stop.name, value: stop.id, ...(stop.municipality === null ? {} : { detail: stop.municipality }) }));
   const stopField = combobox({
     label: t("routeForm.stop"),

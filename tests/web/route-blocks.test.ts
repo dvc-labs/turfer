@@ -2,6 +2,7 @@
 // The blocks of the route maker: the stops of a route under each other on a
 // line, with what lies between two stops, and the two small fields of a
 // segment. Each has the role and the name a screen reader needs.
+import { mostRideMetres, mostSegmentMetres } from "@turfer/core";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { button } from "../../apps/web/src/components/button.ts";
 import { routeStops } from "../../apps/web/src/components/route-stops.ts";
@@ -60,6 +61,18 @@ describe("the kilometres and minutes of a segment", () => {
     expect(parseKilometres("")).toBeNull();
     // Never more than a segment can be, and never nothing at all.
     for (const wrong of ["0", "0,0004", "200,001", "1,2345", "abc", "1,2,3", "-1", "1 km"]) expect(parseKilometres(wrong), wrong).toBeUndefined();
+  });
+
+  // The ride form reads its distance the same way, up to the most a ride
+  // may have: one way to read kilometres, never a second copy with other
+  // rules.
+  it("reads kilometres up to the most a ride may have, for the ride form", () => {
+    expect(mostRideMetres).toBe(1_000_000);
+    expect(mostSegmentMetres).toBe(200_000);
+    expect(parseKilometres("1000", mostRideMetres)).toBe(1_000_000);
+    expect(parseKilometres("250,5", mostRideMetres)).toBe(250_500);
+    expect(parseKilometres("250,5")).toBeUndefined();
+    for (const wrong of ["1000,001", "10000", "0", "abc"]) expect(parseKilometres(wrong, mostRideMetres), wrong).toBeUndefined();
   });
 
   it("reads whole minutes, where 0 is less than a minute, in seconds", () => {

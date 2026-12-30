@@ -2,7 +2,7 @@
 // a number of minutes, a time with a delay, and the friendly window for a
 // ride that breaks one of the four rules for rides.
 import { type Ride, type RideWrite, firstRideDay, travelMinutes } from "@turfer/core";
-import { formatDay, formatDistance } from "@turfer/i18n";
+import { counted, formatDay, formatDistance } from "@turfer/i18n";
 import type { FailureCode } from "./api.ts";
 import type { App } from "./app.ts";
 import { messageDialog } from "./components/dialog.ts";
@@ -11,7 +11,7 @@ import { sign } from "./components/text.ts";
 
 type T = App["t"];
 
-export const ridesText = (t: T, count: number) => (count === 1 ? t("rides.count.one", { count }) : t("rides.count.other", { count }));
+export const ridesText = (t: T, count: number) => counted(t, "count.rides", count);
 
 // The newest ride first: by day, then by departure, then the newer version.
 export const latestFirst = (a: Ride, b: Ride) =>
