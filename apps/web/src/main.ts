@@ -72,9 +72,8 @@ if (isAppPath(window.location.pathname)) {
     title: { text: t("app.name"), label: t("comingSoon.label"), display: true },
     content: [text(t("comingSoon.tagline"))],
     centred: true,
-    // A link to sign in, in the menu (wish (b) of 2026-12-30). Until 7.6 the
-    // app stands behind Cloudflare Access on production, so a stranger who
-    // follows it meets the window of Access.
+    // A link to sign in, in the menu: only a link, signing in itself happens
+    // on the screen it opens.
     signIn: appAddress,
   });
   showSignedOutMessage(t);
