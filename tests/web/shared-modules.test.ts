@@ -24,11 +24,6 @@ const sources = filesOf(web).map((file) => ({ file: relative(web, file), text: r
 const matching = (pattern: RegExp, allowed: readonly string[] = []) =>
   sources.filter(({ file, text }) => !allowed.includes(file) && pattern.test(text)).map(({ file }) => file);
 
-// Not yet on the shared modules: the two lists and the payback screen that
-// the repair of the UI review changes at the same time. They move once that
-// repair is merged.
-const waiting = ["rides.ts", "routes.ts", "payback.ts"];
-
 describe("the screens of the web app", () => {
   it("read the source of every file of the web app", () => {
     expect(sources.length).toBeGreaterThan(30);
@@ -37,20 +32,20 @@ describe("the screens of the web app", () => {
   // "1 rit" or "39 ritten": counted in @turfer/i18n picks the form. A screen
   // that picks it itself names a key that ends in one or other.
   it("never pick the form of a count themselves", () => {
-    expect(matching(/\.(one|other)["'`]|["'`](one|other)["'`]/, waiting)).toEqual([]);
+    expect(matching(/\.(one|other)["'`]|["'`](one|other)["'`]/)).toEqual([]);
   });
 
   // Lines by their number, then bus or tram, then id; stops by name, then
   // municipality, then id (book-text.ts). The order of the routes is
   // routeOrder in route-text.ts.
   it("never sort lines or stops themselves", () => {
-    expect(matching(/(public_number|\.name)\.localeCompare\(/, [...waiting, "book-text.ts", "route-text.ts"])).toEqual([]);
+    expect(matching(/(public_number|\.name)\.localeCompare\(/, ["book-text.ts", "route-text.ts"])).toEqual([]);
   });
 
   // A line or stop that is gone is named by stopNameOf and lineNumberOf,
   // with the word from the translations: never a sign typed in the code.
   it("never type a sign for a name that is not known", () => {
-    expect(matching(/\?\?\s*["'`]\?["'`]/, waiting)).toEqual([]);
+    expect(matching(/\?\?\s*["'`]\?["'`]/)).toEqual([]);
   });
 
   // The ride form and the route maker pick a line, bus or tram, a colour
@@ -67,8 +62,8 @@ describe("the screens of the web app", () => {
   // (load-screen.ts): a ring while it reads, sign-in once the session is
   // gone, a newer build said as such, else its own sentence.
   it("never open or follow the book in their own way", () => {
-    expect(matching(/outcomeOf\(failureOf\(\w+\)\)\s*===\s*"updated"\s*\?\s*"app\.outdated"/, waiting)).toEqual([]);
-    expect(matching(/\bclient\.onChange\(/, [...waiting, "load-screen.ts"])).toEqual([]);
+    expect(matching(/outcomeOf\(failureOf\(\w+\)\)\s*===\s*"updated"\s*\?\s*"app\.outdated"/)).toEqual([]);
+    expect(matching(/\bclient\.onChange\(/, ["load-screen.ts"])).toEqual([]);
   });
 
   // A line shows as its badge named "Lijn 3", and two stops with the arrow,
@@ -78,9 +73,17 @@ describe("the screens of the web app", () => {
     // A block may build on another block; a screen may not.
     const screens = (files: string[]) => files.filter((file) => !file.startsWith("components/"));
 
-    expect(screens(matching(/\blineBadge\(/, [...waiting, "book-text.ts"]))).toEqual([]);
-    expect(screens(matching(/\bsign\(\s*["']→/, [...waiting, "book-text.ts"]))).toEqual([]);
-    expect(matching(/\brideTitle\(/, [...waiting, "ride-text.ts", "export-import.ts"])).toEqual([]);
+    expect(screens(matching(/\blineBadge\(/, ["book-text.ts"]))).toEqual([]);
+    expect(screens(matching(/\bsign\(\s*["']→/, ["book-text.ts"]))).toEqual([]);
+    expect(matching(/\brideTitle\(/, ["ride-text.ts", "export-import.ts"])).toEqual([]);
+  });
+
+  // The actions of a row (Wis, Bewerk, Terugrit, Omhoog, Haal weg) are
+  // rowButton and rowLink of components/list.ts, each named for its row.
+  it("never build the actions of a row by hand", () => {
+    const screens = (files: string[]) => files.filter((file) => !file.startsWith("components/"));
+
+    expect(screens(matching(/kind:\s*"text"/))).toEqual([]);
   });
 
   // Numbers, decimals and lists are written with formatNumber,
@@ -88,6 +91,6 @@ describe("the screens of the web app", () => {
   // @turfer/i18n. The fields of a segment write kilometres as someone types
   // them, without grouping: that is the one other place.
   it("never write a number or a list with Intl themselves", () => {
-    expect(matching(/new Intl\.(NumberFormat|ListFormat)\b/, [...waiting, "components/segment-fields.ts"])).toEqual([]);
+    expect(matching(/new Intl\.(NumberFormat|ListFormat)\b/, ["components/segment-fields.ts"])).toEqual([]);
   });
 });

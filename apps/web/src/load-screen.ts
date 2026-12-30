@@ -40,6 +40,22 @@ export async function loadScreen<T>(app: Pick<App, "t" | "session">, still: Stil
   }
 }
 
+// The book read again while a screen is on show, as after a write that was
+// refused because another device was first: true once read, false when it
+// could not (the screen stays as it is), null for someone who went elsewhere
+// meanwhile, or whose session is gone (sign-in shows, rule 6).
+export async function readBook(app: Pick<App, "session" | "client">, still: Still): Promise<boolean | null> {
+  try {
+    await app.client.load();
+  } catch (error) {
+    if (!still()) return null;
+    if (outcomeOf(failureOf(error)) !== "signedOut") return false;
+    app.session.expired();
+    return null;
+  }
+  return still() ? true : null;
+}
+
 // What another screen writes may end while this one is on show, when it was
 // left before its answer came: the screen follows the book for as long as it
 // is on show, and stops hearing once it is gone (api/client.md, part 5).

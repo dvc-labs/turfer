@@ -349,6 +349,21 @@ describe("a route that is edited", () => {
     expect(document.activeElement?.getAttribute("aria-label")).toBe("Voorbeeldgem Kerk omlaag");
   });
 
+  // As on every list after Wis (H1 of the UI review of 3.9a, keepingFocus):
+  // the same action of the stop that took its place, else of the stop
+  // before, and with no stop left the heading of the stops.
+  it("puts the keyboard on Haal weg of the stop that took the place, else the one before, else the heading of the stops", async () => {
+    await openEdit();
+
+    named("Teststad Markt uit de route halen").click();
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("Voorbeeldgem Kerk uit de route halen");
+    named("Voorbeeldgem Kerk uit de route halen").click();
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("Teststad Station uit de route halen");
+    named("Teststad Station uit de route halen").click();
+    expect(document.activeElement?.tagName).toMatch(/^H[23]$/);
+    expect(document.activeElement?.textContent).toBe(t("routeForm.stops"));
+  });
+
   it("leaves the segment between two stops that come together empty, and says so", async () => {
     await openEdit();
 

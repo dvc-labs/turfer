@@ -148,7 +148,7 @@ export const statTiles: readonly StatTile[] = [
     show: ({ t, stats, lineName }) => {
       const top = stats.lines[0];
       return top
-        ? { value: t("rides.line", { line: lineName(top.lineId) }), detail: t("stats.detail.times", { count: top.rides }) }
+        ? { value: t("network.lineName", { line: lineName(top.lineId) }), detail: t("stats.detail.times", { count: top.rides }) }
         : { value: t("stats.value.none") };
     },
   },

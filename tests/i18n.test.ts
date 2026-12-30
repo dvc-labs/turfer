@@ -139,6 +139,21 @@ describe("the words of Turfer", () => {
     expect(createTranslator("nl").t("routeForm.save")).toBe("Route bewaren");
   });
 
+  // The same words for the same thing on every list and form have one key:
+  // with two, one copy changes and the other not.
+  it("give the words that lists and forms share one key", () => {
+    const keys = new Set(keysOf(dictionaries.nl));
+    const copies = [
+      "rides.line", "routes.line", "rides.to", "routes.to", "rides.wipe", "routes.wipe", "rides.edit", "routes.edit", "rides.undo", "routes.undo",
+      "rides.undoBack", "routes.undoBack", "rides.undoNotBack", "routes.undoNotBack", "rides.undoTail.again", "routes.undoTail.again",
+      "rides.notBackAs.conflict", "routes.notBackAs.conflict", "rideForm.modes.bus", "routes.count.one", "routes.many.route.one",
+    ].filter((key) => keys.has(key));
+
+    expect(copies).toEqual([]);
+    const { t } = createTranslator("nl");
+    expect([t("list.wipe"), t("list.edit"), t("message.undo"), t("network.modes.tram")]).toEqual(["Wis", "Bewerk", "Ongedaan maken", "Tram"]);
+  });
+
   // Wis is a wipe for good, with Ongedaan maken. The route maker only takes
   // a stop out of the route; the stop stays.
   it("say Wis only for a wipe, never for a stop taken out of a route", () => {

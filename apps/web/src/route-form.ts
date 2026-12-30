@@ -36,6 +36,7 @@ import { button, setBusy } from "./components/button.ts";
 import { card } from "./components/card.ts";
 import { form, formWide } from "./components/form.ts";
 import { setLineColour } from "./components/line-badge.ts";
+import { focusStays, keepingFocus, rowButton } from "./components/list.ts";
 import { renderPage } from "./components/page.ts";
 import { routeStops } from "./components/route-stops.ts";
 import { type SegmentFields, segmentFields } from "./components/segment-fields.ts";
@@ -212,12 +213,13 @@ function draw(app: App, still: Still, editing: { route: Route; line: Line } | un
     }
   }
 
-  // The controls of the stop on show, to give the keyboard back after a
-  // stop moved or went.
-  let controls = new Map<string, { up: HTMLButtonElement; down: HTMLButtonElement; remove: HTMLButtonElement }>();
+  // The controls of the stops on show, by the key of their stop and what
+  // they do ("Kerk up"), to give the keyboard back after a stop moved or went
+  // (keepingFocus, as every list).
+  const controls = new Map<string, HTMLButtonElement>();
   const ladder = region();
   function redraw() {
-    controls = new Map();
+    controls.clear();
     const at = (key: string) => entries.findIndex((entry) => entry.key === key);
     ladder.show(
       entries.length === 0
@@ -226,17 +228,15 @@ function draw(app: App, still: Still, editing: { route: Route; line: Line } | un
             routeStops({
               label: editing ? t("network.stopsOf", { line: editing.line.public_number }) : t("routeForm.stops"),
               stops: entries.map((entry, index) => {
-                const up = button({ label: t("routeForm.up"), kind: "text", size: "compact", name: t("routeForm.upName", { stop: entry.name }), disabled: index === 0, onClick: () => move(at(entry.key), -1) });
-                const down = button({
+                const up = rowButton({ label: t("routeForm.up"), name: t("routeForm.upName", { stop: entry.name }), disabled: index === 0, onClick: () => move(at(entry.key), -1) });
+                const down = rowButton({
                   label: t("routeForm.down"),
-                  kind: "text",
-                  size: "compact",
                   name: t("routeForm.downName", { stop: entry.name }),
                   disabled: index === entries.length - 1,
                   onClick: () => move(at(entry.key), 1),
                 });
-                const remove = button({ label: t("routeForm.remove"), kind: "text", size: "compact", name: t("routeForm.removeName", { stop: entry.name }), onClick: () => take(at(entry.key)) });
-                controls.set(entry.key, { up, down, remove });
+                const remove = rowButton({ label: t("routeForm.remove"), name: t("routeForm.removeName", { stop: entry.name }), onClick: () => take(at(entry.key)) });
+                controls.set(`${entry.key} up`, up).set(`${entry.key} down`, down).set(`${entry.key} remove`, remove);
                 const next = entries[index + 1];
                 return { name: entry.name, actions: [up, down, remove], segment: next ? [fieldsOf(entry, next).root] : [] };
               }),
@@ -256,19 +256,20 @@ function draw(app: App, still: Still, editing: { route: Route; line: Line } | un
     entries = entries.map((each, at) => (at === index ? other : at === index + by ? entry : each));
     redraw();
     setHint(status, t("routeForm.moved", { stop: entry.name, at: index + by + 1, of: entries.length }));
-    const moved = controls.get(entry.key);
-    const way = by < 0 ? moved?.up : moved?.down;
-    (way?.disabled ? (by < 0 ? moved?.down : moved?.up) : way)?.focus();
+    const [up, down] = [controls.get(`${entry.key} up`), controls.get(`${entry.key} down`)];
+    focusStays(by < 0 ? up : down, by < 0 ? down : up);
   }
 
   // A stop out of the route. The stop itself stays, as do its segments: they
-  // belong to its pairs, which other routes may run.
+  // belong to its pairs, which other routes may run. The keyboard goes as
+  // after Wis on every list: to Haal weg of the stop that took the place,
+  // else of the stop before, else to the heading of the stops.
   function take(index: number) {
     const [before, gone, after] = [entries[index - 1], entries[index], entries[index + 1]];
     if (!gone) return;
     entries = entries.filter((_, at) => at !== index);
     if (place === `after ${gone.key}`) place = before ? `after ${before.key}` : "start";
-    redraw();
+    keepingFocus(() => controls, () => redraw(), { held: `${gone.key} remove`, within: root });
     const joined = before && after ? fieldsOf(before, after).values() : null;
     setHint(
       status,
@@ -276,8 +277,6 @@ function draw(app: App, still: Still, editing: { route: Route; line: Line } | un
         ? t("routeForm.joined", { before: before.name, after: after.name })
         : t("routeForm.removed", { stop: gone.name }),
     );
-    const next = after ?? before;
-    (next ? controls.get(next.key)?.remove : nextStop.input)?.focus();
   }
 
   // Where a new stop goes: at the end, at the front, or after a stop.
@@ -324,7 +323,7 @@ function draw(app: App, still: Still, editing: { route: Route; line: Line } | un
     children: [
       lineInput
         ? lineInput.root
-        : formWide(row([routeBadge, text(t("routes.line", { line: editing?.line.public_number ?? "" }))]), hint(t("routeForm.lineKept"))),
+        : formWide(row([routeBadge, text(t("network.lineName", { line: editing?.line.public_number ?? "" }))]), hint(t("routeForm.lineKept"))),
       modeAsk.root,
       formWide(colours.root, hint(t("network.colourHint"))),
       formWide(nextStop.root),
@@ -686,9 +685,10 @@ function draw(app: App, still: Still, editing: { route: Route; line: Line } | un
     onSubmit: () => undefined,
   });
 
+  const root = columns([card({ title: t("routeForm.lineAndStops"), children: [lineAndStops.root] }), card({ title: t("routeForm.stops"), children: [stops.root] })]);
   redraw();
   return {
-    root: columns([card({ title: t("routeForm.lineAndStops"), children: [lineAndStops.root] }), card({ title: t("routeForm.stops"), children: [stops.root] })]),
+    root,
     save: { label: t("routeForm.save"), onClick: (control) => void submitted(control) },
   };
 }

@@ -22,7 +22,7 @@ import { emptyState } from "../src/components/empty-state.ts";
 import { field } from "../src/components/field.ts";
 import { form, formWide } from "../src/components/form.ts";
 import { lineBadge } from "../src/components/line-badge.ts";
-import { list, listRow, pager } from "../src/components/list.ts";
+import { list, listRow, pager, rowButton, rowLink } from "../src/components/list.ts";
 import { loadingState } from "../src/components/loading-state.ts";
 import { menu, setMenuMark } from "../src/components/menu.ts";
 import { monthGrid } from "../src/components/month-grid.ts";
@@ -80,10 +80,11 @@ const rideRows = () => [
     lead: ["ma", "21/12"],
     title: [lineBadge({ line: "3", name: "Lijn 3", colour: "#0056A4" }), " Gent Zuid ", sign("→", "naar"), " Gent Korenmarkt"],
     meta: "07:42 tot 07:51 · 9 min · 2,1 km",
+    // The actions of a row, each named for the row it is for.
     actions: [
-      button({ label: "Terugrit", kind: "text", size: "compact" }),
-      button({ label: "Bewerk", kind: "text", size: "compact" }),
-      button({ label: "Wis", kind: "text", size: "compact" }),
+      rowLink({ label: "Terugrit", name: "Terugrit voor de rit van 21 december 2026 om 07:42", href: "/" }),
+      rowLink({ label: "Bewerk", name: "Bewerk de rit van 21 december 2026 om 07:42", href: "/" }),
+      rowButton({ label: "Wis", name: "Wis de rit van 21 december 2026 om 07:42", onClick: nothing }),
     ],
   }),
   listRow({
@@ -100,7 +101,7 @@ const rideRows = () => [
         " · 31 min · 8,4 km",
       ],
     },
-    actions: [button({ label: "Bewerk", kind: "text", size: "compact" })],
+    actions: [rowLink({ label: "Bewerk", name: "Bewerk de rit van 20 december 2026 om 17:05", href: "/" })],
   }),
   listRow({ title: "Een rij zonder dag ervoor", meta: "Zoals een halte in een route" }),
 ];
