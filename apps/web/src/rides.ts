@@ -12,10 +12,12 @@ import { emptyState } from "./components/empty-state.ts";
 import { type Pager, focusStays, keepingFocus, list, listRow, pager, rowButton, rowLink } from "./components/list.ts";
 import { monthGrid } from "./components/month-grid.ts";
 import { renderPage } from "./components/page.ts";
-import { columns, link, region, row } from "./components/text.ts";
+import { columns, link, region, row, text } from "./components/text.ts";
+import { tile, tileGrid } from "./components/tile.ts";
 import { followBook, loadScreen, readBook } from "./load-screen.ts";
 import { dayLead, explainRule, factsLine, latestFirst, rideRuleOf, rideSummary, rideValues, ridesText } from "./ride-text.ts";
 import type { Frame } from "./sign-in.ts";
+import { statTile, statTiles, tileFacts } from "./stat-tiles.ts";
 import { type Counts, type Wiped, wipeUndo } from "./wipe-undo.ts";
 
 export const ridesAddress = "/app/rides";
@@ -64,7 +66,56 @@ function draw(app: App, frame: Frame, still: Still): void {
     counts = perDay();
     rides.show([rideList(follow)]);
     grid.refresh();
+    showMonth();
   };
+
+  // The month beside the list, where three columns fit (wish (d),
+  // Beslissingen 2026-12-30): the month the calendar shows, in four tiles
+  // worked out as Statistieken works them out, never estimated, and a link
+  // there. Where two columns fit, or one, nothing more: a laptop and a phone
+  // keep the page they had.
+  let calendarMonth = today.slice(0, 7);
+  let threeColumns = false;
+  // Whether the list and the calendar stand side by side; unknown at first.
+  let shownSideBySide: boolean | null = null;
+  const month = region([]);
+  const monthName = new Intl.DateTimeFormat(locale, { month: "long", year: "numeric", timeZone: "UTC" });
+  const shownIn = ["total-time", "total-distance", "on-time"];
+  function monthCard(): HTMLElement {
+    const name = monthName.format(new Date(`${calendarMonth}-01T12:00:00Z`));
+    const ofMonth = book.rides.filter((ride) => ride.service_date.startsWith(`${calendarMonth}-`));
+    const toStats = link({ label: t("rides.month.more"), href: statsAddress });
+    monthControls.set("stats", toStats);
+    const more = text([toStats]);
+    if (ofMonth.length === 0) return card({ title: name, children: [text(t("rides.month.none", { month: name }), { soft: true }), more] });
+    const facts = tileFacts(app, book, ofMonth);
+    return card({
+      title: name,
+      children: [
+        tileGrid(
+          [
+            tile({ label: t("rides.month.rides"), value: String(ofMonth.length) }),
+            ...statTiles.filter((module) => shownIn.includes(module.id)).map((module) => statTile(module, facts)),
+          ],
+          { across: 2 },
+        ),
+        more,
+      ],
+    });
+  }
+  // The link to Statistieken is a new element each time the month is drawn,
+  // as after a write of another screen: the keyboard stays on it (CodeRabbit
+  // on #106). A focus elsewhere is left alone.
+  const monthControls = new Map<string, HTMLElement>();
+  function showMonth(): void {
+    keepingFocus(
+      () => monthControls,
+      () => {
+        monthControls.clear();
+        month.show(threeColumns ? [monthCard()] : []);
+      },
+    );
+  }
 
   // A write of another screen may end while this list is on show: a ride
   // kept in a form that was left before its answer came. The list read the
@@ -249,6 +300,11 @@ function draw(app: App, frame: Frame, still: Still): void {
     max: today,
     locale,
     labels: { previousMonth: t("date.previousMonth"), nextMonth: t("date.nextMonth") },
+    // The month beside the list follows the month on show.
+    onMonth: (shown) => {
+      calendarMonth = shown;
+      showMonth();
+    },
     onPick: (day) => {
       picked = day;
       page = 0;
@@ -274,15 +330,23 @@ function draw(app: App, frame: Frame, still: Still): void {
         link({ label: t("rides.stops"), href: stopsAddress }),
         link({ label: t("rides.export"), href: exportAddress }),
       ]),
-      columns([rides.root, card({ title: t("rides.calendar"), children: [grid.root] })], {
+      columns([rides.root, card({ title: t("rides.calendar"), children: [grid.root] }), month.root], {
         // Side by side there is room: eight rides at a time, and the month
         // before in the calendar. On a phone neither, to keep the page short.
+        // Where three columns fit, the month beside them. The list and the
+        // calendar are drawn anew only when they change: from three columns
+        // to two the list keeps its part and the keyboard (CodeRabbit on #106).
         onColumns: (count) => {
           const sideBySide = count > 1;
-          perPage = sideBySide ? perPageSideBySide : perPageOnPhone;
-          page = 0;
-          rides.show([rideList()]);
-          grid.setPrevious(sideBySide);
+          if (sideBySide !== shownSideBySide) {
+            shownSideBySide = sideBySide;
+            perPage = sideBySide ? perPageSideBySide : perPageOnPhone;
+            page = 0;
+            rides.show([rideList()]);
+            grid.setPrevious(sideBySide);
+          }
+          threeColumns = count > 2;
+          showMonth();
         },
       }),
     ],

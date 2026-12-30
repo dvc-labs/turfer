@@ -100,6 +100,17 @@
   gap: var(--flow);
 }
 
+/* Narrow columns, and pairs of them: a pair stands beside the other once two
+   pairs of narrow columns fit, so four cards stand in a row on a wide screen
+   or two by two, never three and one (wish (d)). */
+.columns--narrow {
+  grid-template-columns: repeat(auto-fit, minmax(min(var(--full), var(--column-narrow)), 1fr));
+}
+
+.columns--pairs {
+  grid-template-columns: repeat(auto-fit, minmax(min(var(--full), calc(2 * var(--column-narrow) + var(--flow))), 1fr));
+}
+
 .row {
   display: flex;
   flex-wrap: wrap;
@@ -172,6 +183,11 @@
   .tile-grid {
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }
+}
+
+/* Two by two, whatever the width: four tiles on a card. */
+.tile-grid.tile-grid--two {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
 /* A tile has the corner of a card: every block on a screen is rounded alike. */

@@ -2,11 +2,11 @@
 // rides per line, how often each line ran late, the stops visited most, and
 // the rewards. Over every ride of the account; the figures come from
 // packages/core, the screen only rounds and words them.
-import { inLanguage, inRewardOrder, passState, punctuality, rewardEarned, rewardProgress, rideStatistics } from "@turfer/core";
+import { inLanguage, inRewardOrder, passState, punctuality, rewardEarned, rewardProgress } from "@turfer/core";
 import { stopAddress } from "./addresses.ts";
 import { type Book, type Shared, readBoth } from "./api.ts";
 import type { App, Still } from "./app.ts";
-import { lineBadgeOf, lineNumberOf, stopNameOf, stopsBetween } from "./book-text.ts";
+import { lineBadgeOf, stopNameOf } from "./book-text.ts";
 import { bars } from "./components/bars.ts";
 import { card } from "./components/card.ts";
 import { emptyState } from "./components/empty-state.ts";
@@ -14,11 +14,11 @@ import { renderPage } from "./components/page.ts";
 import { progressList } from "./components/progress-list.ts";
 import { ranking } from "./components/ranking.ts";
 import { columns, link, text } from "./components/text.ts";
-import { tile, tileGrid } from "./components/tile.ts";
+import { tileGrid } from "./components/tile.ts";
 import { loadScreen } from "./load-screen.ts";
 import { conditionText, progressWords } from "./reward-text.ts";
 import { ridesAddress } from "./rides.ts";
-import { type TileFacts, statTiles } from "./stat-tiles.ts";
+import { statTile, statTiles, tileFacts } from "./stat-tiles.ts";
 
 export { statsAddress } from "./addresses.ts";
 
@@ -33,38 +33,17 @@ export async function showStats(app: App, still: Still): Promise<void> {
 }
 
 function draw(app: App, book: Book, shared: Shared): Node[] {
-  const { t, locale } = app;
+  const { t } = app;
   const rides = book.rides;
-  const lineOf = (id: string) => book.lines.find((line) => line.id === id);
-  const lineName = (id: string) => lineNumberOf(t, book, id);
   const stopName = (id: string) => stopNameOf(t, book, id);
   const badgeOf = (id: string) => lineBadgeOf(t, book, id);
 
   const rewards = rewardList(app, book, shared);
   if (rides.length === 0) return [emptyState({ title: t("stats.empty.title"), text: t("stats.empty.text") }), rewards];
 
-  const stats = rideStatistics(rides);
-  const facts: TileFacts = {
-    t,
-    locale,
-    stats,
-    lineName,
-    lineMode: (id) => lineOf(id)?.mode,
-    rideStops: (id) => {
-      const ride = rides.find((candidate) => candidate.id === id);
-      return ride ? { from: stopName(ride.from_stop_id), to: stopName(ride.to_stop_id) } : null;
-    },
-  };
-  const tiles = tileGrid(
-    statTiles.map((module) => {
-      const { value, detail } = module.show(facts);
-      return tile({
-        label: t(module.label),
-        value,
-        ...(detail === undefined ? {} : { detail: typeof detail === "string" ? detail : stopsBetween(t, detail.from, detail.to) }),
-      });
-    }),
-  );
+  const facts = tileFacts(app, book, rides);
+  const { stats } = facts;
+  const tiles = tileGrid(statTiles.map((module) => statTile(module, facts)));
 
   const top = stats.lines.slice(0, 5);
   const lines = top.length
@@ -94,10 +73,18 @@ function draw(app: App, book: Book, shared: Shared): Node[] {
       })
     : text(t("stats.noStops"), { soft: true });
 
+  // The four cards in two pairs: side by side where both pairs fit, on a
+  // wide screen, under the tiles edge on edge; two by two below that, never
+  // three and one (wish (d), Beslissingen 2026-12-30).
   return [
     tiles,
-    columns([card({ title: t("stats.lines"), children: [lines] }), card({ title: t("stats.punctuality"), children: [onTime] })]),
-    columns([card({ title: t("stats.stops"), children: [visited] }), rewards]),
+    columns(
+      [
+        columns([card({ title: t("stats.lines"), children: [lines] }), card({ title: t("stats.punctuality"), children: [onTime] })], { size: "narrow" }),
+        columns([card({ title: t("stats.stops"), children: [visited] }), rewards], { size: "narrow" }),
+      ],
+      { size: "pairs" },
+    ),
   ];
 }
 

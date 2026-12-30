@@ -4,8 +4,10 @@
 // ten of the artefact in its order, then those of Turfer itself. A tile more
 // or less is one module and one test, without opening the screen. Arranging
 // and hiding them per Turfer is step 6.3b; the ids are what it will keep.
-import { type Locale, type Mode, type RideStatistics, ridesByMode } from "@turfer/core";
+import { type Line, type Locale, type Mode, type Ride, type RideStatistics, type Stop, rideStatistics, ridesByMode } from "@turfer/core";
 import { type Key, type Translator, counted, formatDecimal, formatDistance, formatNumber } from "@turfer/i18n";
+import { lineNumberOf, stopNameOf, stopsBetween } from "./book-text.ts";
+import { tile } from "./components/tile.ts";
 import { minutesText } from "./ride-text.ts";
 
 export interface TileFacts {
@@ -156,3 +158,39 @@ export const statTiles: readonly StatTile[] = [
   byMode("by-bus", "stats.tile.byBus", "bus"),
   byMode("by-tram", "stats.tile.byTram", "tram"),
 ];
+
+// What the tiles need, for these rides of an account: their statistics, and
+// the lines and stops of the account by id. Statistieken counts every ride;
+// the month beside the rides on a wide screen counts the rides of its month
+// with the same rules (wish (d)).
+export function tileFacts(
+  { t, locale }: { t: Translator["t"]; locale: Locale },
+  book: { lines: readonly Line[]; stops: readonly Stop[] },
+  rides: readonly Ride[],
+): TileFacts {
+  const lineOf = (id: string) => book.lines.find((line) => line.id === id);
+  const stopName = (id: string) => stopNameOf(t, book, id);
+  return {
+    t,
+    locale,
+    stats: rideStatistics([...rides]),
+    lineName: (id) => lineNumberOf(t, book, id),
+    lineMode: (id) => lineOf(id)?.mode,
+    rideStops: (id) => {
+      const ride = rides.find((candidate) => candidate.id === id);
+      return ride ? { from: stopName(ride.from_stop_id), to: stopName(ride.to_stop_id) } : null;
+    },
+  };
+}
+
+// A tile as Statistieken shows it: its label, its value, and its detail,
+// the two stops of a ride with the arrow between them.
+export function statTile(module: StatTile, facts: TileFacts): HTMLElement {
+  const { t } = facts;
+  const { value, detail } = module.show(facts);
+  return tile({
+    label: t(module.label),
+    value,
+    ...(detail === undefined ? {} : { detail: typeof detail === "string" ? detail : stopsBetween(t, detail.from, detail.to) }),
+  });
+}

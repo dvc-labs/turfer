@@ -63,6 +63,20 @@ describe("the statistics", () => {
 
   // After the ten of the artefact: the rides by bus and by tram, by the mode
   // of their line. In the golden account T2 is a tram, the others a bus.
+  // Wide screens (wish (d), Beslissingen 2026-12-30): the four cards stand
+  // side by side once two pairs fit, two by two below that, never three and
+  // one; the tiles stay four in a row above them, edge on edge.
+  it("set the four cards in two pairs, which stand side by side where both fit", async () => {
+    await open();
+    const pairs = document.querySelector("main .columns--pairs");
+
+    expect([...(pairs?.children ?? [])].map((pair) => [pair.className, [...pair.querySelectorAll(".section-header h2")].map((title) => title.textContent)])).toEqual([
+      ["columns columns--narrow", ["Lijnen", "Stiptheid per lijn"]],
+      ["columns columns--narrow", ["Meest bezochte haltes", "Beloningen"]],
+    ]);
+    expect(document.querySelector("main .tile-grid")?.className).toBe("tile-grid");
+  });
+
   it("then show the rides by bus and by tram", async () => {
     await open();
     const shown = Object.entries(tiles());

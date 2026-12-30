@@ -291,6 +291,144 @@ describe("a long list of rides", () => {
     expect(position()).toBe("1 tot 5 van 12");
   });
 
+  // Wide screens (wish (d), Beslissingen 2026-12-30): where three columns fit,
+  // a third card shows the month the calendar shows, in four tiles worked
+  // out as Statistieken works them out, with a link there. Where two fit, or
+  // one, nothing more: a laptop and a phone show what they did.
+  describe("the month beside the list", () => {
+    const threeColumns = () => vi.spyOn(window, "getComputedStyle").mockReturnValue({ gridTemplateColumns: "416px 416px 416px" } as CSSStyleDeclaration);
+    const month = () => [...document.querySelectorAll<HTMLElement>("main .card")].find((card) => card.querySelector(".tile-grid--two") || card.textContent?.includes("Geen ritten in"));
+    const tiles = () => [...(month()?.querySelectorAll(".tile") ?? [])].map((tile) => [tile.querySelector(".tile__label")?.textContent, tile.querySelector(".tile__value")?.textContent]);
+
+    it("shows the month of the calendar in four tiles where three columns fit", async () => {
+      threeColumns();
+      await open();
+
+      expect(month()?.querySelector(".section-header h2")?.textContent).toBe("december 2026");
+      expect(tiles()).toEqual([
+        ["Ritten", "3"],
+        ["Totale reistijd", "47 min"],
+        ["Totale afstand", "12,6 km"],
+        ["Op tijd", "0%"],
+      ]);
+      const more = month()?.querySelector("a");
+      expect([more?.textContent, more?.getAttribute("href")]).toEqual(["Alle cijfers in Statistieken", "/app/stats"]);
+    });
+
+    // Rides in two months with other totals, so that each month counts its
+    // own rides only (CodeRabbit on #106).
+    it("follows the month the calendar shows, counts its own rides only, and says so when it has none", async () => {
+      threeColumns();
+      const day = "2027-02-10";
+      const twoMonths = [
+        rideOf(1, { service_date: "2026-12-20", planned_departure: "17:05", planned_arrival: "17:31", distance_m: 8400, departure_delay_min: 3, arrival_delay_min: 4 }),
+        rideOf(2, { service_date: "2026-12-21", planned_departure: "07:00", planned_arrival: "07:10", distance_m: 2000, departure_delay_min: 0, arrival_delay_min: 0 }),
+        rideOf(3, { service_date: "2027-01-12", planned_departure: "10:00", planned_arrival: "10:20", distance_m: 5200, departure_delay_min: 0, arrival_delay_min: 0 }),
+      ];
+      const api = playedApi({ today: day, ...network, rides: twoMonths });
+      const { app } = appAround(api, { day });
+      await showRides(app, still);
+      const title = () => month()?.querySelector(".section-header h2")?.textContent;
+      const back = () => document.querySelector<HTMLButtonElement>('[aria-label="Vorige maand"]')?.click();
+      expect(title()).toBe("februari 2027");
+      expect(month()?.querySelector(".tile")).toBeNull();
+      expect(month()?.textContent).toContain("Geen ritten in februari 2027.");
+
+      back();
+      await vi.waitFor(() => expect(title()).toBe("januari 2027"));
+      expect(tiles()).toEqual([
+        ["Ritten", "1"],
+        ["Totale reistijd", "20 min"],
+        ["Totale afstand", "5,2 km"],
+        ["Op tijd", "100%"],
+      ]);
+
+      back();
+      await vi.waitFor(() => expect(title()).toBe("december 2026"));
+      expect(tiles()).toEqual([
+        ["Ritten", "2"],
+        // 27 and 10 minutes: Statistieken counts the real times.
+        ["Totale reistijd", "37 min"],
+        ["Totale afstand", "10,4 km"],
+        ["Op tijd", "50%"],
+      ]);
+    });
+
+    // The link to Statistieken is a new element when the month is drawn
+    // anew, as after a write of another screen: the keyboard stays on it
+    // (CodeRabbit on #106).
+    it("keeps the keyboard on the link to Statistieken when the month is drawn anew", async () => {
+      threeColumns();
+      const { api, app } = await open();
+      const more = () => [...document.querySelectorAll<HTMLAnchorElement>("main a")].find((link) => link.textContent === "Alle cijfers in Statistieken");
+      more()?.focus();
+      const before = more();
+      Object.assign(api.state.lines[0] ?? {}, { version: 950 });
+      await app.client.load();
+
+      expect(more()).not.toBe(before);
+      expect(document.activeElement).toBe(more());
+    });
+
+    // From three columns to two the list keeps eight rides a part: it stays
+    // on the part on show, with the keyboard where it was; only the month
+    // goes (CodeRabbit on #106).
+    it("keeps the part of the list and the keyboard where only the month beside it comes or goes", async () => {
+      const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+      let resized: (() => void) | undefined;
+      vi.stubGlobal(
+        "ResizeObserver",
+        class {
+          constructor(callback: () => void) {
+            resized = callback;
+          }
+          observe() {
+            return undefined;
+          }
+          disconnect() {
+            return undefined;
+          }
+        },
+      );
+      const tracks = threeColumns();
+      const twelve = Array.from({ length: 12 }, (_, index) => rideOf(index + 1, { service_date: `2026-12-${String(21 - index).padStart(2, "0")}` }));
+      await open({ rides: twelve });
+      const position = () => document.querySelector(".pager p")?.textContent;
+      named("Volgende").click();
+      expect(position()).toBe("9 tot 12 van 12");
+      const on = document.activeElement;
+      expect(on).toBe(named("Vorige"));
+
+      tracks.mockReturnValue({ gridTemplateColumns: "616px 616px" } as CSSStyleDeclaration);
+      resized?.();
+      await frame();
+
+      expect(month()).toBeUndefined();
+      expect(position()).toBe("9 tot 12 van 12");
+      expect(document.activeElement).toBe(on);
+      expect(on?.isConnected).toBe(true);
+    });
+
+    it("counts a ride wiped from the list no more", async () => {
+      threeColumns();
+      await open();
+      named("Wis", rows()[0]).click();
+
+      await vi.waitFor(() => expect(tiles()[0]).toEqual(["Ritten", "2"]));
+    });
+
+    it("shows nothing more where two columns fit, or one", async () => {
+      wideScreen();
+      await open();
+      expect(month()).toBeUndefined();
+
+      document.body.replaceChildren();
+      vi.restoreAllMocks();
+      await open();
+      expect(month()).toBeUndefined();
+    });
+  });
+
   it("shows the month before in the calendar only where there is room beside the list", async () => {
     const months = () => texts(".month-grid__title");
     await open();
