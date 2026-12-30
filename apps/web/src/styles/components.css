@@ -1609,8 +1609,10 @@
 
 /* Today: a blue edge round the day, as in the artefact. An outline, so that
    the border of a day with rides or of the day picked, which come later,
-   never takes it away (L1 of the UI review of 3.9a). */
-.month-grid__day--today {
+   never takes it away (L1 of the UI review of 3.9a). Not while the keyboard
+   is on it: the ring of the keyboard shows then (CodeRabbit, on the repair
+   of 3.9a). */
+.month-grid__day--today:not(:focus-visible) {
   outline: var(--border-strong) solid var(--focus);
   outline-offset: var(--border);
 }

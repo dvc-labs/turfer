@@ -405,6 +405,68 @@ describe("wiping a ride", () => {
       expect(document.activeElement).toBe(elsewhere);
     });
 
+    // The same while an undo is on its way: the visitor who went on, into
+    // the header or onto another ride, keeps the keyboard there (CodeRabbit
+    // on #104).
+    it.each([
+      ["the header", () => named("Statistieken")],
+      ["another ride", () => named("Bewerk", rows()[0])],
+    ])("leaves the keyboard where the visitor put it while an undo was on its way: %s", async (_where, elsewhereOf) => {
+      const { api } = await open();
+      press(named("Wis", rows()[1]));
+      await vi.waitFor(() => expect(document.activeElement).toBe(undoButton()));
+      const held: (() => void)[] = [];
+      api.hooks.wait = (request) => (request.method === "PUT" ? new Promise<void>((resolve) => held.push(resolve)) : undefined);
+      press(undoButton());
+      await vi.waitFor(() => expect(held).toHaveLength(1));
+      const elsewhere = elsewhereOf();
+      elsewhere.focus();
+      held[0]?.();
+
+      await vi.waitFor(() => expect(rows()).toHaveLength(3));
+      await vi.waitFor(() => expect(toast()?.querySelector(".toast__text")?.textContent).toBe("Rit teruggezet"));
+      expect(document.activeElement?.textContent).toBe(elsewhere.textContent);
+      expect(document.activeElement?.getAttribute("href") ?? null).toBe(elsewhere.getAttribute("href"));
+    });
+
+    // Two wipes from the keyboard on their way at once: the second message
+    // never takes the keyboard from the first, and closing either brings the
+    // keyboard back to the list (CodeRabbit on #104).
+    it("brings the keyboard back to the list after two wipes that were on their way at once", async () => {
+      const { api } = await open();
+      const held: (() => void)[] = [];
+      api.hooks.wait = (request) => (request.method === "DELETE" ? new Promise<void>((resolve) => held.push(resolve)) : undefined);
+      press(named("Wis", rows()[0]));
+      press(named("Wis", rows()[2]));
+      await vi.waitFor(() => expect(held).toHaveLength(2));
+      held[0]?.();
+      await vi.waitFor(() => expect(document.activeElement).toBe(undoButton()));
+      held[1]?.();
+      await vi.waitFor(() => expect(rows()).toHaveLength(1));
+      await vi.waitFor(() => expect(toast()?.querySelector(".toast__text")?.textContent).toBe("2 ritten gewist"));
+      // The message that counts both takes the keyboard from the one before.
+      expect(document.activeElement).toBe(undoButton());
+
+      toast()?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      expect(document.activeElement).toBe(named("Wis", rows()[0]));
+    });
+
+    // The row the keyboard would go back to may be gone by the time the
+    // message closes, as wiped on another device: the keyboard goes to the
+    // row that took its place (CodeRabbit on #104).
+    it("goes back to the row that took the place of the one it would have gone back to", async () => {
+      const { api, app } = await open();
+      press(named("Wis", rows()[0]));
+      await vi.waitFor(() => expect(document.activeElement).toBe(undoButton()));
+      const gone = api.state.rides.find((ride) => ride.id === rides[1]?.id);
+      Object.assign(gone ?? {}, { deleted: true, version: 900 });
+      await app.client.load();
+      await vi.waitFor(() => expect(rows()).toHaveLength(1));
+
+      toast()?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      expect(document.activeElement).toBe(named("Wis", rows()[0]));
+    });
+
     it("leaves the message where it is after a wipe with a pointer", async () => {
       await open();
       named("Wis", rows()[1]).dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 }));

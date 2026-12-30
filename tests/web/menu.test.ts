@@ -114,13 +114,18 @@ describe("menu", () => {
     expect(document.activeElement).toBe(built.opener);
   });
 
-  it("closes once its action is used", () => {
+  // An action that leaves the page as it is, as sign-out that did not work,
+  // must not leave the keyboard on a button that is hidden now (CodeRabbit
+  // on #104).
+  it("closes once its action is used, with the keyboard on its button again", () => {
     const { built, out, signOut, panel } = openable();
     built.opener.click();
+    out.focus();
     out.click();
 
     expect(signOut).toHaveBeenCalledTimes(1);
     expect(panel()?.hidden).toBe(true);
+    expect(document.activeElement).toBe(built.opener);
   });
 });
 

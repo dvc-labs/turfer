@@ -89,6 +89,12 @@ for (const path of ["/", "/app/rides", "/app/rides/new", "/app/stats", "/app/pay
     await playApi(page, played);
     await page.goto(path);
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+    // Measured once the screen has its data and its letters: the title of a
+    // screen shows while it still loads (CodeRabbit on #104).
+    await expect(page.locator("main .loading-state")).toHaveCount(0);
+    if (path.startsWith("/app/stops/stop")) await expect(page.getByRole("heading", { level: 1 })).toHaveText(longStop.name);
+    if (path === "/app/rides") await expect(page.getByRole("navigation", { name: "Bladeren door de ritten" })).toBeVisible();
+    await page.evaluate(() => document.fonts.ready);
     await page.evaluate(() => {
       document.documentElement.style.fontSize = "200%";
     });

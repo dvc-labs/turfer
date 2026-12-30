@@ -133,8 +133,11 @@ describe("styles of the shared blocks", () => {
   // border of a day with rides, which comes later. As in the artefact, it is
   // an outline, which no other look of a day sets.
   it("mark today with a blue edge of its own, also on a day with rides or the day picked", () => {
-    expect(rule(blocks, ".month-grid__day--today")).toMatch(/outline:\s*var\(--border-strong\) solid var\(--focus\);/);
-    expect(rule(blocks, ".month-grid__day--today")).not.toMatch(/(^|[\s;])border(-[a-z]+)*\s*:/);
+    // Not while the keyboard is on it: the ring of the keyboard shows then,
+    // or today looked the same with and without it (CodeRabbit on #104).
+    const today = rule(blocks, ".month-grid__day--today:not(:focus-visible)");
+    expect(today).toMatch(/outline:\s*var\(--border-strong\) solid var\(--focus\);/);
+    expect(today).not.toMatch(/(^|[\s;])border(-[a-z]+)*\s*:/);
     for (const look of [".month-grid__day--marked", ".month-grid__day--chosen"]) expect(rule(blocks, look), look).not.toMatch(/outline/);
   });
 

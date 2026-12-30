@@ -66,9 +66,12 @@ export function menu({ label, mark, items }: MenuOptions): Menu {
     if (arrowing) arrowing = false;
     else close();
   });
-  // A button or a link in it is used: the menu has done its work.
+  // A button or a link in it is used: the menu has done its work, and the
+  // keyboard is on its button again. An action may leave the page as it is,
+  // as sign-out that did not work, and then the keyboard was on a button
+  // that is hidden (CodeRabbit on #104).
   panel.addEventListener("click", (event) => {
-    if (event.target instanceof Element && event.target.closest("button, a")) shown.close();
+    if (event.target instanceof Element && event.target.closest("button, a")) close();
   });
   return { root, opener, close };
 }
