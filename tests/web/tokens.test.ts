@@ -27,9 +27,21 @@ function contrast(a: string, b: string): number {
   return (light + 0.05) / (dark + 0.05);
 }
 
+// The colours that are read as text on the page, a card or a field: 4.5:1,
+// signals too. "Behaald" in --good had 4.06:1 on a card in the dark theme,
+// as in the artefact, while the test held --good to 3:1 only (M1 of the UI
+// review of 3.9a).
+const asText = ["--text", "--text-soft", "--heading", "--error", "--good", "--warning"];
+// The colours that are read as text on a fill of their own: the accent, the
+// yellow block of the name, a message, a signal, a red danger button under
+// the pointer (--background), the sign of a message (--message).
+const onFills = ["--on-accent", "--on-title", "--on-message", "--on-signal", "--background", "--message"];
+// Example text in an empty field: never what was typed, so a border colour.
+const placeholder = "--muted";
+
 // What is read as text needs 4.5:1; borders, focus rings and markers 3:1.
 const pairs: [string[], string[], number][] = [
-  [["--text", "--text-soft", "--heading", "--error"], ["--background", "--surface"], 4.5],
+  [asText, ["--background", "--surface"], 4.5],
   [["--on-accent"], ["--accent", "--accent-strong"], 4.5],
   [["--on-signal"], ["--late", "--on-time"], 4.5],
   [["--focus", "--muted", "--good", "--warning", "--error"], ["--background", "--surface"], 3],
@@ -63,12 +75,31 @@ describe("colour variables", () => {
       "--accent": "#FFD800",
       "--on-accent": "#1A1D1F",
       "--focus": "#0090D7",
-      "--good": "#19A070",
       "--warning": "#F2A24F",
       "--error": "#FF8074",
       "--late": "#E40521",
       "--on-time": "#0056A4",
     });
+  });
+
+  // One exception, for text that must be read: the green of the artefact,
+  // #19A070, had 4.06:1 on a card. A little lighter it has 4.98:1 and stays
+  // green (Beslissingen 2026-12-30).
+  it("make the green of the artefact a little lighter in the dark themes, to read as text on a card", () => {
+    expect(themeVariables("dark").get("--good")).toBe("#20B27E");
+    expect(themeVariables("oled").get("--good")).toBe("#20B27E");
+  });
+
+  // Every colour a stylesheet gives to text is one that is checked: read on
+  // the page and a card at 4.5:1, or on a fill of its own.
+  it("check every colour that a stylesheet gives to text", () => {
+    const used = new Set<string>();
+    for (const file of readdirSync(styles).filter((name) => name.endsWith(".css"))) {
+      for (const [, name = ""] of readFileSync(new URL(file, styles), "utf8").matchAll(/(?:^|[;{\s])color:\s*var\((--[\w-]+)\)/g)) used.add(name);
+    }
+
+    expect(used.size).toBeGreaterThan(5);
+    expect([...used].filter((name) => !asText.includes(name) && !onFills.includes(name) && name !== placeholder)).toEqual([]);
   });
 
   // The big title is flat: dark letters on a block of Turfer's yellow, the
