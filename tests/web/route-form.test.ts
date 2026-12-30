@@ -81,7 +81,8 @@ describe("a new route", () => {
     expect(document.querySelector("h1")?.textContent).toBe("Nieuwe route");
     expect(named("Terug").getAttribute("href")).toBe("/app/routes");
     expect(document.querySelector(".route-stops")).toBeNull();
-    expect(document.querySelector("main")?.textContent).toContain("Nog geen haltes. Voeg de eerste halte toe.");
+    // An empty part of a card is one soft line, as on the other screens.
+    expect(document.querySelector("main .text--soft")?.textContent).toBe("Nog geen haltes. Voeg de eerste halte toe.");
     expect(facts()).toBe("");
     // One main action: keeping the route. Adding a stop is a step on the way.
     expect([...document.querySelectorAll(".button--primary")].map((button) => button.textContent)).toEqual(["Route bewaren"]);

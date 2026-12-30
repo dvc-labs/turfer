@@ -221,7 +221,7 @@ function draw(app: App, still: Still, editing: { route: Route; line: Line } | un
     const at = (key: string) => entries.findIndex((entry) => entry.key === key);
     ladder.show(
       entries.length === 0
-        ? [text(t("routeForm.noStops"))]
+        ? [text(t("routeForm.noStops"), { soft: true })]
         : [
             routeStops({
               label: editing ? t("network.stopsOf", { line: editing.line.public_number }) : t("routeForm.stops"),
