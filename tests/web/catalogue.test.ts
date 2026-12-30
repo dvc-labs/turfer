@@ -80,6 +80,8 @@ const drawsNothing = new Set([
   "keepingFocus",
   // Holds where the control the keyboard is on stands, for keepingFocus.
   "heldAt",
+  // Holds the heading the keyboard landed on by its card, for keepingFocus.
+  "heldHeading",
   // Gives the kind of message of an outcome, for a form and a message.
   "kindOf",
 ]);

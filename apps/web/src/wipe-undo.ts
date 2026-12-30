@@ -28,7 +28,7 @@
 import { type FailureCode, failureOf } from "./api.ts";
 import type { App, Still } from "./app.ts";
 import { setBusy } from "./components/button.ts";
-import { type Held, heldAt, keepingFocus } from "./components/list.ts";
+import { type Held, heldAt, heldHeading, keepingFocus } from "./components/list.ts";
 import { toastShown } from "./components/toast.ts";
 import { writeMessages } from "./components/write-message.ts";
 import { type Outcome, mayGoThrough, outcomeOf } from "./outcome.ts";
@@ -377,7 +377,7 @@ export function wipeUndo<K extends string>({ app, still, words, redraw, reload, 
     // held with its place, since another wipe may take that very row before
     // (CodeRabbit on #104).
     const landed = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    const landedAt = heldAt(controls(), landed, within());
+    const landedAt = heldAt(controls(), landed, within()) ?? heldHeading(landed, within());
     // Counted along while the message of the last wipe is still on show.
     const rows = group && toastShown(group.message) ? [...group.rows, wiped] : [wiped];
     const mine = { rows, message: null as HTMLElement | null, back: landedAt };

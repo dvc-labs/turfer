@@ -451,6 +451,22 @@ describe("wiping a ride", () => {
       expect(document.activeElement).toBe(named("Wis", rows()[0]));
     });
 
+    // With the last ride gone, the keyboard lands on the heading of the list.
+    // The list may be drawn anew while the undo has the keyboard, as when a
+    // phone turns: closing the message finds the new heading (Codex on #104).
+    it("goes back to the heading of the list after the last ride, also when the list was drawn anew meanwhile", async () => {
+      const { api, app } = await open({ rides: [structuredClone(rides[0]!)] });
+      press(named("Wis", rows()[0]));
+      await vi.waitFor(() => expect(document.activeElement).toBe(undoButton()));
+      Object.assign(api.state.lines[0] ?? {}, { version: 950 });
+      await app.client.load();
+
+      toast()?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      expect(document.activeElement?.tagName).toBe("H2");
+      expect(document.activeElement?.textContent).toBe("Alle ritten");
+      expect(document.activeElement?.isConnected).toBe(true);
+    });
+
     // The row the keyboard would go back to may be gone by the time the
     // message closes, as wiped on another device: the keyboard goes to the
     // row that took its place (CodeRabbit on #104).

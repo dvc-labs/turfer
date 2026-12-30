@@ -13,7 +13,7 @@ import { messageDialog } from "../../apps/web/src/components/dialog.ts";
 import { disclosure } from "../../apps/web/src/components/disclosure.ts";
 import { form, formWide } from "../../apps/web/src/components/form.ts";
 import { lineBadge, setLineColour } from "../../apps/web/src/components/line-badge.ts";
-import { heldAt, keepingFocus, list, listRow, pager } from "../../apps/web/src/components/list.ts";
+import { heldAt, heldHeading, keepingFocus, list, listRow, pager } from "../../apps/web/src/components/list.ts";
 import { loadingState } from "../../apps/web/src/components/loading-state.ts";
 import { palette, themeColours } from "../../apps/web/src/components/palette.ts";
 import { pill } from "../../apps/web/src/components/pill.ts";
@@ -332,6 +332,21 @@ describe("a list that is drawn anew", () => {
 
       expect(heard).toEqual(["b wipe"]);
       expect(document.activeElement?.textContent).toBe("Wis c");
+    });
+
+    // The heading of a list the keyboard landed on, once no row was left, is
+    // found again by the card it heads after the list is drawn anew (Codex
+    // on #104).
+    it("finds a heading it landed on again by its card, once the list is drawn anew", () => {
+      const { controls, draw, within } = cardsOf({ routes: ["a"], lines: [] });
+      const heading = [...within.querySelectorAll("h2")][1] ?? null;
+      const held = heldHeading(heading, within);
+      draw({ routes: ["a"], lines: [] });
+      keepingFocus(() => controls, () => undefined, { held, within });
+
+      expect(heading?.isConnected).toBe(false);
+      expect(document.activeElement?.textContent).toBe("Lijnen zonder route");
+      expect(heldHeading(controls.get("a wipe") ?? null, within)).toBeNull();
     });
 
     // A row that comes back, as after Ongedaan maken: named by its key, the

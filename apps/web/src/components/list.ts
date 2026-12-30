@@ -83,8 +83,10 @@ interface Place {
 }
 
 // A control the keyboard was on: its key, and where it stood then.
+// A control the keyboard was on: its key, and where it stood then. Or a
+// heading, which has no key: where it stood is all there is of it.
 export interface Held {
-  key: string;
+  key: string | null;
   place: Place | null;
 }
 
@@ -120,7 +122,7 @@ function landing(controls: ReadonlyMap<string, HTMLElement>, place: Place, withi
 // The control of a list the keyboard is on, held with where it stands now:
 // the keyboard can follow it after the list is drawn anew, also when the
 // list was drawn once more meanwhile. Null for a control of no list.
-export function heldAt(controls: ReadonlyMap<string, HTMLElement>, control: Element | null, within?: HTMLElement): Held | null {
+export function heldAt(controls: ReadonlyMap<string, HTMLElement>, control: Element | null, within?: HTMLElement): (Held & { key: string }) | null {
   const key = [...controls].find(([, each]) => each === control)?.[0];
   return key === undefined ? null : { key, place: placeOf(controls, key, within) };
 }
@@ -135,6 +137,17 @@ export function heldAt(controls: ReadonlyMap<string, HTMLElement>, control: Elem
 // goes to the same action of the row that took its place (landing). The
 // drawing hears which key it is, to leaf to the part of the list that holds
 // it. A focus elsewhere on the page is left alone.
+// The heading of a list the keyboard landed on, as after the last row of the
+// list went, held by the card it heads: the keyboard finds the heading of that
+// card again once the list is drawn anew, as when a phone turns while the
+// message of the wipe has the keyboard (Codex on #104). Null for anything
+// else.
+export function heldHeading(heading: Element | null, within?: HTMLElement): Held | null {
+  if (!heading || !within?.contains(heading) || !/^H[23]$/.test(heading.tagName)) return null;
+  const card = heading.closest(".card");
+  return { key: null, place: { action: "", list: "", at: 0, card: card ? [...within.querySelectorAll(".card")].indexOf(card) : -1 } };
+}
+
 export function keepingFocus(
   controls: () => ReadonlyMap<string, HTMLElement>,
   draw: (held: string | null) => void,
@@ -147,9 +160,9 @@ export function keepingFocus(
   const held = holding?.key ?? null;
   const place = holding?.place ?? null;
   draw(held);
-  if (held === null) return;
+  if (held === null && place === null) return;
   const after = controls();
-  const found = after.get(held);
+  const found = held === null ? undefined : after.get(held);
   const target = found && !off(found) ? found : place ? landing(after, place, within) : null;
   target?.focus();
 }
