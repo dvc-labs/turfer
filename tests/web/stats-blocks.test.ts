@@ -156,6 +156,17 @@ describe("the bus on the line", () => {
     ]);
   });
 
+  // The first ride: the bus waited at stop 1 and stands there still, no
+  // longer faded; the stop pops, but there is nowhere to drive from.
+  it("pops the first stop after the first ride, without driving", async () => {
+    motion(false);
+    const root = drawn(1, 0);
+    await frame();
+
+    expect(root.querySelector(".route-line__bus--driving, .route-line__bus--setting-off")).toBeNull();
+    expect(popped(root)).toEqual([["1", "1"]]);
+  });
+
   it("drives only to the end of the line, also past it", async () => {
     motion(false);
     const root = drawn(20, 13);

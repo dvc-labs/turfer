@@ -940,6 +940,7 @@ describe("a page for anyone", () => {
     gate.resolve();
     await shown;
 
+    expect(wayIn()?.classList.contains("account-link--kept")).toBe(false);
     expect(wayIn()?.textContent).toBe("Aanmelden");
     expect(document.querySelector(".toast")).toBeNull();
   });

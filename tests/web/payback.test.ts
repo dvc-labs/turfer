@@ -124,6 +124,16 @@ describe("the bus between two visits", () => {
     await frame();
     expect(driving()).toBe(false);
 
+    // Something under the name that is no whole number of rides counts as
+    // nothing kept, and is not kept again.
+    for (const kept of [{ [goldenPass.id]: "6" }, { [goldenPass.id]: -3 }, { [goldenPass.id]: 2.5 }, [6], null, 6]) {
+      localStorage.setItem("turfer.bus", JSON.stringify(kept));
+      await open({ rides: structuredClone(goldenRides.slice(0, 9)) });
+      await frame();
+      expect(driving(), JSON.stringify(kept)).toBe(false);
+      expect(JSON.parse(localStorage.getItem("turfer.bus") ?? "null"), JSON.stringify(kept)).toEqual({ [goldenPass.id]: 9 });
+    }
+
     // A browser that refuses its storage, as some do with strict settings:
     // even asking for it throws.
     const own = Object.getOwnPropertyDescriptor(window, "localStorage");

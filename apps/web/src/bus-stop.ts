@@ -9,6 +9,8 @@ const most = 20;
 
 function kept(): Map<string, number> {
   try {
+    // Only a whole number of rides per pass counts; anything else is left,
+    // and so is all of it when it is no list of passes.
     const value: unknown = JSON.parse(localStorage.getItem(key) ?? "{}");
     if (typeof value !== "object" || value === null || Array.isArray(value)) return new Map();
     return new Map(Object.entries(value).filter((entry): entry is [string, number] => Number.isInteger(entry[1]) && entry[1] >= 0));
