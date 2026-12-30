@@ -44,11 +44,12 @@ export function menu({ label, mark, items }: MenuOptions): Menu {
   const close = () => shown.close({ focus: true });
   // The keyboard is on its button once it is open, also after a click,
   // which leaves the focus where it was (popup.ts): so Escape closes it, and
-  // Tab goes on into it.
+  // Tab goes on into it. Without a ring after a click with a pointer: Safari
+  // gives a button no focus on a click, and drew the ring of the keyboard.
   opener.addEventListener("click", () => {
     if (shown.isOpen()) return shown.close();
     shown.open();
-    opener.focus();
+    if (document.activeElement !== opener) opener.focus({ focusVisible: false });
   });
 
   // A choice closes it, unless the arrows of the keyboard made it on the way
