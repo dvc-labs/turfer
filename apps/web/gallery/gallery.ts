@@ -133,6 +133,7 @@ function rideForm() {
     labels: { less: t("rideForm.less"), more: t("rideForm.more") },
   });
   const distance = field({ label: "Afstand in km", name: "distance", type: "decimal", optional: "optioneel", hint: "Bijvoorbeeld 6,5." });
+  const line = combobox({ label: "Lijn", name: "line", options: lines.map((known) => known.value), labels: { toggle: t("list.show") }, heading: "Je lijnen" });
   const ride = form({
     name: "Rit toevoegen",
     children: [
@@ -147,7 +148,7 @@ function rideForm() {
         labels: calendar,
         placeholder: t("date.placeholder"),
       }).root,
-      combobox({ label: "Lijn", name: "line", options: lines.map((line) => line.value), labels: { toggle: t("list.show") }, heading: "Je lijnen" }).root,
+      line.root,
       formWide(quick),
       // A colour picked for the chosen line shows on its badge at once.
       formWide(
@@ -174,7 +175,12 @@ function rideForm() {
       formWide(toggle({ label: "Omleiding of extra route", name: "detour", hint: "Die afstand wordt niet hergebruikt voor andere ritten." }).root),
     ],
     actions: [button({ label: "Rit bewaren", type: "submit" }), button({ label: "Annuleren", kind: "secondary" })],
-    onSubmit: () => ride.setError("Vul een lijn in."),
+    // What a check finds: the field says what, the form says to check, and
+    // the keyboard goes to the first wrong field.
+    onSubmit: () => {
+      line.setError("Vul een lijn in.");
+      ride.showWrong(t("form.check"));
+    },
   });
   return ride.root;
 }
