@@ -125,6 +125,28 @@ describe("what a screen says of a write", () => {
 
   // A message that may come late on any screen, such as one about the theme,
   // waits for its turn behind an error or the offer of another write.
+  // A form that kept what it holds goes to its list, and says it there: the
+  // screen that said it is no longer on show by then, but the message is
+  // about what it just did (styles.md, Van scherm tot scherm). Before, each
+  // form called showToast itself after it went.
+  it("says a write that went through on the screen the form goes to", () => {
+    let shown = true;
+    const went: string[] = [];
+    sayWrite({ outcome: "kept", text: "Rit bewaard", close, still: () => shown, goes: () => ((shown = false), went.push("/app/rides")) });
+
+    expect(went).toEqual(["/app/rides"]);
+    expect(texts()).toEqual(["Rit bewaard"]);
+    expect(toasts()[0]?.classList.contains("toast--success")).toBe(true);
+  });
+
+  it("neither goes nor says anything once the form was left before", () => {
+    const goes = vi.fn();
+    sayWrite({ outcome: "kept", text: "Rit bewaard", close, still: () => false, goes });
+
+    expect(goes).not.toHaveBeenCalled();
+    expect(toasts()).toEqual([]);
+  });
+
   it("lets a message that may come late wait for its turn", () => {
     let holds = true;
     sayWrite({ outcome: "refusedForNow", text: "Niet teruggezet.", close, still: onShow, again: { label: "Opnieuw proberen", onClick: () => undefined } });

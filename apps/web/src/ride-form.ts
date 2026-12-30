@@ -51,8 +51,9 @@ import { parseKilometres, showKilometres } from "./components/segment-fields.ts"
 import { wayBack } from "./components/router.ts";
 import { columns, hint, region, setHint, text } from "./components/text.ts";
 import { timeField } from "./components/time-field.ts";
-import { showToast } from "./components/toast.ts";
+
 import { toggle } from "./components/toggle.ts";
+import { sayWrite } from "./components/write-message.ts";
 import { idsOnce, notKeptText, saySignedOut } from "./form-save.ts";
 import { loadScreen } from "./load-screen.ts";
 import { knownLines, lineColour, lineField, lineNamed, linesNumbered, modeNeed, modeQuestion, stopField, stopNamed, stopOption, stopOptions } from "./network-fields.ts";
@@ -813,9 +814,9 @@ function draw(app: App, still: Still, heading: string, start: Start): HTMLElemen
       // screen: the ride is kept, and they stay where they are.
       if (!still()) return;
       const reached = milestoneOf(shared, at.product, before, book(), app.today());
-      app.go(ridesAddress);
+      // Said on the list of rides, where the form goes.
+      sayWrite({ outcome: "kept", text: reached ? cheerText(t, app.locale, reached) : t("rides.saved"), close: t("message.close"), still, goes: () => app.go(ridesAddress) });
       if (reached) celebrate();
-      showToast({ kind: "success", text: reached ? cheerText(t, app.locale, reached) : t("rides.saved"), close: t("message.close") });
     } catch (error) {
       // Everything that was filled in stays, for another try. What the try
       // failed on, and whether it is known that it came through, is in the

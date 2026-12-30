@@ -86,6 +86,19 @@ describe("the screens of the web app", () => {
     expect(screens(matching(/kind:\s*"text"/))).toEqual([]);
   });
 
+  // What became of a write is said with sayWrite (components/write-message.ts),
+  // also by a form that goes to its list once it kept (goes). Only the page
+  // itself (main.ts), sign-in and the saving of an export file, which writes
+  // nothing to the account, call showToast.
+  it("never say what became of a write with showToast themselves", () => {
+    const screens = matching(/\bshowToast\(/, ["main.ts", "sign-in.ts", "export-import.ts"]).filter((file) => !file.startsWith("components/"));
+
+    expect(screens).toEqual([]);
+    const importCard = sources.find(({ file }) => file === "export-import.ts")?.text.split("function importCard")[1] ?? "";
+
+    expect(importCard).not.toMatch(/\bshowToast\(/);
+  });
+
   // Numbers, decimals and lists are written with formatNumber,
   // formatDecimal, formatDistance, formatMoney and formatList of
   // @turfer/i18n. The fields of a segment write kilometres as someone types

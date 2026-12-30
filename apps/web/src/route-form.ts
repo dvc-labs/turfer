@@ -42,7 +42,8 @@ import { routeStops } from "./components/route-stops.ts";
 import { type SegmentFields, segmentFields } from "./components/segment-fields.ts";
 import { select } from "./components/select.ts";
 import { columns, hint, region, row, setHint, text } from "./components/text.ts";
-import { showToast } from "./components/toast.ts";
+
+import { sayWrite } from "./components/write-message.ts";
 import { idsOnce, notKeptText, saySignedOut } from "./form-save.ts";
 import { loadScreen } from "./load-screen.ts";
 import { lineColour, lineField, lineNamed, modeNeed, modeQuestion, stopField, stopNamed, stopOptions } from "./network-fields.ts";
@@ -623,10 +624,9 @@ function draw(app: App, still: Still, editing: { route: Route; line: Line } | un
             : { version: kept.version, live: true, distance_m: kept.distance_m, duration_s: kept.duration_s },
         );
       }
-      // Someone who left the screen meanwhile stays where they are.
-      if (!still()) return;
-      app.go(routesAddress);
-      showToast({ kind: "success", text: t("routes.saved"), close: t("message.close") });
+      // Said on the list of routes, where the maker goes. Someone who left
+      // the screen meanwhile stays where they are.
+      sayWrite({ outcome: "kept", text: t("routes.saved"), close: t("message.close"), still, goes: () => app.go(routesAddress) });
     } catch (error) {
       // What the try failed on: the write that was on its way, or, when the
       // read before this try failed, the one of an earlier try that is still

@@ -7,6 +7,7 @@
 import { type ExportFile, type ImportCounts, type ImportPreview, type ImportResult, firstRideDay, importedText, noteAfterImport, parseExport } from "@turfer/core";
 import { type Countable, type Key, counted, formatDay } from "@turfer/i18n";
 import { type FailureCode, failureOf, passName } from "./api.ts";
+import { sayWrite } from "./components/write-message.ts";
 import { notKeptText } from "./form-save.ts";
 import type { App, Still } from "./app.ts";
 import { lineNumberOf, stopNameOf } from "./book-text.ts";
@@ -22,7 +23,7 @@ import { subheading } from "./components/section.ts";
 import { columns, region, stack, text } from "./components/text.ts";
 import { showToast } from "./components/toast.ts";
 import { loadScreen } from "./load-screen.ts";
-import { outcomeOf } from "./outcome.ts";
+import { type Outcome, outcomeOf } from "./outcome.ts";
 import { factsLine, rideFacts, rideSummary, rideTitle, ridesText } from "./ride-text.ts";
 import { ridesAddress } from "./rides.ts";
 
@@ -95,7 +96,9 @@ const refusals: Partial<Record<FailureCode, Key>> = {
 function importCard(app: App, still: Still): HTMLElement {
   const { t, client } = app;
   const preview = region([]);
-  const fail = (text: string) => showToast({ kind: "error", text, close: t("message.close") });
+  // What became of a preview or an import, by its outcome; a file that
+  // cannot be read here is refused before anything is sent.
+  const fail = (text: string, outcome: Exclude<Outcome, "kept"> = "refused") => sayWrite({ outcome, text, close: t("message.close"), still });
   // Each file picked gets the next number. What comes back for an earlier
   // one, later than a newer pick, changes nothing on the screen.
   let picks = 0;
@@ -126,12 +129,12 @@ function importCard(app: App, still: Still): HTMLElement {
       // A refusal without words of its own is no connection that failed:
       // trying again changes nothing.
       const unknown = said === "export.import.unknown" ? "export.import.unknownUnreachable" : null;
-      fail(notKeptText(t, { code, outcome }, { unsure: unknown ?? "export.import.unreachable", refused: unknown ?? "export.import.refused", codes: refusals }));
+      fail(notKeptText(t, { code, outcome }, { unsure: unknown ?? "export.import.unreachable", refused: unknown ?? "export.import.refused", codes: refusals }), outcome);
       return;
     }
     if (!current(pick)) return;
     preview.show(drawPreview(file, pick, result));
-    if (said) fail(t(said));
+    if (said) fail(t(said), said === "export.import.unknown" ? "unsure" : "conflict");
   }
 
   function drawPreview(file: unknown, pick: number, result: ImportPreview) {
@@ -284,13 +287,13 @@ function importCard(app: App, still: Still): HTMLElement {
             // the page anew. Any other refusal wrote nothing, whatever its
             // code.
             setBusy(go, false);
-            fail(notKeptText(t, { code, outcome }, { unsure: "export.import.unreachable", refused: "export.import.refused", codes: refusals }));
+            fail(notKeptText(t, { code, outcome }, { unsure: "export.import.unreachable", refused: "export.import.refused", codes: refusals }), outcome);
             return;
           }
           if (!still()) return;
           setFileBusy(picker, false);
-          app.go(ridesAddress);
-          showToast({ kind: "success", text: doneText(t, done.counts), close: t("message.close") });
+          // Said on the list of rides, where the import goes.
+          sayWrite({ outcome: "kept", text: doneText(t, done.counts), close: t("message.close"), still, goes: () => app.go(ridesAddress) });
         })();
       },
     });

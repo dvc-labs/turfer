@@ -47,6 +47,11 @@ export interface WriteMessage {
   // Takes the keyboard, as after a wipe with the keyboard: its action gets
   // the focus, and back puts it back once the message goes (toast.ts).
   focus?: { back: () => void };
+  // The screen goes to another one first, as a form does once it kept what
+  // it holds: the message is said there, on the screen it goes to, which
+  // keeps it while it loads (styles.md, Van scherm tot scherm). Only while
+  // the screen that says it is still on show.
+  goes?: () => void;
 }
 
 const kinds = {
@@ -66,8 +71,9 @@ export const kindOf = (outcome: Outcome): "success" | "warning" | "error" => kin
 // Says what became of a write, and gives the message, or null when nothing
 // was shown.
 export function sayWrite(message: WriteMessage): HTMLElement | null {
-  const { outcome, text, close, still, action, again, signIn, plain = false, waits = false, replaces = null, focus } = message;
+  const { outcome, text, close, still, action, again, signIn, plain = false, waits = false, replaces = null, focus, goes } = message;
   if (!still()) return null;
+  goes?.();
   if (outcome === "signedOut" && signIn && !signIn.asked) {
     if (replaces) closeToast(replaces);
     signIn.onClick();
