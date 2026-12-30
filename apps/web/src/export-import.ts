@@ -155,7 +155,7 @@ function importCard(app: App, still: Still): HTMLElement {
         : inFull
           ? [t("export.conflict.routeAlong", { stops: names.join(", ") })]
           : [t("export.conflict.route", { from: names[0]!, to: names.at(-1)!, stops: counted(t, "count.stops", names.length) })];
-    const bookRoute = (id: string | null) => (id === null ? undefined : client.book().routes.find((route) => route.id === id)?.stop_ids);
+    const bookRoute = (id: string | null) => (id === null ? undefined : book.routes.find((route) => route.id === id)?.stop_ids);
     const fileRoute = (id: string | null) => (id === null ? undefined : read.routes.find((route) => route.id === id)?.stop_ids);
     const stopOfFile = (id: string) => stopNameOf(t, read, id);
 
@@ -167,6 +167,9 @@ function importCard(app: App, still: Still): HTMLElement {
     const conflicts = result.conflicts.map((conflict) => {
       const known = client.ride(conflict.ride_id);
       const mine = known && !known.deleted ? known : undefined;
+      // The ride of the account as the list of rides shows it, from the book
+      // this preview read once.
+      const mineShown = mine ? rideSummary(app, book, mine) : undefined;
       const theirs = fileRides.get(conflict.file_ride_id);
       const when = theirs ?? mine;
       // The stops of the route of each ride, as the import would leave them.
@@ -182,10 +185,10 @@ function importCard(app: App, still: Still): HTMLElement {
       return card({
         children: [
           subheading(t("export.conflict.when", at)),
-          mine
+          mineShown
             ? stack([
-                text([t("export.conflict.mine"), " ", ...rideSummary(app, mine).title]),
-                text([...rideSummary(app, mine).facts, ...routeText(mineRoute, inFull)].join(" · "), { soft: true }),
+                text([t("export.conflict.mine"), " ", ...mineShown.title]),
+                text([...mineShown.facts, ...routeText(mineRoute, inFull)].join(" · "), { soft: true }),
               ])
             : null,
           theirs

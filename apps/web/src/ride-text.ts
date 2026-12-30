@@ -3,7 +3,7 @@
 // ride that breaks one of the four rules for rides.
 import { type Ride, type RideWrite, firstRideDay, travelMinutes } from "@turfer/core";
 import { counted, formatDay, formatDistance } from "@turfer/i18n";
-import { type FailureCode, passName } from "./api.ts";
+import { type Book, type FailureCode, passName } from "./api.ts";
 import type { App } from "./app.ts";
 import { badgeFor, lineNumberOf, stopNameOf, stopsBetween } from "./book-text.ts";
 import { messageDialog } from "./components/dialog.ts";
@@ -118,10 +118,15 @@ export function rideFacts({ t, locale }: Pick<App, "t" | "locale">, ride: RideFa
 // A ride of the book as every list shows it: its title, and in one line its
 // times, minutes, distance, product, vehicle and note. The list of rides,
 // the screen of a stop and the preview of an import show a ride alike. A
-// ride keeps the product it was logged with, also once that is wiped.
-export function rideSummary(app: Pick<App, "t" | "locale" | "client">, ride: Ride): { title: (Node | string)[]; facts: string[] } {
+// ride keeps the product it was logged with, also once that is wiped. The
+// book is the copy the list holds: a copy per ride made a long list slow
+// (review of CodeRabbit on turfer#105).
+export function rideSummary(
+  app: Pick<App, "t" | "locale" | "client">,
+  book: Pick<Book, "lines" | "stops" | "colours">,
+  ride: Ride,
+): { title: (Node | string)[]; facts: string[] } {
   const { t, client } = app;
-  const book = client.book();
   const product = ride.wallet_item_id === null ? undefined : passName(client.product(ride.wallet_item_id));
   return {
     title: rideTitle(t, { line: lineNumberOf(t, book, ride.line_id), colour: book.colours.get(ride.line_id), from: stopNameOf(t, book, ride.from_stop_id), to: stopNameOf(t, book, ride.to_stop_id) }),

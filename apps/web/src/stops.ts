@@ -152,7 +152,7 @@ function drawStop(app: App, stop: Stop): HTMLElement {
   const lead = dayLead(locale, app.today());
   // A ride as the list of rides shows it, without its buttons.
   const rideRow = (ride: (typeof rides)[number]) => {
-    const { title, facts } = rideSummary(app, ride);
+    const { title, facts } = rideSummary(app, book, ride);
     return listRow({ lead: lead(ride.service_date), title, meta: facts.join(" · ") });
   };
 
