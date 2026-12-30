@@ -13,7 +13,7 @@ import { messageDialog } from "../../apps/web/src/components/dialog.ts";
 import { disclosure } from "../../apps/web/src/components/disclosure.ts";
 import { form, formWide } from "../../apps/web/src/components/form.ts";
 import { lineBadge, setLineColour } from "../../apps/web/src/components/line-badge.ts";
-import { keepingFocus, list, listRow, pager } from "../../apps/web/src/components/list.ts";
+import { heldAt, heldHeading, keepingFocus, list, listRow, pager } from "../../apps/web/src/components/list.ts";
 import { loadingState } from "../../apps/web/src/components/loading-state.ts";
 import { palette, themeColours } from "../../apps/web/src/components/palette.ts";
 import { pill } from "../../apps/web/src/components/pill.ts";
@@ -21,6 +21,7 @@ import { progressList } from "../../apps/web/src/components/progress-list.ts";
 import { ranking } from "../../apps/web/src/components/ranking.ts";
 import { sectionHeader, subheading } from "../../apps/web/src/components/section.ts";
 import { columns, hint, label, link, region, row, setHint, sign, stack, text } from "../../apps/web/src/components/text.ts";
+import { realTime } from "../../apps/web/src/components/real-time.ts";
 import { progressBar, tile, tileGrid } from "../../apps/web/src/components/tile.ts";
 import { titleBlock } from "../../apps/web/src/components/title-block.ts";
 import { el } from "../../apps/web/src/dom.ts";
@@ -138,6 +139,18 @@ describe("list", () => {
     expect(listRow({ title: "Gent Zuid", meta: "07:42 · 3,1 km" }).querySelector(".list-row__meta")?.className).toBe("list-row__meta");
   });
 
+  // A line of detail that holds a part of its own in the text, as a real time
+  // in colour: one line of text, not parts side by side.
+  it("can show its line of detail as text with parts in it", () => {
+    const late = realTime({ time: "07:45", delay: 3, said: "3 minuten te laat" });
+    const meta = listRow({ title: "Gent Zuid", meta: { inline: ["07:42 tot 07:51 · echt ", late, " · 3,1 km"] } }).querySelector(".list-row__meta");
+
+    expect(meta?.className).toBe("list-row__meta");
+    expect(meta?.contains(late)).toBe(true);
+    expect(meta?.textContent).toBe("07:42 tot 07:51 · echt 07:45 +3 (3 minuten te laat) · 3,1 km");
+  });
+
+
   // A ride has the day of the week above its date, as in the prototype.
   it("can show its lead on two lines", () => {
     const item = listRow({ lead: ["ma", "21/12"], title: "Gent Zuid naar Korenmarkt" });
@@ -215,17 +228,150 @@ describe("a list that is drawn anew", () => {
     expect(document.activeElement).toBe(elsewhere);
   });
 
-  it("takes the focus nowhere when the control it was on is gone", () => {
-    const { controls, draw } = listOf(["a", "b"]);
-    controls.get("b edit")?.focus();
-    keepingFocus(
-      () => controls,
-      () => {
-        draw(["a"]);
-      },
-    );
+  // A row that goes, as after Wis (H1 of the UI review of 3.9a): the
+  // keyboard goes to the same action in the row that takes its place, or in
+  // the row before where it was the last, or to the heading of its list
+  // where no row is left. Never to the page, where a keyboard or a screen
+  // reader loses its way.
+  describe("when the control it was on is gone", () => {
+    // Two lists in two cards, as the routes and the lines without a route,
+    // drawn in a block that stays.
+    // Lines null: no card of lines; an empty list keeps its card.
+    function cardsOf(first: { routes: string[]; lines: string[] | null }) {
+      const controls = new Map<string, HTMLElement>();
+      const within = document.createElement("div");
+      const draw = ({ routes, lines }: { routes: string[]; lines: string[] | null }) => {
+        controls.clear();
+        const rowsOf = (ids: string[], prefix: string) =>
+          ids.map((id) => {
+            const edit = button({ label: `Bewerk ${id}`, kind: "text" });
+            const wipe = button({ label: `Wis ${id}`, kind: "text" });
+            controls.set(`${prefix}${id} edit`, edit).set(`${prefix}${id} wipe`, wipe);
+            return listRow({ title: id, actions: [edit, wipe] });
+          });
+        within.replaceChildren(
+          card({ title: "Alle routes", children: routes.length > 0 ? [list({ label: "Routes", items: rowsOf(routes, "") })] : [] }),
+          ...(lines ? [card({ title: "Lijnen zonder route", children: lines.length > 0 ? [list({ label: "Lijnen", items: rowsOf(lines, "line ") })] : [] })] : []),
+        );
+      };
+      draw(first);
+      document.body.replaceChildren(within);
+      return { controls, draw, within };
+    }
 
-    expect(document.activeElement).toBe(document.body);
+    it("goes to the same action in the row that takes its place", () => {
+      const { controls, draw, within } = cardsOf({ routes: ["a", "b", "c"], lines: ["x"] });
+      controls.get("b wipe")?.focus();
+      keepingFocus(() => controls, () => draw({ routes: ["a", "c"], lines: ["x"] }), { within });
+
+      expect(document.activeElement?.textContent).toBe("Wis c");
+    });
+
+    it("goes to the same action in the row before when the row was the last of its list, never to another list", () => {
+      const { controls, draw, within } = cardsOf({ routes: ["a", "b"], lines: ["x"] });
+      controls.get("b edit")?.focus();
+      keepingFocus(() => controls, () => draw({ routes: ["a"], lines: ["x"] }), { within });
+
+      expect(document.activeElement?.textContent).toBe("Bewerk a");
+    });
+
+    it("goes to the heading of its list when no row of it is left", () => {
+      const { controls, draw, within } = cardsOf({ routes: ["a"], lines: ["x"] });
+      controls.get("a wipe")?.focus();
+      keepingFocus(() => controls, () => draw({ routes: [], lines: ["x"] }), { within });
+
+      expect(document.activeElement?.tagName).toBe("H2");
+      expect(document.activeElement?.textContent).toBe("Alle routes");
+      expect(document.activeElement?.getAttribute("tabindex")).toBe("-1");
+    });
+
+    it("goes to the heading of the card of its list, also when it is not the first", () => {
+      const { controls, draw, within } = cardsOf({ routes: ["a"], lines: ["x"] });
+      controls.get("line x wipe")?.focus();
+      keepingFocus(() => controls, () => draw({ routes: ["a"], lines: [] }), { within });
+
+      expect(document.activeElement?.textContent).toBe("Lijnen zonder route");
+    });
+
+    it("goes to the first heading that is left when its card is gone", () => {
+      const { controls, draw, within } = cardsOf({ routes: ["a"], lines: ["x"] });
+      controls.get("line x wipe")?.focus();
+      keepingFocus(() => controls, () => draw({ routes: ["a"], lines: null }), { within });
+
+      expect(document.activeElement?.textContent).toBe("Alle routes");
+    });
+
+    // In a browser Wis loses the focus once it is off, and the list may be
+    // drawn anew before the wipe ends, for the change it made in the book:
+    // the place where it stood is held from the click on.
+    it("follows a control held where it stood, also after the list was drawn once more meanwhile", () => {
+      const { controls, draw, within } = cardsOf({ routes: ["a", "b", "c"], lines: null });
+      const held = heldAt(controls, controls.get("b wipe") ?? null, within);
+      draw({ routes: ["a", "c"], lines: null });
+      keepingFocus(() => controls, () => draw({ routes: ["a", "c"], lines: null }), { held, within });
+
+      expect(document.activeElement?.textContent).toBe("Wis c");
+    });
+
+    // A button that was busy, as Wis while it waits for the server, has lost
+    // the focus by the time the list is drawn anew: the list names it.
+    it("follows a control that lost the focus before the drawing, when it is named", () => {
+      const { controls, draw, within } = cardsOf({ routes: ["a", "b", "c"], lines: [] });
+      const wipe = controls.get("b wipe");
+      wipe?.focus();
+      wipe?.blur();
+      const heard: (string | null)[] = [];
+      keepingFocus(
+        () => controls,
+        (held) => {
+          heard.push(held);
+          draw({ routes: ["a", "c"], lines: [] });
+        },
+        { held: wipe ?? null, within },
+      );
+
+      expect(heard).toEqual(["b wipe"]);
+      expect(document.activeElement?.textContent).toBe("Wis c");
+    });
+
+    // The heading of a list the keyboard landed on, once no row was left, is
+    // found again by the card it heads after the list is drawn anew (Codex
+    // on #104).
+    it("finds a heading it landed on again by its card, once the list is drawn anew", () => {
+      const { controls, draw, within } = cardsOf({ routes: ["a"], lines: [] });
+      const heading = [...within.querySelectorAll("h2")][1] ?? null;
+      const held = heldHeading(heading, within);
+      draw({ routes: ["a"], lines: [] });
+      keepingFocus(() => controls, () => undefined, { held, within });
+
+      expect(heading?.isConnected).toBe(false);
+      expect(document.activeElement?.textContent).toBe("Lijnen zonder route");
+      expect(heldHeading(controls.get("a wipe") ?? null, within)).toBeNull();
+    });
+
+    // A row that comes back, as after Ongedaan maken: named by its key, the
+    // keyboard goes to it once it is drawn.
+    it("puts the keyboard on a control that is named by its key once it is drawn", () => {
+      const { controls, draw, within } = cardsOf({ routes: ["a", "c"], lines: [] });
+      keepingFocus(() => controls, () => draw({ routes: ["a", "b", "c"], lines: [] }), { held: "b wipe", within });
+
+      expect(document.activeElement?.textContent).toBe("Wis b");
+    });
+
+    it("skips a control that is off, as a Wis that is busy in another row", () => {
+      const { controls, draw, within } = cardsOf({ routes: ["a", "b", "c"], lines: [] });
+      controls.get("b wipe")?.focus();
+      keepingFocus(
+        () => controls,
+        () => {
+          draw({ routes: ["a", "c"], lines: [] });
+          (controls.get("c wipe") as HTMLButtonElement).disabled = true;
+        },
+        { within },
+      );
+
+      expect(document.activeElement?.textContent).toBe("Wis a");
+    });
   });
 });
 
@@ -296,6 +442,38 @@ describe("text", () => {
     setHint(said, "");
     expect(said.textContent).toBe("");
     expect(said.getAttribute("role")).toBe("status");
+  });
+
+  // A live hint that changes at every key, as the count of the stops found
+  // or the arrival while the departure is typed, was said at every key (L6
+  // of the UI review of 3.9a). It shows its words at once, keeps quiet while
+  // they change, and says them once the typing pauses.
+  it("says a live hint once the changes pause, not at every change, and shows it at once", () => {
+    vi.useFakeTimers();
+    try {
+      const said = hint("", { live: true });
+      document.body.append(said);
+      for (const words of ["12 haltes gevonden.", "3 haltes gevonden.", "1 halte gevonden."]) {
+        setHint(said, words);
+        expect(said.textContent).toBe(words);
+        expect(said.getAttribute("aria-live")).toBe("off");
+        vi.advanceTimersByTime(500);
+      }
+      vi.advanceTimersByTime(499);
+      expect(said.getAttribute("aria-live")).toBe("off");
+      vi.advanceTimersByTime(1);
+      expect(said.getAttribute("aria-live")).toBe("polite");
+      expect(said.textContent).toBe("1 halte gevonden.");
+      expect(said.getAttribute("role")).toBe("status");
+
+      // A hint that is not live is never said.
+      const quiet = hint("Leeg laten mag.");
+      setHint(quiet, "Iets anders.");
+      vi.advanceTimersByTime(2_000);
+      expect(quiet.getAttribute("aria-live")).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("stacks blocks, or sets them side by side", () => {
@@ -433,6 +611,20 @@ describe("line badge", () => {
     expect(rule(".line-badge")).toMatch(/font-size:\s*var\(--line-badge-text\);/);
     expect(rule(".line-badge--small")).toMatch(/font-size:\s*var\(--line-badge-text-small\);/);
     expect(rule(".line-badge--small")).toMatch(/letter-spacing:\s*var\(--line-badge-tracking-small\);/);
+  });
+
+  // The API allows a name of 12 characters, and the block clipped anything
+  // longer than about 6 on both sides: ABCDEFGHIJKL showed DEFGHI (L3 of the
+  // UI review of 3.9a). The block is as wide as line 34 at least, and grows
+  // with a longer name, never clipping it.
+  it("grows with a name longer than its block, and never clips it", () => {
+    const rule = (selector: string) =>
+      new RegExp(`\\${selector}\\s*\\{([^}]*)\\}`).exec(readFileSync(join(import.meta.dirname, "../../apps/web/src/styles/components.css"), "utf8"))?.[1] ?? "";
+
+    expect(rule(".line-badge")).toMatch(/min-width:\s*var\(--line-badge-width\);/);
+    expect(rule(".line-badge")).not.toMatch(/(^|[\s;])width:/);
+    expect(rule(".line-badge")).not.toMatch(/overflow:\s*hidden/);
+    expect(rule(".line-badge")).toMatch(/padding-inline:\s*var\(--space-1\);/);
   });
 });
 
@@ -660,6 +852,27 @@ describe("form", () => {
     expect(formWide(el("p")).className).toBe("form__wide");
   });
 
+  // What became of a write has one kind of message per outcome, above the
+  // buttons as in a message (L8 of the UI review of 3.9a; Beslissingen
+  // 2026-12-27, choice 4): not sure, or a newer Turfer, is a warning in
+  // orange, said politely; what was not written is an error in red, said at
+  // once. The ride form showed "not sure" in red.
+  it("says what became of a write in the kind of its outcome", () => {
+    const ride = form({ name: "Rit toevoegen", children: [], actions: [button({ label: "Rit opslaan", type: "submit" })], onSubmit: vi.fn() });
+    const said = () => ride.root.querySelector(".form__error");
+
+    ride.setError("Het is niet zeker of de rit bewaard is.", "unsure");
+    expect([said()?.className, said()?.getAttribute("role"), said()?.textContent]).toEqual(["form__error form__error--warning", "status", "Het is niet zeker of de rit bewaard is."]);
+    ride.setError("Turfer is intussen bijgewerkt.", "updated");
+    expect(said()?.className).toBe("form__error form__error--warning");
+    ride.setError("De rit is niet bewaard.", "conflict");
+    expect([said()?.className, said()?.getAttribute("role")]).toEqual(["form__error", "alert"]);
+    ride.setError("Kijk de velden na.");
+    expect([said()?.className, said()?.getAttribute("role")]).toEqual(["form__error", "alert"]);
+    ride.setError(null);
+    expect(said()?.textContent).toBe("");
+  });
+
   // Cancel goes to another screen, so it is a link, after the main action.
   it("takes a link as the way out", () => {
     const ride = form({
@@ -813,5 +1026,37 @@ describe("palette", () => {
     const uses = [...list.querySelectorAll(".palette__use")].map((use) => use.textContent);
 
     expect(uses).toEqual(["De primaire knop en wat gekozen is."]);
+  });
+});
+
+// A real time beside the planned one, as in the artefact (L9 of the UI review
+// of 3.9a): the time with its delay, red when late, blue when early, and on
+// time the time alone. The sign says it without colour, and a screen reader
+// hears it in words instead of the sign.
+describe("real time", () => {
+  it("shows a time that is late in red, with its delay, and says it in words", () => {
+    const late = realTime({ time: "18:44", delay: 4, said: "4 minuten te laat" });
+
+    expect(late.className).toBe("real-time real-time--late");
+    expect([...late.childNodes].map((part) => [part.textContent, part instanceof Element ? part.getAttribute("aria-hidden") : null, part instanceof Element ? part.className : null])).toEqual([
+      ["18:44", null, null],
+      [" ", null, null],
+      ["+4", "true", "real-time__delay"],
+      [" (4 minuten te laat)", null, "visually-hidden"],
+    ]);
+  });
+
+  it("shows a time that is early in blue, with its delay", () => {
+    const early = realTime({ time: "09:08", delay: -2, said: "2 minuten te vroeg" });
+
+    expect(early.className).toBe("real-time real-time--early");
+    expect(early.textContent).toBe("09:08 -2 (2 minuten te vroeg)");
+  });
+
+  it("shows a time on time alone, without colour", () => {
+    const onTime = realTime({ time: "18:10", delay: 0, said: "op tijd" });
+
+    expect(onTime.className).toBe("real-time");
+    expect(onTime.textContent).toBe("18:10");
   });
 });

@@ -25,6 +25,27 @@ export function el<K extends keyof HTMLElementTagNameMap>(
 ): HTMLElementTagNameMap[K] {
   const element = document.createElement(tag);
   if (options.class) element.className = options.class;
+  return dress(element, options, children);
+}
+
+// The same for a drawing: an icon of lines, such as the sun of the light
+// theme. Only shapes and their attributes: never a script, or HTML in a
+// foreignObject; text still becomes a text node.
+const svgSpace = "http://www.w3.org/2000/svg";
+export function svg<K extends Exclude<keyof SVGElementTagNameMap, "script" | "foreignObject">>(
+  tag: K,
+  options: Options = {},
+  ...children: Child[]
+): SVGElementTagNameMap[K] {
+  if (/^(script|foreignobject)$/i.test(tag)) throw new Error(`Refused ${tag}: it can run code or hold HTML`);
+  const element = document.createElementNS(svgSpace, tag);
+  if (options.class) element.setAttribute("class", options.class);
+  return dress(element, options, children);
+}
+
+// Gives an element its attributes, listeners and children, refusing what
+// could run as code.
+function dress<E extends Element>(element: E, options: Options, children: Child[]): E {
   for (const [name, value] of Object.entries(options.attrs ?? {})) {
     if (/^on/i.test(name)) {
       throw new Error(`Add a listener with on, not the attribute ${name}`);

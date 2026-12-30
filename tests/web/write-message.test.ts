@@ -6,7 +6,7 @@
 // comes back.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { clearToast, showToast } from "../../apps/web/src/components/toast.ts";
-import { sayWrite, writeMessages } from "../../apps/web/src/components/write-message.ts";
+import { kindOf, sayWrite, writeMessages } from "../../apps/web/src/components/write-message.ts";
 import type { Outcome } from "../../apps/web/src/outcome.ts";
 
 const close = "Sluiten";
@@ -85,7 +85,7 @@ describe("what a screen says of a write", () => {
     sayWrite({ outcome: "kept", text: "Rit gewist", close, still: onShow, action: { label: "Ongedaan maken", onClick: undo } });
 
     expect(buttons()).toEqual(["Ongedaan maken"]);
-    vi.advanceTimersByTime(7_000);
+    vi.advanceTimersByTime(8_000);
     expect(toasts().filter((toast) => toast.classList.contains("toast--shown"))).toEqual([]);
   });
 
@@ -139,6 +139,16 @@ describe("what a screen says of a write", () => {
     holds = false;
     cross()?.click();
     expect(toasts()).toEqual([]);
+  });
+});
+
+// One kind of message per outcome, in a message and above the buttons of a
+// form alike (L8 of the UI review of 3.9a).
+describe("the kind of message of an outcome", () => {
+  it("is good news for kept, a warning for not sure and a newer build, and an error for the rest", () => {
+    const outcomes: Outcome[] = ["kept", "unsure", "updated", "signedOut", "conflict", "refusedForNow", "refused"];
+
+    expect(outcomes.map(kindOf)).toEqual(["success", "warning", "warning", "error", "error", "error", "error"]);
   });
 });
 

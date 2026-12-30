@@ -7,6 +7,7 @@ import type { FailureCode } from "./api.ts";
 import type { App } from "./app.ts";
 import { messageDialog } from "./components/dialog.ts";
 import { lineBadge } from "./components/line-badge.ts";
+import { realTime } from "./components/real-time.ts";
 import { sign } from "./components/text.ts";
 
 type T = App["t"];
@@ -93,25 +94,55 @@ type RideFacts = Pick<
   "service_date" | "planned_departure" | "planned_arrival" | "departure_delay_min" | "arrival_delay_min" | "distance_m" | "detour" | "vehicle_number" | "note"
 >;
 
+// One fact of a ride: words, or words with a part in them, such as a real
+// time in colour.
+export type Fact = string | (Node | string)[];
+
+// A delay in words, for a screen reader: "4 minuten te laat".
+const delayWords = (t: T, delay: number): string => {
+  const count = Math.abs(delay);
+  if (delay > 0) return count === 1 ? t("rides.lateBy.one", { count }) : t("rides.lateBy.other", { count });
+  return count === 1 ? t("rides.earlyBy.one", { count }) : t("rides.earlyBy.other", { count });
+};
+
+// The words of a sentence with parts put in at its places, such as the real
+// times in "echt {{from}} tot {{to}}": the order of the words stays the one
+// of the language.
+function withParts(t: T, key: "rides.real", parts: Record<"from" | "to", Node | string>): (Node | string)[] {
+  const mark = (name: string) => `\uE000${name}\uE000`;
+  return t(key, { from: mark("from"), to: mark("to") })
+    .split("\uE000")
+    .filter((piece) => piece !== "")
+    .map((piece) => (piece === "from" || piece === "to" ? parts[piece] : piece));
+}
+
 // What else a ride holds, in the words of the list of rides: its times, the
-// real times when it was late, its minutes, its distance or detour, its
-// product, its vehicle and its note.
-export function rideFacts({ t, locale }: Pick<App, "t" | "locale">, ride: RideFacts, product?: string): string[] {
+// real times when it was late or early, its minutes, its distance or detour,
+// its product, its vehicle and its note. A real time that differs from the
+// plan is red when late and blue when early, with its delay, as in the
+// artefact (L9 of the UI review of 3.9a).
+export function rideFacts({ t, locale }: Pick<App, "t" | "locale">, ride: RideFacts, product?: string): Fact[] {
   const { planned_departure: departure, planned_arrival: arrival, departure_delay_min: late, arrival_delay_min: lateIn } = ride;
   const minutes = travelMinutes(ride);
   const delayed = (late ?? 0) !== 0 || (lateIn ?? 0) !== 0;
   // A delay that is not known is not a delay of 0: the real time on that
   // side is not known either, and is never shown as the planned one.
-  const real = (time: string | null, delay: number | null) => (time === null || delay === null ? t("rides.unknown") : clockAfter(time, delay));
+  const real = (time: string | null, delay: number | null): Node | string =>
+    time === null || delay === null ? t("rides.unknown") : realTime({ time: clockAfter(time, delay), delay, said: delayWords(t, delay) });
   const distance = ride.distance_m === null ? null : formatDistance(ride.distance_m, locale);
   return [
     departure !== null || arrival !== null ? t("rides.times", { from: departure ?? t("rides.unknown"), to: arrival ?? t("rides.unknown") }) : null,
-    delayed ? t("rides.real", { from: real(departure, late), to: real(arrival, lateIn) }) : null,
+    delayed ? withParts(t, "rides.real", { from: real(departure, late), to: real(arrival, lateIn) }) : null,
     minutes === null ? null : minutesText(t, minutes),
     distance !== null && ride.detour ? t("rides.detourDistance", { distance }) : distance,
     distance === null && ride.detour ? t("rides.detour") : null,
     product ?? null,
     ride.vehicle_number === null ? null : t("rides.vehicle", { number: ride.vehicle_number }),
     ride.note,
-  ].filter((part): part is string => part !== null);
+  ].filter((part): part is Fact => part !== null);
+}
+
+// The facts as one line of detail, with a dot between two of them.
+export function factsLine(facts: readonly Fact[]): (Node | string)[] {
+  return facts.flatMap((fact, at) => [...(at > 0 ? [" · "] : []), ...(typeof fact === "string" ? [fact] : fact)]);
 }

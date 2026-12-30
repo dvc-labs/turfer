@@ -30,6 +30,17 @@ const nested = (css: string, selector: string) =>
 describe("styles across browsers", () => {
   // On iOS, 100vh counts the address bar that slides away, so the footnote
   // fell just below the screen. dvh is the height you see.
+  // A short screen, such as sign-in, stands in the middle of the page, and
+  // its content in the middle of its column (Beslissingen 2026-12-30): on a
+  // wide screen it hung on the left of a column that stood in the middle.
+  it("centre the content of a short screen in its column", () => {
+    const layout = read("layout.css");
+    expect(rule(layout, ".page-main--centred .title-block")).toMatch(/justify-items:\s*center;/);
+    expect(rule(layout, ".page-main--centred .page-content")).toMatch(/align-items:\s*center;/);
+    expect(rule(layout, ".page-main--centred .page-content")).toMatch(/text-align:\s*center;/);
+    expect(rule(layout, ".page-main--centred .button-row")).toMatch(/justify-content:\s*center;/);
+  });
+
   it("make the page as tall as the visible screen", () => {
     expect(rule(read("base.css"), "body")).toMatch(/min-height:\s*var\(--screen\)/);
     expect(read("scale.css")).toMatch(/--screen:\s*100dvh;/);
@@ -103,6 +114,38 @@ describe("styles of the shared blocks", () => {
     expect(marked).toMatch(/font-weight:\s*var\(--weight-display\)/);
     expect(marked).not.toMatch(/var\(--accent\)/);
     expect(blocks.indexOf(".month-grid__day--chosen {")).toBeGreaterThan(blocks.indexOf(".month-grid__day--marked {"));
+  });
+
+  // The sentence of an empty state shows with its title (L2 of the UI review
+  // of 3.9a): its selector stood before the comment of the loading state and
+  // shared its rule, so it waited 0.3 s and was laid out as a ring.
+  it("show the sentence of an empty state with its title, never after a wait", () => {
+    const css = read("components.css");
+    const loading = new RegExp(`(?:^|\\n)([^{}]*)\\.loading-state\\s*\\{`).exec(css)?.[1] ?? "";
+    expect(loading).not.toMatch(/empty-state/);
+    expect(rule(css, ".empty-state p")).toMatch(/color:\s*var\(--text-soft\)/);
+    expect(rule(css, ".empty-state p")).not.toMatch(/animation|display/);
+    expect(rule(css, ".empty-state :is(h2, h3)")).toMatch(/font-size:\s*var\(--text-xl\)/);
+  });
+
+  // Today keeps its blue edge, also on a day with rides or the day that was
+  // picked (L1 of the UI review of 3.9a): a border of its own lost to the
+  // border of a day with rides, which comes later. As in the artefact, it is
+  // an outline, which no other look of a day sets.
+  it("mark today with a blue edge of its own, also on a day with rides or the day picked", () => {
+    // Not while the keyboard is on it: the ring of the keyboard shows then,
+    // or today looked the same with and without it (CodeRabbit on #104).
+    const today = rule(blocks, ".month-grid__day--today:not(:focus-visible)");
+    expect(today).toMatch(/outline:\s*var\(--border-strong\) solid var\(--focus\);/);
+    expect(today).not.toMatch(/(^|[\s;])border(-[a-z]+)*\s*:/);
+    for (const look of [".month-grid__day--marked", ".month-grid__day--chosen"]) expect(rule(blocks, look), look).not.toMatch(/outline/);
+  });
+
+  // A field stays as wide as a form, also where it stands on its own in a
+  // card of the full width, as the search of the stops (L5 of the UI review
+  // of 3.9a: 1168 px on a desktop).
+  it("keep a field as wide as a form at most", () => {
+    expect(rule(blocks, ".field,\n.field__body")).toMatch(/max-width:\s*var\(--content-width\);/);
   });
 
   // The line that joins two stops runs under both, never over the number
@@ -210,6 +253,55 @@ describe("styles of the shared blocks", () => {
   it("draw the cross that closes a message", () => {
     expect(rule(blocks, ".button--close::before,\n.button--close::after")).toMatch(/background:\s*currentColor/);
     expect(rule(blocks, ".button--close")).toMatch(/width:\s*var\(--touch\)/);
+  });
+
+  // Two fields side by side line up their controls, however long their
+  // labels: a field spans two rows of the form as a subgrid, its label and
+  // the rest, so the label of one row is as tall as the tallest label of
+  // that row (M2 of the UI review of 3.9a: a label on two lines put the two
+  // delays 21 px apart). Two rows, not four: an empty row of a hint or an
+  // error would add the gap of the form under every field.
+  it("line up the controls of the fields side by side in a form", () => {
+    const wide = /@media \(min-width: 560px\) \{([\s\S]*?)\n\}/g;
+    const blocks = [...read("components.css").matchAll(wide)].map((match) => match[1] ?? "").join("\n");
+    const field = nested(blocks, ".form__fields > .field");
+    expect(field).toMatch(/grid-row:\s*span 2;/);
+    expect(field).toMatch(/grid-template-rows:\s*subgrid;/);
+    expect(field).toMatch(/row-gap:\s*var\(--space-1\);/);
+  });
+
+  // Text at 200 % on an iPhone SE (M3 of the UI review of 3.9a): titles
+  // such as Statistieken and Terugverdienen and a long stop name stuck out
+  // up to 445 px, the count of a card beside its title, the name Turfer in
+  // its yellow block, and Volgende of the pager. All of it wraps within the
+  // screen, without a breakpoint of its own.
+  it("break a title within the screen, by syllable where the language allows", () => {
+    const components = read("components.css");
+    for (const selector of [".title", ".section-header h2", ".tile__label,\n.tile__detail"]) {
+      expect(rule(components, selector), selector).toMatch(/overflow-wrap:\s*anywhere;/);
+      expect(rule(components, selector), selector).toMatch(/hyphens:\s*auto;/);
+    }
+    expect(rule(components, ".section-header")).toMatch(/flex-wrap:\s*wrap;/);
+    expect(rule(components, ".title-block")).toMatch(/min-width:\s*0;/);
+  });
+
+  // The header wraps within itself: the menu goes under the name, still at
+  // the far end. The name itself never breaks.
+  it("let the header wrap, with the menu at the far end, and never break the name", () => {
+    const layout = read("layout.css");
+    expect(rule(layout, ".page-header")).toMatch(/flex-wrap:\s*wrap;/);
+    expect(rule(layout, ".page-header .menu")).toMatch(/margin-inline-start:\s*auto;/);
+    expect(rule(layout, ".brand")).not.toMatch(/overflow-wrap|word-break/);
+  });
+
+  it("keep the name Turfer in its yellow block as wide as a narrow phone at most", () => {
+    expect(read("scale.css")).toMatch(/--text-display:\s*clamp\(min\(3rem, 26vw\),/);
+  });
+
+  it("let the pager wrap, with its buttons at the ends", () => {
+    const components = read("components.css");
+    expect(rule(components, ".pager")).toMatch(/flex-wrap:\s*wrap;/);
+    expect(rule(components, ".pager > :last-child")).toMatch(/margin-inline-start:\s*auto;/);
   });
 
   it("show that a button is off", () => {

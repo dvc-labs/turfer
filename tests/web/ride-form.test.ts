@@ -491,6 +491,9 @@ describe("the line of a ride", () => {
     api.hooks.before = (request) => (request.method === "PUT" ? "offline" : undefined);
     submit();
     await vi.waitFor(() => expect(formError()).toBe(t("rideForm.error.unknown")));
+    // Not sure is a warning, in orange, as everywhere (L8 of the UI review
+    // of 3.9a); it was a red error.
+    expect(document.querySelector(".form__error")?.className).toBe("form__error form__error--warning");
 
     // The second try reads, and so has the bus in its book; it fails too.
     api.state.lines.push({ ...lines.seventy, id: playedId(17), mode: "bus", version: 500 });
@@ -684,6 +687,8 @@ describe("the line of a ride", () => {
     api.state.lineColors[0] = { line_id: lines.three.id, color: "#15882E", version: 500, deleted: false };
     submit();
     await vi.waitFor(() => expect(formError()).toBe(t("rideForm.error.colourConflict", { line: "3" })));
+    // Another device was first: nothing was written, an error in red.
+    expect(document.querySelector(".form__error")?.className).toBe("form__error");
 
     expect(api.calls.filter((call) => call.url.startsWith("/v1/line-colors/")).map((call) => call.body)).toEqual([
       { color: "#0056A4", base_version: 50 },

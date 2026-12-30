@@ -119,13 +119,15 @@ export function field({
   const control = el("div", { class: "field__control" }, input, ...actions);
 
   return {
+    // Two parts: the label, and under it the control with its hint and
+    // error. Side by side in a form, the labels of a row of fields take one
+    // row and the controls the next, so the controls line up however long a
+    // label is (M2 of the UI review of 3.9a).
     root: el(
       "div",
       { class: "field" },
       el("label", { attrs: { for: id } }, optional ? `${label} (${optional})` : label),
-      control,
-      hint ? el("p", { class: "hint", attrs: { id: hintId } }, hint) : null,
-      error,
+      el("div", { class: "field__body" }, control, hint ? el("p", { class: "hint", attrs: { id: hintId } }, hint) : null, error),
     ),
     input,
     control,

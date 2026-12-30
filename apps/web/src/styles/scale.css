@@ -50,9 +50,11 @@
   --text-2xl: 2rem;
   /* The title of a screen, and the name Turfer: as wide as the screen
      allows, but on a phone turned sideways the height is short, so the name
-     then follows the height instead. */
+     then follows the height instead. With large text on a narrow phone the
+     name stays within the screen (26vw: six letters and the yellow block,
+     M3 of the UI review of 3.9a). */
   --text-title: clamp(2rem, 9vw, 3rem);
-  --text-display: clamp(3rem, min(18vw, 24dvh), 9rem);
+  --text-display: clamp(min(3rem, 26vw), min(18vw, 24dvh), 9rem);
   --weight-regular: 400;
   --weight-strong: 600;
   --weight-title: 700;
@@ -76,6 +78,12 @@
   --message-width: 30rem;
   --dialog-width: 32rem;
   --popup-height: 16.5rem;
+  /* The width you see, for what opens under the menu of the header: it
+     never reaches past the edge of the screen. */
+  --screen-width: 100dvw;
+  /* An icon beside words, such as the sun of the light theme: it grows with
+     the letters. */
+  --icon: 1.25rem;
   --lead-width: 3.25rem;
   /* The block of a line, as in the prototype to the pixel: its corners and
      its letters are its own, next to the scale. A name of more than three

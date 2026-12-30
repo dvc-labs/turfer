@@ -25,7 +25,7 @@ test("goes to the next screen within the page while the build is the same", asyn
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Ritten");
   await mark(page);
 
-  await page.getByRole("link", { name: "Nieuwe rit" }).click();
+  await page.locator(".page-action").getByRole("link", { name: "Nieuwe rit" }).click();
 
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Nieuwe rit");
   expect(await marked(page)).toBe("this load");
@@ -48,7 +48,7 @@ test("says once that Turfer was updated, and loads the page anew for the next sc
   await expect(page.getByText(message)).toBeVisible();
   await expect(page.getByRole("button", { name: "Herlaad" })).toBeVisible();
   await mark(page);
-  await page.getByRole("link", { name: "Nieuwe rit" }).click();
+  await page.locator(".page-action").getByRole("link", { name: "Nieuwe rit" }).click();
 
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Nieuwe rit");
   await expect(page).toHaveURL(/\/app\/rides\/new$/);

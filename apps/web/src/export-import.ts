@@ -20,7 +20,7 @@ import { subheading } from "./components/section.ts";
 import { columns, region, stack, text } from "./components/text.ts";
 import { showToast } from "./components/toast.ts";
 import { outcomeOf } from "./outcome.ts";
-import { rideFacts, rideTitle, ridesText } from "./ride-text.ts";
+import { factsLine, rideFacts, rideTitle, ridesText } from "./ride-text.ts";
 import { ridesAddress } from "./rides.ts";
 
 export { exportAddress } from "./addresses.ts";
@@ -189,13 +189,9 @@ function importCard(app: App, still: Still): HTMLElement {
           mine
             ? stack([
                 text([t("export.conflict.mine"), " ", ...rideTitle(t, { line: lineOfBook(mine.line_id), colour: book.colours.get(mine.line_id), from: stopOfBook(mine.from_stop_id), to: stopOfBook(mine.to_stop_id) })]),
-                text(
-                  [
-                    ...rideFacts(app, mine, mine.wallet_item_id === null ? undefined : passName(client.product(mine.wallet_item_id))),
-                    ...routeText(mineRoute, inFull),
-                  ].join(" · "),
-                  { soft: true },
-                ),
+                text(factsLine([...rideFacts(app, mine, mine.wallet_item_id === null ? undefined : passName(client.product(mine.wallet_item_id))), ...routeText(mineRoute, inFull)]), {
+                  soft: true,
+                }),
               ])
             : null,
           theirs
@@ -216,7 +212,7 @@ function importCard(app: App, still: Still): HTMLElement {
                 // A route or a product that cannot come along is said to
                 // stay behind, never shown.
                 text(
-                  [
+                  factsLine([
                     ...rideFacts(
                       app,
                       // A note the file could not open says nothing: the
@@ -228,7 +224,7 @@ function importCard(app: App, still: Still): HTMLElement {
                     ),
                     ...(conflict.without_route ? [t("export.conflict.withoutRoute")] : routeText(theirRoute, inFull)),
                     ...(conflict.without_product ? [t("export.conflict.withoutProduct")] : []),
-                  ].join(" · "),
+                  ]),
                   { soft: true },
                 ),
               ])

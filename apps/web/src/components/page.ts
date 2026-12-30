@@ -1,6 +1,7 @@
 // The layout of every screen, with the same zones in the same order, so the
 // same thing sits in the same place everywhere: a skip link; the header with
-// the name (a link to the home page), sign out and the theme choice; then
+// the name (a link to the home page) and the menu, which holds sign-in or
+// sign-out and the theme (wish (b) of 2026-12-30); then
 // back, the title, the content and the one main action; and the footnote.
 // A screen fills the zones; it never moves them. Back is a link to the
 // screen the visitor came from, or else to the screen's own place before
@@ -12,7 +13,9 @@ import { el } from "../dom.ts";
 import { pickTheme, storedChoice, type ThemeChoice } from "../theme.ts";
 import { button, buttonLink, buttonRow } from "./button.ts";
 import { choiceGroup, setChoice } from "./choice-group.ts";
+import { menu, setMenuMark } from "./menu.ts";
 import { wayBack } from "./router.ts";
+import { themeIcon } from "./theme-icon.ts";
 import { titleBlock } from "./title-block.ts";
 
 export interface PageOptions {
@@ -28,8 +31,11 @@ export interface PageOptions {
   // button itself, to switch it off while it works. A main action that goes
   // to another address is a link.
   mainAction?: { label: string; onClick: (button: HTMLButtonElement) => void } | { label: string; href: string };
-  // Only for someone who is signed in: always in the header.
+  // Only for someone who is signed in: first in the menu of the header.
   signOut?: (button: HTMLButtonElement) => void;
+  // A link to sign in, first in the menu, such as /app on the home page. It
+  // is only a link: signing in itself happens on the screen it opens.
+  signIn?: string;
   // A short screen, such as sign-in, sits in the middle of the page.
   centred?: boolean;
   // After the visitor picks a theme: a signed-in Turfer keeps it in the
@@ -39,28 +45,27 @@ export interface PageOptions {
 
 type T = Translator["t"];
 
-function themeControl(t: T, onThemeChosen: PageOptions["onThemeChosen"]): HTMLElement {
+function themeControl(t: T, onThemeChosen: PageOptions["onThemeChosen"], header: () => HTMLElement | null): HTMLElement {
   return choiceGroup<ThemeChoice>({
     legend: t("theme.label"),
+    legendShown: true,
     name: "theme",
-    // Four choices have to fit the header of a narrow phone, so the longest
-    // one shows a short form.
-    options: themeChoices.map((choice) => ({
-      value: choice,
-      label: t(`theme.choice.${choice}`),
-      short: choice === "oled" ? t("theme.short.oled") : undefined,
-    })),
+    look: "list",
+    options: themeChoices.map((choice) => ({ value: choice, label: t(`theme.choice.${choice}`), icon: themeIcon(choice) })),
     value: storedChoice(),
     onChange: (choice) => {
       pickTheme(choice);
+      const root = header()?.querySelector<HTMLElement>(".menu");
+      if (root) setMenuMark(root, themeIcon(choice));
       onThemeChosen?.(choice);
     },
   });
 }
 
 // Gives the main action it drew, for a screen that changes it later (setKind).
-export function renderPage(t: T, { title, content = [], back, mainAction, signOut, centred = false, onThemeChosen }: PageOptions): HTMLButtonElement | HTMLAnchorElement | null {
+export function renderPage(t: T, { title, content = [], back, mainAction, signOut, signIn, centred = false, onThemeChosen }: PageOptions): HTMLButtonElement | HTMLAnchorElement | null {
   const out = signOut ? button({ label: t("signIn.signOut"), kind: "text", size: "compact", onClick: () => signOut(out as HTMLButtonElement) }) : null;
+  const into = !out && signIn ? buttonLink({ label: t("menu.signIn"), href: signIn, kind: "text", size: "compact" }) : null;
   const main = !mainAction
     ? null
     : "href" in mainAction
@@ -86,15 +91,15 @@ export function renderPage(t: T, { title, content = [], back, mainAction, signOu
   const waited = document.querySelector("main .loading-state") !== null;
   const mainClass = ["page-main", centred ? "page-main--centred" : null, waited ? "page-main--appear" : null].filter(Boolean).join(" ");
 
+  const header: HTMLElement = el(
+    "header",
+    { class: "page-header" },
+    el("a", { class: "brand", attrs: { href: "/" } }, t("app.name")),
+    menu({ label: t("menu.label"), mark: themeIcon(storedChoice()), items: [out ?? into, themeControl(t, onThemeChosen, () => header)] }).root,
+  );
   document.body.replaceChildren(
     el("a", { class: "skip-link", attrs: { href: "#main" } }, t("app.skipToContent")),
-    el(
-      "header",
-      { class: "page-header" },
-      el("a", { class: "brand", attrs: { href: "/" } }, t("app.name")),
-      out ? el("div", { class: "page-header__account" }, out) : null,
-      el("div", { class: "page-header__theme" }, themeControl(t, onThemeChosen)),
-    ),
+    header,
     el(
       "main",
       { class: mainClass, attrs: { id: "main", tabindex: "-1" } },
@@ -112,9 +117,11 @@ export function renderPage(t: T, { title, content = [], back, mainAction, signOu
   return main;
 }
 
-// Shows another theme as chosen in the header, as when the account names its
-// theme after the page was drawn.
+// Shows another theme as chosen in the header, and its icon on the menu, as
+// when the account names its theme after the page was drawn.
 export function showThemeChoice(choice: ThemeChoice): void {
-  const group = document.querySelector(".page-header__theme fieldset");
+  const group = document.querySelector(".page-header fieldset");
   if (group instanceof HTMLFieldSetElement) setChoice(group, choice);
+  const root = document.querySelector<HTMLElement>(".page-header .menu");
+  if (root) setMenuMark(root, themeIcon(choice));
 }

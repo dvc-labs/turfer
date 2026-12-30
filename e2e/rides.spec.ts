@@ -22,7 +22,7 @@ async function fill(page: Page, label: string, value: string) {
 
 async function ridesShown(page: Page) {
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Ritten");
-  await expect(page.getByRole("link", { name: "Nieuwe rit" })).toBeVisible();
+  await expect(page.locator(".page-action").getByRole("link", { name: "Nieuwe rit" })).toBeVisible();
 }
 
 test("logs a ride, with a line and stops that are new", async ({ page }) => {
@@ -32,7 +32,11 @@ test("logs a ride, with a line and stops that are new", async ({ page }) => {
   await ridesShown(page);
   await expect(page.getByRole("heading", { name: "Nog geen ritten" })).toBeVisible();
 
-  await page.getByRole("link", { name: "Nieuwe rit" }).click();
+  // The empty list offers the first ride itself, where its sentence names it
+  // (M4 of the UI review of 3.9a), beside the main action of the screen.
+  const empty = page.locator(".empty-state");
+  await expect(empty.getByRole("link", { name: "Nieuwe rit" })).toBeInViewport();
+  await empty.getByRole("link", { name: "Nieuwe rit" }).click();
   await expect(page).toHaveURL(/\/app\/rides\/new$/);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Nieuwe rit");
   await expect(field(page, "Datum")).toHaveValue("21/12/2026");
@@ -60,6 +64,29 @@ test("logs a ride, with a line and stops that are new", async ({ page }) => {
 
 // Typed on a keypad of digits, as on a phone: the colon comes as soon as the
 // digits make a time, before the field is left. A new ride starts on time.
+// Two fields side by side line up their controls, however long their
+// labels (M2 of the UI review of 3.9a): "Vertraging bij aankomst in minuten
+// (optioneel)" took two lines on a wide screen and put the two delays 21 px
+// apart.
+test("lines up the controls of the fields that stand side by side in the form", async ({ page }) => {
+  const errors = errorsOf(page);
+  await playApi(page, { ...network });
+  await page.goto("/app/rides/new");
+  await expect(field(page, "Datum")).toHaveValue("21/12/2026");
+
+  const fields = await page.locator(".form__fields > .field").evaluateAll((all) =>
+    all.map((each) => ({ top: Math.round(each.getBoundingClientRect().top), left: Math.round(each.getBoundingClientRect().left), control: Math.round(each.querySelector(".field__control")?.getBoundingClientRect().top ?? -1) })),
+  );
+  const rows = Map.groupBy(fields, (each) => each.top);
+  for (const [top, row] of rows) {
+    expect(new Set(row.map((each) => each.control)).size, `the controls of the row at ${top}`).toBe(1);
+  }
+  // Where the form has two columns, the two delays stand side by side.
+  const delays = await Promise.all(["Vertraging bij vertrek in minuten (optioneel)", "Vertraging bij aankomst in minuten (optioneel)"].map((label) => field(page, label).boundingBox()));
+  if (delays[0] && delays[1] && delays[0].x !== delays[1].x) expect(Math.round(delays[0].y)).toBe(Math.round(delays[1].y));
+  expect(errors).toEqual([]);
+});
+
 test("shows the colon while a time is typed, and starts a new ride on time", async ({ page }) => {
   const errors = errorsOf(page);
   await playApi(page, network);
@@ -153,6 +180,54 @@ test("wipes a ride and brings the same ride back", async ({ page }) => {
   // The same ride, not a new one.
   expect(api.state.rides).toHaveLength(2);
   expect(api.state.rides.find((ride) => ride.id === rideOf(1).id)?.deleted).toBe(false);
+  expect(errors).toEqual([]);
+});
+
+// H1 of the UI review of 3.9a: after Wis the keyboard fell to the page, and
+// the undo was some 29 presses of Tab away and gone after its time. With the
+// keyboard a wipe could not be undone, and a wiped ride lost its note.
+test("keeps the keyboard on the list after a wipe, and undoes it with the keyboard", async ({ page }) => {
+  const errors = errorsOf(page);
+  const api = await playApi(page, {
+    ...network,
+    rides: [rideOf(1), rideOf(2, { planned_departure: "17:05", planned_arrival: "17:20" }), rideOf(3, { planned_departure: "18:10", planned_arrival: "18:20" })],
+  });
+  await page.goto("/app/rides");
+  await expect(page.getByRole("listitem")).toHaveCount(3);
+
+  // The keyboard goes to the undo, which says what it undoes.
+  await row(page, "17:05").getByRole("button", { name: "Wis" }).focus();
+  await page.keyboard.press("Enter");
+  const undo = page.getByRole("status").filter({ hasText: "Rit gewist" }).getByRole("button", { name: "Ongedaan maken" });
+  await expect(undo).toBeFocused();
+  await expect(undo).toHaveAccessibleDescription("Rit gewist");
+  await expect(page.getByRole("listitem")).toHaveCount(2);
+
+  // Closed with Escape, the keyboard is on Wis of the ride that took the
+  // place of the wiped one.
+  await page.keyboard.press("Escape");
+  await expect(row(page, "07:42").getByRole("button", { name: "Wis" })).toBeFocused();
+
+  // Wiped again, and undone with the keyboard: the keyboard is on Wis of the
+  // ride that came back.
+  await page.keyboard.press("Enter");
+  await expect(undo).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("listitem")).toHaveCount(2);
+  await expect(page.getByRole("status").filter({ hasText: "Rit teruggezet" })).toBeVisible();
+  await expect(row(page, "07:42").getByRole("button", { name: "Wis" })).toBeFocused();
+  expect(api.state.rides.filter((ride) => !ride.deleted).map((ride) => ride.planned_departure)).toEqual(["07:42", "18:10"]);
+
+  // The last ride gone, the keyboard is on the heading of the list.
+  await row(page, "18:10").getByRole("button", { name: "Wis" }).focus();
+  await page.keyboard.press("Enter");
+  await expect(undo).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(row(page, "07:42").getByRole("button", { name: "Wis" })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(undo).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("heading", { name: "Alle ritten" })).toBeFocused();
   expect(errors).toEqual([]);
 });
 
@@ -378,7 +453,7 @@ test("shows a long list a part at a time, and more where there is room", async (
   const twelve = Array.from({ length: 12 }, (_, index) => rideOf(index + 1, { service_date: `2026-12-${String(21 - index).padStart(2, "0")}` }));
   await playApi(page, { ...network, rides: twelve });
   await page.goto("/app/rides");
-  await expect(page.getByRole("link", { name: "Nieuwe rit" })).toBeVisible();
+  await expect(page.locator(".page-action").getByRole("link", { name: "Nieuwe rit" })).toBeVisible();
   const tops = await page.evaluate(() => [...document.querySelectorAll("main .card")].map((card) => card.getBoundingClientRect().y));
   const sideBySide = tops[0] === tops[1];
   const perPage = sideBySide ? 8 : 5;
@@ -406,7 +481,7 @@ test("shows the same screen after a reload, and follows back and forward", async
   await ridesShown(page);
   await expect(row(page, "07:42")).toBeVisible();
 
-  await page.getByRole("link", { name: "Nieuwe rit" }).click();
+  await page.locator(".page-action").getByRole("link", { name: "Nieuwe rit" }).click();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Nieuwe rit");
   await page.reload();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Nieuwe rit");
@@ -433,7 +508,7 @@ test("keeps the keyboard on the content of a screen once it has loaded", async (
   const held: (() => void)[] = [];
   api.hooks.wait = (request) => (request.url.startsWith("/v1/changes") ? new Promise<void>((resolve) => held.push(resolve)) : undefined);
 
-  await page.getByRole("link", { name: "Nieuwe rit" }).click();
+  await page.locator(".page-action").getByRole("link", { name: "Nieuwe rit" }).click();
   await expect.poll(() => held.length).toBe(1);
   await expect(page.locator("main")).toBeFocused();
   for (const release of held) release();
@@ -453,7 +528,7 @@ for (const on of ["a ride", "the calendar"] as const) {
     const api = await playApi(page, { ...network, rides: [rideOf(1)] });
     await page.goto("/app/rides");
     await expect(row(page, "07:42")).toBeVisible();
-    await page.getByRole("link", { name: "Nieuwe rit" }).click();
+    await page.locator(".page-action").getByRole("link", { name: "Nieuwe rit" }).click();
     await fill(page, "Lijn", "3");
     await fill(page, "Van (halte)", "Teststad Station");
     await fill(page, "Naar (halte)", "Teststad Markt");
@@ -574,7 +649,11 @@ test("says that it does not know whether a ride is kept when the server does not
   api.hooks.before = (request) => (request.method === "PUT" ? "offline" : undefined);
   await page.getByRole("button", { name: "Rit opslaan" }).click();
 
-  await expect(page.getByRole("alert").filter({ hasText: "Het is niet zeker of de rit bewaard is" })).toBeVisible();
+  // Not sure is a warning, in orange, said politely, as everywhere (L8 of
+  // the UI review of 3.9a): it was a red alert.
+  const unsure = page.getByRole("status").filter({ hasText: "Het is niet zeker of de rit bewaard is" });
+  await expect(unsure).toBeVisible();
+  await expect(unsure).toHaveClass("form__error form__error--warning");
   await expect(page).toHaveURL(/\/app\/rides\/new$/);
   await expect(field(page, "Lijn")).toHaveValue("3");
   await expect(field(page, "Van (halte)")).toHaveValue("Teststad Station");
@@ -705,7 +784,7 @@ for (const [name, address, ready] of [
         height: window.innerHeight,
         scrollWidth: document.documentElement.scrollWidth,
         title: box("h1").height,
-        themeRight: box("header fieldset").right,
+        menuRight: box("header .menu__opener").right,
         left: Math.min(...controls.map((rect) => rect.left)),
         right: Math.max(...controls.map((rect) => rect.right)),
       };
@@ -713,7 +792,7 @@ for (const [name, address, ready] of [
 
     // Nothing sticks out to the side, so nobody scrolls sideways.
     expect(layout.scrollWidth).toBeLessThanOrEqual(layout.width);
-    expect(layout.themeRight).toBeLessThanOrEqual(layout.width);
+    expect(layout.menuRight).toBeLessThanOrEqual(layout.width);
     expect(layout.left).toBeGreaterThanOrEqual(0);
     expect(layout.right).toBeLessThanOrEqual(layout.width);
     // Sideways, the title must not eat the screen: at most a third of it.

@@ -3,6 +3,7 @@
 // none from the Content Security Policy.
 import type { Page } from "@playwright/test";
 import { expect, test } from "./test.ts";
+import { openMenu } from "./menu.ts";
 
 const errorsOf = (page: Page) => {
   const errors: string[] = [];
@@ -34,7 +35,8 @@ for (const [scheme, colour] of [
         return [style.color, style.backgroundColor];
       }),
     ).toEqual(["rgb(26, 29, 31)", "rgb(255, 216, 0)"]);
-    await expect(page.getByRole("group", { name: "Thema" })).toBeVisible();
+    // The theme is in the menu of the header, behind one button.
+    await expect(page.getByRole("banner").getByRole("button", { name: "Menu" })).toBeVisible();
     await expect(page.getByText("Je ritten turven, op één plek.")).toBeVisible();
     await expect(page.getByRole("contentinfo")).toHaveText("© 2026 Turfer");
     expect(await background(page)).toBe(colour);
@@ -48,7 +50,9 @@ test("keeps a chosen theme, set before the page is drawn", async ({ page }) => {
   await page.emulateMedia({ colorScheme: "dark" });
   await page.goto("/");
 
-  // A visitor clicks the label; the radio button itself is hidden from sight.
+  // A visitor opens the menu and clicks the label; the radio button itself
+  // is hidden from sight.
+  await openMenu(page);
   await page.getByText("Licht", { exact: true }).click();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
 
@@ -62,6 +66,7 @@ test("keeps a chosen theme, set before the page is drawn", async ({ page }) => {
   });
   await page.reload();
   expect(await page.evaluate(() => (window as { firstTheme?: string | undefined }).firstTheme)).toBe("light");
+  await openMenu(page);
   await expect(page.getByRole("radio", { name: "Licht" })).toBeChecked();
 
   await page.getByText("Systeem", { exact: true }).click();
@@ -77,8 +82,10 @@ test("offers Dark (OLED) with a black background, and keeps it", async ({ page }
   await page.emulateMedia({ colorScheme: "light" });
   await page.goto("/");
 
-  // A visitor clicks the label, which shows the short form of the name.
+  // A visitor opens the menu and clicks the label: the choice closes it.
+  await openMenu(page);
   await page.getByRole("banner").locator("label", { hasText: "OLED" }).click();
+  await openMenu(page);
   await expect(page.getByRole("radio", { name: "Donker (OLED)" })).toBeChecked();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "oled");
   expect(await background(page)).toBe("rgb(0, 0, 0)");
@@ -123,4 +130,50 @@ test("follows the system when it changes, while nothing is chosen", async ({ pag
   await page.emulateMedia({ colorScheme: "light" });
 
   await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+});
+
+// The menu of the header (wish (b) of 2026-12-30): one button with the icon
+// of the theme, "Menu" and an arrow, that opens a panel of Turfer's own with
+// sign-in and the theme, inside the screen on every device. Sign-in is only
+// a link to the app, which shows the screen to sign in.
+test("opens the menu with the pointer and the keyboard, inside the screen, and leads to sign-in", async ({ page }) => {
+  const errors = errorsOf(page);
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.goto("/");
+  const opener = page.getByRole("banner").getByRole("button", { name: "Menu" });
+  await expect(opener).toHaveAttribute("aria-expanded", "false");
+  await expect(opener.locator(".theme-icon--system")).toBeVisible();
+
+  await opener.click();
+  await expect(opener).toHaveAttribute("aria-expanded", "true");
+  const panel = page.locator(".menu__panel");
+  const box = await panel.boundingBox();
+  const width = page.viewportSize()?.width ?? 0;
+  expect(box && box.x >= 0 && box.x + box.width <= width).toBe(true);
+  await expect(panel.getByRole("link", { name: "Aanmelden" })).toHaveAttribute("href", "/app");
+  await expect(panel.getByRole("radio")).toHaveCount(4);
+
+  // Escape closes it, and the keyboard is on its button again.
+  await page.keyboard.press("Escape");
+  await expect(panel).toBeHidden();
+  await expect(opener).toBeFocused();
+
+  // With the keyboard: the arrows move through the themes and choose as
+  // they go, the menu stays open; Enter closes it.
+  await page.keyboard.press("Enter");
+  await expect(panel).toBeVisible();
+  await panel.getByRole("radio", { name: "Systeem" }).focus();
+  await page.keyboard.press("ArrowDown");
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+  await expect(panel).toBeVisible();
+  await page.keyboard.press("Enter");
+  await expect(panel).toBeHidden();
+  await expect(opener).toBeFocused();
+  await expect(opener.locator(".theme-icon--light")).toBeVisible();
+
+  await opener.click();
+  await panel.getByRole("link", { name: "Aanmelden" }).click();
+  await expect(page).toHaveURL(/\/app$/);
+  await expect(page.getByRole("button", { name: "Aanmelden met Google" })).toBeVisible();
+  expect(errors).toEqual([]);
 });

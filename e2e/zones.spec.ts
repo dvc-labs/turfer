@@ -1,6 +1,7 @@
 // What comes back on every screen sits in the same place and has the same
-// size on every screen, on every device: the theme choice, sign out, back,
-// the title and the main action. The screens of Turfer itself are measured
+// size on every screen, on every device: the menu of the header (with
+// sign-in or sign-out and the theme, wish (b) of 2026-12-30), back, the
+// title and the main action. The screens of Turfer itself are measured
 // next to the sample screens of the overview, which fill every zone.
 import type { Page } from "@playwright/test";
 import { expect, test } from "./test.ts";
@@ -15,7 +16,11 @@ interface Box {
   width: number;
   height: number;
 }
-type Measured = Partial<Record<"theme" | "signOut" | "back" | "title" | "main" | "wait" | "footer", Box>> & { primaryButtons: number };
+type Measured = Partial<Record<"menu" | "back" | "title" | "main" | "wait" | "footer", Box>> & {
+  primaryButtons: number;
+  // What the menu of the header offers first: sign out, sign in, or nothing.
+  account?: string;
+};
 
 // Measured at the top of the page, with the letters loaded. A page that
 // waits has no title yet; its ring shows after a moment.
@@ -30,9 +35,10 @@ async function measure(page: Page, waits = false): Promise<Measured> {
     };
     const named = (name: string, scope: string) =>
       [...document.querySelectorAll(`${scope} button, ${scope} a`)].find((control) => control.textContent === name);
+    const first = document.querySelector("header .menu__panel > .menu__item:first-child > :is(button, a)");
     const measured = {
-      theme: box(document.querySelector("header fieldset")),
-      signOut: box(named("Afmelden", "header")),
+      menu: box(document.querySelector("header .menu__opener")),
+      account: first?.textContent ?? undefined,
       back: box(named("Terug", "main")),
       title: box(document.querySelector("h1")),
       main: box(document.querySelector("main .button--primary")),
@@ -45,7 +51,7 @@ async function measure(page: Page, waits = false): Promise<Measured> {
   });
 }
 
-test("keeps the theme, sign out, back, the title and the main action in their place on every screen", async ({ page }) => {
+test("keeps the menu, back, the title and the main action in their place on every screen", async ({ page }) => {
   const screens: Record<string, Measured> = {};
   for (const [name, address] of [
     ["coming soon", "/"],
@@ -106,15 +112,18 @@ test("keeps the theme, sign out, back, the title and the main action in their pl
   screens["payback"] = await measure(page);
 
   const all = Object.entries(screens);
-  const having = (zone: keyof Omit<Measured, "primaryButtons">) =>
+  const having = (zone: keyof Omit<Measured, "primaryButtons" | "account">) =>
     all.flatMap(([name, measured]) => (measured[zone] ? [[name, measured[zone]] as const] : []));
 
-  // The theme choice: on every screen, always in the same place.
-  expect(having("theme").map(([name]) => name)).toEqual(all.map(([name]) => name));
-  for (const [name, box] of having("theme")) expect(box, name).toEqual(screens["coming soon"]?.theme);
+  // The menu: on every screen, always in the same place, at the far end of
+  // the header.
+  expect(having("menu").map(([name]) => name)).toEqual(all.map(([name]) => name));
+  for (const [name, box] of having("menu")) expect(box, name).toEqual(screens["coming soon"]?.menu);
 
-  // Sign out: only when signed in, always in the same place of the header.
-  expect(having("signOut").map(([name]) => name)).toEqual([
+  // Sign out first in the menu, only when signed in; sign in only on the
+  // home page; on sign-in itself neither, as it is the main action there.
+  expect(all.filter(([, measured]) => measured.account === "Aanmelden").map(([name]) => name)).toEqual(["coming soon"]);
+  expect(all.filter(([, measured]) => measured.account === "Afmelden").map(([name]) => name)).toEqual([
     "sample: list",
     "sample: form",
     "sample: stats",
@@ -130,7 +139,6 @@ test("keeps the theme, sign out, back, the title and the main action in their pl
     "stats",
     "payback",
   ]);
-  for (const [name, box] of having("signOut")) expect(box, name).toEqual(screens["rides"]?.signOut);
 
   // Back: always left, directly under the header.
   expect(having("back").map(([name]) => name)).toEqual([
@@ -150,14 +158,20 @@ test("keeps the theme, sign out, back, the title and the main action in their pl
   ]);
   for (const [name, box] of having("back")) expect(box, name).toEqual(screens["sample: list"]?.back);
 
-  // The title starts at the same edge on every screen of its kind: a short
-  // screen sits in the middle, as wide as a line of text; a screen of the
-  // app uses the width of the screen. Under back it has the same height.
+  // The title stands at the same place on every screen of its kind: a short
+  // screen sits in the middle, as wide as a line of text, with its title in
+  // the middle (Beslissingen 2026-12-30); a screen of the app uses the width
+  // of the screen, its title at the left edge. Under back it has the same
+  // height.
   const short = ["coming soon", "sign in", "not found", "sample: short", "sample: not found"];
   const full = ["sample: list", "sample: form", "sample: stats", "sample: blocks", "ride form", "ride edit form", "routes", "route form", "export", "stops", "stop", "stats", "payback"];
-  for (const kind of [short, full]) {
-    expect(new Set(kind.map((name) => screens[name]?.title?.x)).size, kind.join()).toBe(1);
-  }
+  // The middle of a box measured in whole pixels may round to either side:
+  // one pixel apart is the same middle.
+  const centre = (box: Box | undefined) => (box?.x ?? 0) + (box?.width ?? 0) / 2;
+  const centres = short.map((name) => centre(screens[name]?.title));
+  expect(Math.max(...centres) - Math.min(...centres), short.join()).toBeLessThanOrEqual(1);
+  expect(Math.abs(centre(screens["sign in"]?.title) - (page.viewportSize()?.width ?? 0) / 2)).toBeLessThanOrEqual(8);
+  expect(new Set(full.map((name) => screens[name]?.title?.x)).size, full.join()).toBe(1);
   // A page that waits shows nothing else: its ring stands in the middle of
   // the page, as its footnote does, whatever the device. Not the middle of
   // the window: where the system draws a scroll bar, as Chromium on Linux,
@@ -193,8 +207,11 @@ test("keeps the theme, sign out, back, the title and the main action in their pl
     "route form",
     "stop",
   ]);
+  // Under the title: on a short screen in the middle, as the title
+  // (Beslissingen 2026-12-30); on a screen of the app at its left edge.
   for (const [name, box] of mains) {
-    expect(box.x, name).toBe(screens[name]?.title?.x);
+    if (short.includes(name)) expect(Math.abs(centre(box) - centre(screens[name]?.title)), name).toBeLessThanOrEqual(1);
+    else expect(box.x, name).toBe(screens[name]?.title?.x);
     expect(box.height, name).toBe(48);
   }
   const narrow = (page.viewportSize()?.width ?? 0) < 560;
@@ -206,9 +223,8 @@ test("keeps the theme, sign out, back, the title and the main action in their pl
   const width = page.viewportSize()?.width ?? 0;
   if (width >= 1024) expect(screens["sample: list"]?.title?.x).toBeLessThan(screens["coming soon"]?.title?.x ?? 0);
 
-  // A finger finds every one of them: sign out, back and the theme are
-  // compact to the eye, 36 pixels, with an edge for the finger around them.
-  expect(screens["rides"]?.signOut?.height).toBe(36);
+  // A finger finds every one of them: the menu and back are compact to the
+  // eye, 36 pixels, with an edge for the finger around them.
   expect(screens["sample: list"]?.back?.height).toBe(36);
-  expect(screens["coming soon"]?.theme?.height).toBe(36);
+  expect(screens["coming soon"]?.menu?.height).toBe(36);
 });

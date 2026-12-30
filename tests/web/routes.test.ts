@@ -55,6 +55,12 @@ describe("the list of routes", () => {
     expect(texts(inRoutes(".list-row__meta"))).toEqual(["3 haltes · 2 km · 2 min", "2 haltes · nog 1 stukje zonder afstand · nog 1 stukje zonder rittijd"]);
     expect(document.querySelector(".section-header__count")?.textContent).toBe("2 routes");
     expect(rows()[0]?.querySelector<HTMLElement>(".line-badge")?.style.getPropertyValue("--line-colour")).toBe("#0056A4");
+    // A screen reader hears which route each action is for; the words on
+    // show come first (L7 of the UI review of 3.9a).
+    expect([...(rows()[0]?.querySelectorAll(".list-row__actions > *") ?? [])].map((action) => [action.textContent, action.getAttribute("aria-label")])).toEqual([
+      ["Bewerk", "Bewerk de route van lijn 3, Teststad Station naar Voorbeeldgem Kerk"],
+      ["Wis", "Wis de route van lijn 3, Teststad Station naar Voorbeeldgem Kerk"],
+    ]);
   });
 
   it("says less than a minute for a route whose segments take nought minutes", async () => {
@@ -85,6 +91,8 @@ describe("the list of routes", () => {
     await open({ routes: [] });
 
     expect(document.querySelector(".empty-state")?.textContent).toContain("Nog geen routes");
+    // A part of the card of the routes: a heading one level below its own.
+    expect(document.querySelector(".card .empty-state h3")?.textContent).toBe("Nog geen routes");
     expect(rows()).toEqual([]);
   });
 
@@ -100,6 +108,35 @@ describe("the list of routes", () => {
 });
 
 describe("wiping a route", () => {
+  // H1 of the UI review of 3.9a, as in the list of rides: the keyboard goes
+  // to the undo, and back to the list, never to the page.
+  it("puts the keyboard on the undo, and on Wis of the route that takes its place once the message is closed", async () => {
+    await open({ lines: [...network.lines, lineOf(9, "9")], routes: [...structuredClone(routes), routeOf(3, lineOf(9, "9").id, [stops.market.id, stops.church.id])] });
+    const wipe = named("Wis", rows()[0]);
+    wipe.focus();
+    wipe.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 0 }));
+
+    await vi.waitFor(() => expect(document.activeElement).toBe(named("Ongedaan maken", toast() ?? document)));
+    toast()?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+
+    expect(rows()).toHaveLength(2);
+    expect(document.activeElement).toBe(named("Wis", rows()[0]));
+  });
+
+  it("puts the keyboard on Wis of a line without a route that takes the place of the one wiped", async () => {
+    await open({ lines: [...network.lines, lineOf(8, "8"), lineOf(9, "9")] });
+    const lineRows = () => [...document.querySelectorAll<HTMLElement>('[aria-label="Lijnen zonder route"] .list-row')];
+    const wipe = named("Wis", lineRows()[0]);
+    wipe.focus();
+    wipe.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 0 }));
+
+    await vi.waitFor(() => expect(document.activeElement).toBe(named("Ongedaan maken", toast() ?? document)));
+    toast()?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+
+    expect(lineRows()).toHaveLength(1);
+    expect(document.activeElement).toBe(named("Wis", lineRows()[0]));
+  });
+
   it("wipes at once on the version it saw, and brings the same route back", async () => {
     const { api } = await open();
 
@@ -349,6 +386,8 @@ describe("lines and stops without a route", () => {
     expect(titles(stopRows())).toEqual(["Teststad Brug", "Teststad Park"]);
     expect(metas(stopRows())).toEqual(["", "Voorbeeldgem · In 1 rit: wis of wijzig die eerst"]);
     expect(wipes(stopRows())).toEqual([["Wis"], []]);
+    expect(named("Wis", lineRows()[0]).getAttribute("aria-label")).toBe("Wis lijn 4 (bus)");
+    expect(named("Wis", stopRows()[0]).getAttribute("aria-label")).toBe("Wis halte Teststad Brug");
     // The routes stay as they were.
     expect(document.querySelector(".section-header__count")?.textContent).toBe("2 routes");
   });

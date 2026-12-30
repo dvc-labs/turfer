@@ -50,6 +50,9 @@ test("finds a stop by part of its name, shows which lines stop there, and fits t
   expect(layout.scrollWidth).toBeLessThanOrEqual(layout.width);
   // Sideways, the title must not eat the screen: at most a third of it.
   expect(layout.title).toBeLessThanOrEqual(layout.height / 3);
+  // The search is as wide as a form at most, also on a desktop (L5 of the
+  // UI review of 3.9a: 1168 px).
+  expect((await page.getByRole("textbox", { name: "Halte zoeken" }).boundingBox())?.width ?? Infinity).toBeLessThanOrEqual(720);
   // The header shows at the top, and the footnote at the end of the page.
   await expect(page.getByRole("banner")).toBeInViewport();
   const end = await page.evaluate(() => {

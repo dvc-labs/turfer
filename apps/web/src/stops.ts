@@ -18,7 +18,7 @@ import { renderPage } from "./components/page.ts";
 import { columns, hint, link, region, setHint, text } from "./components/text.ts";
 import { showNotFound } from "./not-found.ts";
 import { outcomeOf } from "./outcome.ts";
-import { dayLead, latestFirst, rideFacts, rideTitle, ridesText } from "./ride-text.ts";
+import { dayLead, factsLine, latestFirst, rideFacts, rideTitle, ridesText } from "./ride-text.ts";
 import { newRideAddress, ridesAddress } from "./rides.ts";
 import { routeOrder } from "./route-text.ts";
 
@@ -184,7 +184,7 @@ function drawStop(app: App, stop: Stop): HTMLElement {
     return listRow({
       lead: lead(ride.service_date),
       title: rideTitle(t, { line: line?.public_number ?? t("rides.unknown"), colour: book.colours.get(ride.line_id), from: name(ride.from_stop_id), to: name(ride.to_stop_id) }),
-      meta: rideFacts(app, ride).join(" · "),
+      meta: { inline: factsLine(rideFacts(app, ride)) },
     });
   };
 

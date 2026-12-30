@@ -1,8 +1,10 @@
 /*
  * The colours of Turfer, one set per theme. Only this file has colour values;
  * everything else uses the variables. The dark theme has the values of the
- * first prototype. The light theme is derived from them: the same accents,
- * darker where text has to stay readable on a light background.
+ * first prototype, but for --good: the green of the prototype, #19A070, had
+ * 4.06:1 as text on a card, so it is a little lighter here (#20B27E, 4.98:1).
+ * The light theme is derived from them: the same accents, darker where text
+ * has to stay readable on a light background.
  * The inline script in index.html sets data-theme before the page is drawn;
  * without it, the dark theme applies.
  */
@@ -23,19 +25,23 @@
   --accent-strong: #FEC800;
   --on-accent: #1A1D1F;
   --focus: #0090D7;
-  --good: #19A070;
+  --good: #20B27E;
   --warning: #F2A24F;
   --error: #FF8074;
   --late: #E40521;
   --on-time: #0056A4;
   --on-signal: #FFFFFF;
+  /* A real time that differs from the plan, as text: red when late, blue
+     when early, the colours of the artefact. */
+  --delay-late: #FF8074;
+  --delay-early: #6CC4F5;
   /* A message is a block in the style of the theme next to this one, so it
      stands out without leaving the theme: here the black of Dark (OLED).
      The signals are those of this theme, and a plain message has a neutral
      line round it, which sets it apart from the page. */
   --message: #000000;
   --on-message: #F7F7F9;
-  --message-good: #19A070;
+  --message-good: #20B27E;
   --message-warning: #F2A24F;
   --message-error: #FF8074;
   --message-line: #757D82;
@@ -66,6 +72,10 @@
   --late: #E40521;
   --on-time: #0056A4;
   --on-signal: #FFFFFF;
+  /* A real time, as text: the red of an error and the blue of on time,
+     dark enough to read on light. */
+  --delay-late: #B3261E;
+  --delay-early: #0056A4;
   /* A message is a white card with a line round it. */
   --message: #FFFFFF;
   --on-message: #1A1D1F;
@@ -94,16 +104,18 @@
   --accent-strong: #FEC800;
   --on-accent: #1A1D1F;
   --focus: #0090D7;
-  --good: #19A070;
+  --good: #20B27E;
   --warning: #F2A24F;
   --error: #FF8074;
   --late: #E40521;
   --on-time: #0056A4;
   --on-signal: #FFFFFF;
+  --delay-late: #FF8074;
+  --delay-early: #6CC4F5;
   /* A message is a block of the dark theme on the black page. */
   --message: #1E2224;
   --on-message: #F7F7F9;
-  --message-good: #19A070;
+  --message-good: #20B27E;
   --message-warning: #F2A24F;
   --message-error: #FF8074;
   --message-line: #757D82;
