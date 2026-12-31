@@ -14,9 +14,11 @@ import { createLogger } from "../../apps/server/src/logger.ts";
 
 // What the server answers outside the API: the page, its files and the health
 // check, the page again at /app and at every address under it, where the web
-// app picks the screen (step 3.4c), and the three routes of Better Auth that
-// Turfer serves (step 3.1). A new line here is a choice to make in review,
-// never a way around addRoute for something that reads or writes data.
+// app picks the screen (step 3.4c), and the routes of Better Auth that
+// Turfer serves: three since step 3.1, and registration with e-mail and
+// password since step 4.1 (Beslissingen 2026-12-31). A new line here is a
+// choice to make in review, never a way around addRoute for something that
+// reads or writes data.
 const outsideApi = [
   "GET /",
   "GET /app",
@@ -26,6 +28,7 @@ const outsideApi = [
   "GET /v1/auth/callback/google",
   "POST /v1/auth/sign-in/social",
   "POST /v1/auth/sign-out",
+  "POST /v1/auth/sign-up/email",
 ];
 
 const note = {

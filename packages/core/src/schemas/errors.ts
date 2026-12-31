@@ -35,9 +35,17 @@ export const errorCodes = [
   "import_version_unsupported",
   "payload_too_large",
   "unsupported_media_type",
-  // No room now for a large body (an import): the account has one on its
-  // way already, or too many wait for their turn. Retry-After says when.
+  // No room now: for a large body (an import), because the account has one
+  // on its way already or too many wait for their turn; or for hashing a
+  // password, because too many are hashed at once. Retry-After says when.
   "server_busy",
+  // A new password: fewer than 8 or more than 128 characters, or one that
+  // appears in a known breach (Have I Been Pwned). password_check_unavailable:
+  // the check of breaches did not answer, so nothing was set; try again later.
+  "password_too_short",
+  "password_too_long",
+  "password_breached",
+  "password_check_unavailable",
   "internal_error",
 ] as const;
 export const ErrorCode = z.enum(errorCodes);
@@ -58,7 +66,7 @@ export type FieldIssue = z.infer<typeof FieldIssue>;
 // rides. Its issue carries the error code, so the server answers with that
 // code instead of validation_failed, and a form shows a message for that very
 // rule. Use it as the second argument of refine.
-export const ruleCodes = ["ride_before_first_day", "route_stop_twice"] as const satisfies readonly ErrorCode[];
+export const ruleCodes = ["ride_before_first_day", "route_stop_twice", "password_too_short", "password_too_long"] as const satisfies readonly ErrorCode[];
 export type RuleCode = (typeof ruleCodes)[number];
 
 export const rule = (code: RuleCode) => ({ params: { rule: code } });

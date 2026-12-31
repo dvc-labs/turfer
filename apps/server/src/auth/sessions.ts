@@ -4,9 +4,13 @@
 // get in only when it signs in. So every request with a session also asks
 // here, before anything else uses the session:
 //
-// - Is its Google account still one that may get in? The rule holds at the
+// - May its account still get in? An account of Google, while its sub is one
+//   of the configuration; an account with a password, once its address is
+//   confirmed (step 4.1; Beslissingen 2026-12-31). The rule holds at the
 //   request itself, whatever ran before it: the start of the server
 //   (endSessionsNotAdmitted) only clears what the rule would refuse anyway.
+//   Taking a sub out of the configuration still ends every session of its
+//   account: until linking (step 4.8) no account has both.
 // - Is it within its limit? 30 days after signing in for a session that
 //   stays signed in, one day for one that does not (sessionLimits), however
 //   often it is used and whatever the browser kept.
@@ -44,26 +48,26 @@ function pastItsLimit(session: Found["session"]): boolean {
   return Date.now() - session.createdAt.getTime() >= limit * 1000;
 }
 
+// The one rule of who may get in, as SQL: the account in the column or
+// parameter user, with the admitted subs in the parameter subs.
+const admits = (user: string, subs: string) => `exists (
+  select 1 from auth.account a where a."userId" = ${user} and (
+    (a."providerId" = 'google' and a."accountId" = any(${subs}::text[]))
+    or (a."providerId" = 'credential' and exists (select 1 from auth."user" u where u.id = a."userId" and u."emailVerified"))))`;
+
 async function admitted(sessions: Sessions, userId: string): Promise<boolean> {
-  const { rows } = await sessions.pool.query(
-    `select 1 from auth.account where "userId" = $1 and "providerId" = 'google' and "accountId" = any($2::text[]) limit 1`,
-    [userId, [...sessions.admitted]],
-  );
-  return rows.length > 0;
+  const { rows } = await sessions.pool.query(`select ${admits("$1", "$2")} as ok`, [userId, [...sessions.admitted]]);
+  return (rows[0] as { ok?: unknown } | undefined)?.ok === true;
 }
 
-// Ends every session of an account without an admitted Google sub, in one
-// statement. The server runs it at its start (index.ts): a sub taken out of
-// the configuration then also ends the sessions that are never used again,
+// Ends every session of an account that may not get in, in one statement.
+// The server runs it at its start (index.ts): a sub taken out of the
+// configuration then also ends the sessions that are never used again,
 // such as one of a lost phone, so that they cannot come back with the sub.
 // The check at every request (sessionOf) stays the rule; this clears in
 // advance what it would refuse. The log names only how many.
 export async function endSessionsNotAdmitted(pool: Pick<Pool, "query">, admitted: ReadonlySet<string>, log: Pick<Logger, "info">): Promise<number> {
-  const { rowCount } = await pool.query(
-    `delete from auth.session s where not exists (
-      select 1 from auth.account a where a."userId" = s."userId" and a."providerId" = 'google' and a."accountId" = any($1::text[]))`,
-    [[...admitted]],
-  );
+  const { rowCount } = await pool.query(`delete from auth.session s where not ${admits('s."userId"', "$1")}`, [[...admitted]]);
   const ended = rowCount ?? 0;
   if (ended > 0) log.info({ module: "auth", ended }, `Ended ${String(ended)} sessions of accounts that may not get in`);
   return ended;

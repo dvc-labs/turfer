@@ -1,0 +1,705 @@
+// Registration with e-mail and password (step 4.1), against a real Postgres
+// and the real app: the gate of the setting registration and the
+// invitations, the same answer and time for every address, the check of
+// breaches, the hashing of passwords and its limit, the sessions of an
+// account with a password, the clearing of lapsed registrations and the
+// log. The check of breaches is played here (pwned), so no request leaves
+// the machine. Made-up addresses and passwords only.
+import { createHash, randomUUID } from "node:crypto";
+import { setTimeout as sleep } from "node:timers/promises";
+import type { LightMyRequestResponse } from "fastify";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { buildApp, type App } from "../../apps/server/src/app.ts";
+import { type Auth, createAuth, passwordSettingPaths } from "../../apps/server/src/auth/auth.ts";
+import { type HashWork, hashingBounds, passwordHashing } from "../../apps/server/src/auth/passwords.ts";
+import { endSessionsNotAdmitted } from "../../apps/server/src/auth/sessions.ts";
+import { passwordCheckTimeoutMs, signUpFloorMs } from "../../apps/server/src/auth/sign-up.ts";
+import { installOutgoingFetch } from "../../apps/server/src/http/outgoing.ts";
+import { createLogger } from "../../apps/server/src/logger.ts";
+import { inventedEnv, testConfig } from "../config-fixture.ts";
+import { authRecorder, expectPostsBuiltByTurfer } from "../http/auth-recorder.ts";
+import { expectCleanLog } from "../http/log-catcher.ts";
+import { sameAnswer } from "../http/same-answer.ts";
+import { Browser, type Identity, fakeGoogle, origin, signIn } from "./google.ts";
+import { type Env, freshDatabase } from "./harness.ts";
+
+const sessionCookie = "__Host-turfer.session_token";
+const password = "correct horse battery staple";
+const breachedPassword = "an invented password from a breach";
+const sha1 = (text: string) => createHash("sha1").update(text).digest("hex").toUpperCase();
+
+// The check of breaches, played: it answers a range of SHA-1 suffixes as the
+// real service does, with padding rows of count 0, and remembers what it was
+// asked. It knows a request by its path, /range/ and five hex digits; any
+// other request goes to Google's stand-in.
+function fakePwned() {
+  const asked: { url: URL; headers: Headers }[] = [];
+  const breached = new Set([sha1(breachedPassword)]);
+  let mode: "answers" | "down" | "silent" = "answers";
+  const isRange = (url: URL) => /^\/range\//.test(url.pathname);
+  const answer = (request: Request): Promise<Response> => {
+    const url = new URL(request.url);
+    asked.push({ url, headers: new Headers(request.headers) });
+    if (mode === "down") return Promise.resolve(new Response("unavailable", { status: 503 }));
+    if (mode === "silent") {
+      return new Promise((_resolve, reject) => {
+        if (request.signal.aborted) reject(request.signal.reason as Error);
+        request.signal.addEventListener("abort", () => reject(request.signal.reason as Error));
+      });
+    }
+    const prefix = url.pathname.slice("/range/".length);
+    const rows = [...breached].filter((hash) => hash.startsWith(prefix)).map((hash) => `${hash.slice(5)}:42`);
+    rows.push(`${"0".repeat(35)}:0`, `${"A".repeat(35)}:0`);
+    return Promise.resolve(new Response(rows.join("\r\n"), { headers: { "content-type": "text/plain" } }));
+  };
+  return { asked, isRange, answer, set: (next: typeof mode) => (mode = next) };
+}
+
+let env: Env;
+let app: App;
+const google = fakeGoogle();
+const pwned = fakePwned();
+const lines: string[] = [];
+const apps: App[] = [];
+
+interface AppOptions {
+  hashWork?: HashWork;
+  watchAuth?: (handler: Auth["handler"]) => Auth["handler"];
+  database?: string;
+  allowedSub?: string;
+}
+
+function appWith({ hashWork, watchAuth, database = env.url("turfer_app"), allowedSub = inventedEnv.GOOGLE_ALLOWED_SUB }: AppOptions = {}) {
+  const config = testConfig({ AUTH_DATABASE_URL: env.url("turfer_auth"), DATABASE_URL: database, GOOGLE_ALLOWED_SUB: allowedSub });
+  const made = buildApp({
+    logger: createLogger({ write: (line) => void lines.push(line) }),
+    config,
+    ...(hashWork ? { hashWork } : {}),
+    ...(watchAuth ? { watchAuth } : {}),
+  });
+  apps.push(made);
+  return made;
+}
+
+// The library on its own, for what Turfer does not serve yet: signing in
+// with the password (step 4.2) to try the sessions of such an account.
+function library(): Auth {
+  return createAuth({
+    config: testConfig({ AUTH_DATABASE_URL: env.url("turfer_auth") }),
+    pool: env.pool("turfer_auth"),
+    logger: createLogger({ write: () => undefined }),
+    hashing: passwordHashing({ peppers: testConfig().PASSWORD_PEPPERS }),
+  });
+}
+
+beforeAll(async () => {
+  env = await freshDatabase();
+  vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
+    const request = new Request(input, init);
+    return pwned.isRange(new URL(request.url)) ? pwned.answer(request) : google.base(request);
+  });
+  installOutgoingFetch();
+  app = appWith();
+});
+
+afterAll(async () => {
+  for (const made of apps) await made.close();
+  vi.unstubAllGlobals();
+  await env.drop();
+});
+
+beforeEach(() => {
+  pwned.set("answers");
+});
+
+async function setRegistration(value: "open" | "invite_only" | "closed") {
+  await env.owner.query(
+    `insert into app.setting (key, value) values ('registration', to_jsonb($1::text)) on conflict (key) do update set value = excluded.value`,
+    [value],
+  );
+}
+
+// As the admin adds one: as the owner of the database (migrations.md).
+async function invite(address: string, lapsed = false) {
+  await env.owner.query(
+    lapsed
+      ? `insert into auth.invitation (address, invited_at, expires_at) values ($1, now() - interval '31 days', now() - interval '1 day')`
+      : `insert into auth.invitation (address) values ($1)`,
+    [address],
+  );
+}
+
+// Lets held hashes go until every registration placed has its answer.
+async function releaseUntil(placed: Promise<unknown>[], waiting: (() => void)[]) {
+  let done = false;
+  const all = Promise.all(placed).then(() => (done = true));
+  while (!done) {
+    waiting.splice(0).forEach((release) => release());
+    await sleep(5);
+  }
+  await all;
+}
+
+let made = 0;
+const fresh = (name = "turfer") => `${name}.${String(++made)}@example.test`;
+
+const registration = (email: string, extra: Record<string, unknown> = {}) => ({
+  email,
+  password,
+  locale: "nl",
+  accepted_terms: true,
+  at_least_13: true,
+  ...extra,
+});
+
+function register(target: App, body: unknown, url = "/v1/auth/sign-up/email"): Promise<LightMyRequestResponse> {
+  return target.inject({ method: "POST", url, headers: { origin, "content-type": "application/json" }, payload: body as object });
+}
+
+async function userOf(email: string) {
+  return (
+    await env.owner.query<Record<string, unknown>>(
+      `select u.*, a.password, a."providerId" from auth."user" u left join auth.account a on a."userId" = u.id where u.email = $1`,
+      [email],
+    )
+  ).rows;
+}
+
+async function rowCounts() {
+  const { rows } = await env.owner.query<{ users: number; accounts: number; sessions: number }>(
+    `select (select count(*)::int from auth."user") as users, (select count(*)::int from auth.account) as accounts,
+            (select count(*)::int from auth.session) as sessions`,
+  );
+  return rows[0];
+}
+
+describe("registering with e-mail and password", () => {
+  beforeAll(() => setRegistration("open"));
+
+  it("makes an account in small letters, with a fixed name, its language and the terms it agreed to, and gives no session", async () => {
+    const email = fresh("New.Turfer");
+    const before = Date.now();
+
+    const response = await register(app, registration(email, { locale: "fr" }));
+    const [row] = await userOf(email.toLowerCase());
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual({ next: "confirm_address" });
+    expect(response.headers["set-cookie"]).toBeUndefined();
+    expect(row).toMatchObject({ email: email.toLowerCase(), name: "Turfer", image: null, emailVerified: false, locale: "fr", providerId: "credential" });
+    expect(row?.["termsVersion"]).toBe("concept-2026-12");
+    expect((row?.["termsAcceptedAt"] as Date).getTime()).toBeGreaterThanOrEqual(before - 1_000);
+  });
+
+  it("is built by Turfer: the library gets the address, the password, a fixed name, the language and the two yeses, without a query", async () => {
+    const recorder = authRecorder();
+    const watched = appWith({ watchAuth: recorder.watch });
+    const email = fresh();
+    const elsewhere = encodeURIComponent("//elders.example");
+
+    const response = await register(
+      watched,
+      registration(email, { name: "<b>x</b>", image: "https://elders.example/x.png", callbackURL: "//elders.example", rememberMe: true, emailVerified: true }),
+      `/v1/auth/sign-up/email?callbackURL=${elsewhere}`,
+    );
+    const [row] = await userOf(email);
+
+    expect(response.statusCode).toBe(200);
+    expectPostsBuiltByTurfer(recorder.requests, { "/sign-up/email": ["name", "email", "password", "locale", "accepted_terms", "at_least_13"] });
+    expect(recorder.requests[0]?.body).toMatchObject({ name: "Turfer", email, locale: "nl" });
+    expect(row).toMatchObject({ name: "Turfer", image: null, emailVerified: false });
+  });
+
+  it("answers with no cookie, token, address or user", async () => {
+    const email = fresh();
+    const response = await register(app, registration(email));
+
+    expect(response.cookies).toEqual([]);
+    expect(response.body).not.toContain(email);
+    expect(response.body).not.toMatch(/token|user|id/i);
+  });
+
+  // Without both yeses nothing is kept, and the library is not even asked.
+  it.each([
+    ["no agreement", { accepted_terms: undefined }],
+    ["a false agreement", { accepted_terms: false }],
+    ["no declaration of age", { at_least_13: undefined }],
+    ["yeses as text", { accepted_terms: "true", at_least_13: "true" }],
+  ])("makes nothing with %s, and asks the library nothing", async (_case, changed) => {
+    const recorder = authRecorder();
+    const watched = appWith({ watchAuth: recorder.watch });
+    const before = await rowCounts();
+
+    const response = await register(watched, registration(fresh(), changed));
+
+    expect(response.statusCode).toBe(400);
+    expect(response.json<{ code: string }>().code).toBe("validation_failed");
+    expect(recorder.requests).toEqual([]);
+    expect(await rowCounts()).toEqual(before);
+  });
+
+  // Each limit of a password has a code of its own; wrong input is a 400,
+  // never a 500.
+  it.each([
+    ["a password of 7 characters", { password: "1234567" }, "password_too_short"],
+    ["a password of 129 characters", { password: "x".repeat(129) }, "password_too_long"],
+    ["an address of 255 characters", { email: `${"a".repeat(64)}@${"b".repeat(61)}.${"c".repeat(61)}.${"d".repeat(62)}.test` }, "validation_failed"],
+    ["an address with NUL", { email: "nul\u0000@example.test" }, "validation_failed"],
+    ["an address with a line break", { email: "line@example.test\nBcc: other@example.test" }, "validation_failed"],
+    ["a language that is no language of Turfer", { locale: "../../etc/passwd" }, "validation_failed"],
+    ["a body that is no object", null, "validation_failed"],
+  ])("refuses %s with its own code", async (_case, changed, code) => {
+    const before = await rowCounts();
+
+    const response = await register(app, changed === null ? [] : registration(fresh(), changed));
+
+    expect([response.statusCode, response.json<{ code: string }>().code]).toEqual([400, code]);
+    expect(await rowCounts()).toEqual(before);
+  });
+
+  it("keeps the password as Argon2id with the version of its pepper, never as typed", async () => {
+    const email = fresh();
+    await register(app, registration(email));
+    const [row] = await userOf(email);
+
+    expect(row?.["password"]).toMatch(/^\$argon2id\$v=19\$m=19456,t=2,p=1,k=1\$/);
+    expect(JSON.stringify(await userOf(email))).not.toContain(password);
+  });
+});
+
+describe("who may register", () => {
+  const cases = [
+    ["closed", "invited", false],
+    ["closed", "not invited", false],
+    ["invite_only", "invited", true],
+    ["invite_only", "not invited", false],
+    ["open", "invited", true],
+    ["open", "not invited", true],
+  ] as const;
+
+  it.each(cases)("is settled by the gate: %s, an address that is %s, account %s", async (setting, kind, made) => {
+    await setRegistration(setting);
+    const email = fresh(kind.replace(" ", "-"));
+    if (kind === "invited") await invite(email);
+    const before = await rowCounts();
+
+    const response = await register(app, registration(email));
+
+    expect([response.statusCode, response.json()]).toEqual([200, { next: "confirm_address" }]);
+    expect((await userOf(email)).length).toBe(made ? 1 : 0);
+    if (!made) expect(await rowCounts()).toEqual(before);
+  });
+
+  it("compares an invitation in small letters, and lets nobody in on one that lapsed", async () => {
+    await setRegistration("invite_only");
+    const invited = fresh("Invited.Capitals");
+    const lapsed = fresh("lapsed");
+    await invite(invited.toLowerCase());
+    await invite(lapsed, true);
+
+    await register(app, registration(invited));
+    await register(app, registration(lapsed));
+
+    expect(await userOf(invited.toLowerCase())).toHaveLength(1);
+    expect(await userOf(lapsed)).toHaveLength(0);
+  });
+
+  it("refuses when the setting cannot be read, with the same answer", async () => {
+    await setRegistration("open");
+    const unreadable = new URL(env.url("turfer_app"));
+    unreadable.pathname = "/no_such_database";
+    const broken = appWith({ database: unreadable.toString() });
+    const email = fresh();
+
+    const response = await register(broken, registration(email));
+
+    expect([response.statusCode, response.json()]).toEqual([200, { next: "confirm_address" }]);
+    expect(await userOf(email)).toHaveLength(0);
+  });
+
+  it("refuses an account by any other way in, such as a code by mail or a magic link", async () => {
+    const auth = library();
+    const validate = (await auth.$context).options.user?.validateUserInfo;
+    for (const method of ["email-otp", "magic-link", "anonymous", "admin", "phone-number"]) {
+      expect(await validate?.({ user: { email: fresh() }, source: { action: "create-user", method } as never }, undefined as never), method).toEqual({
+        error: "account_not_allowed",
+      });
+    }
+  });
+});
+
+// The same answer and time for a known and an unknown address, an invited
+// one and one that is not, also when the password is refused (accounts.md,
+// "Hetzelfde antwoord voor elk adres").
+describe("the same answer for every address", () => {
+  it("answers a new address, a known one, a confirmed one and that of a Google account alike, no sooner than the floor", async () => {
+    await setRegistration("open");
+    const known = fresh("known");
+    const confirmed = fresh("confirmed");
+    await register(app, registration(known));
+    await register(app, registration(confirmed));
+    await env.owner.query(`update auth."user" set "emailVerified" = true where email = $1`, [confirmed]);
+    const viaGoogle: Identity = { sub: inventedEnv.GOOGLE_ALLOWED_SUB, email: fresh("google"), name: "Invented" };
+    await signIn(app, google, viaGoogle);
+
+    const medians = await sameAnswer({
+      new: (round) => register(app, registration(fresh(`new${String(round)}`))),
+      known: () => register(app, registration(known)),
+      confirmed: () => register(app, registration(confirmed)),
+      google: () => register(app, registration(viaGoogle.email)),
+    });
+
+    expect(Math.min(...Object.values(medians))).toBeGreaterThanOrEqual(signUpFloorMs);
+  });
+
+  it("answers an invited address and one that is not alike", async () => {
+    await setRegistration("invite_only");
+    await sameAnswer({
+      invited: async (round) => {
+        const email = fresh(`invited${String(round)}`);
+        await invite(email);
+        return register(app, registration(email));
+      },
+      "not invited": (round) => register(app, registration(fresh(`uninvited${String(round)}`))),
+    });
+  });
+
+  it("answers a password from a breach alike for a known and a new address", async () => {
+    await setRegistration("open");
+    const known = fresh("known-breach");
+    await register(app, registration(known));
+
+    await sameAnswer(
+      {
+        new: (round) => register(app, registration(fresh(`breach${String(round)}`), { password: breachedPassword })),
+        known: () => register(app, registration(known, { password: breachedPassword })),
+      },
+      { rounds: 3 },
+    );
+    expect((await register(app, registration(known, { password: breachedPassword }))).json()).toEqual({ code: "password_breached" });
+  });
+});
+
+describe("a known address", () => {
+  beforeAll(() => setRegistration("open"));
+
+  it("leaves a confirmed account alone: its password, its rows", async () => {
+    const email = fresh();
+    await register(app, registration(email));
+    await env.owner.query(`update auth."user" set "emailVerified" = true where email = $1`, [email]);
+    const before = await userOf(email);
+
+    await register(app, registration(email, { password: "another invented password" }));
+
+    expect(await userOf(email)).toEqual(before);
+  });
+
+  // Regression test of step 2.4: registering with a password on the address
+  // of a Google account gives that account no password.
+  it("never gives an account of Google a password", async () => {
+    const viaGoogle: Identity = { sub: inventedEnv.GOOGLE_ALLOWED_SUB, email: fresh("google-only"), name: "Invented" };
+    const other = appWith();
+    await env.owner.query(`delete from auth."user" where id in (select "userId" from auth.account where "providerId" = 'google')`);
+    await signIn(other, google, viaGoogle);
+
+    await register(other, registration(viaGoogle.email));
+
+    expect((await userOf(viaGoogle.email)).map((row) => row["providerId"])).toEqual(["google"]);
+  });
+});
+
+describe("a password from a known breach", () => {
+  beforeAll(() => setRegistration("open"));
+
+  it("is refused with password_breached, and nothing is kept", async () => {
+    const email = fresh();
+
+    const response = await register(app, registration(email, { password: breachedPassword }));
+
+    expect([response.statusCode, response.json()]).toEqual([400, { code: "password_breached" }]);
+    expect(await userOf(email)).toHaveLength(0);
+  });
+
+  // k-anonymity: the service learns 5 of the 40 hex digits of the SHA-1,
+  // with padding so the size of its answer says nothing either.
+  it("is checked with only the first 5 characters of its SHA-1, with padding, as turferdvc", async () => {
+    pwned.asked.length = 0;
+
+    await register(app, registration(fresh(), { password: breachedPassword }));
+
+    expect(pwned.asked).toHaveLength(1);
+    const { url, headers } = pwned.asked[0] ?? { url: new URL("http://none.invalid"), headers: new Headers() };
+    expect(url.pathname).toBe(`/range/${sha1(breachedPassword).slice(0, 5)}`);
+    expect(url.search).toBe("");
+    expect(headers.get("add-padding")).toBe("true");
+    expect(headers.get("user-agent")).toBe("turferdvc");
+    const sent = `${url.toString()} ${JSON.stringify([...headers])}`;
+    expect(sent).not.toContain(breachedPassword);
+    expect(sent.toUpperCase()).not.toContain(sha1(breachedPassword).slice(5));
+  });
+
+  it.each(["down", "silent"] as const)("sets nothing when the check is %s: 503 password_check_unavailable with Retry-After", async (mode) => {
+    pwned.set(mode);
+    const email = fresh();
+    const started = performance.now();
+
+    const response = await register(app, registration(email));
+
+    expect([response.statusCode, response.json()]).toEqual([503, { code: "password_check_unavailable" }]);
+    expect(Number(response.headers["retry-after"])).toBeGreaterThan(0);
+    expect(performance.now() - started).toBeLessThan(passwordCheckTimeoutMs + 2_000);
+    expect(await userOf(email)).toHaveLength(0);
+  });
+
+  it("is checked on every path of the library that sets a password", () => {
+    expect([...passwordSettingPaths].sort()).toEqual(
+      ["/admin/create-user", "/admin/set-user-password", "/change-password", "/email-otp/reset-password", "/phone-number/reset-password", "/reset-password", "/sign-up/email"].sort(),
+    );
+  });
+});
+
+// Every hash takes some 19 MiB outside the heap and a thread of the pool.
+describe("the limit on hashes", () => {
+  beforeAll(() => setRegistration("open"));
+
+  it("answers one registration past the limit and its queue at once with 503 server_busy, without hashing, while the session still answers", async () => {
+    const waiting: (() => void)[] = [];
+    let hashed = 0;
+    const held: HashWork = async () => {
+      hashed++;
+      await new Promise<void>((resolve) => waiting.push(resolve));
+      return Buffer.alloc(32);
+    };
+    const limited = appWith({ hashWork: held });
+    const placed = hashingBounds.atOnce + hashingBounds.waiting;
+    const running = Array.from({ length: placed }, () => register(limited, registration(fresh())));
+    await sleep(200);
+    expect(hashed).toBe(hashingBounds.atOnce);
+
+    const started = performance.now();
+    const refused = await register(limited, registration(fresh()));
+    const answeredIn = performance.now() - started;
+    const sessionStarted = performance.now();
+    const session = await limited.inject({ method: "GET", url: "/v1/session" });
+    const sessionIn = performance.now() - sessionStarted;
+
+    expect([refused.statusCode, refused.json()]).toEqual([503, { code: "server_busy" }]);
+    expect(refused.headers["retry-after"]).toBe("5");
+    expect(answeredIn).toBeLessThan(signUpFloorMs);
+    expect(hashed).toBe(hashingBounds.atOnce);
+    expect(session.statusCode).toBe(200);
+    expect(sessionIn).toBeLessThan(500);
+
+    await releaseUntil(running, waiting);
+  });
+
+  // No hash holds a connection to the database while it works: five
+  // registrations with a hash of 2 seconds leave the pool of sign-in free.
+  it("holds no connection while it hashes", async () => {
+    const slow: HashWork = async () => {
+      await sleep(2_000);
+      return Buffer.alloc(32);
+    };
+    const limited = appWith({ hashWork: slow });
+    const browser = new Browser();
+    const running = Array.from({ length: 5 }, () => register(limited, registration(fresh())));
+    await sleep(300);
+
+    const started = performance.now();
+    const session = await limited.inject({ method: "GET", url: "/v1/session", headers: browser.headers() });
+
+    expect(session.statusCode).toBe(200);
+    expect(performance.now() - started).toBeLessThan(1_000);
+    await Promise.all(running);
+  });
+});
+
+// An account with a password signs in only from step 4.2, with the second
+// step. Here the library on its own signs it in, to try the rule of
+// sessions.ts: such an account keeps its session once its address is
+// confirmed, and never before.
+describe("the session of an account with a password", () => {
+  beforeAll(() => setRegistration("open"));
+
+  async function signedInWithPassword(email: string, typed = password): Promise<Browser> {
+    const response = await library().api.signInEmail({ body: { email, password: typed }, asResponse: true, headers: new Headers({ origin }) });
+    const browser = new Browser();
+    for (const cookie of response.headers.getSetCookie()) {
+      const [pair = ""] = cookie.split(";");
+      const at = pair.indexOf("=");
+      browser.jar.set(pair.slice(0, at), pair.slice(at + 1));
+    }
+    return browser;
+  }
+  const signedInNow = async (browser: Browser) => {
+    const response = await app.inject({ method: "GET", url: "/v1/session", headers: browser.headers() });
+    browser.take(response);
+    return response.json<{ signed_in: boolean }>().signed_in;
+  };
+
+  it("lasts once the address is confirmed, and ends at the next request once it is not", async () => {
+    const email = fresh();
+    await register(app, registration(email));
+    await env.owner.query(`update auth."user" set "emailVerified" = true where email = $1`, [email]);
+    const browser = await signedInWithPassword(email);
+
+    expect(browser.jar.has(sessionCookie)).toBe(true);
+    expect(await signedInNow(browser)).toBe(true);
+
+    await env.owner.query(`update auth."user" set "emailVerified" = false where email = $1`, [email]);
+    expect(await signedInNow(browser)).toBe(false);
+    expect(browser.jar.has(sessionCookie)).toBe(false);
+  });
+
+  it("gets none while the address is not confirmed", async () => {
+    const email = fresh();
+    await register(app, registration(email));
+
+    const browser = await signedInWithPassword(email).catch(() => new Browser());
+
+    expect(browser.jar.has(sessionCookie)).toBe(false);
+  });
+
+  // é as one character or as e and an accent: the same password.
+  it("opens with café in either spelling", async () => {
+    const email = fresh();
+    await register(app, registration(email, { password: "café au lait 2026" }));
+    await env.owner.query(`update auth."user" set "emailVerified" = true where email = $1`, [email]);
+
+    expect((await signedInWithPassword(email, "cafe\u0301 au lait 2026")).jar.has(sessionCookie)).toBe(true);
+  });
+
+  it("ends at the start of the server once the address is not confirmed, and only then", async () => {
+    const [kept, lost] = [fresh("kept"), fresh("lost")];
+    for (const email of [kept, lost]) {
+      await register(app, registration(email));
+      await env.owner.query(`update auth."user" set "emailVerified" = true where email = $1`, [email]);
+      await signedInWithPassword(email);
+    }
+    await env.owner.query(`update auth."user" set "emailVerified" = false where email = $1`, [lost]);
+    const sessionsOf = async (email: string) =>
+      (await env.owner.query<{ n: number }>(`select count(*)::int as n from auth.session s join auth."user" u on u.id = s."userId" where u.email = $1`, [email]))
+        .rows[0]?.n;
+
+    await endSessionsNotAdmitted(env.pool("turfer_auth"), new Set([inventedEnv.GOOGLE_ALLOWED_SUB]), { info: () => undefined });
+
+    expect(await sessionsOf(kept)).toBe(1);
+    expect(await sessionsOf(lost)).toBe(0);
+  });
+});
+
+describe("a registration that lapsed", () => {
+  beforeAll(() => setRegistration("open"));
+
+  it("goes after a day without confirming, with its rows, at the next registration; a younger, a confirmed and a Google account stay", async () => {
+    const [old, young, confirmed] = [fresh("old"), fresh("young"), fresh("old-confirmed")];
+    for (const email of [old, young, confirmed]) await register(app, registration(email));
+    await env.owner.query(`update auth."user" set "createdAt" = now() - interval '25 hours' where email = any($1)`, [[old, confirmed]]);
+    await env.owner.query(`update auth."user" set "emailVerified" = true where email = $1`, [confirmed]);
+    const googleOnly = randomUUID();
+    await env.owner.query(
+      `insert into auth."user" (id, name, email, "emailVerified", "profileId", "createdAt") values ($1, 'Invented', $2, false, $3, now() - interval '3 days')`,
+      [googleOnly, fresh("google-unconfirmed"), randomUUID()],
+    );
+    await env.owner.query(
+      `insert into auth.account (id, "accountId", "providerId", "userId", "updatedAt") values ($1, $2, 'google', $3, now())`,
+      [randomUUID(), "100000000000000000555", googleOnly],
+    );
+
+    await register(app, registration(fresh()));
+
+    expect(await userOf(old)).toHaveLength(0);
+    expect(await userOf(young)).toHaveLength(1);
+    expect(await userOf(confirmed)).toHaveLength(1);
+    expect((await env.owner.query(`select 1 from auth."user" where id = $1`, [googleOnly])).rows).toHaveLength(1);
+  });
+
+  it("leaves its address free for a new registration", async () => {
+    const email = fresh("again");
+    await register(app, registration(email));
+    await env.owner.query(`update auth."user" set "createdAt" = now() - interval '25 hours' where email = $1`, [email]);
+
+    await register(app, registration(email, { password: "the second invented password" }));
+
+    const rows = await userOf(email);
+    expect(rows).toHaveLength(1);
+    expect(Date.now() - (rows[0]?.["createdAt"] as Date).getTime()).toBeLessThan(60_000);
+  });
+
+  it("takes an invitation that lapsed along", async () => {
+    const lapsed = fresh("lapsed-invitation");
+    await invite(lapsed, true);
+
+    await register(app, registration(fresh()));
+
+    expect((await env.owner.query(`select 1 from auth.invitation where address = $1`, [lapsed])).rows).toHaveLength(0);
+  });
+});
+
+describe("the log of a registration", () => {
+  beforeAll(() => setRegistration("open"));
+
+  it("says in one line what became of it, with the id of a new account and the network, never the address or the password", async () => {
+    const email = fresh();
+    const from = lines.length;
+
+    await register(app, registration(email));
+    await register(app, registration(email));
+    await setRegistration("closed");
+    await register(app, registration(fresh()));
+    await setRegistration("open");
+    await register(app, registration(fresh(), { password: breachedPassword }));
+
+    const written = lines.slice(from);
+    const events = written.map((line) => JSON.parse(line) as Record<string, unknown>).filter((line) => line["event"] === "registration");
+    const [row] = await userOf(email);
+    expect(events.map((line) => line["outcome"])).toEqual(["created", "known_address", "refused_closed", "password_breached"]);
+    expect(events[0]).toMatchObject({ account: row?.["id"], network: "127.0.0.0/24" });
+    expect(events.slice(1).every((line) => !("account" in line))).toBe(true);
+    expectCleanLog(written, { addresses: [email], tokens: [password, breachedPassword] });
+  });
+
+  it("writes one line at most for a full limit, however many it refuses", async () => {
+    const waiting: (() => void)[] = [];
+    const held: HashWork = async () => {
+      await new Promise<void>((resolve) => waiting.push(resolve));
+      return Buffer.alloc(32);
+    };
+    const limited = appWith({ hashWork: held });
+    const placed = Array.from({ length: hashingBounds.atOnce + hashingBounds.waiting }, () => register(limited, registration(fresh())));
+    await sleep(200);
+    const from = lines.length;
+
+    const refused = await Promise.all(Array.from({ length: 20 }, () => register(limited, registration(fresh()))));
+
+    expect(refused.every((response) => response.statusCode === 503)).toBe(true);
+    expect(lines.slice(from).filter((line) => line.includes("The limit on hashes"))).toHaveLength(1);
+    expect(lines.slice(from).filter((line) => line.includes('"event":"registration"'))).toHaveLength(1);
+    await releaseUntil(placed, waiting);
+  });
+});
+
+// Only the admin adds an invitation (as the owner of the database, until the
+// admin screens of step 5.3). The role of sign-in reads them and clears
+// those that lapsed; the app and the backup never write one.
+describe("the invitations", () => {
+  it("are read and cleared by the role of sign-in, which adds none", async () => {
+    const address = fresh("rights");
+    await invite(address);
+    const asAuth = env.pool("turfer_auth");
+
+    expect((await asAuth.query(`select address from auth.invitation where address = $1`, [address])).rows).toHaveLength(1);
+    await expect(asAuth.query(`insert into auth.invitation (address) values ($1)`, [fresh("by-auth")])).rejects.toMatchObject({ code: "42501" });
+    await expect(asAuth.query(`update auth.invitation set expires_at = now() + interval '1 year' where address = $1`, [address])).rejects.toMatchObject({
+      code: "42501",
+    });
+    await expect(env.pool("turfer_app").query(`select 1 from auth.invitation`)).rejects.toMatchObject({ code: "42501" });
+    expect((await asAuth.query(`delete from auth.invitation where address = $1`, [address])).rowCount).toBe(1);
+  });
+
+  it("keep an address only in small letters, and never one without an @", async () => {
+    for (const address of ["Capital@example.test", "no-at-sign.example.test", "two@@example.test", "line\n@example.test"]) {
+      await expect(env.owner.query(`insert into auth.invitation (address) values ($1)`, [address]), address).rejects.toMatchObject({ code: "23514" });
+    }
+  });
+});

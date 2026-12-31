@@ -5,17 +5,23 @@
 //
 // Step 3.1 has Google only, and registration is closed: only the Google
 // account in GOOGLE_ALLOWED_SUB gets in, and since step 3.5c the one in
-// GOOGLE_ALLOWED_SUB_TWO when that is set. Passwords, e-mail codes, the second
-// step and bearer tokens come with their own steps in phase 4.
+// GOOGLE_ALLOWED_SUB_TWO when that is set. Since step 4.1 an account can also
+// be registered with e-mail and password, behind the gate of gate.ts; it
+// cannot sign in with its password until the second step of step 4.2. The
+// e-mail codes, the second step and bearer tokens come with their own steps
+// in phase 4.
 import { createHmac, randomUUID } from "node:crypto";
 import { betterAuth, type BetterAuthOptions } from "better-auth";
 import { createAuthMiddleware, getOAuthState } from "better-auth/api";
 import { setSessionCookie } from "better-auth/cookies";
+import { haveIBeenPwned } from "better-auth/plugins/haveibeenpwned";
 import { PostgresDialect } from "kysely";
 import type { Pool } from "pg";
 import type { Logger } from "pino";
-import { appBase, signInRefused } from "@turfer/core";
+import { Locale, agreesToTerms, appBase, passwordLength, signInRefused, termsNotAccepted, termsVersion } from "@turfer/core";
 import type { Config } from "../config.ts";
+import { type Registration, mayRegister, registrationNote } from "./gate.ts";
+import { type PasswordHashing, passwordHashing } from "./passwords.ts";
 
 export const authBasePath = "/v1/auth";
 
@@ -30,7 +36,14 @@ export const sessionCookie = `${cookiePrefix}.session_token`;
 
 type AuthConfig = Pick<
   Config,
-  "APP_URL" | "GOOGLE_CLIENT_ID" | "GOOGLE_CLIENT_SECRET" | "GOOGLE_ALLOWED_SUB" | "GOOGLE_ALLOWED_SUB_TWO" | "AUTH_SERVER_SECRET" | "AUTH_HMAC_KEY"
+  | "APP_URL"
+  | "GOOGLE_CLIENT_ID"
+  | "GOOGLE_CLIENT_SECRET"
+  | "GOOGLE_ALLOWED_SUB"
+  | "GOOGLE_ALLOWED_SUB_TWO"
+  | "AUTH_SERVER_SECRET"
+  | "AUTH_HMAC_KEY"
+  | "PASSWORD_PEPPERS"
 >;
 
 export interface AuthSetup {
@@ -41,7 +54,28 @@ export interface AuthSetup {
   // The Google accounts that may get in: those of the configuration
   // (admittedSubs). Only tests with many made-up accounts pass their own.
   admitted?: ReadonlySet<string>;
+  // How passwords are hashed (passwords.ts); a test passes work of its own.
+  hashing?: PasswordHashing;
+  // The setting registration, as the app reads it. Without it nobody
+  // registers: a setup that does not say so is closed.
+  registration?: () => Promise<Registration>;
 }
+
+// Every path of the library that sets a password, given to the check of
+// breaches by name, so that an update of the library that changes its own
+// list takes none out. The same list as the tests.
+export const passwordSettingPaths = [
+  "/sign-up/email",
+  "/change-password",
+  "/reset-password",
+  "/email-otp/reset-password",
+  "/phone-number/reset-password",
+  "/admin/create-user",
+  "/admin/set-user-password",
+] as const;
+
+// The name every account with a password gets: a page chooses none.
+export const registeredName = "Turfer";
 
 // Only the subs that are set: an absent second account is no sub at all,
 // so a profile without a sub can never match it.
@@ -88,10 +122,25 @@ async function staysSignedIn(): Promise<boolean> {
   return typeof state === "object" && state !== null && "staySignedIn" in state && state.staySignedIn === true;
 }
 
-export function authOptions({ config, pool, logger, admitted }: AuthSetup) {
+// Whether a sign-in with Google on its way started with the two yeses of a
+// registration, kept in the same encrypted state (routes.ts).
+async function agreedAtStart(): Promise<boolean> {
+  const state: unknown = await getOAuthState();
+  return typeof state === "object" && state !== null && "agreedToTerms" in state && state.agreedToTerms === true;
+}
+
+// The body of the request to the library, for a hook that gets its context.
+const bodyOf = (context: unknown): unknown =>
+  typeof context === "object" && context !== null && "body" in context ? context.body : undefined;
+const pathOf = (context: unknown): unknown =>
+  typeof context === "object" && context !== null && "path" in context ? context.path : undefined;
+
+export function authOptions({ config, pool, logger, admitted, hashing, registration = () => Promise.resolve("closed") }: AuthSetup) {
   const origin = new URL(config.APP_URL).origin;
   const log = logger.child({ module: "auth" });
   const allowedSubs = admitted ?? admittedSubs(config);
+  const passwords = hashing ?? passwordHashing({ peppers: config.PASSWORD_PEPPERS });
+  const gate = { registration, pool, log };
 
   return {
     appName: "Turfer",
@@ -125,21 +174,49 @@ export function authOptions({ config, pool, logger, admitted }: AuthSetup) {
       additionalFields: {
         // The random bridge to the app schema: rides never carry the user id.
         profileId: { type: "string", required: true, input: false, unique: true, defaultValue: () => randomUUID() },
-        // The account language, Dutch unless chosen otherwise (step 4.1).
+        // The account language, Dutch unless chosen otherwise. A
+        // registration names it; the hook below writes it, never the input.
         locale: { type: "string", required: true, input: false, defaultValue: "nl" },
+        // The terms the account agreed to, and when, with the declaration of
+        // being 13 or older (migration 0017). Written by the server alone, and
+        // never in an answer.
+        termsVersion: { type: "string", required: false, input: false, returned: false },
+        termsAcceptedAt: { type: "date", required: false, input: false, returned: false },
       },
-      // Registration is closed: only the configured Google accounts get an
-      // account or a session. The library asks this before it creates, links
-      // or signs in anyone, so a refused account leaves nothing behind.
-      validateUserInfo: ({ source }) => {
-        const sub = source.oauth?.profile?.["sub"];
-        const allowed =
-          source.method === "oauth" &&
-          source.oauth?.providerId === "google" &&
-          typeof sub === "string" &&
-          allowedSubs.has(sub);
-        return allowed ? undefined : { error: signInRefused };
+      // The gate for every account. The library asks this before it creates,
+      // links or signs in anyone, so a refused account leaves nothing
+      // behind. Google: only the configured accounts, and a new account only
+      // with the two yeses of a registration sent at the start. E-mail and
+      // password: the gate of gate.ts. Anything else, such as a code by mail
+      // or a magic link, is refused.
+      validateUserInfo: async ({ source, user }, context) => {
+        if (source.method === "oauth") {
+          const sub = source.oauth?.profile?.["sub"];
+          const allowed = source.oauth?.providerId === "google" && typeof sub === "string" && allowedSubs.has(sub);
+          if (!allowed) return { error: signInRefused };
+          if (source.action === "create-user" && !(await agreedAtStart())) return { error: termsNotAccepted };
+          return undefined;
+        }
+        if (source.method === "email-password" && source.action === "create-user" && typeof user.email === "string") {
+          return (await mayRegister(gate, user.email, bodyOf(context))) ? undefined : { error: signInRefused };
+        }
+        return { error: signInRefused };
       },
+    },
+    // Registration with e-mail and password. The library answers a known
+    // address as it answers a new one, and gives no session: the address is
+    // confirmed first, with the code of step 4.2, and signing in with the
+    // password opens only with that second step. The lengths below are in
+    // the library's own count (UTF-16): a character counts once in Turfer's
+    // schema (registration.ts), and twice at most here, so the library is
+    // never the stricter one.
+    emailAndPassword: {
+      enabled: true,
+      requireEmailVerification: true,
+      autoSignIn: false,
+      minPasswordLength: passwordLength.min,
+      maxPasswordLength: passwordLength.max * 2,
+      password: { hash: (password: string) => passwords.hash(password), verify: (data: { hash: string; password: string }) => passwords.verify(data) },
     },
     account: {
       // Never link a provider to an account because the e-mail address is the
@@ -156,6 +233,28 @@ export function authOptions({ config, pool, logger, admitted }: AuthSetup) {
       storeIdentifier: { hash: (identifier: string) => Promise.resolve(keyedHash(config.AUTH_HMAC_KEY, "identifier", identifier)) },
     },
     databaseHooks: {
+      // Every new account agreed to the terms: the gate let it in only so.
+      // Asked again here, so that a path past the gate still makes nothing.
+      // A registration also names the language of its account.
+      user: {
+        create: {
+          before: async (user, context) => {
+            const viaGoogle = pathOf(context) === "/callback/:id";
+            const agreed = viaGoogle ? await agreedAtStart() : agreesToTerms(bodyOf(context));
+            if (!agreed) return false;
+            const body = bodyOf(context);
+            const locale = Locale.safeParse(typeof body === "object" && body !== null && "locale" in body ? body.locale : undefined);
+            return {
+              data: { ...user, termsVersion, termsAcceptedAt: new Date(), ...(!viaGoogle && locale.success ? { locale: locale.data } : {}) },
+            };
+          },
+          after: (user) => {
+            const note = registrationNote.getStore();
+            if (note) note.created = user.id;
+            return Promise.resolve();
+          },
+        },
+      },
       // A session that does not stay signed in expires after a day in the
       // database too, and the library does not move it on (below).
       session: {
@@ -237,6 +336,13 @@ export function authOptions({ config, pool, logger, admitted }: AuthSetup) {
     // Every failure on the way back from Google lands on the page of the app,
     // with a code in the address. The library's own error page is not served.
     onAPIError: { errorURL: `${origin}${appPath}` },
+    // A new password that appears in a known breach is refused, on every path
+    // that sets one. Only the first 5 characters of its SHA-1 leave, with
+    // padding, through the outgoing fetch of the server (User-Agent turferdvc,
+    // a time-out and a limit). When the service does not answer, nothing is
+    // set: the library fails closed, and registration says so with a code of
+    // its own (sign-up.ts).
+    plugins: [haveIBeenPwned({ paths: [...passwordSettingPaths] })],
     socialProviders: {
       google: {
         clientId: config.GOOGLE_CLIENT_ID,

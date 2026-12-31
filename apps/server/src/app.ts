@@ -17,8 +17,10 @@ import { addSharedDataRoutes } from "./api/shared-data.ts";
 import { addStopRoutes } from "./api/stops.ts";
 import { addWalletRoutes } from "./api/wallet.ts";
 import { type Auth, admittedSubs, appPath, createAuth } from "./auth/auth.ts";
+import { type HashWork, passwordHashing } from "./auth/passwords.ts";
 import { addAuthRoutes } from "./auth/routes.ts";
 import { sessionOf } from "./auth/sessions.ts";
+import { signUp } from "./auth/sign-up.ts";
 import { type Clock, systemClock } from "./clock.ts";
 import type { Config } from "./config.ts";
 import { createAppPool, createAuthPool } from "./db/postgres.ts";
@@ -27,6 +29,7 @@ import { limitBodies, serverLimits } from "./http/limits.ts";
 import { requireOwnOrigin } from "./http/origin.ts";
 import { addRoute, askSessionFirst, trackRoutes } from "./http/routes.ts";
 import { noteCipher } from "./notes.ts";
+import { createSettings } from "./settings.ts";
 import { loadWebApp } from "./web/assets.ts";
 import { securityHeaders } from "./web/security-headers.ts";
 
@@ -44,21 +47,24 @@ const answersWithCode = (path: string) => /^\/(v1|assets)(\/|$)/i.test(path);
 
 // A test hands in a clock it can set; the server runs on the system's. A
 // test with many made-up accounts also hands in the Google accounts that
-// may get in; the server takes those of its configuration. And a test can
+// may get in; the server takes those of its configuration. A test can
 // watch every request that Turfer hands to Better Auth, as the library gets
-// it (tests/http/auth-recorder.ts); the server hands them straight on.
+// it (tests/http/auth-recorder.ts); the server hands them straight on. And a
+// test can time or count the hashing of passwords (auth/passwords.ts).
 export function buildApp({
   logger,
   config,
   clock = systemClock,
   admitted = admittedSubs(config),
   watchAuth = (handler) => handler,
+  hashWork,
 }: {
   logger: Logger;
   config: Config;
   clock?: Clock;
   admitted?: ReadonlySet<string>;
   watchAuth?: (handler: Auth["handler"]) => Auth["handler"];
+  hashWork?: HashWork;
 }) {
   const web = loadWebApp();
   const headers = securityHeaders(web.scriptHashes);
@@ -81,16 +87,20 @@ export function buildApp({
   // After the headers, so that a refusal carries them too.
   requireOwnOrigin(app, config.APP_URL);
 
-  // Better Auth connects as turfer_auth, and only it.
-  const authPool = createAuthPool(config.AUTH_DATABASE_URL, logger);
-  const auth = createAuth({ config, pool: authPool, logger, admitted });
-  const sessions = { auth, pool: authPool, admitted, log: logger };
-  app.addHook("onClose", () => authPool.end());
-
   // The rest of the API connects as turfer_app, whose row security shows each
   // profile only its own rows.
   const db = new Kysely<unknown>({ dialect: new PostgresDialect({ pool: createAppPool(config.DATABASE_URL, logger) }) });
   app.addHook("onClose", () => db.destroy());
+
+  // Better Auth connects as turfer_auth, and only it. Who may register is a
+  // setting of the app, read through the app's own role: the role of sign-in
+  // gets no rights in the schema app.
+  const authPool = createAuthPool(config.AUTH_DATABASE_URL, logger);
+  const settings = createSettings(db, logger);
+  const hashing = passwordHashing({ peppers: config.PASSWORD_PEPPERS, ...(hashWork ? { work: hashWork } : {}) });
+  const auth = createAuth({ config, pool: authPool, logger, admitted, hashing, registration: () => settings.get("registration") });
+  const sessions = { auth, pool: authPool, admitted, log: logger };
+  app.addHook("onClose", () => authPool.end());
   const api: Api = { sessions, db, clock, notes: noteCipher(config.NOTE_KEYS), log: logger };
   // Every body is counted before it is parsed, whichever route it is for,
   // and a large one waits for its turn only once its session is known.
@@ -139,7 +149,16 @@ export function buildApp({
     return reply.header("cache-control", immutable).type(asset.type).send(asset.body);
   });
 
-  addAuthRoutes(app, { handler: watchAuth(auth.handler) }, config.APP_URL);
+  const authHandler = watchAuth(auth.handler);
+  addAuthRoutes(app, { handler: authHandler }, config.APP_URL, {
+    "/sign-up/email": signUp({
+      handler: authHandler,
+      pool: authPool,
+      proxies: config.TRUSTED_PROXIES,
+      origin: new URL(config.APP_URL).origin,
+      log: logger,
+    }),
+  });
 
   addRoute(app, sessionRoute, async ({ request, reply }) => ({
     signed_in: (await sessionOf(sessions, request, reply)) !== null,

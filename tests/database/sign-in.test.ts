@@ -576,6 +576,8 @@ describe("what the library gets", () => {
       payload: {
         return_to: "/app/rides",
         stay_signed_in: true,
+        accepted_terms: true,
+        at_least_13: true,
         provider: "github",
         callbackURL: "//elders.example",
         newUserCallbackURL: "//elders.example",
@@ -609,7 +611,7 @@ describe("what the library gets", () => {
       provider: "google",
       callbackURL: "/app/rides",
       errorCallbackURL: "/app/rides",
-      additionalData: { staySignedIn: true },
+      additionalData: { staySignedIn: true, agreedToTerms: true },
     });
     // Only Google's way back keeps its query: the library needs its code and
     // its state, and takes nothing else from it.
@@ -984,6 +986,74 @@ describe("a write from another site", () => {
   });
 });
 
+// The same agreement as a registration with e-mail and password (step 4.1):
+// a first sign-in with Google makes an account only when the page sent the
+// two yeses with its start. They ride in the encrypted state of the sign-in,
+// so nobody can add them on the way back.
+describe("the agreement at a first sign-in with Google", () => {
+  const newcomer = (n: number): Identity => ({ sub: `10000000000000000006${String(n)}`, email: `newcomer${String(n)}@example.test`, name: "Invented" });
+  const rowOf = async (email: string) =>
+    (await env.owner.query<Record<string, unknown>>(`select "termsVersion", "termsAcceptedAt" from auth."user" where email = $1`, [email])).rows[0];
+
+  it("makes no account without the two yeses, says terms_not_accepted, and leaves no trace", async () => {
+    const identity = newcomer(1);
+    const before = await counts();
+
+    const { back, browser } = await signIn(appFor(identity.sub), google, identity, new Browser(), {}, { return_to: "/app/rides" }, { agreed: false });
+
+    expect(back.headers.location).toBe("/app/rides?error=terms_not_accepted&error_description=terms_not_accepted");
+    expect(browser.jar.has(sessionCookie)).toBe(false);
+    expect(await counts()).toEqual(before);
+    expect(await everything()).not.toContain(identity.email);
+  });
+
+  it.each([
+    ["only the terms", { accepted_terms: true }],
+    ["only the age", { at_least_13: true }],
+    ["yeses as text", { accepted_terms: "true", at_least_13: "true" }],
+    ["noes", { accepted_terms: false, at_least_13: false }],
+  ])("counts %s as no agreement", async (_case, sent) => {
+    const identity = newcomer(2);
+    const before = await counts();
+
+    const { browser } = await signIn(appFor(identity.sub), google, identity, new Browser(), {}, { return_to: "/app", ...sent }, { agreed: false });
+
+    expect(browser.jar.has(sessionCookie)).toBe(false);
+    expect(await counts()).toEqual(before);
+  });
+
+  it("keeps the version of the terms and the time of a new account, and never answers them", async () => {
+    const identity = newcomer(3);
+    const made = appFor(identity.sub);
+    const before = Date.now();
+
+    const { browser } = await signIn(made, google, identity);
+    const row = await rowOf(identity.email);
+    const me = await made.inject({ method: "GET", url: "/v1/me", headers: browser.headers() });
+
+    expect(row?.["termsVersion"]).toBe("concept-2026-12");
+    expect((row?.["termsAcceptedAt"] as Date).getTime()).toBeGreaterThanOrEqual(before - 1_000);
+    expect(me.body).not.toContain("concept-2026-12");
+    expect(me.body).not.toMatch(/terms/i);
+  });
+
+  it("asks nothing of an account that exists: it signs in without the yeses", async () => {
+    const identity = newcomer(4);
+    const made = appFor(identity.sub);
+    await signIn(made, google, identity);
+
+    const { browser } = await signIn(made, google, identity, new Browser(), {}, undefined, { agreed: false });
+
+    expect(browser.jar.has(sessionCookie)).toBe(true);
+  });
+
+  it("still refuses a Google account that may not get in, with its own code, also with the yeses", async () => {
+    const { back } = await signIn(app, google, stranger);
+
+    expect(new URL(back.headers.location ?? "", origin).searchParams.get("error")).toBe("account_not_allowed");
+  });
+});
+
 // Regression test 4 of step 2.4, with a password account made by hand:
 // Turfer has no password sign-up yet (step 4.1).
 describe("an account with the same e-mail address", () => {
@@ -1268,20 +1338,20 @@ describe("a second allowed account, in GOOGLE_ALLOWED_SUB_TWO", () => {
   it.each([
     ["without", undefined],
     ["with", second.sub],
-  ])("never lets a Google profile without a sub in, %s a second account", (_, two) => {
+  ])("never lets a Google profile without a sub in, %s a second account", async (_, two) => {
     const options = authOptions({
       config: testConfig({ AUTH_DATABASE_URL: env.url("turfer_auth"), ...(two ? { GOOGLE_ALLOWED_SUB_TWO: two } : {}) }),
       pool: env.pool("turfer_auth"),
       logger: createLogger({ write: () => undefined }),
     });
     const check = (profile: Record<string, unknown>) =>
-      options.user.validateUserInfo({
-        user: {},
-        source: { action: "create-user", method: "oauth", oauth: { providerId: "google", profile } },
-      });
+      options.user.validateUserInfo(
+        { user: {}, source: { action: "sign-in", method: "oauth", oauth: { providerId: "google", profile } } },
+        undefined as never,
+      );
 
-    expect(check({})).toEqual({ error: "account_not_allowed" });
-    expect(check({ sub: undefined })).toEqual({ error: "account_not_allowed" });
-    expect(check({ sub: owner.sub })).toBeUndefined();
+    expect(await check({})).toEqual({ error: "account_not_allowed" });
+    expect(await check({ sub: undefined })).toEqual({ error: "account_not_allowed" });
+    expect(await check({ sub: owner.sub })).toBeUndefined();
   });
 });

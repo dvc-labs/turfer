@@ -1,0 +1,134 @@
+// POST /v1/auth/sign-up/email: registration with e-mail and password
+// (step 4.1). Turfer checks the request with its own schema, builds the body
+// for Better Auth itself, and answers itself:
+//
+// - Only an address, a password, a language and two plain yeses get through
+//   (SignUpRequest in packages/core). The library gets a fixed name, the
+//   address in small letters, and nothing a page chose besides: no name,
+//   picture or address to go back to.
+// - The same answer for every address, known or new, invited or not, and
+//   the same time: the answer waits until 600 ms after the request came in.
+//   A new password that is too short or too long, or appears in a known
+//   breach, gets a code of its own, the same for every address too.
+// - A full limit on hashes answers 503 server_busy with Retry-After at once,
+//   before any hashing (passwords.ts); a check of breaches that does not
+//   answer within 3 seconds, 503 password_check_unavailable, and nothing is
+//   set.
+// - One line in the log per registration: what became of it, the id of an
+//   account that was made, and the network of the visitor, never an address
+//   or a password. A full limit writes one line a minute at most.
+import { setTimeout as sleep } from "node:timers/promises";
+import type { BlockList } from "node:net";
+import { type ErrorCode, type FieldIssue, SignUpRequest, type SignUpAnswer, normalAddress } from "@turfer/core";
+import type { FastifyReply, FastifyRequest, RouteHandlerMethod } from "fastify";
+import type { Pool } from "pg";
+import type { Logger } from "pino";
+import { clientNetwork } from "../http/client-ip.ts";
+import { ApiError } from "../http/errors.ts";
+import { watchOutgoing } from "../http/outgoing.ts";
+import { checkedBody } from "../http/routes.ts";
+import { type Auth, registeredName } from "./auth.ts";
+import { type RegistrationNote, clearLapsed, registrationNote } from "./gate.ts";
+import { copyCookies, libraryRequest } from "./routes.ts";
+
+// No answer before this many milliseconds: hashing a password, asking the
+// check of breaches and writing an account take less, so a new address and
+// a known one take the same time.
+export const signUpFloorMs = 600;
+
+// How long the check of breaches may take before registration gives up.
+export const passwordCheckTimeoutMs = 3_000;
+
+// The seconds a registration whose check of breaches did not answer is told
+// to wait.
+export const passwordCheckRetryAfter = 30;
+
+export interface SignUpSetup {
+  handler: Auth["handler"];
+  // As turfer_auth: to clear lapsed registrations and invitations.
+  pool: Pick<Pool, "query">;
+  proxies: BlockList;
+  origin: string;
+  log: Logger;
+  floorMs?: number;
+}
+
+interface Answer {
+  status: number;
+  body: SignUpAnswer | { code: ErrorCode; fields?: FieldIssue[] };
+  retryAfter?: number;
+  // Answered at once, without waiting for the floor: only a full limit, the
+  // same for every address.
+  now?: boolean;
+}
+
+const answered: SignUpAnswer = { next: "confirm_address" };
+
+// What became of a registration, for its line in the log.
+function outcomeOf(answer: Answer, note: RegistrationNote): string {
+  if (answer.status === 200) return note.created ? "created" : note.refused ? `refused_${note.refused}` : "known_address";
+  return "code" in answer.body ? answer.body.code : "failed";
+}
+
+export function signUp({ handler, pool, proxies, origin, log, floorMs = signUpFloorMs }: SignUpSetup): RouteHandlerMethod {
+  const auth = log.child({ module: "auth" });
+  let busySince = -Infinity;
+
+  // The library's answer, in the one form of Turfer.
+  async function libraryAnswer(response: Response, failedCheck: boolean, request: FastifyRequest, reply: FastifyReply): Promise<Answer> {
+    copyCookies(response.headers, reply);
+    if (response.ok) return { status: 200, body: answered };
+    const sent: unknown = await response.json().catch(() => null);
+    const libraryCode = typeof sent === "object" && sent !== null && "code" in sent ? sent.code : undefined;
+    if (response.status === 503) {
+      return { status: 503, body: { code: "server_busy" }, retryAfter: Number(response.headers.get("retry-after")) || 5, now: true };
+    }
+    if (response.status === 400 && libraryCode === "PASSWORD_COMPROMISED") return { status: 400, body: { code: "password_breached" } };
+    if (failedCheck) return { status: 503, body: { code: "password_check_unavailable" }, retryAfter: passwordCheckRetryAfter };
+    request.log.warn({ status: response.status, libraryCode }, "Registration refused a request");
+    return { status: response.status >= 500 ? 500 : 400, body: { code: response.status >= 500 ? "internal_error" : "bad_request" } };
+  }
+
+  return async function signUpEmail(request, reply) {
+    const started = performance.now();
+    const note: RegistrationNote = {};
+    let answer: Answer;
+    try {
+      const sent = checkedBody(SignUpRequest, request.body);
+      await clearLapsed(pool, auth);
+      const body = JSON.stringify({
+        name: registeredName,
+        email: normalAddress(sent.email),
+        password: sent.password,
+        locale: sent.locale,
+        accepted_terms: sent.accepted_terms,
+        at_least_13: sent.at_least_13,
+      });
+      const { value: response, failed } = await registrationNote.run(note, () =>
+        watchOutgoing(passwordCheckTimeoutMs, () => handler(libraryRequest("/sign-up/email", request, origin, body))),
+      );
+      answer = await libraryAnswer(response, failed, request, reply);
+    } catch (error) {
+      if (!(error instanceof ApiError)) throw error;
+      answer = { status: error.status, body: error.fields ? { code: error.code, fields: error.fields } : { code: error.code } };
+    }
+
+    const outcome = outcomeOf(answer, note);
+    if (outcome === "server_busy") {
+      if (performance.now() - busySince > 60_000) {
+        busySince = performance.now();
+        auth.warn({ event: "registration", outcome }, "The limit on hashes of passwords was reached");
+      }
+    } else {
+      const network = clientNetwork({ peer: request.socket.remoteAddress, headers: request.headers }, proxies);
+      auth.info({ event: "registration", outcome, ...(note.created ? { account: note.created } : {}), network }, "A registration");
+    }
+
+    if (!answer.now) {
+      const left = floorMs - (performance.now() - started);
+      if (left > 0) await sleep(left);
+    }
+    if (answer.retryAfter !== undefined) reply.header("retry-after", String(answer.retryAfter));
+    return reply.code(answer.status).send(answer.body);
+  };
+}

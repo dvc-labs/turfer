@@ -48,6 +48,12 @@ describe("what became of a write", () => {
     ["import_version_unsupported", "refused"],
     // No room now for an import: the same one may go through in a minute.
     ["server_busy", "refusedForNow"],
+    // A new password that may never be set, and a check of breaches that
+    // did not answer.
+    ["password_too_short", "refused"],
+    ["password_too_long", "refused"],
+    ["password_breached", "refused"],
+    ["password_check_unavailable", "refusedForNow"],
   ];
 
   it.each(table)("calls an answer with %s %s", (code, outcome) => {

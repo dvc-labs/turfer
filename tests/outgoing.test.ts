@@ -2,7 +2,8 @@
 // User-Agent turferdvc, and gives up after a while. Libraries such as Better
 // Auth call fetch themselves, so the server wraps the fetch of the process.
 import { describe, expect, it } from "vitest";
-import { createOutgoingFetch, installOutgoingFetch, userAgent } from "../apps/server/src/http/outgoing.ts";
+import { setTimeout as sleep } from "node:timers/promises";
+import { createOutgoingFetch, installOutgoingFetch, outgoingBounds, userAgent, watchOutgoing } from "../apps/server/src/http/outgoing.ts";
 
 // A service that never answers, and lets go when the request is stopped.
 function hangingService(reason?: string): typeof fetch {
@@ -75,5 +76,64 @@ describe("the outgoing fetch", () => {
     expect(process.fetch).not.toBe(base);
     expect(seen).toHaveLength(1);
     expect(seen[0]?.headers.get("user-agent")).toBe("turferdvc");
+  });
+});
+
+// A call out that a visitor without a session can set off, such as the
+// check of a password against known breaches (step 4.1), is bounded: a few
+// at once behind a short queue, and a time limit that the part of the
+// server that asks may shorten. That part also hears whether a call failed,
+// so that it can answer with a code of its own.
+describe("the bounds on calls out", () => {
+  it("lets a fixed number out at once, and refuses the next ones that find no place", async () => {
+    expect(outgoingBounds).toEqual({ atOnce: 8, waiting: 16, waitMs: 2_000 });
+    // A service that never answers, and lets go once the request is stopped,
+    // also one stopped before it got its place.
+    const silent: typeof fetch = (input, init) => {
+      const { signal } = new Request(input, init);
+      return new Promise<Response>((_resolve, reject) => {
+        if (signal.aborted) reject(signal.reason as Error);
+        signal.addEventListener("abort", () => reject(signal.reason as Error));
+      });
+    };
+    const outgoing = createOutgoingFetch(silent, { bounds: { atOnce: 2, waiting: 1, waitMs: 1_000 } });
+    const caller = new AbortController();
+    const calls = [1, 2, 3].map(() => outgoing("https://service.invalid/slow", { signal: caller.signal }).catch(() => "stopped"));
+
+    await expect(outgoing("https://service.invalid/one-too-many")).rejects.toThrow(/busy/i);
+    caller.abort();
+    await Promise.all(calls);
+  });
+
+  it("gives up sooner where a part of the server asks it to, and tells that part", async () => {
+    const outgoing = createOutgoingFetch(hangingService(), { timeoutMs: 60_000 });
+    const started = performance.now();
+
+    const { value, failed } = await watchOutgoing(30, () => outgoing("https://service.invalid/slow").then(() => "answered", () => "gave up"));
+
+    expect(value).toBe("gave up");
+    expect(failed).toBe(true);
+    expect(performance.now() - started).toBeLessThan(1_000);
+  });
+
+  it("tells that part of an answer that is no success", async () => {
+    const { base } = recorder(() => Promise.resolve(new Response("down", { status: 503 })));
+
+    const { failed } = await watchOutgoing(1_000, () => createOutgoingFetch(base)("https://service.invalid/range"));
+
+    expect(failed).toBe(true);
+  });
+
+  it("tells nothing failed when every call succeeded, and leaves calls outside it alone", async () => {
+    const { base } = recorder();
+    const outgoing = createOutgoingFetch(base);
+
+    const { failed } = await watchOutgoing(1_000, async () => {
+      await outgoing("https://service.invalid/a");
+      await sleep(1);
+      return outgoing("https://service.invalid/b");
+    });
+
+    expect(failed).toBe(false);
   });
 });
