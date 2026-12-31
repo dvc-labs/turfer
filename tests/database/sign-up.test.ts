@@ -283,8 +283,10 @@ describe("registering with e-mail and password", () => {
   it("takes the largest registration within its own body limit", async () => {
     const email = `${"a".repeat(64)}@${"b".repeat(60)}.${"c".repeat(60)}.${"d".repeat(62)}.test`;
     expect(email.length).toBe(254);
-    const sent = registration(email, { password: "\u{1F68C}".repeat(128) });
-    expect(Buffer.byteLength(JSON.stringify(sent))).toBeLessThan(signUpBodyLimit.bytes / 4);
+    // 128 characters typed decomposed, 384 code points of three bytes: the
+    // largest a browser sends.
+    const sent = registration(email, { password: "\uD55C".normalize("NFD").repeat(128) });
+    expect(Buffer.byteLength(JSON.stringify(sent))).toBeLessThan(signUpBodyLimit.bytes / 2);
 
     const response = await register(app, sent);
 

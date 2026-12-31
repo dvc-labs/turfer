@@ -135,10 +135,12 @@ describe("the bounds on calls out", () => {
 
     await expect(waiting).rejects.toThrow(/abort/i);
     expect(performance.now() - stopped).toBeLessThan(50);
-    // Its waiting place is free again: the next one gets in line.
-    const next = outgoing("https://service.invalid/slow", { signal: first.signal }).catch(() => "stopped");
+    // Its waiting place is free again: the next one gets in line, and stops
+    // with its caller, not refused at once as Busy (review of the repair).
+    const next = outgoing("https://service.invalid/slow", { signal: first.signal }).catch((error: unknown) => (error instanceof Error ? error.name : "?"));
+    await sleep(5);
     first.abort();
-    expect(await Promise.all([held, next])).toEqual(["stopped", "stopped"]);
+    expect(await Promise.all([held, next])).toEqual(["stopped", "AbortError"]);
   });
 
   it("gives up while it waits once its time is up, and tells that part", async () => {

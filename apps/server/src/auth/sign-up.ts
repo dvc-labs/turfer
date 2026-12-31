@@ -58,16 +58,22 @@ export const registrationRetryAfter = 5;
 // Every registration holds its request until its answer leaves, and that
 // answer waits for the floor also when its work is done, or its body was
 // refused, outside the budget above: some 12 KB of memory each. So all
-// registrations on their way, from the moment they come in until their
-// answer, have a bound of their own; past it, 503 server_busy at once,
-// before the body is checked, so the same for every address (security
-// architecture of CodeRabbit on turfer#114, Beslissingen 2026-12-31). That
-// leaves room for some 400 registrations a second.
+// registrations on their way, from the moment the handler has their body
+// until their answer has left, have a bound of their own; past it, 503
+// server_busy at once, before the body is checked, so the same for every
+// address (security architecture of CodeRabbit on turfer#114, Beslissingen
+// 2026-12-31). That leaves room for some 400 registrations a second. A body
+// still on its way is bounded as on every route: by its limit below and the
+// time a request may take to arrive (limits.ts).
 export const answeringBounds: Bounds = { atOnce: 256, waiting: 0, waitMs: 1 };
 
 // A registration is small: an address of at most 254 characters, a password
-// of at most 128, a language and two yeses, under 2 KiB however it is
-// written. Its own limit keeps what a waiting answer holds small.
+// of at most 128 (counted in one spelling, so typed decomposed up to some
+// 512 code points), a language and two yeses. As a browser writes it
+// (JSON.stringify) it stays under 1.5 KiB, and under 3.5 KiB with every
+// letter outside ASCII escaped, as some encoders do. Its own limit of 4 KiB
+// keeps what a waiting answer holds small; a body padded with spaces, or
+// with every letter escaped, may be refused, for every address alike.
 export const signUpBodyLimit: BodyLimit = { bytes: 4 * 1024, values: 20 };
 
 // The check of breaches has places of its own for its calls out, so that it

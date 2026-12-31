@@ -61,17 +61,22 @@ describe("registrations on their way", () => {
     expect(new Set(answers.map((response) => `${String(response.statusCode)} ${response.body}`))).toEqual(new Set(['200 {"next":"confirm_address"}']));
   });
 
+  // A full wave of refusals, then a full wave of registrations: a refusal
+  // that kept its place would leave the second wave a 503 (review of the
+  // repair).
   it("frees its place once the answer has left, also after a refusal", async () => {
     const app = closedRegistration();
-    const first = await Promise.all(
-      Array.from({ length: answeringBounds.atOnce }, (_, n) =>
-        app.inject({ method: "POST", url: "/v1/auth/sign-up/email", payload: body(`first.${String(n)}@example.test`, n % 2 === 0 ? "1234567" : undefined) }),
-      ),
-    );
-    expect(first.filter((response) => response.statusCode === 503)).toEqual([]);
+    const wave = (name: string, password?: string) =>
+      Promise.all(
+        Array.from({ length: answeringBounds.atOnce }, (_, n) =>
+          app.inject({ method: "POST", url: "/v1/auth/sign-up/email", payload: body(`${name}.${String(n)}@example.test`, password) }),
+        ),
+      );
 
-    const again = await app.inject({ method: "POST", url: "/v1/auth/sign-up/email", payload: body("again@example.test") });
+    const refused = await wave("refused", "1234567");
+    const again = await wave("again");
 
-    expect([again.statusCode, again.json()]).toEqual([200, { next: "confirm_address" }]);
+    expect(new Set(refused.map((response) => `${String(response.statusCode)} ${response.json<{ code: string }>().code}`))).toEqual(new Set(["400 password_too_short"]));
+    expect(new Set(again.map((response) => `${String(response.statusCode)} ${response.body}`))).toEqual(new Set(['200 {"next":"confirm_address"}']));
   });
 });
