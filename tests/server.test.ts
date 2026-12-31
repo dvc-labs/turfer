@@ -395,6 +395,18 @@ describe("/healthz", () => {
     expect(JSON.parse(body)).toEqual({ status: "ok" });
     expect(headers["cache-control"]).toBe("no-store");
   });
+
+  // The health check asks every 10 seconds: two lines each were 17,280 a
+  // day, and pushed what really happened out of a log of 3 × 10 MB within
+  // days. Docker and Turfer Monitor show whether the server is up.
+  it("writes nothing in the log, while any other request still does", async () => {
+    const server = start();
+    await server.inject({ method: "GET", url: "/healthz" });
+    expect(lines).toEqual([]);
+
+    await server.inject({ method: "GET", url: "/v1/session" });
+    expect(lines.map((line) => (JSON.parse(line) as { msg?: string }).msg)).toEqual(expect.arrayContaining(["incoming request", "request completed"]));
+  });
 });
 
 describe("anything else", () => {

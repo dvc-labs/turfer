@@ -56,7 +56,10 @@ services:
       - ALL
     security_opt:
       - no-new-privileges:true
-    mem_limit: 512m
+    # The heap of the Dockerfile (384 MB), and outside it /tmp, one large
+    # body, Node itself, two hashes of passwords at once and the Node of the
+    # health check (tests/compose.test.ts adds them up).
+    mem_limit: 640m
     # One for the thread that answers requests, one for the threads beside it
     # (garbage collection, hashing, files).
     cpus: 2.0
@@ -64,7 +67,7 @@ services:
     # At most three log files of 10 MB, as Coolify's own default for Docker,
     # whatever the server's Docker was set to: without it the log grows until
     # the next rollout replaces the container, and the app writes two lines
-    # per request, the health check every 10 seconds included. Coolify keeps
+    # per request (the health check every 10 seconds writes none). Coolify keeps
     # this key unless a log drain is switched on; json-file keeps docker logs
     # and the logs in Coolify working.
     logging:

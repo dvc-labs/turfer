@@ -118,14 +118,16 @@ export function cutAddress(url: string): string {
 }
 
 // What Fastify writes of a request, as its own description does, with the
-// address cut. Anything else under the name req stays as it is.
+// address cut, and without the address and port of the connection: no line
+// holds an IP address. Behind the proxy that address is the proxy's, but
+// locally, or after a change to the proxy, it is the visitor's own. keys.md
+// in turfer-ops finds the proxy for TRUSTED_PROXIES with Docker instead.
+// Anything else under the name req stays as it is.
 interface Asked {
   raw: unknown;
   method?: unknown;
   url?: unknown;
   host?: unknown;
-  ip?: unknown;
-  socket?: { remotePort?: unknown } | null;
 }
 
 const isAsked = (value: unknown): value is Asked => typeof value === "object" && value !== null && "raw" in value;
@@ -136,8 +138,6 @@ const describeRequest = (value: unknown) =>
         method: value.method,
         url: typeof value.url === "string" ? cutAddress(value.url) : value.url,
         host: value.host,
-        remoteAddress: value.ip,
-        remotePort: value.socket?.remotePort,
       }
     : value;
 

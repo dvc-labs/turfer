@@ -126,7 +126,10 @@ export function buildApp({
     return reply.redirect(`${path.replace(/\/+$/, "")}${request.url.slice(path.length)}`, 301);
   });
 
-  app.get("/healthz", (_request, reply) => reply.send({ status: "ok" }));
+  // Asked every 10 seconds by the health check, so it writes nothing in the
+  // log: two lines each pushed what really happened out of the log within
+  // days. Docker and Turfer Monitor show whether the server is up.
+  app.get("/healthz", { logLevel: "silent" }, (_request, reply) => reply.send({ status: "ok" }));
 
   app.get<{ Params: { name: string } }>("/assets/:name", async (request, reply) => {
     const asset = web.files.get(request.params.name);
