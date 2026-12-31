@@ -211,6 +211,53 @@ describe("migrations", () => {
   });
   // A session from before 0016 was never asked whether it stays signed in,
   // so it counts as not: at most one day from signing in.
+  // The way back of 0017 would drop every recorded agreement to the terms
+  // and every invitation, for good: re-applying it brings neither back. So
+  // it stops while any is there, as 0014 does for an earned reward, and a
+  // repair goes forward (Beslissingen 2026-12-31, on the security
+  // architecture of CodeRabbit on turfer#114).
+  it.each([
+    ["an agreement to the terms", "agreement"],
+    ["an invitation", "invitation"],
+  ])("keep 0017 and change nothing while %s is recorded", async (_case, kind) => {
+    const names = Object.keys(await sqlFileProvider.getMigrations()).sort();
+    const fresh = await freshDatabase();
+    try {
+      // Down to 0017 itself: the next step back is its way back.
+      for (let i = names.indexOf("0017_invitations_and_terms") + 1; i < names.length; i++) await migrateDownOne(fresh.db("turfer_migrate"));
+      if (kind === "agreement") {
+        await fresh.owner.query(
+          `insert into auth."user" (id, name, email, "emailVerified", "updatedAt", "profileId", locale, "termsVersion", "termsAcceptedAt")
+            values ($1, 'Invented', 'agreed@example.test', true, now(), $2, 'nl', 'concept-2026-12', now())`,
+          [randomUUID(), randomUUID()],
+        );
+      } else {
+        await fresh.owner.query(`insert into auth.invitation (address) values ('invited@example.test')`);
+      }
+      const before = await snapshot(fresh);
+
+      await expect(migrateDownOne(fresh.db("turfer_migrate"))).rejects.toThrow();
+
+      expect(await snapshot(fresh)).toEqual(before);
+      const kept = kind === "agreement" ? `select 1 from auth."user" where "termsVersion" is not null` : "select 1 from auth.invitation";
+      expect((await fresh.owner.query(kept)).rowCount).toBe(1);
+    } finally {
+      await fresh.drop();
+    }
+  });
+
+  it("let 0017 go back while no agreement or invitation is recorded", async () => {
+    const names = Object.keys(await sqlFileProvider.getMigrations()).sort();
+    const fresh = await freshDatabase();
+    try {
+      for (let i = names.indexOf("0017_invitations_and_terms"); i < names.length; i++) await migrateDownOne(fresh.db("turfer_migrate"));
+
+      expect((await fresh.owner.query(`select 1 from information_schema.tables where table_schema = 'auth' and table_name = 'invitation'`)).rowCount).toBe(0);
+    } finally {
+      await fresh.drop();
+    }
+  });
+
   it("count a session from before 0016 as one that does not stay signed in", async () => {
     const names = Object.keys(await sqlFileProvider.getMigrations()).sort();
     const fresh = await freshDatabase();
