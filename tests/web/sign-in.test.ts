@@ -45,6 +45,9 @@ const signedInAnswer = () => Response.json({ signed_in: true });
 // The account's settings, as GET /v1/me gives them.
 const account = (theme: string, version = 3) => () => Response.json({ locale: "nl", theme, share_dashboard: false, version });
 const checkedTheme = () => document.querySelector<HTMLInputElement>("header input[name=theme]:checked")?.value;
+// The buttons of sign-in: Google, and under it registering with Google,
+// folded under "Nog geen account?".
+const signInButtons = ["Aanmelden met Google", "Registreren met Google"];
 // Where the server sends the browser; the page only checks that it is https.
 const googleUrl = "https://provider.example/authorize?client_id=invented";
 
@@ -146,7 +149,7 @@ describe("the page of the app, signed out", () => {
 
     expect(document.querySelector("header .account-link:not(.account-link--kept)")).toBeNull();
     expect(document.querySelector("header .account-link--kept")?.getAttribute("aria-hidden")).toBe("true");
-    expect([...document.querySelectorAll("main button")].map((button) => button.textContent)).toEqual(["Aanmelden met Google"]);
+    expect([...document.querySelectorAll("main button")].map((button) => button.textContent)).toEqual(signInButtons);
   });
 
   // The button says what to do: no line above the switch, so that the page
@@ -159,6 +162,7 @@ describe("the page of the app, signed out", () => {
     const buttons = [...document.querySelectorAll("main button")];
     expect(buttons.map((button) => [button.textContent, button.className])).toEqual([
       ["Aanmelden met Google", "button button--primary"],
+      ["Registreren met Google", "button button--secondary"],
     ]);
     expect(document.querySelector("h1")?.textContent).toBe("Turfer");
   });
@@ -297,7 +301,7 @@ describe("the page of the app, signed out", () => {
     await settle();
 
     expect(navigate).not.toHaveBeenCalled();
-    expect(document.querySelector("[role=alert]")?.textContent).toBe("Aanmelden is niet gelukt. Probeer het opnieuw.");
+    expect(document.querySelector(".toast[role=alert]")?.textContent).toBe("Aanmelden is niet gelukt. Probeer het opnieuw.");
   });
 
   // One system for messages: the failure is a message at the bottom that
@@ -312,7 +316,7 @@ describe("the page of the app, signed out", () => {
     start?.click();
     await settle();
 
-    expect(document.querySelector("[role=alert]")?.className).toBe("toast toast--error toast--stays toast--shown");
+    expect(document.querySelector(".toast[role=alert]")?.className).toBe("toast toast--error toast--stays toast--shown");
     expect(document.querySelector("main")?.textContent).toContain("Aangemeld blijven");
     expect(document.querySelector("main button")).toBe(start);
     expect(start?.disabled).toBe(false);
@@ -324,19 +328,19 @@ describe("the page of the app, signed out", () => {
   it("says so plainly when the Google account may not get in, and forgets the code in the address", async () => {
     const { address } = await open({ "GET /v1/session": signedOut }, { search: "?error=account_not_allowed&error_description=x" });
 
-    expect(document.querySelector("[role=alert]")?.textContent).toBe(
+    expect(document.querySelector(".toast[role=alert]")?.textContent).toBe(
       "Dit Google-account heeft geen toegang tot Turfer.",
     );
     // The page itself still offers the switch and the button.
     expect(document.querySelector("main")?.textContent).toContain("Aangemeld blijven");
-    expect(document.querySelectorAll("main button")).toHaveLength(1);
+    expect([...document.querySelectorAll("main button")].map((button) => button.textContent)).toEqual(signInButtons);
     expect(address.search).toBe("");
   });
 
   it("names any other failure on the way back as a sign-in that did not work", async () => {
     await open({ "GET /v1/session": signedOut }, { search: "?error=state_mismatch" });
 
-    expect(document.querySelector("[role=alert]")?.textContent).toBe("Aanmelden is niet gelukt. Probeer het opnieuw.");
+    expect(document.querySelector(".toast[role=alert]")?.textContent).toBe("Aanmelden is niet gelukt. Probeer het opnieuw.");
   });
 
   it("says so once: not again on the next screen", async () => {
@@ -360,7 +364,7 @@ describe("the page of the app, signed out", () => {
 
     await show(session);
 
-    expect(document.querySelector("[role=alert]")?.textContent).toBe("Dit Google-account heeft geen toegang tot Turfer.");
+    expect(document.querySelector(".toast[role=alert]")?.textContent).toBe("Dit Google-account heeft geen toegang tot Turfer.");
   });
 
   it("takes only the code of sign-in out of the address, and leaves the rest of the query", async () => {
@@ -370,7 +374,7 @@ describe("the page of the app, signed out", () => {
     );
 
     expect(address.search).toBe(`?id=${rideId}`);
-    expect(document.querySelector("[role=alert]")?.textContent).toBe("Aanmelden is niet gelukt. Probeer het opnieuw.");
+    expect(document.querySelector(".toast[role=alert]")?.textContent).toBe("Aanmelden is niet gelukt. Probeer het opnieuw.");
   });
 
   it("leaves an address without a code as it is", async () => {
@@ -394,6 +398,139 @@ describe("the page of the app, signed out", () => {
 // The server sends the browser back to a path. The query that the address
 // had before, the page puts back itself: once, and only at the same path, so
 // it can never lead anywhere but the screen that is already on show.
+// Beslissingen 2026-12-31: whoever has no account yet registers with Google
+// on sign-in, under the sign-in itself and folded, with the two yes of step
+// 4.1: 13 years or older, and the terms. The server makes a new account only
+// with both, which travel in the encrypted state of the start
+// (apps/server/src/auth/auth.ts); a plain sign-in never carries them, so that
+// signing in never makes an account (tests/database/sign-in.test.ts).
+describe("registering with Google, on sign-in", () => {
+  const started = () => Response.json({ url: googleUrl, redirect: true });
+  const part = () => document.querySelector<HTMLDetailsElement>("main .page-below details");
+  const boxes = () => [...(part()?.querySelectorAll<HTMLInputElement>("input[type=checkbox]") ?? [])];
+  const register = () => [...document.querySelectorAll<HTMLButtonElement>("main button")].find((button) => button.textContent === "Registreren met Google");
+
+  it("stands folded under the sign-in, with two boxes to tick, empty, and its own button", async () => {
+    await open({ "GET /v1/session": signedOut });
+
+    expect(part()?.open).toBe(false);
+    expect(part()?.querySelector("summary")?.textContent).toBe("Nog geen account?");
+    expect(boxes().map((box) => [document.querySelector(`label[for="${box.id}"]`)?.textContent, box.checked, box.getAttribute("role")])).toEqual([
+      ["Ik ben 13 jaar of ouder.", false, null],
+      ["Ik ga akkoord met de gebruiksvoorwaarden.", false, null],
+    ]);
+    expect(part()?.querySelector("form")?.getAttribute("aria-label")).toBe("Registreren met Google");
+    expect(register()?.type).toBe("submit");
+    // Under the main action, never above it.
+    const action = document.querySelector(".page-action");
+    expect(action && part() ? action.compareDocumentPosition(part() as Node) & Node.DOCUMENT_POSITION_FOLLOWING : 0).toBeTruthy();
+  });
+
+  it.each([
+    ["on", true],
+    ["off", false],
+  ])("starts the sign-in with both yes and the switch, %s, and follows it to Google", async (_, on) => {
+    const { sent, navigate } = await open({ "GET /v1/session": signedOut, "POST /v1/auth/sign-in/social": started });
+    if (on) document.querySelector<HTMLInputElement>("main .toggle input")?.click();
+    for (const box of boxes()) box.click();
+
+    register()?.click();
+    await settle();
+
+    expect(sent).toEqual([
+      { key: "POST /v1/auth/sign-in/social", body: { return_to: "/app/rides", stay_signed_in: on, accepted_terms: true, at_least_13: true } },
+    ]);
+    expect(navigate).toHaveBeenCalledWith(googleUrl);
+  });
+
+  it("tells the other tabs that it signs in, before it asks the server", async () => {
+    const { calls } = await open({ "GET /v1/session": signedOut, "POST /v1/auth/sign-in/social": started });
+    for (const box of boxes()) box.click();
+
+    register()?.click();
+    await settle();
+
+    const order = calls.map((call) => `${call.method} ${call.url}`);
+    expect(order.indexOf("TOLD the other tabs")).toBeLessThan(order.indexOf("POST /v1/auth/sign-in/social"));
+  });
+
+  // The yes is given on purpose: never with the plain sign-in, also when the
+  // boxes are ticked.
+  it("never sends the yes with the plain sign-in", async () => {
+    const { sent } = await open({ "GET /v1/session": signedOut, "POST /v1/auth/sign-in/social": started });
+    for (const box of boxes()) box.click();
+
+    document.querySelector<HTMLButtonElement>("main .page-action button")?.click();
+    await settle();
+
+    expect(sent).toEqual([{ key: "POST /v1/auth/sign-in/social", body: { return_to: "/app/rides", stay_signed_in: false } }]);
+  });
+
+  it.each([
+    ["neither", [false, false]],
+    ["only the terms", [false, true]],
+    ["only the age", [true, false]],
+  ])("sends nothing with %s ticked, says which is missing, and puts the keyboard there", async (_, ticked) => {
+    const { sent } = await open({ "GET /v1/session": signedOut, "POST /v1/auth/sign-in/social": started });
+    boxes().forEach((box, index) => {
+      if (ticked[index]) box.click();
+    });
+
+    register()?.click();
+    await settle();
+
+    expect(sent).toEqual([]);
+    expect(boxes().map((box) => box.getAttribute("aria-invalid"))).toEqual(ticked.map((yes) => (yes ? null : "true")));
+    expect(part()?.querySelector("[role=alert]")?.textContent).toBe("Vink allebei aan om te registreren.");
+    expect(document.activeElement).toBe(boxes()[ticked.indexOf(false)]);
+  });
+
+  it("forgets what was missing once it is ticked, and then sends", async () => {
+    const { sent } = await open({ "GET /v1/session": signedOut, "POST /v1/auth/sign-in/social": started });
+    register()?.click();
+    for (const box of boxes()) box.click();
+
+    expect(boxes().map((box) => box.getAttribute("aria-invalid"))).toEqual([null, null]);
+    register()?.click();
+    await settle();
+
+    expect(sent).toHaveLength(1);
+    expect(part()?.querySelector("[role=alert]")?.textContent).toBe("");
+  });
+
+  it("keeps the page as it was when the start fails, with its button ready again", async () => {
+    await open({ "GET /v1/session": signedOut, "POST /v1/auth/sign-in/social": () => Response.json({ code: "unavailable" }, { status: 503 }) });
+    for (const box of boxes()) box.click();
+    const button = register();
+
+    button?.click();
+    await settle();
+
+    expect(document.querySelector("[role=alert].toast")?.textContent).toBe("Aanmelden is niet gelukt. Probeer het opnieuw.");
+    expect(button?.disabled).toBe(false);
+    expect(boxes().map((box) => box.checked)).toEqual([true, true]);
+  });
+
+  // Back from Google without both yes, for an account that does not exist
+  // yet: the server makes nothing and says terms_not_accepted. The page
+  // says so plainly and opens the part to register.
+  it("says that the account still needs both yes, opens the part to register, and forgets the code in the address", async () => {
+    const { address } = await open({ "GET /v1/session": signedOut }, { search: "?error=terms_not_accepted" });
+
+    expect(document.querySelector("[role=alert].toast")?.textContent).toBe(
+      "Je hebt nog geen account bij Turfer. Vink onder ‘Nog geen account?’ allebei aan en registreer met Google.",
+    );
+    expect(part()?.open).toBe(true);
+    expect(address.search).toBe("");
+  });
+
+  it("stays folded after any other failure on the way back", async () => {
+    await open({ "GET /v1/session": signedOut }, { search: "?error=account_not_allowed" });
+
+    expect(part()?.open).toBe(false);
+  });
+});
+
 describe("the query of the address, back from signing in", () => {
   const kept = `/app/rides/edit?id=${rideId}`;
 
@@ -425,7 +562,7 @@ describe("the query of the address, back from signing in", () => {
     );
 
     expect(address.search).toBe(`?id=${rideId}`);
-    expect(document.querySelector("[role=alert]")?.textContent).toBe("Dit Google-account heeft geen toegang tot Turfer.");
+    expect(document.querySelector(".toast[role=alert]")?.textContent).toBe("Dit Google-account heeft geen toegang tot Turfer.");
   });
 
   it("is forgotten at any other address", async () => {
@@ -579,7 +716,7 @@ describe("the page of the app, signed in", () => {
     session.expired();
 
     expect(headerButtons()).toHaveLength(0);
-    expect([...document.querySelectorAll("main button")].map((button) => button.textContent)).toEqual(["Aanmelden met Google"]);
+    expect([...document.querySelectorAll("main button")].map((button) => button.textContent)).toEqual(signInButtons);
     await show(session);
     expect(asked()).toBe(2);
   });
@@ -606,7 +743,7 @@ describe("the page of the app, signed in", () => {
     session.expired();
 
     expect(document.querySelector(".toast")).toBeNull();
-    expect([...document.querySelectorAll("main button")].map((button) => button.textContent)).toEqual(["Aanmelden met Google"]);
+    expect([...document.querySelectorAll("main button")].map((button) => button.textContent)).toEqual(signInButtons);
   });
 
   it("says so when signing out did not work, and offers it again", async () => {
@@ -618,7 +755,7 @@ describe("the page of the app, signed in", () => {
     headerButtons()[0]?.click();
     await settle();
 
-    expect(document.querySelector("[role=alert]")?.textContent).toBe("Turfer is nu niet bereikbaar. Probeer het later.");
+    expect(document.querySelector(".toast[role=alert]")?.textContent).toBe("Turfer is nu niet bereikbaar. Probeer het later.");
     expect(headerButtons().map((button) => [button.textContent, button.disabled])).toEqual([["Afmelden", false]]);
     // Still signed in, so still on this screen, and the home page has nothing to say.
     expect(navigate).not.toHaveBeenCalled();
@@ -655,7 +792,7 @@ describe("a session question answered late", () => {
 
     expect(document.querySelector("h1")?.textContent).toBe("Een ander scherm");
     expect(document.querySelector("main button")).toBeNull();
-    expect(document.querySelector("[role=alert]")).toBeNull();
+    expect(document.querySelector(".toast[role=alert]")).toBeNull();
     expect(screen).not.toHaveBeenCalled();
   });
 
@@ -1035,7 +1172,7 @@ describe("a page for anyone", () => {
     session.expired();
 
     expect(navigate).not.toHaveBeenCalled();
-    expect([...document.querySelectorAll("main button")].map((button) => button.textContent)).toEqual(["Aanmelden met Google"]);
+    expect([...document.querySelectorAll("main button")].map((button) => button.textContent)).toEqual(signInButtons);
   });
 });
 
@@ -1270,7 +1407,7 @@ describe("the theme of a signed-in Turfer", () => {
     await settle();
     await settle();
 
-    expect(document.querySelector("[role=alert]")?.textContent).toBe("Je thema is niet in je account bewaard.");
+    expect(document.querySelector(".toast[role=alert]")?.textContent).toBe("Je thema is niet in je account bewaard.");
     expect(document.querySelector("[role=status]")).toBeNull();
     expect(document.querySelector("[role=alert] .button:not(.button--close)")).toBeNull();
   });
@@ -1292,7 +1429,7 @@ describe("the theme of a signed-in Turfer", () => {
     await settle();
 
     expect(document.querySelector("[role=status]")?.textContent).toBe("Het is niet zeker of je thema in je account bewaard is.");
-    expect(document.querySelector("[role=alert]")).toBeNull();
+    expect(document.querySelector(".toast[role=alert]")).toBeNull();
   });
 
   // A refusal of Turfer itself wrote nothing: not kept, as an error. The
@@ -1309,7 +1446,7 @@ describe("the theme of a signed-in Turfer", () => {
     await settle();
     await settle();
 
-    expect(document.querySelector("[role=alert]")?.textContent).toBe("Je thema is niet in je account bewaard.");
+    expect(document.querySelector(".toast[role=alert]")?.textContent).toBe("Je thema is niet in je account bewaard.");
     expect(document.querySelector("[role=alert] .button:not(.button--close)")).toBeNull();
     expect(localStorage.getItem("turfer.theme")).toBe("light");
   });
@@ -1384,7 +1521,7 @@ describe("the theme of a signed-in Turfer", () => {
     document.querySelector<HTMLInputElement>("header input[value=oled]")?.click();
     await settle();
     await settle();
-    expect(document.querySelector("[role=alert]")?.textContent).toContain("Dat lukte niet.");
+    expect(document.querySelector(".toast[role=alert]")?.textContent).toContain("Dat lukte niet.");
   });
 
   // An undo that failed offers it once more: that message is the only way
@@ -1472,7 +1609,7 @@ describe("the theme of a signed-in Turfer", () => {
     await settle();
     await settle();
 
-    expect(document.querySelector("[role=alert]")?.textContent).toBe("Je thema is niet in je account bewaard.");
+    expect(document.querySelector(".toast[role=alert]")?.textContent).toBe("Je thema is niet in je account bewaard.");
     expect(document.querySelector("[role=status]")).toBeNull();
   });
 
@@ -1566,7 +1703,7 @@ describe("the theme of a signed-in Turfer", () => {
 
     expect(document.documentElement.dataset["theme"]).toBe("light");
     expect(localStorage.getItem("turfer.theme")).toBe("light");
-    expect(document.querySelector("[role=alert]")?.textContent).toBe("Je thema is niet in je account bewaard.");
+    expect(document.querySelector(".toast[role=alert]")?.textContent).toBe("Je thema is niet in je account bewaard.");
     expect(document.querySelector("[role=status]")).toBeNull();
   });
 
@@ -1587,12 +1724,12 @@ describe("the theme of a signed-in Turfer", () => {
     await settle();
 
     expect(document.querySelector("h1")?.textContent).toBe("Een scherm");
-    const message = document.querySelector("[role=alert]");
+    const message = document.querySelector(".toast[role=alert]");
     expect(message?.textContent).toContain("Je sessie is afgelopen. Meld je opnieuw aan en kies je thema dan nog eens.");
     expect(localStorage.getItem("turfer.theme")).toBe("light");
 
     [...(message?.querySelectorAll("button") ?? [])].find((button) => button.textContent === "Opnieuw aanmelden")?.click();
-    expect([...document.querySelectorAll("main button")].map((button) => button.textContent)).toEqual(["Aanmelden met Google"]);
+    expect([...document.querySelectorAll("main button")].map((button) => button.textContent)).toEqual(signInButtons);
   });
 
   it("shows sign-in on the next screen once the session ended", async () => {
@@ -1612,7 +1749,7 @@ describe("the theme of a signed-in Turfer", () => {
     await show(session);
     await settle();
 
-    expect([...document.querySelectorAll("main button")].map((button) => button.textContent)).toEqual(["Aanmelden met Google"]);
+    expect([...document.querySelectorAll("main button")].map((button) => button.textContent)).toEqual(signInButtons);
   });
 
   // Every pick after that stays in this browser: one message, not one per
@@ -1660,7 +1797,7 @@ describe("the theme of a signed-in Turfer", () => {
     await settle();
     await settle();
 
-    expect([...document.querySelectorAll("main button")].map((button) => button.textContent)).toEqual(["Aanmelden met Google"]);
+    expect([...document.querySelectorAll("main button")].map((button) => button.textContent)).toEqual(signInButtons);
     expect(document.querySelector(".toast")).toBeNull();
   });
 
@@ -1756,7 +1893,7 @@ describe("the theme of a signed-in Turfer", () => {
     await settle();
     await settle();
 
-    expect(document.querySelector("[role=alert]")?.textContent).toContain("Je sessie is afgelopen. Meld je opnieuw aan en kies je thema dan nog eens.");
+    expect(document.querySelector(".toast[role=alert]")?.textContent).toContain("Je sessie is afgelopen. Meld je opnieuw aan en kies je thema dan nog eens.");
     expect(document.querySelector("[role=status]")).toBeNull();
   });
 

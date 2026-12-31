@@ -15,11 +15,14 @@
 // too, but never shows sign-in: the header then offers the way into the app
 // that fits, a link to sign in or one to the rides (one step less to sign
 // in, Beslissingen 2026-12-31).
-import { type Me, SessionState, type SignInRequest, SignInStart, type ThemeChoice, isScreenAddress, signInRefused } from "@turfer/core";
+import { type Me, SessionState, type SignInRequest, SignInStart, type ThemeChoice, isScreenAddress, signInRefused, termsNotAccepted } from "@turfer/core";
 import type { Translator } from "@turfer/i18n";
 import { appAddress } from "./addresses.ts";
 import { type Client, failureOf } from "./api.ts";
-import { setBusy } from "./components/button.ts";
+import { button, setBusy } from "./components/button.ts";
+import { check } from "./components/check.ts";
+import { disclosure } from "./components/disclosure.ts";
+import { form } from "./components/form.ts";
 import { loadingState } from "./components/loading-state.ts";
 import type { OtherTabs } from "./other-tabs.ts";
 import { type PageOptions, renderPage, showThemeChoice } from "./components/page.ts";
@@ -156,7 +159,7 @@ function render(t: T, content: Node[], options: Partial<PageOptions> = {}) {
   renderPage(t, { title: { text: t("app.name"), display: true }, content, centred: true, account: "kept", ...options });
 }
 
-const failed = (t: T, key: "signIn.refused" | "signIn.failed" | "signIn.unreachable") =>
+const failed = (t: T, key: "signIn.refused" | "signIn.termsNotAccepted" | "signIn.failed" | "signIn.unreachable") =>
   showToast({ kind: "error", text: t(key), close: t("message.close") });
 
 // The settings of the account, or null when they cannot be read: the page
@@ -263,39 +266,65 @@ async function sessionState(deps: AppPageDeps) {
 // whatever this browser keeps (apps/server/src/auth/sessions.ts). The button
 // says what to do, so no line stands above the switch: with one, the page no
 // longer fits a phone turned sideways.
-function showSignedOut(t: T, deps: AppPageDeps) {
+//
+// Whoever has no account yet registers with Google under it (Beslissingen
+// 2026-12-31), folded, so that whoever signs in sees only signing in: the
+// same start, with the two yes of step 4.1, 13 years or older and the terms,
+// each a box ticked on purpose. The server makes a new account only with
+// both, which travel in the encrypted state of the start, and answers
+// terms_not_accepted otherwise (apps/server/src/auth/auth.ts): then this
+// part stands open. A plain sign-in never carries them, ticked or not.
+function showSignedOut(t: T, deps: AppPageDeps, { registering = false } = {}) {
   document.title = t("signIn.title");
   const stay = toggle({ label: t("signIn.stay"), name: "stay-signed-in", hint: t("signIn.stayHint") });
-  render(t, [stay.root], {
-    mainAction: {
-      label: t("signIn.google"),
-      onClick: (start) => {
-        setBusy(start, true);
-        void (async () => {
-          try {
-            // The screen to come back to, by its path. The server takes no
-            // query, so this tab keeps it until the browser is back.
-            const request: SignInRequest = { return_to: deps.path(), stay_signed_in: stay.input.checked };
-            const search = deps.search();
-            if (search === "") forget(deps.storage, returnKey);
-            else remember(deps.storage, returnKey, `${request.return_to}${search}`);
-            // Before anything can change who is signed in: the other tabs
-            // stop sending what they hold for the account they loaded for.
-            deps.signingIn();
-            const response = await deps.fetch("/v1/auth/sign-in/social", {
-              method: "POST",
-              headers: { "content-type": "application/json" },
-              body: JSON.stringify(request),
-            });
-            if (!response.ok) throw new Error(`sign-in ${String(response.status)}`);
-            deps.navigate(SignInStart.parse(await response.json()).url);
-          } catch {
-            setBusy(start, false);
-            failed(t, "signIn.failed");
-          }
-        })();
-      },
+  const start = (pressed: HTMLButtonElement, agreement: Pick<SignInRequest, "accepted_terms" | "at_least_13">) => {
+    setBusy(pressed, true);
+    void (async () => {
+      try {
+        // The screen to come back to, by its path. The server takes no
+        // query, so this tab keeps it until the browser is back.
+        const request: SignInRequest = { return_to: deps.path(), stay_signed_in: stay.input.checked, ...agreement };
+        const search = deps.search();
+        if (search === "") forget(deps.storage, returnKey);
+        else remember(deps.storage, returnKey, `${request.return_to}${search}`);
+        // Before anything can change who is signed in: the other tabs
+        // stop sending what they hold for the account they loaded for.
+        deps.signingIn();
+        const response = await deps.fetch("/v1/auth/sign-in/social", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(request),
+        });
+        if (!response.ok) throw new Error(`sign-in ${String(response.status)}`);
+        deps.navigate(SignInStart.parse(await response.json()).url);
+      } catch {
+        setBusy(pressed, false);
+        failed(t, "signIn.failed");
+      }
+    })();
+  };
+  const boxes = [
+    check({ label: t("signIn.atLeast13"), name: "at-least-13", onChange: (ticked) => ticked && boxes[0]?.setError(null) }),
+    check({ label: t("signIn.acceptTerms"), name: "accepted-terms", onChange: (ticked) => ticked && boxes[1]?.setError(null) }),
+  ];
+  const register = button({ label: t("signIn.register"), kind: "secondary", type: "submit" });
+  const registration = form({
+    name: t("signIn.register"),
+    children: boxes.map((box) => box.root),
+    actions: [register],
+    onSubmit: () => {
+      for (const box of boxes) box.setError(box.input.checked ? null : t("signIn.tickThis"));
+      if (!boxes.every((box) => box.input.checked)) {
+        registration.showWrong(t("signIn.tickBoth"));
+        return;
+      }
+      registration.setError(null);
+      start(register, { accepted_terms: true, at_least_13: true });
     },
+  });
+  render(t, [stay.root], {
+    mainAction: { label: t("signIn.google"), onClick: (pressed) => start(pressed, {}) },
+    below: [disclosure({ summary: t("signIn.noAccount"), children: [registration.root], open: registering })],
   });
 }
 
@@ -477,8 +506,8 @@ export function createSession(t: T, deps: AppPageDeps): Session {
       if (!still()) return;
       if (!state.signed_in) {
         chosenWhileWaiting = null;
-        showSignedOut(t, deps);
-        if (error !== null) failed(t, error === signInRefused ? "signIn.refused" : "signIn.failed");
+        showSignedOut(t, deps, { registering: error === termsNotAccepted });
+        if (error !== null) failed(t, error === signInRefused ? "signIn.refused" : error === termsNotAccepted ? "signIn.termsNotAccepted" : "signIn.failed");
         error = null;
         return;
       }

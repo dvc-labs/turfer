@@ -109,7 +109,14 @@
     "signedOut": "Je bent afgemeld.",
     "sessionEnded": "Je sessie is afgelopen. Meld je opnieuw aan en kies je thema dan nog eens.",
     "formStays": "Je bent niet meer aangemeld. Wat je invulde, blijft hier staan tot je opnieuw aanmeldt.",
-    "again": "Opnieuw aanmelden"
+    "again": "Opnieuw aanmelden",
+    "noAccount": "Nog geen account?",
+    "atLeast13": "Ik ben 13 jaar of ouder.",
+    "acceptTerms": "Ik ga akkoord met de gebruiksvoorwaarden.",
+    "register": "Registreren met Google",
+    "tickThis": "Nodig om te registreren.",
+    "tickBoth": "Vink allebei aan om te registreren.",
+    "termsNotAccepted": "Je hebt nog geen account bij Turfer. Vink onder ‘Nog geen account?’ allebei aan en registreer met Google."
   },
   "notFound": {
     "title": "Turfer · niet gevonden",

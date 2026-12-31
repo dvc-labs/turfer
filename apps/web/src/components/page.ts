@@ -41,6 +41,9 @@ export interface PageOptions {
     | { label: string; onClick: (button: HTMLButtonElement) => void; cancel?: Cancel }
     | { label: string; href: string }
     | { button: HTMLButtonElement; cancel?: Cancel };
+  // What stands under the main action: something for fewer visitors than
+  // that action is for, such as registering on sign-in.
+  below?: (Node | null | false)[];
   // Only for someone who is signed in: first in the menu of the header.
   signOut?: (button: HTMLButtonElement) => void;
   // The way into the app, in the header before the menu: for a visitor a
@@ -124,7 +127,7 @@ function focusInHeader(control: HTMLElement): void {
   else if (box.top < top) panel.scrollTop -= top - box.top;
 }
 
-export function renderPage(t: T, { title, content = [], back, mainAction, signOut, account, centred = false, onThemeChosen }: PageOptions): HTMLButtonElement | HTMLAnchorElement | null {
+export function renderPage(t: T, { title, content = [], back, mainAction, below = [], signOut, account, centred = false, onThemeChosen }: PageOptions): HTMLButtonElement | HTMLAnchorElement | null {
   const out = signOut ? menuAction({ label: t("signIn.signOut"), icon: lineIcon("sign-out"), onClick: (action) => signOut(action) }) : null;
   const main = !mainAction
     ? null
@@ -136,6 +139,7 @@ export function renderPage(t: T, { title, content = [], back, mainAction, signOu
   const cancel = mainAction && "cancel" in mainAction && mainAction.cancel ? mainAction.cancel : null;
   const cancelLink = cancel ? buttonLink({ label: cancel.label, href: cancel.href, kind: "secondary", ...(cancel.back ? { back: cancel.back } : {}) }) : null;
   const shown = content.filter((node): node is Node => Boolean(node));
+  const under = below.filter((node): node is Node => Boolean(node));
 
   // A message on show stays, after the page as before: a screen that is
   // drawn again, such as a list once it has loaded, does not take it away.
@@ -178,6 +182,7 @@ export function renderPage(t: T, { title, content = [], back, mainAction, signOu
       title ? titleBlock({ title: title.text, label: title.label, subtitle: title.subtitle, display: title.display }) : null,
       shown.length > 0 ? el("div", { class: "page-content" }, ...shown) : null,
       main ? el("div", { class: "page-action" }, cancelLink ? buttonRow(main, cancelLink) : buttonRow(main)) : null,
+      under.length > 0 ? el("div", { class: "page-below" }, ...under) : null,
     ),
     el("footer", { class: "page-footer" }, el("p", {}, t("footer.copyright"))),
     ...(message ? [message] : []),

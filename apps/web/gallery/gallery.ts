@@ -44,6 +44,7 @@ import { themeIcon } from "../src/components/theme-icon.ts";
 import { tile, tileGrid } from "../src/components/tile.ts";
 import { timeField } from "../src/components/time-field.ts";
 import { closeToast, showToast } from "../src/components/toast.ts";
+import { check } from "../src/components/check.ts";
 import { toggle } from "../src/components/toggle.ts";
 import { sayWrite, writeMessages } from "../src/components/write-message.ts";
 import { colourTokens } from "../src/components/tokens.ts";
@@ -193,6 +194,8 @@ function rideForm(main = false): { root: HTMLElement; save: HTMLButtonElement } 
       late.root,
       distance.root,
       formWide(toggle({ label: "Omleiding of extra route", name: "detour", hint: "Die afstand wordt niet hergebruikt voor andere ritten." }).root),
+      formWide(check({ label: "Ik ben 13 jaar of ouder.", name: "age-example" }).root),
+      formWide(check({ label: "Ik ga akkoord met de gebruiksvoorwaarden.", name: "terms-example", checked: true }).root),
     ],
     actions: main ? [] : [inForm, button({ label: "Annuleren", kind: "secondary" })],
     // What a check finds: the field says what, the form says to check, and

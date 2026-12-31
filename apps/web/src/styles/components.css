@@ -1174,7 +1174,8 @@
 }
 
 .form__error,
-.field__error {
+.field__error,
+.check__error {
   color: var(--error);
   font-size: var(--text-s);
   font-weight: var(--weight-strong);
@@ -1665,6 +1666,64 @@
 .toggle__input:checked::before {
   inset-inline: auto var(--space-1);
   background: var(--on-accent);
+}
+
+/* Check: a real checkbox, drawn as a box with a tick, for a yes given on
+   purpose. The tick is drawn with the line of every mark, never typed. */
+
+.check {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--space-1) var(--space-3);
+  align-items: center;
+  min-height: var(--touch);
+}
+
+.check .hint,
+.check__error {
+  grid-column: 2;
+}
+
+.check__error:empty {
+  display: none;
+}
+
+.check label {
+  cursor: pointer;
+}
+
+.check__input {
+  display: grid;
+  place-content: center;
+  width: var(--space-5);
+  height: var(--space-5);
+  margin: 0;
+  border: var(--border-strong) solid var(--muted);
+  border-radius: var(--radius-small);
+  background: var(--background);
+  -webkit-appearance: none;
+  appearance: none;
+  cursor: pointer;
+}
+
+.check__input[aria-invalid="true"] {
+  border-color: var(--error);
+}
+
+.check__input:checked {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+
+/* The same tick as the mark of a message. */
+.check__input:checked::after {
+  width: calc(var(--space-2) - var(--border-strong));
+  height: calc(var(--space-3) - var(--border-strong));
+  margin-block-end: var(--border-strong);
+  border-block-end: var(--border-strong) solid var(--on-accent);
+  border-inline-end: var(--border-strong) solid var(--on-accent);
+  content: "";
+  transform: rotate(var(--turn));
 }
 
 /* Month grid: seven days wide, from Monday on. */
