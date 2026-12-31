@@ -44,7 +44,9 @@ import type { RouteSpec } from "../http/routes.ts";
 export const sessionRoute = {
   method: "get",
   path: "/v1/session",
-  operationId: "getSession",
+  // Not getSession: that is the name of an endpoint of Better Auth, which
+  // stays closed (tests/http/auth-endpoints.ts).
+  operationId: "getSignedIn",
   // Answers only for the cookie it gets, and names no account.
   access: "public",
   response: SessionState,

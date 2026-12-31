@@ -16,7 +16,8 @@
 // for it, and fails for a route that has no suite.
 import type { FastifyInstance, InjectOptions } from "fastify";
 import { expect, it } from "vitest";
-import type { RouteSpec } from "../../apps/server/src/http/routes.ts";
+import { authRoutes } from "../../apps/server/src/auth/routes.ts";
+import { type RouteSpec, routesOf } from "../../apps/server/src/http/routes.ts";
 
 // How a request is made as one user: the headers of a signed-in browser, such
 // as its session cookie. tests/database/google.ts signs two users in.
@@ -89,6 +90,14 @@ export function idorSuite(operationId: string, setup: () => Promise<IdorSetup>):
 const commentOrString = /\/\*[\s\S]*?\*\/|\/\/[^\n]*|"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|`(?:[^`\\]|\\.)*`/g;
 const onlyCode = (source: string) =>
   source.replace(commentOrString, (found) => (found.startsWith("/") || found.includes("idorSuite") ? "" : found));
+
+type Covered = Pick<RouteSpec, "operationId" | "access">;
+
+// The routes the coverage reads: those added with addRoute, and the routes of
+// Better Auth that Turfer serves, each with its access. A route of the
+// library on a profile's data, such as a list of sessions, needs a suite as
+// much as a route of Turfer's own.
+export const routesToCover = (app: object, served: readonly Covered[] = authRoutes): Covered[] => [...routesOf(app), ...served];
 
 // The routes that work on a profile's data and have no idorSuite that runs in
 // the test sources. The lint refuses .skip and .todo in a test file.

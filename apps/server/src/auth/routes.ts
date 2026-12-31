@@ -4,18 +4,30 @@
 // where a list of closed ones would.
 import { type ErrorCode, returnAddress, staysSignedIn } from "@turfer/core";
 import type { FastifyBaseLogger, FastifyReply, FastifyRequest } from "fastify";
-import type { AnyApp } from "../http/routes.ts";
+import type { AnyApp, RouteSpec } from "../http/routes.ts";
 import { type Auth, authBasePath } from "./auth.ts";
+
+// A route of the library that Turfer serves. operationId is the key of the
+// endpoint in auth.api, so that a test can place every endpoint of the
+// library on this list or on the closed one. access is what RouteSpec means
+// by it: the IDOR coverage reads it, and a route of sign-in on a profile's
+// data needs a suite with two users, as any other.
+export interface AuthRoute extends Pick<RouteSpec, "operationId" | "access"> {
+  method: "GET" | "POST";
+  path: `/${string}`;
+}
 
 export const authRoutes = [
   // Start of a sign-in: Turfer fills in the request itself, so a browser
   // chooses neither the provider nor the site it is sent back to. It names
   // only the screen it opened, to come back there.
-  { method: "POST", path: "/sign-in/social" },
-  // Google sends the browser back here.
-  { method: "GET", path: "/callback/google" },
-  { method: "POST", path: "/sign-out" },
-] as const;
+  { method: "POST", path: "/sign-in/social", operationId: "signInSocial", access: "public" },
+  // Google sends the browser back here. The state cookie of the start
+  // protects it.
+  { method: "GET", path: "/callback/google", operationId: "callbackOAuth", access: "public" },
+  // Ends the session of its own cookie, and no other.
+  { method: "POST", path: "/sign-out", operationId: "signOut", access: "session" },
+] as const satisfies readonly AuthRoute[];
 
 // What Turfer asks of the library, whatever the browser sent. Of that, only
 // the address to come back to is used, and only as the path of a screen:
@@ -84,7 +96,7 @@ async function send(response: Response, reply: FastifyReply, log: FastifyBaseLog
   return reply.code(response.status).send(await response.text());
 }
 
-export function addAuthRoutes<L extends FastifyBaseLogger>(app: AnyApp<L>, auth: Auth, appUrl: string): void {
+export function addAuthRoutes<L extends FastifyBaseLogger>(app: AnyApp<L>, auth: Pick<Auth, "handler">, appUrl: string): void {
   const origin = new URL(appUrl).origin;
 
   for (const route of authRoutes) {
@@ -93,9 +105,13 @@ export function addAuthRoutes<L extends FastifyBaseLogger>(app: AnyApp<L>, auth:
       url: `${authBasePath}${route.path}`,
       handler: async (request, reply) => {
         // The library sees the address of the route, not the one the browser
-        // sent, so no other spelling can lead it to another route.
+        // sent, so no other spelling can lead it to another route. Only
+        // Google's way back keeps its query, for the code and the state. A
+        // POST goes without one: the library reads names such as callbackURL
+        // from the query too, and would follow or check them (finding L18 of
+        // the D2 review of step 3.8b).
         const url = new URL(`${authBasePath}${route.path}`, origin);
-        url.search = new URL(request.url, origin).search;
+        if (route.method === "GET") url.search = new URL(request.url, origin).search;
         const headers = webHeaders(request);
         let body: string | undefined;
         if (route.method === "POST") {

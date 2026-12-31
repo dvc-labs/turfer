@@ -18,8 +18,15 @@ const port = z
   .pipe(z.int().min(1).max(65_535));
 
 // A key for sign-in: a random value, such as 48 bytes in base64 from
-// `openssl rand -base64 48`. Spaces or a short value mean it was typed by hand.
-const key = z.string().regex(/^[A-Za-z0-9+/=_-]{32,512}$/);
+// `openssl rand -base64 48`. Spaces or a short value mean it was typed by hand,
+// and so do few different characters, such as one character over and over:
+// a random key of 64 characters has about 40 (finding L11 of the D2 review of
+// step 3.8b).
+const fewestDifferent = 16;
+const key = z
+  .string()
+  .regex(/^[A-Za-z0-9+/=_-]{32,512}$/)
+  .refine((value) => new Set(value).size >= fewestDifferent);
 
 // The keys that encrypt the notes of rides, each with its version, as
 // "1:<key>" or, while a new key takes over, "2:<new key>,1:<old key>". The
@@ -134,35 +141,68 @@ export class ConfigError extends Error {
 
 type Env = Record<string, string | undefined>;
 
-function parse<T>(schema: z.ZodType<T>, env: Env): T {
+// Every problem at once: what is missing, what is wrong, and the names that
+// may not be set at all.
+function parse<T>(schema: z.ZodType<T>, env: Env, refusedNames: readonly string[] = []): T {
   // .env.example and Compose both leave an unset variable as an empty string.
   const set = Object.fromEntries(
     Object.entries(env).filter(([, value]) => value !== undefined && value.trim() !== ""),
   );
 
   const result = schema.safeParse(set);
-  if (result.success) {
+  if (result.success && refusedNames.length === 0) {
     return result.data;
   }
 
-  const failed = [...new Set(result.error.issues.map((issue) => String(issue.path[0])))];
+  const failed = result.success ? [] : [...new Set(result.error.issues.map((issue) => String(issue.path[0])))];
   throw new ConfigError(
     failed.filter((name) => !(name in set)),
-    failed.filter((name) => name in set),
+    [...failed.filter((name) => name in set), ...refusedNames],
   );
 }
 
-// Names that Better Auth reads from the environment by itself, past this
-// module: BETTER_AUTH_TELEMETRY switches its telemetry on whatever the code
-// says, and a secret or address there would replace Turfer's.
-const readByTheLibrary = /^BETTER_AUTH_|^AUTH_SECRET$/;
+// Names the app never runs with. The error names only the variable, and a
+// name counts as soon as it is set, also empty, so that the check with names
+// only (migrations.md in turfer-ops) shows exactly what would stop the app.
+const refused = [
+  // Better Auth reads these by itself, past this module:
+  // BETTER_AUTH_TELEMETRY switches its telemetry on whatever the code says,
+  // and a secret or address there would replace Turfer's.
+  /^BETTER_AUTH_/,
+  /^AUTH_SECRET$/,
+  // Better Auth takes any value but "false" for a test run, and then skips
+  // its own checks, such as that of the secret. Vitest sets it in its own
+  // process; no server runs with it (finding L11 of the D2 review of step
+  // 3.8b, as are the names below).
+  /^TEST$/,
+  // Node acts on these before the app does: it loads code first or changes
+  // its limits, stops checking certificates, or trusts more certificate
+  // authorities, for every connection out, Google's included.
+  /^NODE_OPTIONS$/,
+  /^NODE_TLS_REJECT_UNAUTHORIZED$/,
+  /^NODE_EXTRA_CA_CERTS$/,
+  // The secrets of the resources migrate and backup. In the app's container
+  // they mean Coolify hands it the variables of another resource.
+  /^MIGRATE_DATABASE_URL$/,
+  /^BACKUP_/,
+];
 
 export function loadConfig(env: Env = process.env): Config {
-  const bypass = Object.keys(env).filter((name) => readByTheLibrary.test(name) && env[name] !== undefined);
-  if (bypass.length > 0) {
-    throw new ConfigError([], bypass);
-  }
-  return parse(schemaFor(env["NODE_ENV"] === "production"), env);
+  const refusedNames = Object.keys(env).filter((name) => env[name] !== undefined && refused.some((pattern) => pattern.test(name)));
+  return parse(schemaFor(env["NODE_ENV"] === "production"), env, refusedNames);
+}
+
+// Only the settings of the app out of a whole environment, for a process
+// that starts the server from its own environment, such as the server of the
+// end-to-end tests: what else that environment holds, a debugger's
+// NODE_OPTIONS or a TEST in the shell, would stop the server.
+export function settingsOf(env: Env): Record<string, string> {
+  return Object.fromEntries(
+    variableNames.flatMap((name) => {
+      const value = env[name];
+      return value === undefined ? [] : [[name, value]];
+    }),
+  );
 }
 
 // The migration job: one short-lived container per rollout, before the app.

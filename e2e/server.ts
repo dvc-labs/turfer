@@ -1,14 +1,18 @@
 // The server for the end-to-end tests. The server starts only on a database
 // with exactly its migrations, so this makes one on the test Postgres, as the
 // database tests do, and drops it again when Playwright stops the server.
+// It gets only its own settings, from playwright.config.ts: the rest of the
+// environment that started Playwright, such as a debugger's NODE_OPTIONS or a
+// TEST in the shell, would stop it (config.ts).
 import { spawn } from "node:child_process";
+import { settingsOf } from "../apps/server/src/config.ts";
 import { freshDatabase } from "../tests/database/harness.ts";
 
 const database = await freshDatabase();
 const server = spawn(process.execPath, ["apps/server/src/index.ts"], {
   stdio: "inherit",
   env: {
-    ...process.env,
+    ...settingsOf(process.env),
     DATABASE_URL: database.url("turfer_app"),
     AUTH_DATABASE_URL: database.url("turfer_auth"),
   },

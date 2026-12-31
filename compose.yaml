@@ -60,3 +60,14 @@ services:
     # (garbage collection, hashing, files).
     cpus: 2.0
     pids_limit: 128
+    # At most three log files of 10 MB, as Coolify's own default for Docker,
+    # whatever the server's Docker was set to: without it the log grows until
+    # the next rollout replaces the container, and the app writes two lines
+    # per request, the health check every 10 seconds included. Coolify keeps
+    # this key unless a log drain is switched on; json-file keeps docker logs
+    # and the logs in Coolify working.
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"

@@ -118,7 +118,7 @@ export const playedId = (n: number) => `0190c8a0-0000-7000-8000-${String(n).padS
 // what the web app reads and writes. Another route of the server is refused
 // loudly; add it here, with its rules, once a screen needs it.
 export const playedOperations: ReadonlySet<string> = new Set([
-  "getSession",
+  "getSignedIn",
   "getMe",
   "putMe",
   "listChanges",
@@ -630,7 +630,7 @@ export function playedApi({ today, settings = {}, ...seed }: PlayedOptions) {
 
   type Input = { params: Record<string, string>; query: Record<string, unknown>; body: unknown };
   const plays: Record<string, (input: Input) => unknown> = {
-    getSession: () => ({ signed_in: state.signedIn }),
+    getSignedIn: () => ({ signed_in: state.signedIn }),
     getMe: () => state.me,
     putMe: ({ body }) => putMe(body as z.output<typeof MeWrite>),
     listChanges: ({ query }) => changes(query["since"] as number),

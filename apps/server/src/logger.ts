@@ -1,8 +1,12 @@
 import { pino, type DestinationStream, type Logger } from "pino";
 
-// Keys whose value is never logged, whatever it looks like.
+// Keys whose value is never logged, whatever it looks like. Among them every
+// secret of keys.md in turfer-ops by its name: AUTH_HMAC_KEY, NOTE_KEYS,
+// APP_KEY, the access key of R2 and the webhooks of Coolify too (finding L10
+// of the D2 review of step 3.8b). A plain key, such as the key of a stop or a
+// piece of route, stays readable.
 const secretKey =
-  /authorization|cookie|password|secret|token|api[-_]?key|^t?otp$|backup[-_]?codes?|session|private[-_]?key/i;
+  /authorization|cookie|password|secret|token|api[-_]?key|^t?otp$|backup[-_]?codes?|session|private[-_]?key|hmac[-_]?key|^note[-_]?keys$|^app[-_]?key$|access[-_]?key|webhook/i;
 
 // A key named code holds an error code, or a code that signs someone in. An
 // error code stays readable: Turfer's own (not_found), Node's (ECONNREFUSED)
@@ -34,8 +38,14 @@ const patterns: [RegExp, string][] = [
   [/(:\/\/)[^\s/?#@":]*:[^\s/?#@"]*@/g, "$1[redacted]@"],
   // An Authorization header written out as text, whatever its scheme.
   [/(\bauthorization"?\s{0,8}[:=]\s{0,8}"?)[^\r\n",]+/gi, "$1[redacted]"],
-  // A password named in text, outside a query string.
-  [/(\b(?:password|passwd|pwd)\s{0,8}[=:]\s{0,8})[^\s&,;"']+/gi, "$1[redacted]"],
+  // A password named in text, outside a query string: bare or in quotes, as
+  // Node writes out an object, after the name of a setting such as
+  // SMTP_PASSWORD, and in SQL (password 'x'), as the tests set the passwords
+  // of the roles (finding L31 of the D2 review of step 3.8b).
+  [
+    /((?<![a-z0-9])(?:password|passwd|pwd)["']?(?:\s{0,8}[=:]\s{0,8}|\s{1,8}(?=['"])))(?:'[^'\r\n]{0,1024}'?|"[^"\r\n]{0,1024}"?|[^\s&,;"']+)/gi,
+    "$1[redacted]",
+  ],
   // A key in PEM, also when its end is missing. Base64 has no dash, so the
   // block ends at the next dash or after a bounded length.
   [/-----BEGIN [A-Z0-9 ]{1,40}-----[^-]{0,16384}(?:-----END [A-Z0-9 ]{1,40}-----)?/g, "[redacted key]"],
@@ -43,6 +53,18 @@ const patterns: [RegExp, string][] = [
   [/\$argon2(?:id|i|d)\$[^\s"]{1,1024}/g, "[redacted hash]"],
   [/\$2[abxy]?\$\d{2}\$[./A-Za-z0-9]{53}/g, "[redacted hash]"],
   [/\b[0-9a-f]{32}:[0-9a-f]{64,1024}\b/gi, "[redacted hash]"],
+  // Keys with a shape of their own, also without their name: the private key
+  // of age that opens every backup, in both forms (Bech32 of 32 bytes), and
+  // the APP_KEY of Coolify.
+  [/AGE-SECRET-KEY-(?:PQ-)?1[QPZRY9X8GF2TVDW0S3JN54KHCE6MUA7L]{58}/gi, "[redacted key]"],
+  [/\bbase64:[A-Za-z0-9+/]{43}=/g, "[redacted key]"],
+  // A secret of keys.md written out as a setting, as an environment or a
+  // .env file shows it: NAME=value or NAME: value, in quotes or bare. Last,
+  // so that a key in PEM goes whole first.
+  [
+    /((?<![A-Za-z0-9_])(?:[A-Z0-9]{1,32}_){0,8}(?:SECRET|TOKEN|PASSWORD|HMAC_KEY|NOTE_KEYS|APP_KEY|PRIVATE_KEY|ACCESS_KEY|ACCESS_KEY_ID|WEBHOOK|DATABASE_URL)\s{0,8}[=:]\s{0,8})(?:'[^'\r\n]{0,4096}'?|"[^"\r\n]{0,4096}"?|[^\s"';]+)/g,
+    "$1[redacted]",
+  ],
 ];
 
 // A long random part in the path of an address is a secret, such as the token
@@ -76,6 +98,44 @@ function mask(value: unknown): unknown {
   return value;
 }
 
+// The address of a request goes into the log cut to 2 KiB, before the
+// masking (finding L30 of the D2 review of step 3.8b). A visitor chooses the
+// address, Node takes up to 16 KiB of headers, and masking runs every pattern
+// over the whole line. The cut falls on a /, ?, & or #, so that no piece of a
+// value stays behind: half a secret escapes the patterns that know its shape.
+export const longestAddress = 2048;
+
+export function cutAddress(url: string): string {
+  if (url.length <= longestAddress) return url;
+  const kept = url.slice(0, longestAddress);
+  const edge = Math.max(...["/", "?", "&", "#"].map((separator) => kept.lastIndexOf(separator)));
+  return `${kept.slice(0, edge + 1)}[cut]`;
+}
+
+// What Fastify writes of a request, as its own description does, with the
+// address cut. Anything else under the name req stays as it is.
+interface Asked {
+  raw: unknown;
+  method?: unknown;
+  url?: unknown;
+  host?: unknown;
+  ip?: unknown;
+  socket?: { remotePort?: unknown } | null;
+}
+
+const isAsked = (value: unknown): value is Asked => typeof value === "object" && value !== null && "raw" in value;
+
+const describeRequest = (value: unknown) =>
+  isAsked(value)
+    ? {
+        method: value.method,
+        url: typeof value.url === "string" ? cutAddress(value.url) : value.url,
+        host: value.host,
+        remoteAddress: value.ip,
+        remotePort: value.socket?.remotePort,
+      }
+    : value;
+
 // Masking the finished line covers everything that ends up in it: the message,
 // the fields, errors with their stacks and the bindings of child loggers.
 export function createLogger(destination?: DestinationStream): Logger {
@@ -83,6 +143,9 @@ export function createLogger(destination?: DestinationStream): Logger {
     {
       // Without the process id and the name of the machine.
       base: null,
+      // Before the line is written, so before the masking. Fastify takes
+      // these over its own.
+      serializers: { req: describeRequest },
       hooks: { streamWrite: (line) => `${JSON.stringify(mask(JSON.parse(line)))}\n` },
     },
     destination,

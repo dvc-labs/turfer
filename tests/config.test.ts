@@ -9,6 +9,7 @@ import {
   loadConfig,
   loadMigrationConfig,
   migrationVariableNames,
+  settingsOf,
   variableNames,
 } from "../apps/server/src/config.ts";
 
@@ -218,6 +219,118 @@ describe("configuration", () => {
     },
   );
 
+  // Finding L11 of the D2 review of step 3.8b: names the app never runs
+  // with. Each is refused as soon as it is set, also empty, and the error
+  // names only the variable, so that the check with names only
+  // (migrations.md) shows exactly what would stop the app.
+  describe("names the app refuses", () => {
+    const value = "invented-value-that-must-not-show";
+
+    it.each([
+      // Better Auth takes any value but "false" for a test run, and then
+      // skips its own checks of the Origin and of the secret.
+      "TEST",
+      // Node acts on these before the app does: it loads code first, stops
+      // checking certificates, or trusts more certificate authorities.
+      "NODE_OPTIONS",
+      "NODE_TLS_REJECT_UNAUTHORIZED",
+      "NODE_EXTRA_CA_CERTS",
+      // Secrets of the resources migrate and backup: in the app's container
+      // they mean Coolify hands it the variables of another resource.
+      "MIGRATE_DATABASE_URL",
+      "BACKUP_DATABASE_URL",
+      "BACKUP_S3_SECRET_ACCESS_KEY",
+      "BACKUP_INVENTED",
+    ])("refuses %s, naming only the variable", (name) => {
+      const failure = failureOf({ ...local, [name]: value });
+
+      expect([failure.missing, failure.invalid]).toEqual([[], [name]]);
+      expect(failure.message).not.toContain(value);
+    });
+
+    it.each(["", "false", "0"])("refuses TEST also when it is %j", (setting) => {
+      expect(failureOf({ ...local, TEST: setting }).invalid).toEqual(["TEST"]);
+    });
+
+    it("names each of them at once, next to a missing setting", () => {
+      const failure = failureOf({ ...without(local, "APP_URL"), TEST: "true", NODE_OPTIONS: "", BACKUP_PREFIX: value });
+
+      expect(failure.invalid.sort()).toEqual(["BACKUP_PREFIX", "NODE_OPTIONS", "TEST"]);
+      expect(failure.missing).toEqual(["APP_URL"]);
+      expect(failure.message).not.toContain(value);
+    });
+
+    // Names that the app's container, the end-to-end tests or a shell hold
+    // by right: only the listed names, and names that start with BACKUP_,
+    // count.
+    it.each([
+      "TEST_DATABASE_URL",
+      "TESTING",
+      "VITEST",
+      "NODE_VERSION",
+      "NODE_USE_SYSTEM_CA",
+      "BACKUPS",
+      "MY_BACKUP_PREFIX",
+      "HOST_PORT",
+      "HOSTNAME",
+      "PATH",
+      "SOURCE_COMMIT",
+      "APPLE_TEAM_ID",
+    ])("lets %s through", (name) => {
+      expect(loadConfig({ ...local, [name]: "1" })).toMatchObject({ APP_URL: local["APP_URL"] });
+    });
+
+    // The end-to-end tests start the real server from the environment of
+    // whoever runs Playwright: a debugger's NODE_OPTIONS or a TEST in the
+    // shell would stop it. It gets only its own settings.
+    it("leaves only the settings of the server in a whole environment", () => {
+      const environment = { ...local, TEST: "true", NODE_OPTIONS: "--inspect", PATH: "/usr/bin", BACKUP_PREFIX: value };
+
+      expect(settingsOf(environment)).toEqual(local);
+      expect(loadConfig(settingsOf(environment))).toMatchObject({ APP_URL: local["APP_URL"] });
+    });
+
+    it("hands the server of the end-to-end tests only its own settings", () => {
+      const source = read("e2e/server.ts");
+
+      expect(source).toContain("...settingsOf(process.env)");
+      expect(source).not.toMatch(/\.\.\.\s*process\.env\b/);
+    });
+  });
+
+  // A key made at random has many different characters: one from
+  // `openssl rand -base64 48` has about 40 of its 64. Fewer than 16 means it
+  // was typed or made up, such as one character over and over (L11).
+  describe("keys with few different characters", () => {
+    const fifteen = "0123456789abcde".repeat(3);
+    const sixteen = "0123456789abcdef".repeat(2);
+
+    it.each(["AUTH_SERVER_SECRET", "AUTH_HMAC_KEY"])("refuse %s, without showing it", (name) => {
+      for (const key of ["a".repeat(64), fifteen]) {
+        const failure = failureOf({ ...local, [name]: key });
+
+        expect(failure.invalid).toEqual([name]);
+        expect(failure.message).not.toContain(key);
+      }
+    });
+
+    it.each(["AUTH_SERVER_SECRET", "AUTH_HMAC_KEY"])("leave %s with 16 different characters alone", (name) => {
+      expect(loadConfig({ ...local, [name]: sixteen })).toMatchObject({ [name]: sixteen });
+    });
+
+    it("refuse every key of NOTE_KEYS that has too few, without showing it", () => {
+      const note = (local["NOTE_KEYS"] ?? "").slice(2);
+
+      for (const list of [`1:${fifteen}`, `1:${note},2:${"b".repeat(40)}`]) {
+        const failure = failureOf({ ...local, NOTE_KEYS: list });
+
+        expect(failure.invalid).toEqual(["NOTE_KEYS"]);
+        expect(failure.message).not.toContain(fifteen);
+      }
+      expect(loadConfig({ ...local, NOTE_KEYS: `1:${note},2:${sixteen}` }).NOTE_KEYS.keys.get(2)).toBe(sixteen);
+    });
+  });
+
   it("trusts no proxy unless TRUSTED_PROXIES names one", () => {
     expect(loadConfig(local).TRUSTED_PROXIES.check("172.18.0.1")).toBe(false);
 
@@ -282,12 +395,15 @@ describe("configuration of the migration job", () => {
     );
   });
 
-  it("is no setting of the app", () => {
+  // Since finding L11 the app refuses to start with it: in the app's
+  // container it means Coolify hands the app the variables of migrate.
+  it("is no setting of the app, which refuses to start with it", () => {
     expect(migrationVariableNames).toEqual(["MIGRATE_DATABASE_URL"]);
     expect(variableNames).not.toContain("MIGRATE_DATABASE_URL");
-    expect(loadConfig({ ...local, MIGRATE_DATABASE_URL: migrationUrl })).not.toHaveProperty(
-      "MIGRATE_DATABASE_URL",
-    );
+
+    const failure = failureOf({ ...local, MIGRATE_DATABASE_URL: migrationUrl });
+    expect(failure.invalid).toEqual(["MIGRATE_DATABASE_URL"]);
+    expect(failure.message).not.toContain("invented-migrate");
   });
 });
 
@@ -303,6 +419,14 @@ describe("starting the server", () => {
 
   // Starting with a complete setup needs a database with its migrations:
   // see tests/database/server-start.test.ts.
+  it("stops on a refused name, saying only the name", () => {
+    const { status, output } = start({ ...local, TEST: "invented-test-value" });
+
+    expect(status).toBe(1);
+    expect(output).toContain("TEST");
+    expect(output).not.toContain("invented-test-value");
+  });
+
   it("fails with the name of a missing variable, and no values", () => {
     const env = without(local, "DATABASE_URL");
     const { status, output } = start(env);
