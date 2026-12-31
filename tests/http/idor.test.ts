@@ -7,11 +7,12 @@ import { fastify, type FastifyRequest } from "fastify";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { buildApp } from "../../apps/server/src/app.ts";
+import { authRoutes } from "../../apps/server/src/auth/routes.ts";
 import { testConfig } from "../config-fixture.ts";
 import { ApiError, useErrorFormat } from "../../apps/server/src/http/errors.ts";
 import { addRoute, routesOf } from "../../apps/server/src/http/routes.ts";
 import { createLogger } from "../../apps/server/src/logger.ts";
-import { checkIdor, idorSuite, uncoveredRoutes, type IdorSetup } from "./idor.ts";
+import { checkIdor, idorSuite, routesToCover, uncoveredRoutes, type IdorSetup } from "./idor.ts";
 
 const root = new URL("../../", import.meta.url);
 const Note = z.object({ id: z.uuid(), text: z.string() });
@@ -147,9 +148,8 @@ describe("IDOR coverage", () => {
     expect(uncoveredRoutes([{ operationId: "putNote", access: "profile" }], [source])).toEqual([]);
   });
 
-  it("finds a suite for every route of the app that works on a profile's data", () => {
-    const app = buildApp({ logger: createLogger({ write: () => undefined }), config: testConfig() });
-    const sources = execFileSync("git", ["ls-files", "--cached", "--others", "--exclude-standard", "tests"], {
+  const testSources = () =>
+    execFileSync("git", ["ls-files", "--cached", "--others", "--exclude-standard", "tests"], {
       cwd: root,
       encoding: "utf8",
     })
@@ -157,6 +157,27 @@ describe("IDOR coverage", () => {
       .filter((file) => file.endsWith(".test.ts"))
       .map((file) => readFileSync(new URL(file, root), "utf8"));
 
-    expect(uncoveredRoutes(routesOf(app), sources)).toEqual([]);
+  it("finds a suite for every route of the app that works on a profile's data, those of sign-in included", () => {
+    const app = buildApp({ logger: createLogger({ write: () => undefined }), config: testConfig() });
+
+    expect(routesToCover(app)).toEqual(expect.arrayContaining([...routesOf(app), ...authRoutes]));
+    expect(uncoveredRoutes(routesToCover(app), testSources())).toEqual([]);
+  });
+
+  // As step 4.9 would serve the list of sessions of the library: a route of
+  // sign-in on a profile's data, without a suite, fails the coverage.
+  it("names a route of sign-in on a profile's data that has no suite", () => {
+    const app = buildApp({ logger: createLogger({ write: () => undefined }), config: testConfig() });
+    const served = [...authRoutes, { method: "GET", path: "/list-sessions", operationId: "listSessions", access: "profile" }] as const;
+
+    expect(uncoveredRoutes(routesToCover(app, served), testSources())).toEqual(["listSessions"]);
+  });
+
+  it("knows the access of every route of sign-in that Turfer serves", () => {
+    expect(authRoutes.map((route) => [route.method, route.path, route.access])).toEqual([
+      ["POST", "/sign-in/social", "public"],
+      ["GET", "/callback/google", "public"],
+      ["POST", "/sign-out", "session"],
+    ]);
   });
 });

@@ -39,3 +39,10 @@ services:
     mem_limit: 256m
     cpus: 0.5
     pids_limit: 32
+    # The same cap on the log as the app's (compose.yaml). The nightly
+    # backup writes to Coolify's history of the task, not to this log.
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"

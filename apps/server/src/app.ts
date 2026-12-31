@@ -16,7 +16,7 @@ import { addImportExportRoutes } from "./api/import-export.ts";
 import { addSharedDataRoutes } from "./api/shared-data.ts";
 import { addStopRoutes } from "./api/stops.ts";
 import { addWalletRoutes } from "./api/wallet.ts";
-import { admittedSubs, appPath, createAuth } from "./auth/auth.ts";
+import { type Auth, admittedSubs, appPath, createAuth } from "./auth/auth.ts";
 import { addAuthRoutes } from "./auth/routes.ts";
 import { sessionOf } from "./auth/sessions.ts";
 import { type Clock, systemClock } from "./clock.ts";
@@ -44,17 +44,21 @@ const answersWithCode = (path: string) => /^\/(v1|assets)(\/|$)/i.test(path);
 
 // A test hands in a clock it can set; the server runs on the system's. A
 // test with many made-up accounts also hands in the Google accounts that
-// may get in; the server takes those of its configuration.
+// may get in; the server takes those of its configuration. And a test can
+// watch every request that Turfer hands to Better Auth, as the library gets
+// it (tests/http/auth-recorder.ts); the server hands them straight on.
 export function buildApp({
   logger,
   config,
   clock = systemClock,
   admitted = admittedSubs(config),
+  watchAuth = (handler) => handler,
 }: {
   logger: Logger;
   config: Config;
   clock?: Clock;
   admitted?: ReadonlySet<string>;
+  watchAuth?: (handler: Auth["handler"]) => Auth["handler"];
 }) {
   const web = loadWebApp();
   const headers = securityHeaders(web.scriptHashes);
@@ -132,7 +136,7 @@ export function buildApp({
     return reply.header("cache-control", immutable).type(asset.type).send(asset.body);
   });
 
-  addAuthRoutes(app, auth, config.APP_URL);
+  addAuthRoutes(app, { handler: watchAuth(auth.handler) }, config.APP_URL);
 
   addRoute(app, sessionRoute, async ({ request, reply }) => ({
     signed_in: (await sessionOf(sessions, request, reply)) !== null,

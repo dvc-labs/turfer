@@ -39,7 +39,7 @@ describe("OpenAPI skeleton", () => {
   // whether this browser is signed in has to be open. A new public route is
   // a choice, with a limit on requests: this list keeps it from slipping in.
   it("has no public route but the one that says whether this browser is signed in", () => {
-    expect(routes.filter((r) => r.access === "public").map((r) => r.operationId)).toEqual(["getSession"]);
+    expect(routes.filter((r) => r.access === "public").map((r) => r.operationId)).toEqual(["getSignedIn"]);
   });
 
   // Rewards and tariffs are shared data: the same for every Turfer, but only

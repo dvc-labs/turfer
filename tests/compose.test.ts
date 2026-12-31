@@ -21,6 +21,7 @@ interface Service {
   pids_limit?: number;
   healthcheck?: { test?: string[]; start_period?: string; interval?: string };
   depends_on?: Record<string, { condition?: string; required?: boolean }>;
+  logging?: { driver?: string; options?: Record<string, string> };
 }
 
 const read = (file: string) => readFileSync(new URL(`../${file}`, import.meta.url), "utf8");
@@ -56,6 +57,19 @@ describe("one Coolify resource per service", () => {
 
   it.each(Object.keys(resources))("%s names no address", (file) => {
     expect(read(file)).not.toContain("://");
+  });
+});
+
+// Finding L30 of the D2 review of step 3.8b. Docker keeps everything a
+// container writes in one file that grows until the next rollout replaces
+// the container: the app writes two lines per request, also for the health
+// check every 10 seconds. Each container keeps at most three files of 10 MB,
+// as Coolify's own default for Docker, whatever the server's Docker was set
+// to. Coolify keeps this key unless a log drain is switched on; json-file
+// keeps `docker logs` and the logs in Coolify working.
+describe("the logs of every container", () => {
+  it.each(Object.entries(resources))("%s caps the log of %s at three files of 10 MB", (file, service) => {
+    expect(services(file)[service]?.logging).toEqual({ driver: "json-file", options: { "max-size": "10m", "max-file": "3" } });
   });
 });
 

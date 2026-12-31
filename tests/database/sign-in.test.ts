@@ -14,7 +14,11 @@ import { endSessionsNotAdmitted, sessionOf } from "../../apps/server/src/auth/se
 import { installOutgoingFetch } from "../../apps/server/src/http/outgoing.ts";
 import { createLogger } from "../../apps/server/src/logger.ts";
 import { inventedEnv, testConfig } from "../config-fixture.ts";
-import { Browser, type FakeGoogle, type Identity, fakeGoogle, isTokenRequest, origin, signIn, signedIn } from "./google.ts";
+import { closedEndpoints, libraryEndpoints, libraryOfTheApp, tryAt } from "../http/auth-endpoints.ts";
+import { authRecorder, expectPostsBuiltByTurfer } from "../http/auth-recorder.ts";
+import { expectHostCookies } from "../http/cookies.ts";
+import { expectCleanLog } from "../http/log-catcher.ts";
+import { Browser, type FakeGoogle, type Identity, fakeGoogle, isTokenRequest, origin, signIn, signOut, signedIn } from "./google.ts";
 import { type Env, type Row, freshDatabase } from "./harness.ts";
 
 const owner: Identity = { sub: inventedEnv.GOOGLE_ALLOWED_SUB, email: "owner@example.test", name: "Invented Owner" };
@@ -28,9 +32,11 @@ let app: App;
 const lines: string[] = [];
 const apps: App[] = [];
 
-function appFor(allowedSub: string = owner.sub) {
+// An app for one allowed Google account. A test that watches what Turfer
+// hands the library passes the watch of a recorder (auth-recorder.ts).
+function appFor(allowedSub: string = owner.sub, watchAuth?: (handler: Auth["handler"]) => Auth["handler"]) {
   const config = testConfig({ AUTH_DATABASE_URL: env.url("turfer_auth"), GOOGLE_ALLOWED_SUB: allowedSub });
-  const made = buildApp({ logger: createLogger({ write: (line) => void lines.push(line) }), config });
+  const made = buildApp({ logger: createLogger({ write: (line) => void lines.push(line) }), config, ...(watchAuth ? { watchAuth } : {}) });
   apps.push(made);
   return made;
 }
@@ -130,6 +136,25 @@ describe("signing in with Google", () => {
 
     expect(back.headers.location).toBe("/app");
     expect(await counts()).toEqual({ ...before, "auth.session": Number(before["auth.session"]) + 1 });
+  });
+
+  // Finding L19 of the D2 review of step 3.8b: the test above proved it only
+  // after the first sign-in. At a later one the library would write Google's
+  // new tokens over the old ones, were it not for updateAccountOnSignIn and
+  // the hook that empties them (auth.ts).
+  it("keeps no token of Google after the same account signs in again", async () => {
+    await signIn(app, google, owner);
+    await signIn(app, google, owner);
+    const accounts = await env.owner.query<Record<string, unknown>>(
+      `select "accessToken", "refreshToken", "idToken", "accessTokenExpiresAt", "refreshTokenExpiresAt"
+       from auth.account where "providerId" = 'google' and "accountId" = $1`,
+      [owner.sub],
+    );
+
+    expect(accounts.rows).toEqual([
+      { accessToken: null, refreshToken: null, idToken: null, accessTokenExpiresAt: null, refreshTokenExpiresAt: null },
+    ]);
+    expect(await everything()).not.toContain("invented-refresh-token");
   });
 
   it("refuses any other Google account neatly, and leaves no trace", async () => {
@@ -366,8 +391,7 @@ describe("the address to come back to", () => {
     const { browser } = await signIn(app, google, owner, new Browser(), {}, { return_to: "/app/rides" });
     expect(await signedIn(app, browser)).toBe(true);
 
-    const out = await app.inject({ method: "POST", url: "/v1/auth/sign-out", headers: browser.headers({ origin }) });
-    browser.take(out);
+    const out = await signOut(app, browser);
 
     expect(out.statusCode).toBe(200);
     expect(browser.jar.has(sessionCookie)).toBe(false);
@@ -376,20 +400,28 @@ describe("the address to come back to", () => {
 });
 
 describe("sessions", () => {
-  // Regression test 7 of step 2.4.
+  // Regression test 7 of step 2.4, through the one check that every flow
+  // test of sign-in uses (tests/http/cookies.ts): signIn and signOut in
+  // google.ts pass their answers through it too.
   it("set every cookie with __Host-, Secure, HttpOnly, SameSite=Lax and Path=/, without Domain", async () => {
     const { start, back, browser } = await signIn(app, google, owner);
-    const out = await app.inject({ method: "POST", url: "/v1/auth/sign-out", headers: browser.headers({ origin }) });
-    const lines = [start, back, out].flatMap((response) => [response.headers["set-cookie"] ?? []].flat());
+    const out = await signOut(app, browser);
 
-    expect(lines.length).toBeGreaterThanOrEqual(3);
-    for (const line of lines) {
-      expect(line).toMatch(/^__Host-turfer\./);
-      expect(line).toMatch(/; Secure/i);
-      expect(line).toMatch(/; HttpOnly/i);
-      expect(line).toMatch(/; SameSite=Lax/i);
-      expect(line).toMatch(/; Path=\/(;|$)/i);
-      expect(line).not.toMatch(/Domain=/i);
+    expect(expectHostCookies(start, back, out).length).toBeGreaterThanOrEqual(3);
+  });
+
+  it("fail the check of the cookies with a cookie that misses one of them", () => {
+    const answer = (line: string) => ({ headers: { "set-cookie": [line] } });
+
+    for (const line of [
+      "turfer.session_token=x; Max-Age=60; Path=/; HttpOnly; Secure; SameSite=Lax",
+      "__Host-turfer.session_token=x; Max-Age=60; Path=/; HttpOnly; SameSite=Lax",
+      "__Host-turfer.session_token=x; Max-Age=60; Path=/; Secure; SameSite=Lax",
+      "__Host-turfer.session_token=x; Max-Age=60; Path=/; HttpOnly; Secure; SameSite=None",
+      "__Host-turfer.session_token=x; Max-Age=60; Path=/app; HttpOnly; Secure; SameSite=Lax",
+      "__Host-turfer.session_token=x; Max-Age=60; Path=/; HttpOnly; Secure; SameSite=Lax; Domain=turfer.example",
+    ]) {
+      expect(() => expectHostCookies(answer(line)), line).toThrow();
     }
   });
 
@@ -416,8 +448,7 @@ describe("sessions", () => {
     const theirs = (await signIn(other, google, stranger)).browser;
     const theirToken = sessionToken(theirs);
 
-    const out = await app.inject({ method: "POST", url: "/v1/auth/sign-out", headers: mine.headers({ origin }) });
-    mine.take(out);
+    const out = await signOut(app, mine);
 
     expect(out.statusCode).toBe(200);
     expect(await signedIn(app, mine)).toBe(false);
@@ -437,7 +468,7 @@ describe("sessions", () => {
     };
     expect(await signedIn(app, copy())).toBe(true);
 
-    const out = await app.inject({ method: "POST", url: "/v1/auth/sign-out", headers: mine.headers({ origin }) });
+    const out = await signOut(app, mine);
     expect(out.statusCode).toBe(200);
 
     expect(await signedIn(app, copy())).toBe(false);
@@ -459,20 +490,22 @@ describe("sessions", () => {
 });
 
 describe("the route list", () => {
-  // Routes of the library that stay closed in step 3.1, among them the list
-  // of sessions, which shows every session token.
+  // Every endpoint of the library that Turfer keeps closed, each with its
+  // reason in tests/http/auth-endpoints.ts, among them the list of sessions,
+  // which shows every session token. And the way back of another provider
+  // than Google, under the one path of the callback that is open.
   const closed = [
-    ["GET", "list-sessions"],
-    ["GET", "get-session"],
-    ["POST", "sign-up/email"],
-    ["POST", "sign-in/email"],
-    ["POST", "link-social"],
-    ["POST", "update-user"],
-    ["POST", "delete-user"],
-    ["POST", "revoke-sessions"],
-    ["GET", "callback/apple"],
-    ["GET", "error"],
-  ] as const;
+    ...libraryEndpoints(libraryOfTheApp())
+      .filter(({ method, key }) => `${method} ${key}` in closedEndpoints)
+      .map(({ method, path }) => [method as "GET" | "POST", tryAt(path).slice(1)] as const),
+    ["GET", "callback/apple"] as const,
+  ];
+  let browser: Browser;
+
+  beforeAll(async () => {
+    browser = (await signIn(app, google, owner)).browser;
+  });
+
   // Regression test of step 2.4: six spellings, and one more that climbs out
   // of an allowed route.
   const spellings = (path: string) => [
@@ -485,8 +518,12 @@ describe("the route list", () => {
     `${authBasePath}/sign-out/../${path}`,
   ];
 
+  it("tries every closed endpoint of the library", () => {
+    expect(closed.length).toBe(Object.keys(closedEndpoints).length + 1);
+  });
+
   it.each(closed)("answers %s %s with 404 however it is spelled, also when signed in", async (method, path) => {
-    const { browser } = await signIn(app, google, owner);
+    expect(await signedIn(app, browser)).toBe(true);
 
     for (const url of spellings(path)) {
       const response = await app.inject({ method, url, headers: browser.headers({ origin }) });
@@ -516,6 +553,77 @@ describe("the route list", () => {
     expect(sessions.length).toBeGreaterThan(0);
     expect(sessions.every((session) => typeof session.token === "string")).toBe(true);
     expect((await app.inject({ method: "GET", url: `${authBasePath}/list-sessions`, headers: browser.headers() })).statusCode).toBe(404);
+  });
+});
+
+// Turfer builds what the library gets, whatever the browser sends: a body
+// from its own schema, with only the fields a route needs, and a POST
+// without a query (finding L18 of the D2 review of step 3.8b). The library
+// reads callbackURL from the query as well, and with its own check of the
+// Origin on it refuses a sign-out whose query names another site. A recorder
+// around its handler sees what really went through.
+describe("what the library gets", () => {
+  it("is built by Turfer: every POST without a query, with only the fields of its route", async () => {
+    const recorder = authRecorder();
+    const watched = appFor(owner.sub, recorder.watch);
+    const browser = new Browser();
+    const elsewhere = encodeURIComponent("//elders.example");
+
+    const start = await watched.inject({
+      method: "POST",
+      url: `/v1/auth/sign-in/social?callbackURL=${elsewhere}&disableRedirect=true&provider=github`,
+      headers: { origin, "content-type": "application/json" },
+      payload: {
+        return_to: "/app/rides",
+        stay_signed_in: true,
+        provider: "github",
+        callbackURL: "//elders.example",
+        newUserCallbackURL: "//elders.example",
+        disableRedirect: true,
+        idToken: { token: "invented" },
+        extra: "invented",
+      },
+    });
+    browser.take(start);
+    const state = new URL(start.json<{ url: string }>().url).searchParams.get("state") ?? "";
+    const back = await watched.inject({
+      method: "GET",
+      url: `/v1/auth/callback/google?code=${google.codeFor(owner)}&state=${encodeURIComponent(state)}&callbackURL=${elsewhere}`,
+      headers: browser.headers(),
+    });
+    browser.take(back);
+    const out = await watched.inject({
+      method: "POST",
+      url: `/v1/auth/sign-out?callbackURL=${elsewhere}`,
+      headers: browser.headers({ origin, "content-type": "application/json" }),
+      payload: { callbackURL: "//elders.example", disableRedirect: true, extra: "invented" },
+    });
+
+    expect([start.statusCode, back.statusCode, back.headers.location, out.statusCode]).toEqual([200, 302, "/app/rides", 200]);
+    expect(await signedIn(watched, browser)).toBe(false);
+    expectPostsBuiltByTurfer(recorder.requests, {
+      "/sign-in/social": ["provider", "callbackURL", "errorCallbackURL", "additionalData"],
+      "/sign-out": [],
+    });
+    expect(recorder.requests.find((request) => request.url.pathname.endsWith("/sign-in/social"))?.body).toEqual({
+      provider: "google",
+      callbackURL: "/app/rides",
+      errorCallbackURL: "/app/rides",
+      additionalData: { staySignedIn: true },
+    });
+    // Only Google's way back keeps its query: the library needs its code and
+    // its state, and takes nothing else from it.
+    const callback = recorder.requests.filter((request) => request.method === "GET");
+    expect(callback.map((request) => request.url.pathname)).toEqual(["/v1/auth/callback/google"]);
+    expect(callback[0]?.url.searchParams.get("state")).toBe(state);
+  });
+
+  it("fails a POST with a query, or with a field its route does not take", () => {
+    const sent = (url: string, body: unknown) => [{ method: "POST", url: new URL(url, origin), body }];
+
+    expect(() => expectPostsBuiltByTurfer(sent("/v1/auth/sign-out?callbackURL=x", {}), { "/sign-out": [] })).toThrow(/query/);
+    expect(() => expectPostsBuiltByTurfer(sent("/v1/auth/sign-out", { callbackURL: "x" }), { "/sign-out": [] })).toThrow(/fields/);
+    expect(() => expectPostsBuiltByTurfer(sent("/v1/auth/sign-up/email", {}), { "/sign-out": [] })).toThrow(/route named/);
   });
 });
 
@@ -826,6 +934,31 @@ describe("a write from another site", () => {
     expect(await signedIn(app, browser)).toBe(true);
   });
 
+  // Finding L17 of the D2 review of step 3.8b: behind Turfer's own check,
+  // the library refuses it too, also in a run of vitest
+  // (tests/http/auth-endpoints.test.ts).
+  it("is refused by the library itself as well, straight at its handler", async () => {
+    const { browser } = await signIn(app, google, owner);
+    const library = createAuth({
+      config: testConfig({ AUTH_DATABASE_URL: env.url("turfer_auth") }),
+      pool: env.pool("turfer_auth"),
+      logger: createLogger({ write: () => undefined }),
+    });
+
+    const answer = await library.handler(
+      new Request(`${origin}${authBasePath}/sign-out`, {
+        method: "POST",
+        headers: browser.headers({ origin: "https://elders.example", "content-type": "application/json" }),
+        body: "{}",
+      }),
+    );
+
+    expect(answer.status).toBe(403);
+    expect(((await answer.json()) as { code?: unknown }).code).toBe("INVALID_ORIGIN");
+    expect(answer.headers.getSetCookie()).toEqual([]);
+    expect(await signedIn(app, browser)).toBe(true);
+  });
+
   it("cannot start a sign-in", async () => {
     const start = await app.inject({
       method: "POST",
@@ -1003,6 +1136,37 @@ describe("the log of sign-in", () => {
     for (const spy of console) expect(spy).not.toHaveBeenCalled();
     expect(lines.slice(before).some((line) => (JSON.parse(line) as { module?: string }).module === "auth")).toBe(true);
     expect(lines.join("")).not.toContain(stranger.email);
+  });
+
+  // What the lines of a whole round hold, after the masking: no address, no
+  // code from Google and no piece of the session token or of Google's tokens
+  // (tests/http/log-catcher.ts).
+  it("holds no address, code or piece of a token after signing in with Google and out again", async () => {
+    const before = lines.length;
+
+    const { browser, code } = await signIn(app, google, owner, new Browser(), {}, { return_to: "/app/rides", stay_signed_in: true });
+    const signed = decodeURIComponent(browser.jar.get(sessionCookie) ?? "");
+    const token = sessionToken(browser);
+    await app.inject({ method: "GET", url: "/v1/me", headers: browser.headers() });
+    await signOut(app, browser);
+
+    expect(lines.length).toBeGreaterThan(before);
+    expectCleanLog(lines.slice(before), {
+      addresses: [owner.email],
+      codes: [code],
+      tokens: [token, signed, "invented-access-token", "invented-refresh-token"],
+    });
+  });
+
+  it("fails the check of the log for an address, a code or a piece of a token", () => {
+    // Made up, and put together at runtime, so that the file holds no token.
+    const token = ["0123456789", "abcdefghij", "klmnopqrstuv"].join("");
+
+    expect(() => expectCleanLog(['{"msg":"for owner@example.test"}'], { addresses: ["owner@example.test"] })).toThrow(/address/);
+    expect(() => expectCleanLog(['{"url":"/x?c=owner%40example.test"}'], { addresses: ["owner@example.test"] })).toThrow(/address/);
+    expect(() => expectCleanLog(['{"msg":"code 834201"}'], { codes: ["834201"] })).toThrow(/code/);
+    expect(() => expectCleanLog([`{"msg":"cut ${token.slice(9, 21)}"}`], { tokens: [token] })).toThrow(/token/);
+    expect(() => expectCleanLog([`{"msg":"cut ${token.slice(9, 20)}"}`], { tokens: [token] })).not.toThrow();
   });
 });
 

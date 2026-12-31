@@ -1,5 +1,8 @@
+import { randomBytes, randomInt, randomUUID } from "node:crypto";
+import { fastify } from "fastify";
 import { describe, expect, it } from "vitest";
 import { createLogger } from "../apps/server/src/logger.ts";
+import { expectCleanLog } from "./http/log-catcher.ts";
 
 // Made-up values, assembled at runtime where they would look like a key.
 const hidden = ["not", "for", "logs"].join("-");
@@ -230,5 +233,242 @@ describe("logger: everything else", () => {
     logger.info("one");
 
     expect(JSON.parse(lines[0] ?? "")).not.toHaveProperty("hostname");
+  });
+});
+
+// Every secret of keys.md, made up at runtime in the shape of the real thing
+// (finding L10 of the D2 review of step 3.8b, with L31). Each is masked by
+// its name, as a field or as a settings line, and the keys whose shape is
+// their own also without a name. Masking is a safety net, never a permission
+// to log such a value.
+describe("logger: the secrets of keys.md", () => {
+  const base64 = (bytes: number) => randomBytes(bytes).toString("base64");
+  const hex = (bytes: number) => randomBytes(bytes).toString("hex");
+  const pick = (alphabet: string, length: number) => Array.from({ length }, () => alphabet[randomInt(alphabet.length)]).join("");
+  const letters = "abcdefghijklmnopqrstuvwxyz";
+  const alphanumeric = `${letters}${letters.toUpperCase()}0123456789`;
+  const bech32 = "qpzry9x8gf2tvdw0s3jn54khce6mua7l".toUpperCase();
+  const marker = (edge: string) => ["-----", edge, " PRIVATE ", "KEY-----"].join("");
+  const database = (role: string, password: string) => ["postgresql", "://", role, ":", password, "@db:5432/turfer"].join("");
+
+  // The name, a value in its real shape, and what must not show of it.
+  const secrets: [string, () => { value: string; secret: string }][] = [
+    ["AUTH_SERVER_SECRET", () => ({ value: base64(48), secret: "" })],
+    ["AUTH_HMAC_KEY", () => ({ value: base64(48), secret: "" })],
+    ["NOTE_KEYS", () => {
+      const [one, two] = [base64(48), base64(48)];
+      return { value: `2:${two},1:${one}`, secret: `${one} ${two}` };
+    }],
+    ["APP_KEY", () => ({ value: ["base64", ":", base64(32)].join(""), secret: "" })],
+    ["SMTP_PASSWORD", () => ({ value: randomUUID(), secret: "" })],
+    ["GOOGLE_CLIENT_SECRET", () => ({ value: ["GOC", "SPX-", pick(alphanumeric, 28)].join(""), secret: "" })],
+    ["APPLE_PRIVATE_KEY", () => {
+      const line = base64(48);
+      return { value: [marker("BEGIN"), line, marker("END")].join("\n"), secret: line };
+    }],
+    ["POSTGRES_PASSWORD", () => ({ value: hex(32), secret: "" })],
+    ["DATABASE_URL", () => {
+      const password = hex(32);
+      return { value: database("turfer_app", password), secret: password };
+    }],
+    ["AUTH_DATABASE_URL", () => {
+      const password = hex(32);
+      return { value: database("turfer_auth", password), secret: password };
+    }],
+    ["MIGRATE_DATABASE_URL", () => {
+      const password = hex(32);
+      return { value: database("turfer_migrate", password), secret: password };
+    }],
+    ["BACKUP_DATABASE_URL", () => {
+      const password = hex(32);
+      return { value: database("turfer_backup", password), secret: password };
+    }],
+    ["BACKUP_S3_ACCESS_KEY_ID", () => ({ value: hex(16), secret: "" })],
+    ["BACKUP_S3_SECRET_ACCESS_KEY", () => ({ value: hex(32), secret: "" })],
+    ["COOLIFY_TOKEN", () => ({ value: [String(randomInt(1, 999)), "|", pick(alphanumeric, 40)].join(""), secret: "" })],
+    ["COOLIFY_STAGING_WEBHOOK", () => {
+      const uuid = pick(letters, 24);
+      return { value: ["https", "://coolify.example.test/api/v1/deploy?uuid=", uuid].join(""), secret: uuid };
+    }],
+    ["COOLIFY_STAGING_MIGRATE_WEBHOOK", () => {
+      const uuid = pick(letters, 24);
+      return { value: ["https", "://coolify.example.test/api/v1/deploy?uuid=", uuid].join(""), secret: uuid };
+    }],
+  ];
+  // What must not show, by every piece of 12 characters: another pattern
+  // that masks part of a random value by chance must not pass for this one.
+  const shown = (made: { value: string; secret: string }) => (made.secret === "" ? [made.value] : made.secret.split(" "));
+
+  it.each(secrets)("masks %s as a field", (name, make) => {
+    const { logger, lines } = capture();
+    const made = make();
+
+    logger.info({ [name]: made.value }, "settings");
+
+    expectCleanLog(lines, { tokens: shown(made) });
+  });
+
+  it.each(secrets)("masks %s in a settings line", (name, make) => {
+    const { logger, lines } = capture();
+    const made = make();
+
+    logger.info(`${name}=${made.value}`);
+    logger.info(`${name}: '${made.value}'`);
+
+    expectCleanLog(lines, { tokens: shown(made) });
+  });
+
+  it.each([
+    ["the private key of age", () => ["AGE-SECRET-KEY-", "1", pick(bech32, 58)].join("")],
+    ["the post-quantum private key of age", () => ["AGE-SECRET-KEY-", "PQ-1", pick(bech32, 58)].join("")],
+    ["the private key of age in small letters", () => ["age-secret-key-", "pq-1", pick(bech32, 58).toLowerCase()].join("")],
+    ["the APP_KEY of Coolify", () => ["base64", ":", base64(32)].join("")],
+  ])("masks %s without its name", (_name, make) => {
+    const { logger, output } = capture();
+    const key = make();
+
+    logger.info(`restored with ${key} after the move`);
+
+    expect(output()).not.toContain(key.slice(-58));
+    expect(output()).toContain("after the move");
+  });
+
+  // L31: a password in the way Node writes out an object, in a shell, in
+  // JSON with other quotes, and in SQL, as the tests set the passwords of
+  // the roles.
+  it.each([
+    ["an object written out by Node", (password: string) => `{ user: 'turfer_app', password: '${password}' }`],
+    ["single quotes", (password: string) => `password='${password}'`],
+    ["double quotes after a colon", (password: string) => `password: "${password}"`],
+    ["double quotes after an equals sign", (password: string) => `password = "${password}"`],
+    ["a quoted name", (password: string) => `{"password":'${password}'}`],
+    ["SQL", (password: string) => `alter role turfer_app password '${password}'`],
+    ["the name of a setting", (password: string) => `SMTP_PASSWORD=${password}`],
+    ["the name of a setting with a colon", (password: string) => `POSTGRES_PASSWORD: ${password}`],
+    // A quote inside the value does not end it: SQL doubles it, other text
+    // puts a backslash before it.
+    ["SQL with a doubled quote in it", (password: string) => `alter role turfer_app password 'pre''${password}'`],
+    ["double quotes with an escaped quote in them", (password: string) => `password="pre\\"${password}"`],
+    ["single quotes with an escaped quote in them", (password: string) => `password: 'pre\\'${password}'`],
+  ])("masks a password in %s", (_name, written) => {
+    const { logger, output } = capture();
+    const password = hex(24);
+
+    logger.info(written(password));
+
+    expect(output()).not.toContain(password);
+    expect(output()).toContain("[redacted]");
+  });
+
+  it.each([
+    ["a doubled quote", (key: string) => `AUTH_HMAC_KEY='pre''${key}'`],
+    ["an escaped double quote", (key: string) => `NOTE_KEYS="1:pre\\"${key}"`],
+    ["an escaped single quote", (key: string) => `APP_KEY: 'pre\\'${key}'`],
+  ])("masks a quoted setting with %s in it, to its end", (_name, written) => {
+    const { logger, lines } = capture();
+    // Without a /, so that no pattern for a secret in a path masks part of
+    // it by chance.
+    const key = randomBytes(48).toString("base64url");
+
+    logger.info(written(key));
+
+    expectCleanLog(lines, { tokens: [key] });
+  });
+
+  // The key of a stop or a piece of route, the version of the key of a
+  // note, or the name of a setting: plain words that look like a secret's.
+  it("leaves a plain key readable", () => {
+    const { logger, lines } = capture();
+    const fields = {
+      key: "teststad sint jan",
+      stopKey: "teststad station",
+      segment_key: "0190c8a0-0000-7000-8000-000000000001|0190c8a0-0000-7000-8000-000000000002",
+      note_key_version: 2,
+      setting: "rides_per_day",
+      monkey: "stays",
+    };
+
+    logger.info(fields, "a key, a password reset and a token of thanks");
+
+    expect(JSON.parse(lines[0] ?? "")).toMatchObject({ ...fields, msg: "a key, a password reset and a token of thanks" });
+  });
+});
+
+// Finding L30 of the D2 review of step 3.8b: the address of a request goes
+// into the log cut to 2 KiB, before the masking. A visitor chooses the
+// address, Node takes up to 16 KiB of headers, and masking runs every pattern
+// over the whole line. The cut falls on a /, ?, & or #, so that no piece of a
+// value stays behind: half a secret escapes the patterns that know its shape.
+describe("logger: the address of a request", () => {
+  async function logged(url: string) {
+    const { logger, lines } = capture();
+    const app = fastify({ loggerInstance: logger });
+    app.get("/x", (_request, reply) => reply.send({ ok: true }));
+    await app.inject({ method: "GET", url });
+    await app.close();
+    const incoming = lines.map((line) => JSON.parse(line) as { msg?: string; req?: { url?: string } }).find((line) => line.msg === "incoming request");
+    return { address: incoming?.req?.url ?? "", output: lines.join("") };
+  }
+
+  it("is cut to 2 KiB, at the end of a part", async () => {
+    const { address } = await logged(`/x?${"name=value&".repeat(400)}`);
+
+    expect(address.length).toBeLessThanOrEqual(2048 + "[cut]".length);
+    expect(address).toMatch(/&\[cut\]$/);
+    expect(address.startsWith("/x?name=value&")).toBe(true);
+  });
+
+  it("keeps no piece of a value that the cut would halve", async () => {
+    // A value without a separator that runs past 2 KiB.
+    const half = randomBytes(1600).toString("hex");
+    const { address, output } = await logged(`/x?a=1&secret=${half}&b=2`);
+
+    expect(address).toBe("/x?a=1&[cut]");
+    expect(output).not.toContain(half.slice(0, 12));
+  });
+
+  // In the query the cut falls only between two parameters: a value may
+  // hold a /, as a key in base64 does, and a piece of it would escape the
+  // pattern that knows the whole key. Just under 2 KiB the key stays whole,
+  // and its pattern masks it.
+  it.each([1993, 1980])("keeps no piece of a key in base64 whose / falls near the cut (%i characters before it)", async (padding) => {
+    const key = ["base64", ":", "Ab3cD4eF5gH6iJ7k", "/", "L".repeat(25), "A", "="].join("");
+    const { address, output } = await logged(`/x?p=${"a".repeat(padding)}&v=${key}`);
+
+    expect(address.length).toBeLessThanOrEqual(2048 + "[cut]".length);
+    expectCleanLog([output], { tokens: [key.slice("base64:".length)] });
+  });
+
+  it("is cut in the path at the end of a part", async () => {
+    const { address } = await logged(`/x/${"part/".repeat(500)}`);
+
+    expect(address).toMatch(/^\/x\/(part\/)+\[cut\]$/);
+    expect(address.length).toBeLessThanOrEqual(2048 + "[cut]".length);
+  });
+
+  it("drops what comes after 2 KiB, a secret included", async () => {
+    const { output } = await logged(`/x?${"a".repeat(2100)}=1&token=invented-token-after-the-cut`);
+
+    expect(output).not.toContain("invented-token-after-the-cut");
+  });
+
+  it("stays whole under 2 KiB, masked as before", async () => {
+    const { address, output } = await logged("/x?page=2&token=invented-token-in-the-address");
+
+    expect(address).toBe("/x?page=2&token=[redacted]");
+    expect(output).not.toContain("invented-token-in-the-address");
+  });
+
+  it("keeps the method and the host next to it", async () => {
+    const { logger, lines } = capture();
+    const app = fastify({ loggerInstance: logger });
+    app.get("/x", (_request, reply) => reply.send({ ok: true }));
+    await app.inject({ method: "GET", url: "/x", headers: { host: "turfer.example.test" } });
+    await app.close();
+
+    expect(JSON.parse(lines[0] ?? "")).toMatchObject({
+      msg: "incoming request",
+      req: { method: "GET", url: "/x", host: "turfer.example.test" },
+    });
   });
 });
