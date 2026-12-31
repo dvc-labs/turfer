@@ -10,6 +10,7 @@ import type { App } from "./app.ts";
 import { watchBuild } from "./build.ts";
 import { type Router, createRouter, isAppPath } from "./components/router.ts";
 import { showToast } from "./components/toast.ts";
+import { keepWhatIsSaid, sayWhatWasKept } from "./components/write-message.ts";
 import { showHome } from "./home.ts";
 import { showNotFound } from "./not-found.ts";
 import { watchOtherTabs } from "./other-tabs.ts";
@@ -60,8 +61,10 @@ function startApp(): void {
     now: () => inBrussels().toPlainTime().toString({ smallestUnit: "minute" }),
     newId: () => crypto.randomUUID(),
   };
-  const router: Router = createRouter({ ...appScreens(app), outdated: build.outdated, busy: app.client.writing });
+  const router: Router = createRouter({ ...appScreens(app), outdated: build.outdated, busy: app.client.writing, leaving: keepWhatIsSaid });
   router.start();
+  // What the page before this load said on its way to this screen.
+  sayWhatWasKept(t("message.close"));
 }
 
 if (isAppPath(window.location.pathname)) {

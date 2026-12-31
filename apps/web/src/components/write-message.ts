@@ -68,12 +68,52 @@ const kinds = {
 // buttons: a warning for not sure and a newer build, an error for the rest.
 export const kindOf = (outcome: Outcome): "success" | "warning" | "error" => kinds[outcome];
 
+// What a screen says on its way to the next one (goes), while it takes that
+// step. A page that runs an older build loads anew for that step (router.ts),
+// and the message went with the old page: "Rit bewaard" never showed (found
+// in a review of the whole code). The router keeps it in the tab before the
+// page goes (keepWhatIsSaid), and the new page says it once
+// (sayWhatWasKept). Only a plain message: an action cannot outlive its page.
+let onTheWay: { kind: "info" | "success" | "warning" | "error"; text: string } | null = null;
+const keptKey = "turfer.said";
+
+export function keepWhatIsSaid(): void {
+  if (onTheWay === null) return;
+  try {
+    window.sessionStorage.setItem(keptKey, JSON.stringify(onTheWay));
+  } catch {
+    // Nothing is kept: the message goes with the page, as before.
+  }
+}
+
+export function sayWhatWasKept(close: string): void {
+  let kept: unknown;
+  try {
+    const text = window.sessionStorage.getItem(keptKey);
+    window.sessionStorage.removeItem(keptKey);
+    kept = text === null ? null : JSON.parse(text);
+  } catch {
+    return;
+  }
+  const { kind, text } = (kept ?? {}) as { kind?: unknown; text?: unknown };
+  if (typeof text !== "string" || (kind !== "info" && kind !== "success" && kind !== "warning" && kind !== "error")) return;
+  showToast({ kind, text, close });
+}
+
 // Says what became of a write, and gives the message, or null when nothing
 // was shown.
 export function sayWrite(message: WriteMessage): HTMLElement | null {
   const { outcome, text, close, still, action, again, signIn, plain = false, waits = false, replaces = null, focus, goes } = message;
   if (!still()) return null;
-  goes?.();
+  if (goes) {
+    const plainMessage = !(outcome === "kept" && action) && !(outcome === "signedOut" && signIn) && !(again && mayGoThrough(outcome));
+    onTheWay = plainMessage ? { kind: plain && outcome === "kept" ? "info" : kinds[outcome], text } : null;
+    try {
+      goes();
+    } finally {
+      onTheWay = null;
+    }
+  }
   if (outcome === "signedOut" && signIn && !signIn.asked) {
     if (replaces) closeToast(replaces);
     signIn.onClick();
