@@ -36,6 +36,7 @@ const settings: Record<string, string> = {
   AUTH_SERVER_SECRET: `${marker}-server-0123456789abcdefghij`,
   AUTH_HMAC_KEY: `${marker}-hmac-0123456789abcdefghijkl`,
   NOTE_KEYS: `1:${marker}-notes-0123456789abcdefghij`,
+  PASSWORD_PEPPERS: `1:${marker}-pepper-0123456789abcdefghi`,
   HOST_PORT: "18099",
 };
 const settingNames = [...variableNames, ...migrationVariableNames].filter((name) => name !== "NODE_ENV");

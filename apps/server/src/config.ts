@@ -28,16 +28,18 @@ const key = z
   .regex(/^[A-Za-z0-9+/=_-]{32,512}$/)
   .refine((value) => new Set(value).size >= fewestDifferent);
 
-// The keys that encrypt the notes of rides, each with its version, as
-// "1:<key>" or, while a new key takes over, "2:<new key>,1:<old key>". The
-// highest version writes; every version listed reads, so that the notes of an
-// old key stay readable until none is left.
-export interface NoteKeys {
+// Keys with a version, as "1:<key>" or, while a new key takes over,
+// "2:<new key>,1:<old key>". The highest version writes; every version listed
+// reads, so that what an old key made stays readable until none is left. The
+// keys that encrypt the notes of rides (NOTE_KEYS) and the pepper of the
+// passwords (PASSWORD_PEPPERS) both come this way.
+export interface VersionedKeys {
   current: number;
   keys: Map<number, string>;
 }
+export type NoteKeys = VersionedKeys;
 
-const noteKeys = z.string().transform((list, context): NoteKeys => {
+const versionedKeys = z.string().transform((list, context): VersionedKeys => {
   const keys = new Map<number, string>();
   for (const entry of list.split(",")) {
     const match = /^([1-9]\d{0,5}):(.*)$/.exec(entry);
@@ -99,7 +101,11 @@ function schemaFor(production: boolean) {
       // Hashes the codes and identifiers that Better Auth stores, with HMAC.
       AUTH_HMAC_KEY: key,
       // Encrypt the notes of rides.
-      NOTE_KEYS: noteKeys,
+      NOTE_KEYS: versionedKeys,
+      // The pepper of the passwords: a secret that goes into every hash of a
+      // password and is never in the database, so that whoever takes the
+      // database or a backup alone cannot try passwords against it.
+      PASSWORD_PEPPERS: versionedKeys,
       TRUSTED_PROXIES: proxies,
     })
     // A second account that is the first one is a mistake.
@@ -115,6 +121,13 @@ function schemaFor(production: boolean) {
     .refine(
       (config) => [...config.NOTE_KEYS.keys.values()].every((value) => value !== config.AUTH_SERVER_SECRET && value !== config.AUTH_HMAC_KEY),
       { path: ["NOTE_KEYS"], message: "Equal to a key of sign-in" },
+    )
+    .refine(
+      (config) =>
+        [...config.PASSWORD_PEPPERS.keys.values()].every(
+          (value) => value !== config.AUTH_SERVER_SECRET && value !== config.AUTH_HMAC_KEY && ![...config.NOTE_KEYS.keys.values()].includes(value),
+        ),
+      { path: ["PASSWORD_PEPPERS"], message: "Equal to another key" },
     );
 }
 

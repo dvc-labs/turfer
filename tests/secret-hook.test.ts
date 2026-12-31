@@ -196,6 +196,10 @@ const shapes: [string, string, () => string][] = [
   // with two = of padding.
   ["a key for notes with a version of six digits", "NOTE_KEYS", () => joined("999999:", base64(32))],
   ["a key for notes of 30 characters and two = of padding", "NOTE_KEYS", () => joined("1:", base64(22))],
+  // The pepper of the passwords has the shape of the keys for notes, version
+  // and all: the same rule finds it.
+  ["a pepper for passwords", "PASSWORD_PEPPERS", () => joined("1:", base64(48))],
+  ["a new pepper next to the old one", "PASSWORD_PEPPERS", () => joined("2:", base64(48), ",1:", base64(48))],
   ["a secret of R2", "BACKUP_S3_SECRET_ACCESS_KEY", () => hex(32)],
   ["the private key of age", "AGE_IDENTITY", () => joined("AGE-SECRET-KEY-", "PQ-1", pick(bech32, 58))],
   ["a token of Coolify", "COOLIFY_TOKEN", () => joined(String(randomInt(1, 999)), "|", pick(alphanumeric, 40))],

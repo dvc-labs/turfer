@@ -259,6 +259,10 @@ describe("logger: the secrets of keys.md", () => {
       const [one, two] = [base64(48), base64(48)];
       return { value: `2:${two},1:${one}`, secret: `${one} ${two}` };
     }],
+    ["PASSWORD_PEPPERS", () => {
+      const [one, two] = [base64(48), base64(48)];
+      return { value: `2:${two},1:${one}`, secret: `${one} ${two}` };
+    }],
     ["APP_KEY", () => ({ value: ["base64", ":", base64(32)].join(""), secret: "" })],
     ["SMTP_PASSWORD", () => ({ value: randomUUID(), secret: "" })],
     ["GOOGLE_CLIENT_SECRET", () => ({ value: ["GOC", "SPX-", pick(alphanumeric, 28)].join(""), secret: "" })],

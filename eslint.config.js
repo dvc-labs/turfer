@@ -117,6 +117,16 @@ const ownElements = {
 const typeScript = ["**/*.ts", "**/*.mts", "**/*.cts", "**/*.tsx"];
 const web = typeScript.map((pattern) => `apps/web/${pattern}`);
 
+// The synchronous Argon2 of Node hashes on the thread that answers every
+// request: one password would stop the whole server for its hash. The server
+// hashes only through auth/passwords.ts, with the asynchronous one.
+const hashMessage = "Hash with the asynchronous crypto.argon2 through auth/passwords.ts, never argon2Sync.";
+const syncHashing = [
+  { selector: "Identifier[name='argon2Sync']", message: hashMessage },
+  { selector: "Literal[value='argon2Sync']", message: hashMessage },
+  { selector: "TemplateElement[value.cooked='argon2Sync']", message: hashMessage },
+];
+
 // Every environment variable is read, and validated, in one place.
 const envMessage = "Only the configuration module reads the environment.";
 const envImport = { importNames: ["env"], message: envMessage };
@@ -134,6 +144,10 @@ export default defineConfig(
   {
     files: ["apps/web/src/dom.ts", "tests/web/dom.test.ts"],
     rules: { "no-restricted-syntax": ["error", ...htmlSinks] },
+  },
+  {
+    files: ["apps/server/**"],
+    rules: { "no-restricted-syntax": ["error", ...htmlSinks, ...htmlAttribute, ...syncHashing] },
   },
   {
     files: ["apps/**", "packages/**"],

@@ -6,7 +6,7 @@ import { pino, type DestinationStream, type Logger } from "pino";
 // of the D2 review of step 3.8b). A plain key, such as the key of a stop or a
 // piece of route, stays readable.
 const secretKey =
-  /authorization|cookie|password|secret|token|api[-_]?key|^t?otp$|backup[-_]?codes?|session|private[-_]?key|hmac[-_]?key|^note[-_]?keys$|^app[-_]?key$|access[-_]?key|webhook/i;
+  /authorization|cookie|password|pepper|secret|token|api[-_]?key|^t?otp$|backup[-_]?codes?|session|private[-_]?key|hmac[-_]?key|^note[-_]?keys$|^app[-_]?key$|access[-_]?key|webhook/i;
 
 // A key named code holds an error code, or a code that signs someone in. An
 // error code stays readable: Turfer's own (not_found), Node's (ECONNREFUSED)
@@ -63,7 +63,7 @@ const patterns: [RegExp, string][] = [
   // .env file shows it: NAME=value or NAME: value, in quotes or bare. Last,
   // so that a key in PEM goes whole first.
   [
-    /((?<![A-Za-z0-9_])(?:[A-Z0-9]{1,32}_){0,8}(?:SECRET|TOKEN|PASSWORD|HMAC_KEY|NOTE_KEYS|APP_KEY|PRIVATE_KEY|ACCESS_KEY|ACCESS_KEY_ID|WEBHOOK|DATABASE_URL)\s{0,8}[=:]\s{0,8})(?:'(?:[^'\\\r\n]|''|\\.){0,4096}'?|"(?:[^"\\\r\n]|\\.){0,4096}"?|[^\s"';]+)/g,
+    /((?<![A-Za-z0-9_])(?:[A-Z0-9]{1,32}_){0,8}(?:SECRET|TOKEN|PASSWORD|PEPPERS?|HMAC_KEY|NOTE_KEYS|APP_KEY|PRIVATE_KEY|ACCESS_KEY|ACCESS_KEY_ID|WEBHOOK|DATABASE_URL)\s{0,8}[=:]\s{0,8})(?:'(?:[^'\\\r\n]|''|\\.){0,4096}'?|"(?:[^"\\\r\n]|\\.){0,4096}"?|[^\s"';]+)/g,
     "$1[redacted]",
   ],
 ];
