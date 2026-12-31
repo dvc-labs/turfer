@@ -25,8 +25,10 @@ import { type Env, freshDatabase } from "./harness.ts";
 
 const sessionCookie = "__Host-turfer.session_token";
 const password = "correct horse battery staple";
-const breachedPassword = "an invented password from a breach";
-const sha1 = (text: string) => createHash("sha1").update(text).digest("hex").toUpperCase();
+const leakedPhrase = "an invented phrase from a breach";
+// The check of breaches looks a text up by its SHA-1 (k-anonymity): the
+// stand-in below needs it to answer a range, and the tests to see what left.
+const sha1Of = (text: string) => createHash("sha1").update(text).digest("hex").toUpperCase();
 
 // The check of breaches, played: it answers a range of SHA-1 suffixes as the
 // real service does, with padding rows of count 0, and remembers what it was
@@ -34,7 +36,7 @@ const sha1 = (text: string) => createHash("sha1").update(text).digest("hex").toU
 // other request goes to Google's stand-in.
 function fakePwned() {
   const asked: { url: URL; headers: Headers }[] = [];
-  const breached = new Set([sha1(breachedPassword)]);
+  const breached = new Set([sha1Of(leakedPhrase)]);
   let mode: "answers" | "down" | "silent" = "answers";
   const isRange = (url: URL) => /^\/range\//.test(url.pathname);
   const answer = (request: Request): Promise<Response> => {
@@ -418,12 +420,12 @@ describe("the same answer for every address", () => {
 
     await sameAnswer(
       {
-        new: (round) => register(app, registration(fresh(`breach${String(round)}`), { password: breachedPassword })),
-        known: () => register(app, registration(known, { password: breachedPassword })),
+        new: (round) => register(app, registration(fresh(`breach${String(round)}`), { password: leakedPhrase })),
+        known: () => register(app, registration(known, { password: leakedPhrase })),
       },
       { rounds: 3 },
     );
-    expect((await register(app, registration(known, { password: breachedPassword }))).json()).toEqual({ code: "password_breached" });
+    expect((await register(app, registration(known, { password: leakedPhrase }))).json()).toEqual({ code: "password_breached" });
   });
 });
 
@@ -461,7 +463,7 @@ describe("a password from a known breach", () => {
   it("is refused with password_breached, and nothing is kept", async () => {
     const email = fresh();
 
-    const response = await register(app, registration(email, { password: breachedPassword }));
+    const response = await register(app, registration(email, { password: leakedPhrase }));
 
     expect([response.statusCode, response.json()]).toEqual([400, { code: "password_breached" }]);
     expect(await userOf(email)).toHaveLength(0);
@@ -472,17 +474,17 @@ describe("a password from a known breach", () => {
   it("is checked with only the first 5 characters of its SHA-1, with padding, as turferdvc", async () => {
     pwned.asked.length = 0;
 
-    await register(app, registration(fresh(), { password: breachedPassword }));
+    await register(app, registration(fresh(), { password: leakedPhrase }));
 
     expect(pwned.asked).toHaveLength(1);
     const { url, headers } = pwned.asked[0] ?? { url: new URL("http://none.invalid"), headers: new Headers() };
-    expect(url.pathname).toBe(`/range/${sha1(breachedPassword).slice(0, 5)}`);
+    expect(url.pathname).toBe(`/range/${sha1Of(leakedPhrase).slice(0, 5)}`);
     expect(url.search).toBe("");
     expect(headers.get("add-padding")).toBe("true");
     expect(headers.get("user-agent")).toBe("turferdvc");
     const sent = `${url.toString()} ${JSON.stringify([...headers])}`;
-    expect(sent).not.toContain(breachedPassword);
-    expect(sent.toUpperCase()).not.toContain(sha1(breachedPassword).slice(5));
+    expect(sent).not.toContain(leakedPhrase);
+    expect(sent.toUpperCase()).not.toContain(sha1Of(leakedPhrase).slice(5));
   });
 
   it.each(["down", "silent"] as const)("sets nothing when the check is %s: 503 password_check_unavailable with Retry-After", async (mode) => {
@@ -695,7 +697,7 @@ describe("the log of a registration", () => {
     await setRegistration("closed");
     await register(app, registration(fresh()));
     await setRegistration("open");
-    await register(app, registration(fresh(), { password: breachedPassword }));
+    await register(app, registration(fresh(), { password: leakedPhrase }));
 
     const written = lines.slice(from);
     const events = written.map((line) => JSON.parse(line) as Record<string, unknown>).filter((line) => line["event"] === "registration");
@@ -707,7 +709,7 @@ describe("the log of a registration", () => {
     for (const line of events) {
       expect(Object.keys(line).filter((key) => !["level", "time", "module", "event", "outcome", "account", "network", "msg"].includes(key))).toEqual([]);
     }
-    expectCleanLog(written, { addresses: [email], tokens: [password, breachedPassword] });
+    expectCleanLog(written, { addresses: [email], tokens: [password, leakedPhrase] });
   });
 
   it("writes one line at most for a full limit, however many it refuses", async () => {
