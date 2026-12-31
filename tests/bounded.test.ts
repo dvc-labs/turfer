@@ -92,4 +92,57 @@ describe("bounded work", () => {
     await Promise.all(runs);
     expect(order).toEqual([1, 2, 3]);
   });
+
+  // A caller that stops while it waits, such as a call out whose time is up,
+  // leaves the queue at once, and its waiting place is free for the next one
+  // (CodeRabbit on turfer#114).
+  it("frees a waiting place at once when the one waiting stops", async () => {
+    const limit = bounded({ atOnce: 1, waiting: 1, waitMs: 1_000 });
+    const leaveFirst = await limit.enter();
+    const caller = new AbortController();
+    const second = limit.enter(caller.signal);
+    await sleep(5);
+    expect(limit.load()).toEqual({ running: 1, waiting: 1 });
+
+    const stopped = performance.now();
+    caller.abort();
+
+    await expect(second).rejects.toThrow(/abort/i);
+    expect(performance.now() - stopped).toBeLessThan(50);
+    expect(limit.load()).toEqual({ running: 1, waiting: 0 });
+    leaveFirst();
+    expect(limit.load()).toEqual({ running: 0, waiting: 0 });
+  });
+
+  it("refuses at once a caller that stopped before it asked, and keeps no place for it", async () => {
+    const limit = bounded({ atOnce: 1, waiting: 1, waitMs: 1_000 });
+    const caller = new AbortController();
+    caller.abort();
+
+    await expect(limit.enter(caller.signal)).rejects.toThrow(/abort/i);
+    expect(limit.load()).toEqual({ running: 0, waiting: 0 });
+  });
+
+  // A stop that comes once the place was given is the caller's to handle:
+  // the place is its own and is freed once, and the next one waiting keeps
+  // its turn.
+  it("keeps the queue whole when a caller stops just as it gets its place", async () => {
+    const limit = bounded({ atOnce: 1, waiting: 2, waitMs: 1_000 });
+    const leaveFirst = await limit.enter();
+    const caller = new AbortController();
+    const second = limit.enter(caller.signal);
+    const third = limit.enter();
+    await sleep(5);
+
+    leaveFirst();
+    caller.abort();
+    const leaveSecond = await second;
+    leaveSecond();
+    leaveSecond();
+    const leaveThird = await third;
+
+    expect(limit.load()).toEqual({ running: 1, waiting: 0 });
+    leaveThird();
+    expect(limit.load()).toEqual({ running: 0, waiting: 0 });
+  });
 });

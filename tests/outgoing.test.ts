@@ -119,6 +119,44 @@ describe("the bounds on calls out", () => {
     await Promise.all(calls);
   });
 
+  // A call that waits for its place leaves the queue as soon as its caller
+  // stops or its time is up, not when the queue gives up on it (CodeRabbit
+  // on turfer#114).
+  it("gives up its waiting place when the caller stops while it waits", async () => {
+    const outgoing = createOutgoingFetch(hangingService(), { timeoutMs: 60_000, bounds: { atOnce: 1, waiting: 1, waitMs: 1_000 } });
+    const first = new AbortController();
+    const held = outgoing("https://service.invalid/slow", { signal: first.signal }).catch(() => "stopped");
+    const caller = new AbortController();
+    const waiting = outgoing("https://service.invalid/slow", { signal: caller.signal });
+    await sleep(5);
+    const stopped = performance.now();
+
+    caller.abort();
+
+    await expect(waiting).rejects.toThrow(/abort/i);
+    expect(performance.now() - stopped).toBeLessThan(50);
+    // Its waiting place is free again: the next one gets in line.
+    const next = outgoing("https://service.invalid/slow", { signal: first.signal }).catch(() => "stopped");
+    first.abort();
+    expect(await Promise.all([held, next])).toEqual(["stopped", "stopped"]);
+  });
+
+  it("gives up while it waits once its time is up, and tells that part", async () => {
+    const outgoing = createOutgoingFetch(hangingService(), { timeoutMs: 60_000, bounds: { atOnce: 1, waiting: 1, waitMs: 1_000 } });
+    const first = new AbortController();
+    const held = outgoing("https://service.invalid/slow", { signal: first.signal }).catch(() => "stopped");
+    await sleep(5);
+    const started = performance.now();
+
+    const { value, failed } = await watchOutgoing(30, () => outgoing("https://service.invalid/slow").then(() => "answered", () => "gave up"));
+
+    expect(value).toBe("gave up");
+    expect(failed).toBe(true);
+    expect(performance.now() - started).toBeLessThan(500);
+    first.abort();
+    await held;
+  });
+
   it("gives up sooner where a part of the server asks it to, and tells that part", async () => {
     const outgoing = createOutgoingFetch(hangingService(), { timeoutMs: 60_000 });
     const started = performance.now();

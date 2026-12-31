@@ -27,7 +27,9 @@ export interface Bounded {
   run<T>(task: () => Promise<T>): Promise<T>;
   // A place for work that ends later than a task can say, such as reading
   // the body of an answer: the way out frees it, once, whenever it is called.
-  enter(): Promise<() => void>;
+  // A caller that stops while it waits leaves the queue at once, and its
+  // waiting place goes to the next one.
+  enter(signal?: AbortSignal): Promise<() => void>;
   // How many run and how many wait, now.
   load(): { running: number; waiting: number };
 }
@@ -44,24 +46,35 @@ export function bounded({ atOnce, waiting: mostWaiting, waitMs }: Bounds): Bound
     else running--;
   };
 
-  const place = () =>
+  const place = (signal?: AbortSignal) =>
     new Promise<void>((resolve, reject) => {
+      // Out of the queue, by its time limit or because the caller stopped.
+      const out = (reason: Error) => {
+        clearTimeout(timer);
+        signal?.removeEventListener("abort", stopped);
+        const at = queue.indexOf(take);
+        if (at >= 0) queue.splice(at, 1);
+        reject(reason);
+      };
+      const stopped = () => out(signal?.reason instanceof Error ? signal.reason : new Error("Stopped while it waited"));
+      // Given the place: a stop that comes later is the caller's to handle,
+      // with the place it won (outgoing.ts frees it).
       const take = () => {
         clearTimeout(timer);
+        signal?.removeEventListener("abort", stopped);
         resolve();
       };
-      const timer = setTimeout(() => {
-        queue.splice(queue.indexOf(take), 1);
-        reject(new Busy());
-      }, waitMs);
+      const timer = setTimeout(() => out(new Busy()), waitMs);
       queue.push(take);
+      signal?.addEventListener("abort", stopped, { once: true });
     });
 
-  async function enter() {
+  async function enter(signal?: AbortSignal) {
+    signal?.throwIfAborted();
     if (running < atOnce) running++;
     else if (queue.length >= mostWaiting) throw new Busy();
     // The place of the one that ends passes straight to this one.
-    else await place();
+    else await place(signal);
     let left = false;
     return () => {
       if (left) return;

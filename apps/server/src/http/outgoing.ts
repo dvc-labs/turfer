@@ -57,18 +57,20 @@ export function createOutgoingFetch(base: typeof fetch, { timeoutMs = defaultTim
     const headers = new Headers(request.headers);
     headers.set("user-agent", userAgent);
     const timeout = AbortSignal.timeout(Math.min(timeoutMs, watch?.timeoutMs ?? timeoutMs));
+    const signal = AbortSignal.any([request.signal, timeout]);
     let leave: () => void;
     try {
-      leave = await (watch?.limit ?? limit).enter();
+      // A call stopped, or out of time, while it waits for its place leaves
+      // the queue at once, and its waiting place goes to the next one.
+      leave = await (watch?.limit ?? limit).enter(signal);
     } catch (error) {
       failed();
       throw error;
     }
     timeout.addEventListener("abort", leave, { once: true });
-    const signal = AbortSignal.any([request.signal, timeout]);
     let response: Response;
     try {
-      // Stopped while it waited for its place: it goes no further.
+      // Stopped just as it got its place: it frees it and goes no further.
       signal.throwIfAborted();
       response = await base(new Request(request, { headers, signal }));
     } catch (error) {
