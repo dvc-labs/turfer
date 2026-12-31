@@ -51,15 +51,34 @@ export async function showPayback(app: App, still: Still): Promise<void> {
       price: formatMoney(pass.price_cents, app.locale),
     });
     const content = region([]);
-    page([content.root], `${pass.name} · ${subtitle}`);
+    page([picker(app, still, book, pass), content.root].filter((node) => node !== null), `${pass.name} · ${subtitle}`);
     // A write of another screen may end while this one is on show, such as a
     // ride kept in a form that was left before its answer came: the payback
     // follows the book (found in a review of the whole code), and the
-    // keyboard stays where it was. The pass stays the one on show.
-    const show = () => content.show(draw(app, still, client.book(), shared, client.book().wallet.find((item) => item.id === pass.id) ?? pass));
+    // keyboard stays where it was. The pass stays the one on show, and so
+    // does the list of passes, open or not: drawn anew, it closed under the
+    // keyboard (CodeRabbit on the repair).
+    const show = () => content.show(draw(app, client.book(), shared, client.book().wallet.find((item) => item.id === pass.id) ?? pass));
     followBook(client, still, () => keepingFocus(() => controlsIn(content.root), show, { within: content.root }));
-    content.show(draw(app, still, book, shared, pass));
+    content.show(draw(app, book, shared, pass));
   });
+}
+
+// The list of passes, where there is more than one.
+function picker(app: App, still: Still, book: Book, pass: WalletItem): HTMLElement | null {
+  if (book.wallet.length < 2) return null;
+  return select({
+    label: app.t("payback.pass"),
+    name: "pass",
+    options: book.wallet.map((item) => ({ value: item.id, label: item.name })),
+    value: pass.id,
+    // Only while this screen is on show: the list, left open when the
+    // visitor went Back, closes once the next screen takes the focus, and
+    // its pick went over that step (Codex on the repair).
+    onPicked: (id) => {
+      if (still()) app.go(`${paybackAddress}?id=${id}`, { replace: true });
+    },
+  }).root;
 }
 
 // The pass named in the address, else the one that runs today, else the
@@ -72,25 +91,9 @@ function chosenPass(wallet: readonly WalletItem[], id: string | null, today: str
   );
 }
 
-function draw(app: App, still: Still, book: Book, shared: Shared, pass: WalletItem): Node[] {
-  const { t } = app;
+function draw(app: App, book: Book, shared: Shared, pass: WalletItem): Node[] {
   const state = passState(pass, book.rides, shared.tariffs, book.ageGroups, app.today());
-  const picker =
-    book.wallet.length > 1
-      ? select({
-          label: t("payback.pass"),
-          name: "pass",
-          options: book.wallet.map((item) => ({ value: item.id, label: item.name })),
-          value: pass.id,
-          // Only while this screen is on show: the list, left open when the
-          // visitor went Back, closes once the next screen takes the focus,
-          // and its pick went over that step (Codex on the repair).
-          onPicked: (id) => {
-            if (still()) app.go(`${paybackAddress}?id=${id}`, { replace: true });
-          },
-        }).root
-      : null;
-  return [picker, ...(state.kind === "priced" ? priced(app, state, pass) : unpriced(app, state, pass))].filter((node) => node !== null);
+  return state.kind === "priced" ? priced(app, state, pass) : unpriced(app, state, pass);
 }
 
 function priced(app: App, state: Extract<PassState<Ride>, { kind: "priced" }>, pass: WalletItem): Node[] {

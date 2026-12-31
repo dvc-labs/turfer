@@ -237,6 +237,34 @@ describe("the choice of a pass", () => {
     expect(went).toEqual([]);
   });
 
+  // Found by CodeRabbit: after an arrow key, a press on Back closed the list,
+  // its pick drew the page anew under the press, and Back went nowhere.
+  it("lets a press on Back through after an arrow key, and keeps the pass on show", async () => {
+    const { went } = await open({ wallet: [later, goldenPass] });
+    document.querySelector<HTMLButtonElement>(".select__button")?.click();
+    [...document.querySelectorAll<HTMLInputElement>(".select__options input[type=radio]")].find((radio) => radio.labels?.[0]?.textContent === "Lentepas")?.click();
+    const back = named("Terug");
+    back.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true }));
+
+    expect(went).toEqual([]);
+    expect(back.isConnected).toBe(true);
+    expect(document.querySelector<HTMLButtonElement>(".select__button")?.textContent).toContain("Winterpas");
+  });
+
+  // Found by CodeRabbit: a ride kept while the list of passes was open drew
+  // the list anew, closed.
+  it("keeps the list of passes open when a ride is kept meanwhile", async () => {
+    const { app } = await open({ wallet: [later, goldenPass] });
+    document.querySelector<HTMLButtonElement>(".select__button")?.click();
+    const focused = document.activeElement;
+    const first = goldenRides.find((ride) => ride.wallet_item_id === goldenPass.id)!;
+    await app.client.putRide(playedId(991), { ...writeOf(first), planned_departure: "05:02", planned_arrival: "05:32", base_version: 0 });
+
+    expect(document.querySelector<HTMLElement>(".select__options")?.hidden).toBe(false);
+    expect(document.activeElement).toBe(focused);
+    expect(document.querySelector(".card .section-header__count")?.textContent).toMatch(/^\d+ ritten$/);
+  });
+
   // The arrow keys walk the list of passes, and the screen goes to the pass
   // once the list closes. Found in a review of the whole code: each arrow
   // went to another pass at once, which drew the screen anew and closed the

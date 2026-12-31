@@ -16,7 +16,11 @@ export interface SelectOptions<V extends string> {
   // The choice once the list closes on another one than it opened on, for a
   // screen that acts on it, such as one that goes to another address. The
   // arrow keys walk the list: a screen drawn anew on each of them closed the
-  // list under the keyboard (found in a review of the whole code).
+  // list under the keyboard (found in a review of the whole code). Only
+  // Enter or a tap picks: any other close (Escape, a press or the focus
+  // elsewhere) goes back to the choice the list opened on, since a press on
+  // Back closed the list first, and its pick drew the page anew under the
+  // press (CodeRabbit on the repair).
   onPicked?: (value: V) => void;
 }
 
@@ -35,8 +39,16 @@ export function select<V extends string>({ label, name, options, value, hint, on
   const hintId = `${id}-hint`;
   const described = hint ? { "aria-describedby": hintId } : {};
   let current = value;
-  // The choice when the list opened.
+  // Shows a choice, as the screen sets it or as a close without a pick
+  // puts it back.
+  const choose = (next: V) => {
+    current = next;
+    shown.textContent = labelOf(next);
+    for (const [key, radio] of radios) radio.checked = key === next;
+  };
+  // The choice when the list opened, and whether Enter or a tap closes it.
   let opened = value;
+  let picking = false;
   const labelOf = (wanted: V) => options.find((option) => option.value === wanted)?.label ?? "";
 
   const shown = el("span", { class: "select__value", attrs: { id: valueId } }, labelOf(current));
@@ -88,7 +100,15 @@ export function select<V extends string>({ label, name, options, value, hint, on
     panel: list,
     opener,
     onClose: () => {
-      if (current !== opened) onPicked?.(current);
+      const pick = picking;
+      picking = false;
+      if (current === opened || !onPicked) return;
+      if (pick) {
+        onPicked(current);
+        return;
+      }
+      choose(opened);
+      onChange?.(opened);
     },
   });
 
@@ -96,11 +116,16 @@ export function select<V extends string>({ label, name, options, value, hint, on
   // label is still there to take it. The arrow keys also click a radio
   // button, without a pointer: the list then stays open for the next arrow.
   list.addEventListener("click", (event) => {
-    if (event.detail > 0) setTimeout(() => panel.close({ focus: true }));
+    if (event.detail === 0) return;
+    setTimeout(() => {
+      picking = true;
+      panel.close({ focus: true });
+    });
   });
   list.addEventListener("keydown", (event) => {
     if (event.key !== "Enter") return;
     event.preventDefault();
+    picking = true;
     panel.close({ focus: true });
   });
 
@@ -114,10 +139,6 @@ export function select<V extends string>({ label, name, options, value, hint, on
     ),
     button: opener,
     value: () => current,
-    setValue(next) {
-      current = next;
-      shown.textContent = labelOf(next);
-      for (const [key, radio] of radios) radio.checked = key === next;
-    },
+    setValue: (next) => choose(next),
   };
 }
