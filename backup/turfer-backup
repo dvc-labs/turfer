@@ -59,6 +59,19 @@ if [ -n "$missing" ]; then
   fail "missing settings:$missing"
 fi
 
+# The checks below read a value line by line, and so does the split of the
+# address: with a line break inside its password, a check passed on one
+# line, nothing was taken out, and the whole address went onto the command
+# line of pg_dump. A line break at the end does no harm: $( ) drops it.
+newline='
+'
+for name in BACKUP_DATABASE_URL BACKUP_AGE_RECIPIENT BACKUP_S3_ENDPOINT BACKUP_S3_BUCKET \
+  BACKUP_S3_ACCESS_KEY_ID BACKUP_S3_SECRET_ACCESS_KEY BACKUP_PREFIX; do
+  case "$(printenv "$name")" in
+  *"$newline"*) fail "$name holds a line break: write it on one line" ;;
+  esac
+done
+
 matches BACKUP_DATABASE_URL '^postgres(ql)?://[^[:space:]]+$' ||
   fail "BACKUP_DATABASE_URL is not a postgres:// address"
 # pg_dump gets the address on its command line, where every user of the
@@ -116,6 +129,11 @@ password=${password%x}
 if ! PGPASSWORD="$password" PGCONNECT_TIMEOUT=15 pg_dump --format=custom --no-password \
   --dbname="$address" 2>"$work/dump.log" |
   age --encrypt --recipient "$BACKUP_AGE_RECIPIENT" >"$file" 2>"$work/age.log"; then
+  # A full /tmp leaves the logs above empty too, so it is looked for first:
+  # one more byte does not fit.
+  if ! { printf x >"$work/room"; } 2>/dev/null; then
+    fail "/tmp is full: give the backup service more room in compose.backup.yaml"
+  fi
   if [ -s "$work/age.log" ]; then
     fail "age failed: $(cause "$work/age.log" \
       'no space left' '/tmp is full: give the backup service more room in compose.backup.yaml' \

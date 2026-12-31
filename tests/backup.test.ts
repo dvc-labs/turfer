@@ -343,6 +343,46 @@ describe("turfer-backup when something is wrong", () => {
     expectNoSecret(output);
   });
 
+  // The checks below read a value line by line, and so does the split of
+  // the address: with a line break inside its password, a check passed on
+  // one line, nothing was taken out, and the whole address, password and
+  // all, went onto the command line of pg_dump (found in a review of the
+  // whole code). A line break inside any setting is refused first.
+  it.each(names)("refuses a line break inside %s, names it and shows nothing of it", async (name) => {
+    forget();
+    const rest = `invented${randomBytes(8).toString("hex")}`;
+    const { status, output } = await backup({ [name]: `${settings[name] ?? ""}\n${rest}` });
+
+    expect(status).not.toBe(0);
+    expect(output).toContain(`${name} holds a line break`);
+    expect(output).not.toContain(rest);
+    expect(requests).toEqual([]);
+    expectNoSecret(output);
+  });
+
+  it("refuses a line break in the middle of the password, and keeps it off the command line", async () => {
+    forget();
+    const [first, second] = [`invented${randomBytes(8).toString("hex")}`, `invented${randomBytes(8).toString("hex")}`];
+    const url = new URL(settings["BACKUP_DATABASE_URL"] ?? "");
+    const broken = `${first}\n${second}`;
+    const { status, output } = await backup({ BACKUP_DATABASE_URL: `postgres://turfer_backup:${broken}@${url.host}/turfer` });
+
+    expect(status).not.toBe(0);
+    expect(output).toContain("BACKUP_DATABASE_URL holds a line break");
+    expect(output).not.toContain(first);
+    expect(output).not.toContain(second);
+    expect(requests).toEqual([]);
+  });
+
+  // A secret store may add one at the end; that one does no harm.
+  it("still makes a backup with a line break at the end of the address", async () => {
+    forget();
+    const { status, output } = await backup({ BACKUP_DATABASE_URL: `${settings["BACKUP_DATABASE_URL"] ?? ""}\n` });
+
+    expect(status, output).toBe(0);
+    expect(objects.size).toBe(1);
+  });
+
   it("counts an empty or blank value as missing, and names them all at once", async () => {
     forget();
     const { status, output } = await backup({ BACKUP_PREFIX: "", BACKUP_S3_BUCKET: "  " });
@@ -549,6 +589,24 @@ describe("turfer-backup when something is wrong", () => {
     expect(output).toContain("refused");
     expect(objects.size).toBe(0);
     expectNoSecret(output);
+  });
+
+  // age writes its file into /tmp, and its own log too: with /tmp full the
+  // log stayed empty, and the backup blamed pg_dump for an unknown cause
+  // (found in a review of the whole code).
+  it("says that /tmp is full when it is, and uploads nothing", async () => {
+    forget();
+    await compose("exec", "--no-TTY", "backup", "sh", "-c", "dd if=/dev/zero of=/tmp/full bs=1M 2>/dev/null; true");
+    try {
+      const { status, output } = await backup();
+
+      expect(status).not.toBe(0);
+      expect(output).toContain("/tmp is full");
+      expect(output).not.toContain("pg_dump failed");
+      expect(requests).toEqual([]);
+    } finally {
+      await compose("exec", "--no-TTY", "backup", "rm", "-f", "/tmp/full");
+    }
   });
 
   it("stops on a recipient that is not an age key, and uploads nothing", async () => {
