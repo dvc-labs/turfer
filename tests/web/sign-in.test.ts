@@ -471,6 +471,44 @@ describe("registering with Google, on sign-in", () => {
     expect(order.indexOf("TOLD the other tabs")).toBeLessThan(order.indexOf("POST /v1/auth/sign-in/social"));
   });
 
+  // Both starts go to Google with a state cookie of the same name: a second
+  // one while the first is on its way would lay its cookie over the first
+  // one's, and the browser would follow whichever answer came last, perhaps
+  // without the yes just given (CodeRabbit on turfer#114). One at a time.
+  it.each([
+    ["sign-in, then registering", ["main", "register"]],
+    ["registering, then sign-in", ["register", "main"]],
+  ])("starts one at a time: %s sends once", async (_, order) => {
+    let answer: (response: Response) => void = () => undefined;
+    const { sent, navigate } = await open({
+      "GET /v1/session": signedOut,
+      "POST /v1/auth/sign-in/social": () => new Promise<Response>((resolve) => (answer = resolve)),
+    });
+    for (const box of opened()) box.click();
+    const main = document.querySelector<HTMLButtonElement>("main .page-action .button--primary");
+
+    for (const which of order) (which === "main" ? main : register())?.click();
+    await settle();
+
+    expect(sent).toHaveLength(1);
+    expect([main?.disabled, register()?.disabled]).toEqual([true, true]);
+    answer(started());
+    await settle();
+    expect(navigate).toHaveBeenCalledTimes(1);
+  });
+
+  it("has both buttons ready again when a start fails", async () => {
+    await open({ "GET /v1/session": signedOut, "POST /v1/auth/sign-in/social": () => Response.json({ code: "unavailable" }, { status: 503 }) });
+    for (const box of opened()) box.click();
+    const main = document.querySelector<HTMLButtonElement>("main .page-action .button--primary");
+
+    register()?.click();
+    await settle();
+
+    expect([main?.disabled, register()?.disabled]).toEqual([false, false]);
+    expect([main?.hasAttribute("aria-busy"), register()?.hasAttribute("aria-busy")]).toEqual([false, false]);
+  });
+
   // The yes is given on purpose: never with the plain sign-in, also when the
   // boxes are ticked.
   it("never sends the yes with the plain sign-in", async () => {
