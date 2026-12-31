@@ -1054,8 +1054,8 @@ describe("the agreement at a first sign-in with Google", () => {
   });
 });
 
-// Regression test 4 of step 2.4, with a password account made by hand:
-// Turfer has no password sign-up yet (step 4.1).
+// Regression test 4 of step 2.4, with a password account made by hand: a
+// registration of step 4.1 is unconfirmed, and confirming comes with 4.2.
 describe("an account with the same e-mail address", () => {
   async function passwordAccount(email: string) {
     const userId = randomUUID();
