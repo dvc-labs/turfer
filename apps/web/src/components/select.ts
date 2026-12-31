@@ -11,7 +11,13 @@ export interface SelectOptions<V extends string> {
   options: readonly { value: V; label: string }[];
   value: V;
   hint?: string;
+  // Each change of the choice, also each arrow key while the list is open.
   onChange?: (value: V) => void;
+  // The choice once the list closes on another one than it opened on, for a
+  // screen that acts on it, such as one that goes to another address. The
+  // arrow keys walk the list: a screen drawn anew on each of them closed the
+  // list under the keyboard (found in a review of the whole code).
+  onPicked?: (value: V) => void;
 }
 
 export interface Select<V extends string> {
@@ -21,7 +27,7 @@ export interface Select<V extends string> {
   setValue: (value: V) => void;
 }
 
-export function select<V extends string>({ label, name, options, value, hint, onChange }: SelectOptions<V>): Select<V> {
+export function select<V extends string>({ label, name, options, value, hint, onChange, onPicked }: SelectOptions<V>): Select<V> {
   const id = uniqueId(name);
   const labelId = `${id}-label`;
   const valueId = `${id}-value`;
@@ -29,6 +35,8 @@ export function select<V extends string>({ label, name, options, value, hint, on
   const hintId = `${id}-hint`;
   const described = hint ? { "aria-describedby": hintId } : {};
   let current = value;
+  // The choice when the list opened.
+  let opened = value;
   const labelOf = (wanted: V) => options.find((option) => option.value === wanted)?.label ?? "";
 
   const shown = el("span", { class: "select__value", attrs: { id: valueId } }, labelOf(current));
@@ -66,6 +74,7 @@ export function select<V extends string>({ label, name, options, value, hint, on
             panel.close();
             return;
           }
+          opened = current;
           panel.open();
           (radios.get(current) ?? [...radios.values()][0])?.focus();
         },
@@ -74,7 +83,14 @@ export function select<V extends string>({ label, name, options, value, hint, on
     shown,
   );
   const control = el("div", { class: "field__control" }, opener, list);
-  const panel = popup({ root: control, panel: list, opener });
+  const panel = popup({
+    root: control,
+    panel: list,
+    opener,
+    onClose: () => {
+      if (current !== opened) onPicked?.(current);
+    },
+  });
 
   // A tap picks and closes: after this click, so the radio button under the
   // label is still there to take it. The arrow keys also click a radio

@@ -962,6 +962,33 @@ describe("list to pick from", () => {
     expect(options()?.hidden).toBe(false);
   });
 
+  // A screen that acts on a choice, such as one that goes to another
+  // address for it, hears it once the list closes: the arrow keys walk the
+  // list, and a screen drawn anew on each arrow closed the list under the
+  // keyboard (found in a review of the whole code).
+  it("says what was picked once the list closes, not on each arrow", async () => {
+    const onPicked = vi.fn();
+    const place = select({ label: "Op deze plek", name: "place", options: places, value: "last", onPicked });
+    document.body.append(place.root);
+    place.button.click();
+    radios()[1]?.click();
+    radios()[0]?.click();
+
+    expect(onPicked).not.toHaveBeenCalled();
+    press(document.activeElement, "Enter");
+    expect(onPicked).toHaveBeenCalledExactlyOnceWith("first");
+    // Opened and closed on the same choice: nothing was picked.
+    place.button.click();
+    press(document.activeElement, "Escape");
+    expect(onPicked).toHaveBeenCalledTimes(1);
+    // A tap picks and closes.
+    place.button.click();
+    tap(radios()[2]?.labels?.[0] ?? null);
+    await new Promise((resolve) => setTimeout(resolve));
+    expect(onPicked).toHaveBeenLastCalledWith("last");
+    expect(onPicked).toHaveBeenCalledTimes(2);
+  });
+
   it("closes on a tap, on Enter and on Escape, and gives the focus back", async () => {
     const place = build();
 

@@ -187,7 +187,28 @@ describe("the choice of a pass", () => {
     expect(document.body.textContent).toContain("Winterpas · ");
     expect(document.querySelector<HTMLButtonElement>(".select__button")?.textContent).toContain("Winterpas");
     document.querySelector<HTMLButtonElement>(".select__button")?.click();
-    [...document.querySelectorAll<HTMLElement>(".select__option label")].find((option) => option.textContent === "Lentepas")?.click();
+    // A tap: a pointer counts its clicks.
+    [...document.querySelectorAll<HTMLElement>(".select__option label")]
+      .find((option) => option.textContent === "Lentepas")
+      ?.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 }));
+    await new Promise((resolve) => setTimeout(resolve));
+
+    expect(went).toEqual([`/app/payback?id=${later.id}`]);
+  });
+
+  // The arrow keys walk the list of passes, and the screen goes to the pass
+  // once the list closes. Found in a review of the whole code: each arrow
+  // went to another pass at once, which drew the screen anew and closed the
+  // list under the keyboard.
+  it("goes to a pass picked with the keyboard once the list closes, not on each arrow", async () => {
+    const { went } = await open({ wallet: [later, goldenPass] });
+    document.querySelector<HTMLButtonElement>(".select__button")?.click();
+    // An arrow key clicks a radio button, without a pointer.
+    [...document.querySelectorAll<HTMLInputElement>(".select__options input[type=radio]")].find((radio) => radio.labels?.[0]?.textContent === "Lentepas")?.click();
+
+    expect(went).toEqual([]);
+    expect(document.querySelector<HTMLElement>(".select__options")?.hidden).toBe(false);
+    document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
 
     expect(went).toEqual([`/app/payback?id=${later.id}`]);
   });

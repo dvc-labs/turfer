@@ -73,7 +73,7 @@ function draw(app: App, book: Book, shared: Shared, pass: WalletItem): Node[] {
           name: "pass",
           options: book.wallet.map((item) => ({ value: item.id, label: item.name })),
           value: pass.id,
-          onChange: (id) => app.go(`${paybackAddress}?id=${id}`, { replace: true }),
+          onPicked: (id) => app.go(`${paybackAddress}?id=${id}`, { replace: true }),
         }).root
       : null;
   return [picker, ...(state.kind === "priced" ? priced(app, state, pass) : unpriced(app, state, pass))].filter((node) => node !== null);
