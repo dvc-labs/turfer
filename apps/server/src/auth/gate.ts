@@ -49,17 +49,27 @@ export interface Gate {
 
 const codeOf = (error: unknown) => (error instanceof Error && "code" in error && typeof error.code === "string" ? error.code : "unknown");
 
-// Reads who may register with an address. The invitations are read only
-// while registration is invite_only: that depends on the setting, never on
-// the address.
-export async function admissionOf(gate: Gate, email: string): Promise<Admission> {
+// The setting registration, or unreadable.
+export async function settingOf(gate: Gate): Promise<Admission["registration"]> {
   try {
-    const registration = await gate.registration();
-    if (registration !== "invite_only") return { registration, invited: false };
-    const { rows } = await gate.pool.query(`select 1 from auth.invitation where address = $1 and expires_at > now()`, [normalAddress(email)]);
-    return { registration, invited: rows.length > 0 };
+    return await gate.registration();
   } catch (error) {
     gate.log.warn({ module: "auth", code: codeOf(error) }, "Could not read who may register; refused");
+    return "unreadable";
+  }
+}
+
+// Who may register with an address. The invitations are read only while
+// registration is invite_only: that depends on the setting, never on the
+// address.
+export async function admissionOf(gate: Gate, email: string, registration?: Admission["registration"]): Promise<Admission> {
+  const setting = registration ?? (await settingOf(gate));
+  if (setting !== "invite_only") return { registration: setting, invited: false };
+  try {
+    const { rows } = await gate.pool.query(`select 1 from auth.invitation where address = $1 and expires_at > now()`, [normalAddress(email)]);
+    return { registration: setting, invited: rows.length > 0 };
+  } catch (error) {
+    gate.log.warn({ module: "auth", code: codeOf(error) }, "Could not read the invitations; refused");
     return { registration: "unreadable", invited: false };
   }
 }
@@ -102,8 +112,11 @@ export async function clearLapsed(pool: Pick<Pool, "query">, log: Pick<Logger, "
       `delete from auth."user" where id in (select u.id from auth."user" u where ${lapsed} order by u."createdAt" limit $2)`,
       [unconfirmedLapsesAfterHours, clearedAtOnce],
     );
+    // Deleted only if it is still lapsed when it is deleted: the owner may
+    // renew one meanwhile, and the renewal stays.
     await pool.query(
-      `delete from auth.invitation where address in (select address from auth.invitation where expires_at <= now() order by expires_at limit $1)`,
+      `delete from auth.invitation where address in (select address from auth.invitation where expires_at <= now() order by expires_at limit $1)
+         and expires_at <= now()`,
       [clearedAtOnce],
     );
   } catch (error) {

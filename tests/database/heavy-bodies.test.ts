@@ -161,12 +161,12 @@ describe("the real server under heavy bodies", () => {
 
   // A route without a session that hashes a password: a wave of
   // registrations at once, with a made-up session cookie, and bodies on
-  // their limit. The library hashes before it asks the gate, so every
-  // registration with a valid body hashes, also while registration is
-  // closed (as here). Two hash at once and eight wait; the rest get 503 at
-  // once. The server keeps answering, and every request gets an answer.
+  // their limit. Registration is open here, so that every registration with
+  // a valid body hashes: two work at once and eight wait; the rest get 503
+  // at once. The server keeps answering, and every request gets an answer.
   it("keeps answering under a wave of registrations, each answered", async () => {
     env = await freshDatabase();
+    await env.owner.query(`insert into app.setting (key, value) values ('registration', '"open"')`);
     const s = await start(env);
     const valid = (n: number) =>
       JSON.stringify({ email: `wave.${String(n)}@example.test`, password: `an invented password ${String(n)}`, locale: "nl", accepted_terms: true, at_least_13: true });

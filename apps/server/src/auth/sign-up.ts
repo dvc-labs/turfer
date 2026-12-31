@@ -28,7 +28,8 @@ import { ApiError } from "../http/errors.ts";
 import { watchOutgoing } from "../http/outgoing.ts";
 import { checkedBody } from "../http/routes.ts";
 import { type Auth, registeredName } from "./auth.ts";
-import { type Gate, type RegistrationNote, admissionOf, clearLapsed, registrationNote } from "./gate.ts";
+import { type Bounds, Busy, bounded } from "../http/bounded.ts";
+import { type Gate, type RegistrationNote, admissionOf, clearLapsed, registrationNote, settingOf } from "./gate.ts";
 import { copyCookies, libraryRequest } from "./routes.ts";
 
 // No answer before this many milliseconds: hashing a password, asking the
@@ -42,6 +43,19 @@ export const passwordCheckTimeoutMs = 3_000;
 // The seconds a registration whose check of breaches did not answer is told
 // to wait.
 export const passwordCheckRetryAfter = 30;
+
+// Registrations have a budget of their own, in front of all they ask of the
+// database of sign-in and of the library: the pool of sign-in has five
+// connections, and the sessions of those who are signed in need them too.
+// Two at once, as many as hash at once; eight wait, for two seconds at
+// most. The next one gets 503 server_busy at once, the same for every
+// address (security architecture of CodeRabbit on the first pull request).
+export const registrationBounds: Bounds = { atOnce: 2, waiting: 8, waitMs: 2_000 };
+export const registrationRetryAfter = 5;
+
+// The check of breaches has places of its own for its calls out, so that it
+// never crowds out sign-in with Google: one per registration that works.
+const passwordCheckBounds: Bounds = { atOnce: registrationBounds.atOnce, waiting: 0, waitMs: 1 };
 
 export interface SignUpSetup {
   handler: Auth["handler"];
@@ -79,6 +93,8 @@ function outcomeOf(answer: Answer, note: RegistrationNote): string {
 export function signUp({ handler, pool, registration, proxies, origin, log, floorMs = signUpFloorMs }: SignUpSetup): RouteHandlerMethod {
   const auth = log.child({ module: "auth" });
   const gate: Gate = { registration, pool, log: auth };
+  const working = bounded(registrationBounds);
+  const checking = bounded(passwordCheckBounds);
   let busySince = -Infinity;
 
   // The library's answer, in the one form of Turfer.
@@ -110,35 +126,56 @@ export function signUp({ handler, pool, registration, proxies, origin, log, floo
     try {
       const sent = checkedBody(SignUpRequest, request.body);
       const address = normalAddress(sent.email);
-      await clearLapsed(pool, auth, address);
       // Who may register, read for every address before the library looks
       // it up: a known address then does the same reads as a new one, and a
-      // slow read shows in both alike. The gate uses this answer.
-      note.admission = await admissionOf(gate, address);
-      // In the one spelling Turfer counts and hashes it (NFC), so that the
-      // library's own count and the check of breaches see the same.
-      const body = JSON.stringify({
-        name: registeredName,
-        email: address,
-        password: sent.password.normalize("NFC"),
-        locale: sent.locale,
-        accepted_terms: sent.accepted_terms,
-        at_least_13: sent.at_least_13,
-      });
-      const { value: response, failed } = await registrationNote.run(note, () =>
-        watchOutgoing(passwordCheckTimeoutMs, () => handler(libraryRequest("/sign-up/email", request, origin, body))),
-      );
-      answer = await libraryAnswer(response, failed, request, reply);
+      // slow read shows in both alike. The gate uses this answer. Closed, or
+      // unreadable, nothing can be made: the same answer as any refusal,
+      // without asking the database of sign-in or the library anything.
+      const setting = await settingOf(gate);
+      if (setting === "closed" || setting === "unreadable") {
+        note.refused = setting;
+        answer = { status: 200, body: answered };
+      } else {
+        let leave: () => void;
+        try {
+          leave = await working.enter();
+        } catch (error) {
+          if (!(error instanceof Busy)) throw error;
+          throw Object.assign(new ApiError(503, "server_busy"), { retryAfter: registrationRetryAfter });
+        }
+        try {
+          note.admission = await admissionOf(gate, address, setting);
+          await clearLapsed(pool, auth, address);
+          // In the one spelling Turfer counts and hashes it (NFC), so that the
+          // library's own count and the check of breaches see the same.
+          const body = JSON.stringify({
+            name: registeredName,
+            email: address,
+            password: sent.password.normalize("NFC"),
+            locale: sent.locale,
+            accepted_terms: sent.accepted_terms,
+            at_least_13: sent.at_least_13,
+          });
+          const { value: response, failed } = await registrationNote.run(note, () =>
+            watchOutgoing(passwordCheckTimeoutMs, () => handler(libraryRequest("/sign-up/email", request, origin, body)), checking),
+          );
+          answer = await libraryAnswer(response, failed, request, reply);
+        } finally {
+          leave();
+        }
+      }
     } catch (error) {
       if (!(error instanceof ApiError)) throw error;
       answer = { status: error.status, body: error.fields ? { code: error.code, fields: error.fields } : { code: error.code } };
+      // A full budget of registrations: at once, as a full limit on hashes.
+      if ("retryAfter" in error && typeof error.retryAfter === "number") answer = { ...answer, retryAfter: error.retryAfter, now: true };
     }
 
     const outcome = outcomeOf(answer, note);
     if (outcome === "server_busy") {
       if (performance.now() - busySince > 60_000) {
         busySince = performance.now();
-        auth.warn({ event: "registration", outcome }, "The limit on hashes of passwords was reached");
+        auth.warn({ event: "registration", outcome }, "Registration was too busy: its budget or the limit on hashes was full");
       }
     } else {
       const network = clientNetwork({ peer: request.socket.remoteAddress, headers: request.headers }, proxies);

@@ -13,7 +13,8 @@ import { buildApp, type App } from "../../apps/server/src/app.ts";
 import { type Auth, createAuth, passwordSettingPaths } from "../../apps/server/src/auth/auth.ts";
 import { type HashWork, hashingBounds, passwordHashing } from "../../apps/server/src/auth/passwords.ts";
 import { endSessionsNotAdmitted } from "../../apps/server/src/auth/sessions.ts";
-import { passwordCheckTimeoutMs, signUpFloorMs } from "../../apps/server/src/auth/sign-up.ts";
+import { passwordCheckTimeoutMs, registrationBounds, signUpFloorMs } from "../../apps/server/src/auth/sign-up.ts";
+import { clearLapsed } from "../../apps/server/src/auth/gate.ts";
 import { installOutgoingFetch } from "../../apps/server/src/http/outgoing.ts";
 import { createLogger } from "../../apps/server/src/logger.ts";
 import { inventedEnv, testConfig } from "../config-fixture.ts";
@@ -318,6 +319,27 @@ describe("who may register", () => {
     if (!made) expect(await rowCounts()).toEqual(before);
   });
 
+  // Closed, nothing can be made: a registration then asks neither the
+  // library nor the database of sign-in anything, so that a wave of them
+  // takes nothing from the sessions of those who are signed in.
+  it("asks neither the library nor the database of sign-in anything while closed", async () => {
+    await setRegistration("closed");
+    const recorder = authRecorder();
+    const watched = appWith({ watchAuth: recorder.watch });
+    const lapsed = randomUUID();
+    await env.owner.query(
+      `insert into auth."user" (id, name, email, "emailVerified", "profileId", "createdAt") values ($1, 'Invented', $2, false, $3, now() - interval '2 days')`,
+      [lapsed, fresh("lapsed-while-closed"), randomUUID()],
+    );
+
+    const response = await register(watched, registration(fresh()));
+
+    expect([response.statusCode, response.json()]).toEqual([200, { next: "confirm_address" }]);
+    expect(recorder.requests).toEqual([]);
+    expect((await env.owner.query(`select 1 from auth."user" where id = $1`, [lapsed])).rows).toHaveLength(1);
+    await env.owner.query(`delete from auth."user" where id = $1`, [lapsed]);
+  });
+
   it("compares an invitation in small letters, and lets nobody in on one that lapsed", async () => {
     await setRegistration("invite_only");
     const invited = fresh("Invited.Capitals");
@@ -612,6 +634,30 @@ describe("the limit on hashes", () => {
     await releaseUntil(running, waiting);
   });
 
+  // Registrations have a budget of their own, in front of everything they
+  // ask of the database of sign-in and of the library: two at once, eight
+  // waiting. The next one is refused at once, and only those with a place
+  // reach the library.
+  it("lets 2 registrations work at once and 8 wait, and refuses the next one before the library", async () => {
+    expect(registrationBounds).toEqual({ atOnce: 2, waiting: 8, waitMs: 2_000 });
+    const waiting: (() => void)[] = [];
+    const held: HashWork = async () => {
+      await new Promise<void>((resolve) => waiting.push(resolve));
+      return Buffer.alloc(32);
+    };
+    const recorder = authRecorder();
+    const limited = appWith({ hashWork: held, watchAuth: recorder.watch });
+    const placed = Array.from({ length: registrationBounds.atOnce + registrationBounds.waiting }, () => register(limited, registration(fresh())));
+    await sleep(200);
+
+    const refused = await register(limited, registration(fresh()));
+
+    expect([refused.statusCode, refused.json()]).toEqual([503, { code: "server_busy" }]);
+    expect(refused.headers["retry-after"]).toBe("5");
+    expect(recorder.requests).toHaveLength(registrationBounds.atOnce);
+    await releaseUntil(placed, waiting);
+  });
+
   // No hash holds a connection to the database while it works: five
   // registrations with a hash of 2 seconds leave the pool of sign-in free.
   it("holds no connection while it hashes", async () => {
@@ -789,6 +835,27 @@ describe("a registration that lapsed", () => {
     expect(Date.now() - (rows[0]?.["createdAt"] as Date).getTime()).toBeLessThan(60_000);
   });
 
+  // The owner may renew an invitation while a registration clears the lapsed
+  // ones: the renewal stays. The clearing deletes a row only if it is still
+  // lapsed when it deletes it, not only when it chose it.
+  it("leaves an invitation that is renewed while it is cleared", async () => {
+    const renewed = fresh("renewed");
+    await invite(renewed, true);
+    const owner = await env.owner.connect();
+    try {
+      await owner.query("begin");
+      await owner.query(`update auth.invitation set invited_at = now(), expires_at = now() + interval '30 days' where address = $1`, [renewed]);
+      const clearing = clearLapsed(env.pool("turfer_auth"), { warn: () => undefined }, fresh("other"));
+      await sleep(200);
+      await owner.query("commit");
+      await clearing;
+    } finally {
+      owner.release();
+    }
+
+    expect((await env.owner.query(`select 1 from auth.invitation where address = $1`, [renewed])).rows).toHaveLength(1);
+  });
+
   it("takes an invitation that lapsed along", async () => {
     const lapsed = fresh("lapsed-invitation");
     await invite(lapsed, true);
@@ -840,7 +907,7 @@ describe("the log of a registration", () => {
     const refused = await Promise.all(Array.from({ length: 20 }, () => register(limited, registration(fresh()))));
 
     expect(refused.every((response) => response.statusCode === 503)).toBe(true);
-    expect(lines.slice(from).filter((line) => line.includes("The limit on hashes"))).toHaveLength(1);
+    expect(lines.slice(from).filter((line) => line.includes("too busy"))).toHaveLength(1);
     expect(lines.slice(from).filter((line) => line.includes('"event":"registration"'))).toHaveLength(1);
     await releaseUntil(placed, waiting);
   });

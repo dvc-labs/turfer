@@ -13,7 +13,7 @@
 // hear whether one of them failed (watchOutgoing): registration does, to
 // answer password_check_unavailable instead of a fault of the server.
 import { AsyncLocalStorage } from "node:async_hooks";
-import { type Bounds, bounded } from "./bounded.ts";
+import { type Bounded, type Bounds, bounded } from "./bounded.ts";
 
 export const userAgent = "turferdvc";
 
@@ -26,13 +26,18 @@ export const outgoingBounds: Bounds = { atOnce: 8, waiting: 16, waitMs: 2_000 };
 interface Watch {
   timeoutMs: number;
   failed: boolean;
+  limit: Bounded | undefined;
 }
 const watched = new AsyncLocalStorage<Watch>();
 
 // Runs a task whose calls out give up after timeoutMs, and says whether any
-// of them failed: no answer, or an answer that is no success.
-export async function watchOutgoing<T>(timeoutMs: number, task: () => Promise<T>): Promise<{ value: T; failed: boolean }> {
-  const watch: Watch = { timeoutMs, failed: false };
+// of them failed: no answer, or an answer that is no success. With a limit
+// of its own, its calls take their places there and none of the places of
+// the other calls out: a part of the server that a visitor without a
+// session can set off, such as the check of breaches, then never crowds out
+// sign-in with Google.
+export async function watchOutgoing<T>(timeoutMs: number, task: () => Promise<T>, limit?: Bounded): Promise<{ value: T; failed: boolean }> {
+  const watch: Watch = { timeoutMs, failed: false, limit };
   const value = await watched.run(watch, task);
   return { value, failed: watch.failed };
 }
@@ -54,7 +59,7 @@ export function createOutgoingFetch(base: typeof fetch, { timeoutMs = defaultTim
     const timeout = AbortSignal.timeout(Math.min(timeoutMs, watch?.timeoutMs ?? timeoutMs));
     let leave: () => void;
     try {
-      leave = await limit.enter();
+      leave = await (watch?.limit ?? limit).enter();
     } catch (error) {
       failed();
       throw error;

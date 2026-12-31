@@ -343,6 +343,8 @@ describe("passwords in the image", () => {
   // the database tests. The app of the tests above makes way for it.
   it("keeps answering 50 registrations at once, each with its answer", async () => {
     const wave = `${project}-wave`;
+    // Open, so that every registration hashes.
+    await database.owner.query(`insert into app.setting (key, value) values ('registration', '"open"') on conflict (key) do update set value = excluded.value`);
     compose("stop", "app");
     const started = compose(
       "run",

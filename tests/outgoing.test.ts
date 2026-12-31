@@ -3,6 +3,7 @@
 // Auth call fetch themselves, so the server wraps the fetch of the process.
 import { describe, expect, it } from "vitest";
 import { setTimeout as sleep } from "node:timers/promises";
+import { bounded } from "../apps/server/src/http/bounded.ts";
 import { createOutgoingFetch, installOutgoingFetch, outgoingBounds, userAgent, watchOutgoing } from "../apps/server/src/http/outgoing.ts";
 
 // A service that never answers, and lets go when the request is stopped.
@@ -201,6 +202,27 @@ describe("the bounds on calls out", () => {
 
     expect(value).toBe("broke");
     expect(failed).toBe(true);
+  });
+
+  // A part of the server that a visitor without a session can set off, such
+  // as the check of breaches, gets a budget of its own: filled, it takes no
+  // place of the other calls out, such as those of sign-in with Google.
+  it("keeps the places of other calls when a part of the server brings its own budget", async () => {
+    const { base: answering, seen } = recorder();
+    const silentOrAnswer: typeof fetch = (input, init) => {
+      const request = new Request(input, init);
+      if (request.url.endsWith("/range")) return new Promise<Response>(() => undefined);
+      return answering(input, init);
+    };
+    const outgoing = createOutgoingFetch(silentOrAnswer, { bounds: { atOnce: 1, waiting: 0, waitMs: 1_000 } });
+    const own = bounded({ atOnce: 1, waiting: 0, waitMs: 1_000 });
+
+    void watchOutgoing(1_000, () => outgoing("https://service.invalid/range"), own).catch(() => undefined);
+    await sleep(5);
+    await expect(watchOutgoing(1_000, () => outgoing("https://service.invalid/range"), own)).rejects.toThrow(/busy/i);
+    await outgoing("https://service.invalid/token");
+
+    expect(seen.map((request) => new URL(request.url).pathname)).toEqual(["/token"]);
   });
 });
 
