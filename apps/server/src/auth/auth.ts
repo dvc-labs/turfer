@@ -20,7 +20,7 @@ import type { Pool } from "pg";
 import type { Logger } from "pino";
 import { Locale, agreesToTerms, appBase, passwordLength, signInRefused, termsNotAccepted, termsVersion } from "@turfer/core";
 import type { Config } from "../config.ts";
-import { type Registration, mayRegister, registrationNote } from "./gate.ts";
+import { type Registration, codeOf, mayRegister, registrationNote } from "./gate.ts";
 import { type PasswordHashing, passwordHashing } from "./passwords.ts";
 
 export const authBasePath = "/v1/auth";
@@ -281,8 +281,7 @@ export function authOptions({ config, pool, logger, admitted, hashing, registrat
                 [session.userId, session.id, sessionLimits.staying, sessionLimits.notStaying],
               );
             } catch (error) {
-              const code = error instanceof Error && "code" in error && typeof error.code === "string" ? error.code : "unknown";
-              log.warn({ code }, "Could not clear the ended sessions of an account");
+              log.warn({ code: codeOf(error) }, "Could not clear the ended sessions of an account");
             }
           },
           before: async (session) => {
@@ -341,7 +340,12 @@ export function authOptions({ config, pool, logger, admitted, hashing, registrat
     },
     // Every failure on the way back from Google lands on the page of the app,
     // with a code in the address. The library's own error page is not served.
-    onAPIError: { errorURL: `${origin}${appPath}` },
+    // An error the library did not expect, such as one of Postgres, its router
+    // would write whole to the console itself, past the logger that masks,
+    // with any values of a row in its detail (turfer-ops#130). Thrown instead,
+    // createAuth answers it as the router did. Its refusals and redirects stay
+    // its own answers: only other errors are thrown.
+    onAPIError: { errorURL: `${origin}${appPath}`, throw: true },
     // A new password that appears in a known breach is refused, on every path
     // that sets one. Only the first 5 characters of its SHA-1 leave, with
     // padding, through the outgoing fetch of the server (User-Agent turferdvc,
@@ -364,8 +368,27 @@ export function authOptions({ config, pool, logger, admitted, hashing, registrat
   } satisfies BetterAuthOptions;
 }
 
+// An error the library did not expect gets the answer its router gave, a
+// bare 500, so that sign-in and registration answer as before (routes.ts,
+// sign-up.ts). The log has only its code: the message or detail of an error
+// of Postgres may hold the values of a row.
+export function answerUnexpected(handler: (request: Request) => Promise<Response>, log: Pick<Logger, "error">) {
+  return async (request: Request): Promise<Response> => {
+    try {
+      return await handler(request);
+    } catch (error) {
+      log.error({ module: "auth", code: codeOf(error) }, "Sign-in met an error it did not expect");
+      return new Response(null, { status: 500 });
+    }
+  };
+}
+
+// The library, with its handler guarded: whoever holds it always gets an
+// answer, as before (fetch is the same handler under another name).
 export function createAuth(setup: AuthSetup) {
-  return betterAuth(authOptions(setup));
+  const auth = betterAuth(authOptions(setup));
+  const handler = answerUnexpected(auth.handler, setup.logger);
+  return { ...auth, handler, fetch: handler };
 }
 
 export type Auth = ReturnType<typeof createAuth>;

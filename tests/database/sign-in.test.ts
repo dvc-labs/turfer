@@ -5,7 +5,7 @@
 import { randomUUID } from "node:crypto";
 import { betterAuth } from "better-auth";
 import { getMigrations } from "better-auth/db/migration";
-import { fastify } from "fastify";
+import { type LightMyRequestResponse, fastify } from "fastify";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { buildApp, type App } from "../../apps/server/src/app.ts";
 import { type Auth, authBasePath, authOptions, createAuth, keyedHash } from "../../apps/server/src/auth/auth.ts";
@@ -1206,6 +1206,37 @@ describe("the log of sign-in", () => {
     for (const spy of console) expect(spy).not.toHaveBeenCalled();
     expect(lines.slice(before).some((line) => (JSON.parse(line) as { module?: string }).module === "auth")).toBe(true);
     expect(lines.join("")).not.toContain(stranger.email);
+  });
+
+  // An error the library did not expect, here a refused write of a session,
+  // it wrote whole to the console itself, past the logger that masks, with
+  // the values of a row in its detail (turfer-ops#130). Now Turfer answers it
+  // as the library did, and the log has only its code.
+  it("writes an error of the database nowhere but in the log, as its code", async () => {
+    const invented = "row.value.130@example.test";
+    await env.owner.query(
+      `create function auth.refuse_session() returns trigger language plpgsql as $$ begin raise exception 'refused' using errcode = '23514', detail = 'Failing row contains (${invented})'; end $$`,
+    );
+    await env.owner.query(`create trigger refuse_session before insert on auth.session for each row execute function auth.refuse_session()`);
+    const console = ["log", "info", "warn", "error", "debug"].map((name) =>
+      vi.spyOn(globalThis.console, name as "log").mockImplementation(() => undefined),
+    );
+    const before = lines.length;
+    let back: LightMyRequestResponse | undefined;
+    try {
+      ({ back } = await signIn(app, google, owner));
+    } finally {
+      for (const spy of console) spy.mockRestore();
+      await env.owner.query(`drop trigger refuse_session on auth.session`);
+      await env.owner.query(`drop function auth.refuse_session()`);
+    }
+
+    expect([back?.statusCode, back?.json()]).toEqual([500, { code: "internal_error" }]);
+    for (const spy of console) expect(spy).not.toHaveBeenCalled();
+    const written = lines.slice(before).join("\n");
+    expect(written).toContain('"code":"23514"');
+    expect(written).not.toContain(invented);
+    expect(written).not.toContain("Failing row");
   });
 
   // What the lines of a whole round hold, after the masking: no address, no

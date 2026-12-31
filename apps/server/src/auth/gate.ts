@@ -55,7 +55,7 @@ export interface Gate {
   log: Pick<Logger, "warn">;
 }
 
-const codeOf = (error: unknown) => (error instanceof Error && "code" in error && typeof error.code === "string" ? error.code : "unknown");
+export const codeOf = (error: unknown) => (error instanceof Error && "code" in error && typeof error.code === "string" ? error.code : "unknown");
 
 // The setting registration, or unreadable.
 export async function settingOf(gate: Gate): Promise<Admission["registration"]> {
