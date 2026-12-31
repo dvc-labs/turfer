@@ -130,7 +130,16 @@ function importCard(app: App, still: Still): HTMLElement {
       // A refusal without words of its own is no connection that failed:
       // trying again changes nothing.
       const unknown = said === "export.import.unknown" ? "export.import.unknownUnreachable" : null;
-      fail(notKeptText(t, { code, outcome }, { unsure: unknown ?? "export.import.unreachable", refused: unknown ?? "export.import.refused", codes: refusals }), outcome);
+      // After an import without an answer, a refusal of the preview says
+      // nothing of that import either, also one with words of its own: a
+      // preview that found no room (server_busy) said that nothing was read
+      // in, while the import, likely the one that still held the place, may
+      // be in (CodeRabbit on the repair).
+      if (unknown) {
+        fail(t(unknown), "unsure");
+        return;
+      }
+      fail(notKeptText(t, { code, outcome }, { unsure: "export.import.unreachable", refused: "export.import.refused", codes: refusals }), outcome);
       return;
     }
     if (!current(pick)) return;
