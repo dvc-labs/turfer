@@ -241,12 +241,11 @@ describe("GitHub workflows", () => {
       const root = fileURLToPath(new URL("..", import.meta.url));
       const place = mkdtempSync(join(tmpdir(), "turfer-ci-merge-"));
       const [bin, repo] = [join(place, "bin"), join(place, "repo")];
-      const git = (...args: string[]) =>
-        execFileSync("git", ["-c", "core.hooksPath=/dev/null", "-c", "user.name=Test", "-c", "user.email=test@example.test", "-c", "commit.gpgsign=false", ...args], {
-          cwd: repo,
-          encoding: "utf8",
-          stdio: ["ignore", "pipe", "pipe"],
-        });
+      // A git of its own settings, so that the merge below is a real merge
+      // also where git knows no name: without one, git merge stops before
+      // the conflict, and an ordinary commit took its place.
+      const settings = ["-c", "core.hooksPath=/dev/null", "-c", "user.name=Test", "-c", "user.email=test@example.test", "-c", "commit.gpgsign=false"];
+      const git = (...args: string[]) => execFileSync("git", [...settings, ...args], { cwd: repo, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
       try {
         mkdirSync(bin);
         mkdirSync(join(repo, ".github"), { recursive: true });
@@ -287,11 +286,15 @@ describe("GitHub workflows", () => {
         git("checkout", "--quiet", "main");
         writeFileSync(join(repo, "settings.txt"), "a=3\n");
         git("commit", "--quiet", "-am", "main");
-        spawnSync("git", ["merge", "--quiet", "side"], { cwd: repo });
+        const merging = spawnSync("git", [...settings, "merge", "--quiet", "side"], { cwd: repo, encoding: "utf8" });
+        expect(merging.status, `${merging.stdout}${merging.stderr}`).toBe(1);
+        expect(merging.stdout).toContain("CONFLICT");
         const password = randomBytes(12).toString("hex");
         writeFileSync(join(repo, "settings.txt"), `a=4\nurl=postgres://turfer:${password}@db.example.test/turfer\n`);
         git("add", "settings.txt");
         git("commit", "--quiet", "-m", "merge");
+        // A merge: the commit and its two parents.
+        expect(git("rev-list", "--parents", "-n", "1", "HEAD").trim().split(" ")).toHaveLength(3);
 
         const result = spawnSync("bash", ["-e", "-c", script], { cwd: repo, env: { PATH: `${bin}:/usr/bin:/bin` }, encoding: "utf8" });
 
