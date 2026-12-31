@@ -679,6 +679,10 @@ describe("the log of a registration", () => {
     expect(events.map((line) => line["outcome"])).toEqual(["created", "known_address", "refused_closed", "password_breached"]);
     expect(events[0]).toMatchObject({ account: row?.["id"], network: "127.0.0.0/24" });
     expect(events.slice(1).every((line) => !("account" in line))).toBe(true);
+    // Nothing else of the request goes into the line.
+    for (const line of events) {
+      expect(Object.keys(line).filter((key) => !["level", "time", "module", "event", "outcome", "account", "network", "msg"].includes(key))).toEqual([]);
+    }
     expectCleanLog(written, { addresses: [email], tokens: [password, breachedPassword] });
   });
 
