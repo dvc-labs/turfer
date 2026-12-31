@@ -58,6 +58,24 @@ describe("the statistics", () => {
   // in a form that was left before its answer came (api/client.md, part 5).
   // Found in a review of the whole code: the figures missed that ride until
   // the screen was opened again.
+  // Found by CodeRabbit: the keyboard came back by its place in the screen,
+  // so a first ride, which puts stops before the rewards, moved it from a
+  // reward to a stop; and a reward that was open closed.
+  it("keep the keyboard on the same reward, and that reward open, when a ride is kept meanwhile", async () => {
+    const { app } = await open({ rides: [] });
+    const reward = () => rewardButtons()[1]!;
+    const name = reward().querySelector(".progress-list__name")?.textContent;
+    reward().click();
+    reward().focus();
+    const first = goldenRides[0]!;
+    await app.client.putRide(playedId(992), { ...writeOf(first), planned_departure: "05:03", planned_arrival: "05:33", base_version: 0 });
+
+    expect(document.querySelectorAll("a[href^='/app/stops/stop']").length).toBeGreaterThan(0);
+    const now = rewardButtons().find((button) => button.querySelector(".progress-list__name")?.textContent === name);
+    expect(document.activeElement).toBe(now);
+    expect(now?.getAttribute("aria-expanded")).toBe("true");
+  });
+
   it("count a ride that is kept while they are on show", async () => {
     const { app } = await open();
     const before = tiles()["Totale reistijd"];

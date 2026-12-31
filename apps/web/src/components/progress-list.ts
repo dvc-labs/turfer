@@ -19,11 +19,25 @@ export interface ProgressItem {
   reason?: string;
   // What shows under the goal once it is tapped, a line each.
   detail: readonly string[];
+  // What the goal is, the same when the list is drawn anew, such as the id
+  // of a reward: its button carries it for the keyboard (controlsIn), and
+  // open names it.
+  key?: string;
 }
 
 export interface ProgressListOptions {
   label: string;
   items: readonly ProgressItem[];
+  // The goal shown open, by its key: a list drawn anew while one was open,
+  // as when a ride is kept meanwhile, keeps it open (CodeRabbit on the
+  // repair).
+  open?: string | null;
+}
+
+// The goal of a list that is open, by its key, before the list is drawn
+// anew; null when none is.
+export function openGoal(block: Element): string | null {
+  return block.querySelector('.progress-list__head[aria-expanded="true"]')?.getAttribute("data-key") ?? null;
 }
 
 // The bar is for the eye: the words on the button say the same.
@@ -33,7 +47,7 @@ function bar(progress: number): HTMLElement {
   return done;
 }
 
-export function progressList({ label, items }: ProgressListOptions): HTMLElement {
+export function progressList({ label, items, open = null }: ProgressListOptions): HTMLElement {
   const buttons: HTMLButtonElement[] = [];
   const details: HTMLElement[] = [];
   const toggle = (at: number) => {
@@ -46,11 +60,16 @@ export function progressList({ label, items }: ProgressListOptions): HTMLElement
     });
   };
   const rows = items.map((item, at) => {
+    const opened = open !== null && item.key === open;
     const detail = el("div", { class: "progress-list__detail", attrs: { id: uniqueId("progress-list") } }, ...item.detail.map((line) => el("p", {}, line)));
-    detail.hidden = true;
+    detail.hidden = !opened;
     const button = el(
       "button",
-      { class: "progress-list__head", attrs: { type: "button", "aria-expanded": "false", "aria-controls": detail.id }, on: { click: () => toggle(at) } },
+      {
+        class: "progress-list__head",
+        attrs: { type: "button", "aria-expanded": String(opened), "aria-controls": detail.id, ...(item.key === undefined ? {} : { "data-key": item.key }) },
+        on: { click: () => toggle(at) },
+      },
       // A space between the parts, so a screen reader says them as words:
       // the grid lays them out, and draws no space of its own.
       el("span", { class: "progress-list__name" }, item.label),
