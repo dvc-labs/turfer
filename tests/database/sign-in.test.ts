@@ -1196,14 +1196,18 @@ describe("the log of sign-in", () => {
       vi.spyOn(globalThis.console, name as "log").mockImplementation(() => undefined),
     );
     const before = lines.length;
+    // Counted before the spies go: putting one back also forgets its calls,
+    // and the check after it could never fail.
+    let calls: number[] | undefined;
     try {
       await app.inject({ method: "GET", url: "/v1/auth/callback/google?code=invented&state=invented" });
       await signIn(app, google, stranger);
     } finally {
+      calls = console.map((spy) => spy.mock.calls.length);
       for (const spy of console) spy.mockRestore();
     }
 
-    for (const spy of console) expect(spy).not.toHaveBeenCalled();
+    expect(calls).toEqual([0, 0, 0, 0, 0]);
     expect(lines.slice(before).some((line) => (JSON.parse(line) as { module?: string }).module === "auth")).toBe(true);
     expect(lines.join("")).not.toContain(stranger.email);
   });
@@ -1223,16 +1227,19 @@ describe("the log of sign-in", () => {
     );
     const before = lines.length;
     let back: LightMyRequestResponse | undefined;
+    // Counted before the spies go, as above.
+    let calls: number[] | undefined;
     try {
       ({ back } = await signIn(app, google, owner));
     } finally {
+      calls = console.map((spy) => spy.mock.calls.length);
       for (const spy of console) spy.mockRestore();
       await env.owner.query(`drop trigger refuse_session on auth.session`);
       await env.owner.query(`drop function auth.refuse_session()`);
     }
 
     expect([back?.statusCode, back?.json()]).toEqual([500, { code: "internal_error" }]);
-    for (const spy of console) expect(spy).not.toHaveBeenCalled();
+    expect(calls).toEqual([0, 0, 0, 0, 0]);
     const written = lines.slice(before).join("\n");
     expect(written).toContain('"code":"23514"');
     expect(written).not.toContain(invented);
