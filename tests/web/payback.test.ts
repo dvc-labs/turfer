@@ -3,6 +3,7 @@
 // test: the stage of the pass, the line with the bus, and the tiles, with the
 // figures the artefact showed. Without an age group or a tariff, no amount.
 // The server is the played API; e2e/stats.spec.ts opens it in real browsers.
+import { type Ride, rideWriteFields } from "@turfer/core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { showPayback } from "../../apps/web/src/payback.ts";
 import { appAround, named, still, texts } from "./app-fixture.ts";
@@ -29,7 +30,25 @@ const tiles = () =>
   [...document.querySelectorAll(".tile")].map((tile) => [tile.querySelector("dt")?.textContent, tile.querySelector(".tile__value")?.textContent, tile.querySelector(".tile__detail")?.textContent]);
 const stops = () => [...document.querySelectorAll<HTMLElement>(".route-line__stop")];
 
+// The fields a write of a ride sends, from a ride of the account.
+const writeOf = (ride: Ride) => Object.fromEntries(rideWriteFields.map((field) => [field, ride[field]])) as Omit<Ride, "id" | "version" | "deleted">;
+
 describe("the payback of a pass", () => {
+  // A write of another screen may end while this one is on show: a ride kept
+  // in a form that was left before its answer came (api/client.md, part 5).
+  // Found in a review of the whole code: the payback missed that ride until
+  // the screen was opened again.
+  it("counts a ride that is kept while it is on show", async () => {
+    const { app } = await open();
+    const count = () => document.querySelector(".card .section-header__count")?.textContent;
+    const before = count();
+    const first = goldenRides.find((ride) => ride.wallet_item_id === goldenPass.id)!;
+    await app.client.putRide(playedId(990), { ...writeOf(first), planned_departure: "05:01", planned_arrival: "05:31", base_version: 0 });
+
+    expect(before).toMatch(/^\d+ ritten$/);
+    expect(count()).toBe(`${String(Number.parseInt(before ?? "0", 10) + 1)} ritten`);
+  });
+
   // The first twelve rides: the pass of € 27,50 is paid back exactly.
   it("shows the stage, the line with the bus at the last ride, and the tiles, as the artefact", async () => {
     await open({ rides: structuredClone(goldenRides.slice(0, 12)) });

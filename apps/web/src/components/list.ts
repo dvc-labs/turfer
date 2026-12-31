@@ -148,6 +148,12 @@ export function heldHeading(heading: Element | null, within?: HTMLElement): Held
   return { key: null, place: { action: "", list: "", at: 0, card: card ? [...within.querySelectorAll(".card")].indexOf(card) : -1 } };
 }
 
+// The controls of a block that has no keys of its own for them, such as a
+// screen of figures, by their place in it: the keyboard comes back to the
+// control in the same place once the block is drawn anew.
+export const controlsIn = (block: HTMLElement): ReadonlyMap<string, HTMLElement> =>
+  new Map([...block.querySelectorAll<HTMLElement>("button, a[href], input")].map((control, at) => [String(at), control]));
+
 export function keepingFocus(
   controls: () => ReadonlyMap<string, HTMLElement>,
   draw: (held: string | null) => void,

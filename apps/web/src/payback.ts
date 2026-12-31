@@ -15,9 +15,10 @@ import { emptyState } from "./components/empty-state.ts";
 import { renderPage } from "./components/page.ts";
 import { routeLine } from "./components/route-line.ts";
 import { select } from "./components/select.ts";
-import { hint, text } from "./components/text.ts";
+import { hint, region, text } from "./components/text.ts";
 import { tile, tileGrid } from "./components/tile.ts";
-import { loadScreen } from "./load-screen.ts";
+import { controlsIn, keepingFocus } from "./components/list.ts";
+import { followBook, loadScreen } from "./load-screen.ts";
 import { daysTile, paybackTiles, stageText } from "./payback-text.ts";
 import { ridesText } from "./ride-text.ts";
 import { ridesAddress } from "./rides.ts";
@@ -49,7 +50,15 @@ export async function showPayback(app: App, still: Still): Promise<void> {
       to: formatDay(pass.last_day, app.locale),
       price: formatMoney(pass.price_cents, app.locale),
     });
-    page(draw(app, book, shared, pass), `${pass.name} · ${subtitle}`);
+    const content = region([]);
+    page([content.root], `${pass.name} · ${subtitle}`);
+    // A write of another screen may end while this one is on show, such as a
+    // ride kept in a form that was left before its answer came: the payback
+    // follows the book (found in a review of the whole code), and the
+    // keyboard stays where it was. The pass stays the one on show.
+    const show = () => content.show(draw(app, client.book(), shared, client.book().wallet.find((item) => item.id === pass.id) ?? pass));
+    followBook(client, still, () => keepingFocus(() => controlsIn(content.root), show, { within: content.root }));
+    content.show(draw(app, book, shared, pass));
   });
 }
 

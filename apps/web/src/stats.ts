@@ -13,9 +13,10 @@ import { emptyState } from "./components/empty-state.ts";
 import { renderPage } from "./components/page.ts";
 import { progressList } from "./components/progress-list.ts";
 import { ranking } from "./components/ranking.ts";
-import { columns, link, text } from "./components/text.ts";
+import { columns, link, region, text } from "./components/text.ts";
 import { tileGrid } from "./components/tile.ts";
-import { loadScreen } from "./load-screen.ts";
+import { controlsIn, keepingFocus } from "./components/list.ts";
+import { followBook, loadScreen } from "./load-screen.ts";
 import { conditionText, progressWords } from "./reward-text.ts";
 import { ridesAddress } from "./rides.ts";
 import { statTile, statTiles, tileFacts } from "./stat-tiles.ts";
@@ -28,7 +29,17 @@ export async function showStats(app: App, still: Still): Promise<void> {
     document.title = t("stats.title");
     const page = (content: Node[]) => renderPage(t, { title: { text: t("stats.heading"), label: t("rides.heading") }, back: ridesAddress, content, ...frame });
     const read = await loadScreen(app, still, { read: () => readBoth(client.load(), client.shared()), page, waiting: "stats.loading", unreachable: "stats.unreachable" });
-    if (read) page(draw(app, client.book(), read.value[1]));
+    if (!read) return;
+    const shared = read.value[1];
+    const content = region([]);
+    page([content.root]);
+    // A write of another screen may end while this one is on show, such as a
+    // ride kept in a form that was left before its answer came: the figures
+    // follow the book (found in a review of the whole code), and the keyboard
+    // stays where it was.
+    const show = () => keepingFocus(() => controlsIn(content.root), () => content.show(draw(app, client.book(), shared)), { within: content.root });
+    followBook(client, still, show);
+    content.show(draw(app, client.book(), shared));
   });
 }
 
