@@ -46,6 +46,9 @@ const outcomes: Record<FailureCode, Exclude<Outcome, "kept">> = {
   stop_limit_reached: "refusedForNow",
   route_limit_reached: "refusedForNow",
   segment_limit_reached: "refusedForNow",
+  // The server reads one import at a time, and an account has one place in
+  // its queue: the same import may go through in a minute.
+  server_busy: "refusedForNow",
   // A ride or a route comes back only on a live line and live stops: the
   // same write stays refused until those come back themselves.
   reference_not_found: "refused",

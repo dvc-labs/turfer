@@ -39,6 +39,7 @@ import {
 } from "@turfer/core";
 import { z } from "zod";
 import { sessionCookie } from "../auth/auth.ts";
+import { takesLargeBodies } from "../http/limits.ts";
 import type { RouteSpec } from "../http/routes.ts";
 
 export const sessionRoute = {
@@ -435,6 +436,8 @@ export function buildOpenApi() {
         "413": { description: "Error code", ...error },
         "415": { description: "Error code", ...error },
         "500": { description: "Error code", ...error },
+        // server_busy, with Retry-After: only a large body waits for a turn.
+        ...(r.bodyLimit !== undefined && takesLargeBodies(r.bodyLimit) ? { "503": { description: "Error code", ...error } } : {}),
       },
     };
   }

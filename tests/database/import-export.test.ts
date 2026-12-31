@@ -5,8 +5,11 @@
 // All data is made up.
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { type AddressInfo, connect } from "node:net";
+import { PassThrough } from "node:stream";
 import { type ExportFile, type ImportPreview, type ImportResult, type Ride, exportVersion, readExport, rideWriteFields } from "@turfer/core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { importBodyLimit } from "../../apps/server/src/api/openapi.ts";
 import type { App } from "../../apps/server/src/app.ts";
 import { TestClock } from "../../apps/server/src/clock.ts";
 import { type IdorSetup, idorSuite } from "../http/idor.ts";
@@ -375,15 +378,20 @@ describe("an import", () => {
 });
 
 describe("an import, beside the rest of the server", () => {
-  it("keeps one copy when the same file comes twice at once: the second waits for the first", async () => {
+  // An account has one place for a large body ("the turn of an import",
+  // below): the second, while the first is on its way, is told to try again
+  // later; one that comes once the first is through adds nothing.
+  it("keeps one copy when the same file comes twice at once", async () => {
     const a = await world.turfer();
     const b = await world.turfer();
     await filled(a);
     const file = await exported(a);
-    const [first, second] = await Promise.all([imported(b, file), imported(b, file)]);
-    const counts = [ok<ImportResult>(first), ok<ImportResult>(second)].map((result) => result.counts.rides.added).sort();
+    const answers = await Promise.all([imported(b, file), imported(b, file)]);
+    const refused = answers.filter((answer) => answer.statusCode !== 200);
+    const added = answers.filter((answer) => answer.statusCode === 200).map((answer) => ok<ImportResult>(answer).counts.rides.added);
 
-    expect(counts).toEqual([0, 3]);
+    expect(refused.map(codeOf)).toEqual(refused.length === 0 ? [] : [[503, "server_busy"]]);
+    expect(added.sort()).toEqual(refused.length === 0 ? [0, 3] : [3]);
     expect(withoutIds(await exported(b))).toEqual(withoutIds(file));
   });
 
@@ -468,7 +476,10 @@ describe("an import, beside the rest of the server", () => {
     }
   });
 
-  it("lets the export and the preview wait for an import that is writing, and then see all of it", async () => {
+  // A preview of the same account meanwhile finds no room: an account has one
+  // place for a large body ("the turn of an import", below). Once the import
+  // is through, a preview sees all of it too.
+  it("lets the export wait for an import that is writing, and then see all of it", async () => {
     const a = await world.turfer();
     const b = await world.turfer();
     await filled(a);
@@ -481,21 +492,21 @@ describe("an import, beside the rest of the server", () => {
     );
     const writing = imported(b, { ...file, rides: [...file.rides, ...many] });
     await new Promise((resolve) => setTimeout(resolve, 50));
-    const [seen, told] = await Promise.all([exported(b), preview(b, file)]);
+    const seen = await exported(b);
 
     expect(ok<ImportResult>(await writing).counts.rides.added).toBe(many.length + 3);
     expect(seen.rides).toHaveLength(many.length + 3);
-    expect(ok<ImportResult>(told).counts.rides).toMatchObject({ added: 0, present: 3 });
+    expect(ok<ImportResult>(await preview(b, file)).counts.rides).toMatchObject({ added: 0, present: 3 });
   });
 
-  it("refuses a body that nests deeper than any export, before it is read", async () => {
+  it("refuses a body that nests deeper than any export, before it is read, and one without a session before anything", async () => {
     const t = await world.turfer();
     const deep = `{"file":${"[".repeat(200)}${"]".repeat(200)},"keep_file":[]}`;
     const answer = await t.app.inject({ method: "POST", url: "/v1/import", headers: { ...t.headers(), "content-type": "application/json" }, payload: deep });
     const anonymous = await t.app.inject({ method: "POST", url: "/v1/import/preview", headers: { origin, "content-type": "application/json" }, payload: deep });
 
     expect(codeOf(answer)).toEqual([400, "bad_request"]);
-    expect(codeOf(anonymous)).toEqual([400, "bad_request"]);
+    expect(codeOf(anonymous)).toEqual([401, "unauthenticated"]);
     // Brackets inside a text count for nothing.
     const quoted = JSON.stringify({ file: { app: "[".repeat(200) }, keep_file: [] });
     const inText = await t.app.inject({ method: "POST", url: "/v1/import", headers: { ...t.headers(), "content-type": "application/json" }, payload: quoted });
@@ -527,6 +538,81 @@ describe("an import, beside the rest of the server", () => {
 // and production, each with only its own key, as on the real servers. A
 // change here would lose a Turfer's notes on the way, or bring them in
 // unreadable.
+// The server reads one import at a time. Found in a review of the whole
+// code: a visitor without an account who began an import and sent it one
+// byte at a time held that turn until the time of its request ran out, and
+// every import of a Turfer waited behind it, or ran out of time itself. An
+// import now asks for its session before it waits (http/limits.ts).
+describe("the turn of an import", () => {
+  it("is never held by a visitor without a session: the answer is 401 before the body arrives, and a Turfer's import goes on", async () => {
+    const t = await world.turfer();
+    const app = world.appWith();
+    await app.listen({ port: 0, host: "127.0.0.1" });
+    const { port } = app.server.address() as AddressInfo;
+    const socket = connect(port, "127.0.0.1", () =>
+      socket.write(`POST /v1/import HTTP/1.1\r\nHost: x\r\nOrigin: ${origin}\r\nContent-Type: application/json\r\nContent-Length: 100000\r\n\r\n{"f`),
+    );
+    socket.on("error", () => undefined);
+    const trickle = setInterval(() => socket.writable && socket.write(" "), 50);
+    try {
+      const answer = await new Promise<string>((resolve) => {
+        socket.once("data", (chunk: Buffer) => resolve(chunk.toString()));
+        setTimeout(() => resolve("no answer while the body was still on its way"), 3_000);
+      });
+      expect(answer).toMatch(/^HTTP\/1\.1 401 /);
+
+      const started = Date.now();
+      const preview = await app.inject({ method: "POST", url: "/v1/import/preview", headers: t.headers(), payload: { file: await exported(t), keep_file: [] } });
+      expect(preview.statusCode, preview.body).toBe(200);
+      expect(Date.now() - started).toBeLessThan(2_000);
+    } finally {
+      clearInterval(trickle);
+      socket.destroy();
+    }
+  });
+
+  it("asks for the session before it reads the body, also one that would be refused for its values", async () => {
+    const response = await world.appWith().inject({
+      method: "POST",
+      url: "/v1/import/preview",
+      headers: { origin, "content-type": "application/json" },
+      // More values than an import may hold: counted first, it was 400.
+      payload: `{"keep_file":[],"file":[${Array.from({ length: Math.ceil(importBodyLimit.values / 2) + 10 }, () => "{}").join(",")}]}`,
+    });
+
+    expect(codeOf(response)).toEqual([401, "unauthenticated"]);
+  });
+
+  it("gives an account one place: a second import while its first is read is refused with server_busy, Retry-After and the headers of every answer", async () => {
+    const t = await world.turfer();
+    const other = await world.turfer();
+    // The first import arrives slowly: it holds the turn while it does.
+    const slow = new PassThrough();
+    slow.write(`{"keep_file":[],"file":`);
+    const first = t.app.inject({ method: "POST", url: "/v1/import/preview", headers: { ...t.headers(), "content-type": "application/json" }, payload: slow });
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    try {
+      const second = await t.call("POST", "/v1/import/preview", { file: await exported(t), keep_file: [] });
+
+      expect(codeOf(second)).toEqual([503, "server_busy"]);
+      expect(second.headers["retry-after"]).toBe("60");
+      expect(second.headers["cache-control"]).toBe("no-store");
+      expect(second.headers["x-content-type-options"]).toBe("nosniff");
+      expect(second.headers["content-security-policy"]).toBeDefined();
+      // Another account waits for the turn instead, and gets it once the
+      // first is through.
+      const waiting = other.call("POST", "/v1/import/preview", { file: await exported(other), keep_file: [] });
+      slow.end(`${JSON.stringify(await exported(t))}}`);
+      expect((await first).statusCode).toBe(200);
+      expect((await waiting).statusCode).toBe(200);
+      // And the first account has its place back.
+      expect((await t.call("POST", "/v1/import/preview", { file: await exported(t), keep_file: [] })).statusCode).toBe(200);
+    } finally {
+      slow.destroy();
+    }
+  });
+});
+
 describe("a note, from one environment to another", () => {
   // The other environment's key, made up; this one has the key of the test
   // configuration, version 1.

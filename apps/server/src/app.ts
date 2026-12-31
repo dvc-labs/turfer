@@ -65,8 +65,6 @@ export function buildApp({
   });
   // Before the first route, so that none is added unseen.
   trackRoutes(app);
-  // Every body is counted before it is parsed, whichever route it is for.
-  limitBodies(app);
 
   // Nothing is cached unless a route says otherwise: the app, the API and the
   // admin answer with no-store.
@@ -90,6 +88,10 @@ export function buildApp({
   const db = new Kysely<unknown>({ dialect: new PostgresDialect({ pool: createAppPool(config.DATABASE_URL, logger) }) });
   app.addHook("onClose", () => db.destroy());
   const api: Api = { sessions, db, clock, notes: noteCipher(config.NOTE_KEYS), log: logger };
+  // Every body is counted before it is parsed, whichever route it is for,
+  // and a large one waits for its turn only once its session is known.
+  // Before the first route.
+  limitBodies(app, async (request, reply) => (await signedIn(api, request, reply)).user.profileId);
   // Before the first route: the session comes before the input of a route.
   askSessionFirst(app, (request, reply) => signedIn(api, request, reply));
 

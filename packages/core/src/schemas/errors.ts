@@ -35,6 +35,9 @@ export const errorCodes = [
   "import_version_unsupported",
   "payload_too_large",
   "unsupported_media_type",
+  // No room now for a large body (an import): the account has one on its
+  // way already, or too many wait for their turn. Retry-After says when.
+  "server_busy",
   "internal_error",
 ] as const;
 export const ErrorCode = z.enum(errorCodes);

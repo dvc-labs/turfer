@@ -13,9 +13,10 @@
 // depth. A body with more values than its route allows, or deeper than any
 // request of Turfer, is refused with 400 bad_request before it is parsed. An
 // ordinary body is at most 64 KiB, and only one large body (an import) is
-// read at a time, until it has its answer.
+// read at a time, until it has its answer, and only for someone signed in.
 import { Transform } from "node:stream";
-import type { FastifyBaseLogger, FastifyRequest, RequestPayload } from "fastify";
+import type { FastifyBaseLogger, FastifyReply, FastifyRequest, RequestPayload } from "fastify";
+import { ApiError } from "./errors.ts";
 import type { AnyApp } from "./routes.ts";
 
 export interface BodyLimit {
@@ -120,15 +121,19 @@ function oneAtATime() {
     if (next) next();
     else busy = false;
   };
-  return async (): Promise<() => void> => {
-    if (busy) await new Promise<void>((resolve) => waiting.push(resolve));
-    else busy = true;
-    let left = false;
-    return () => {
-      if (left) return;
-      left = true;
-      handOver();
-    };
+  return {
+    // How many wait for the turn, besides the one that has it.
+    waiting: () => waiting.length,
+    enter: async (): Promise<() => void> => {
+      if (busy) await new Promise<void>((resolve) => waiting.push(resolve));
+      else busy = true;
+      let left = false;
+      return () => {
+        if (left) return;
+        left = true;
+        handOver();
+      };
+    },
   };
 }
 
@@ -141,24 +146,61 @@ function saysTooLarge(request: FastifyRequest, limit: BodyLimit) {
 
 // A limit that lets in more than an ordinary body, in bytes or in values.
 // Only such a body waits for its turn: a route with a smaller limit of its
-// own, such as a sign-in, never queues behind an import.
-function takesLargeBodies(limit: BodyLimit) {
+// own, such as a sign-in, never queues behind an import. Such a route needs
+// a session (addRoute refuses one without).
+export function takesLargeBodies(limit: BodyLimit): boolean {
   return limit.bytes > defaultBodyLimit.bytes || limit.values > defaultBodyLimit.values;
 }
 
+// How many large bodies may wait for the turn, besides the one being read:
+// each holds a connection, never a byte of its body. Each account has one
+// place, so it takes as many accounts to fill it.
+export const mostWaitingLargeBodies = 4;
+
+// The seconds a large body that found no place is told to wait: a turn is
+// held at most as long as a request may take to arrive, and the work after.
+export const busyRetryAfter = serverLimits.requestTimeout / 1_000;
+
+// The account a request is for, from its session; it refuses a request
+// without one itself (401 unauthenticated).
+export type AccountOf = (request: FastifyRequest, reply: FastifyReply) => Promise<string>;
+
 // Call this before the first route is added: every body of the app, also of
 // a route outside addRoute or an address that has nothing, is counted.
-export function limitBodies<L extends FastifyBaseLogger>(app: AnyApp<L>): void {
+//
+// A large body (an import) asks for its session first, before anything of
+// its body is read: only one is read at a time, and a visitor without an
+// account who sent one a byte at a time held that turn until its time ran
+// out, while every import of a Turfer waited behind it (review of the whole
+// code). Then each account has one place, on the turn or waiting for it, and
+// the queue a limit: past either, server_busy (503) with Retry-After, at
+// once. All other bodies keep the order of api/client.md: their limits
+// first, which need no database, then the session.
+export function limitBodies<L extends FastifyBaseLogger>(app: AnyApp<L>, accountOf: AccountOf): void {
   const largeBody = oneAtATime();
+  // The accounts with a large body on the turn or waiting for it.
+  const placed = new Set<string>();
   app.addHook("preParsing", async (request, reply, payload) => {
     const limit = limitOf(request);
-    // A large body waits here, before a byte is read, until the large body
-    // before it has its answer or its connection closed; so does the next
-    // one after it.
-    if (takesLargeBodies(limit) && !saysTooLarge(request, limit)) {
-      const turn = largeBody();
-      reply.raw.once("close", () => void turn.then((leave) => leave()));
-      await turn;
+    if (takesLargeBodies(limit)) {
+      const account = await accountOf(request, reply);
+      // A body that says it is too large is refused without being read.
+      if (!saysTooLarge(request, limit)) {
+        if (placed.has(account) || largeBody.waiting() >= mostWaitingLargeBodies) {
+          reply.header("retry-after", String(busyRetryAfter));
+          throw new ApiError(503, "server_busy");
+        }
+        placed.add(account);
+        // It waits here, before a byte is read, until the large body before
+        // it has its answer or its connection closed; so does the next one
+        // after it.
+        const turn = largeBody.enter();
+        reply.raw.once("close", () => {
+          placed.delete(account);
+          void turn.then((leave) => leave());
+        });
+        await turn;
+      }
     }
     return countedBody(payload, limit);
   });

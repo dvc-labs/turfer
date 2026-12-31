@@ -91,6 +91,7 @@ const refusals: Partial<Record<FailureCode, Key>> = {
   segment_limit_reached: "export.import.limit.segments",
   route_too_long: "export.import.routeTooLong",
   payload_too_large: "export.import.tooLarge",
+  server_busy: "export.import.busy",
 };
 
 function importCard(app: App, still: Still): HTMLElement {

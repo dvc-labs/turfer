@@ -559,6 +559,23 @@ describe("an import", () => {
     expect(api.writes()).toEqual(["POST /v1/import/preview"]);
   });
 
+  // The server reads one import at a time, and each account has one place
+  // in the queue for it (http/limits.ts).
+  it.each(["/v1/import/preview", "/v1/import"])("says that Turfer is busy and to try again in a minute, when %s finds no room", async (url) => {
+    const { api } = await open();
+    const busy = { status: 503, body: { code: "server_busy" } };
+    api.hooks.before = (request) => (request.url === url ? busy : undefined);
+    await pick(JSON.stringify(theirFile()));
+    if (url === "/v1/import") {
+      named("Importeren").click();
+      for (let n = 0; n < 8; n++) await settle();
+    }
+
+    expect(message()).toBe(t("export.import.busy"));
+    expect(message()).toContain("over een minuut opnieuw");
+    expect(api.state.rides).toHaveLength(1);
+  });
+
   it("asks again when the import was never sent: nothing was written", async () => {
     const { api } = await open();
     await pick(JSON.stringify(theirFile()));
