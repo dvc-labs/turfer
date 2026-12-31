@@ -99,6 +99,17 @@ describe("a route under /v1", () => {
     expect(() => addRoute(fastify(), outside, () => Promise.resolve({ id: noteId, text: "" }))).toThrow(/\/v1/);
   });
 
+  // A large body asks for the session before it waits for its turn
+  // (http/limits.ts): a route anyone may call could not.
+  it.each([
+    ["more bytes", { bytes: 1024 * 1024, values: 1_000 }],
+    ["more values", { bytes: 64 * 1024, values: 5_000 }],
+  ])("may not take a body with %s than an ordinary one without a session", (_case, bodyLimit) => {
+    const open = { method: "post", path: "/v1/open", operationId: "postOpen", access: "public", body: Note, response: Note, bodyLimit } as const;
+
+    expect(() => addRoute(fastify(), open, () => Promise.resolve({ id: noteId, text: "" }))).toThrow(/session/);
+  });
+
   it.each([
     ["a malformed id", `/v1/notes/12`, { text: "ok" }, { in: "params", path: "id", issue: "invalid_format" }],
     ["an unknown option", `/v1/notes/${noteId}?dry_run=maybe`, { text: "ok" }, { in: "query", path: "dry_run", issue: "invalid_value" }],

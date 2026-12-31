@@ -3,6 +3,7 @@
 // test: the stage of the pass, the line with the bus, and the tiles, with the
 // figures the artefact showed. Without an age group or a tariff, no amount.
 // The server is the played API; e2e/stats.spec.ts opens it in real browsers.
+import { type Ride, rideWriteFields } from "@turfer/core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { showPayback } from "../../apps/web/src/payback.ts";
 import { appAround, named, still, texts } from "./app-fixture.ts";
@@ -29,7 +30,25 @@ const tiles = () =>
   [...document.querySelectorAll(".tile")].map((tile) => [tile.querySelector("dt")?.textContent, tile.querySelector(".tile__value")?.textContent, tile.querySelector(".tile__detail")?.textContent]);
 const stops = () => [...document.querySelectorAll<HTMLElement>(".route-line__stop")];
 
+// The fields a write of a ride sends, from a ride of the account.
+const writeOf = (ride: Ride) => Object.fromEntries(rideWriteFields.map((field) => [field, ride[field]])) as Omit<Ride, "id" | "version" | "deleted">;
+
 describe("the payback of a pass", () => {
+  // A write of another screen may end while this one is on show: a ride kept
+  // in a form that was left before its answer came (api/client.md, part 5).
+  // Found in a review of the whole code: the payback missed that ride until
+  // the screen was opened again.
+  it("counts a ride that is kept while it is on show", async () => {
+    const { app } = await open();
+    const count = () => document.querySelector(".card .section-header__count")?.textContent;
+    const before = count();
+    const first = goldenRides.find((ride) => ride.wallet_item_id === goldenPass.id)!;
+    await app.client.putRide(playedId(990), { ...writeOf(first), planned_departure: "05:01", planned_arrival: "05:31", base_version: 0 });
+
+    expect(before).toMatch(/^\d+ ritten$/);
+    expect(count()).toBe(`${String(Number.parseInt(before ?? "0", 10) + 1)} ritten`);
+  });
+
   // The first twelve rides: the pass of € 27,50 is paid back exactly.
   it("shows the stage, the line with the bus at the last ride, and the tiles, as the artefact", async () => {
     await open({ rides: structuredClone(goldenRides.slice(0, 12)) });
@@ -187,7 +206,78 @@ describe("the choice of a pass", () => {
     expect(document.body.textContent).toContain("Winterpas · ");
     expect(document.querySelector<HTMLButtonElement>(".select__button")?.textContent).toContain("Winterpas");
     document.querySelector<HTMLButtonElement>(".select__button")?.click();
-    [...document.querySelectorAll<HTMLElement>(".select__option label")].find((option) => option.textContent === "Lentepas")?.click();
+    // A tap: a pointer counts its clicks.
+    [...document.querySelectorAll<HTMLElement>(".select__option label")]
+      .find((option) => option.textContent === "Lentepas")
+      ?.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 }));
+    await new Promise((resolve) => setTimeout(resolve));
+
+    expect(went).toEqual([`/app/payback?id=${later.id}`]);
+  });
+
+  // Found by Codex on the repair: the list, left open after an arrow key
+  // when the visitor went Back, closed once the next screen took the focus,
+  // and Terugbetaald went to the pass picked, over the step Back.
+  it("goes nowhere for a pick once the visitor went elsewhere", async () => {
+    let shown = true;
+    const api = playedApi({ today: goldenToday, ...structuredClone(goldenAccount), wallet: [later, goldenPass] });
+    const { app, went } = appAround(api, { day: goldenToday });
+    await showPayback(app, () => shown);
+    document.querySelector<HTMLButtonElement>(".select__button")?.click();
+    [...document.querySelectorAll<HTMLInputElement>(".select__options input[type=radio]")].find((radio) => radio.labels?.[0]?.textContent === "Lentepas")?.click();
+
+    // Back: another screen is on show, and its content takes the focus.
+    shown = false;
+    const elsewhere = document.createElement("main");
+    elsewhere.tabIndex = -1;
+    document.body.append(elsewhere);
+    elsewhere.focus();
+
+    expect(document.querySelector<HTMLElement>(".select__options")?.hidden).toBe(true);
+    expect(went).toEqual([]);
+  });
+
+  // Found by CodeRabbit: after an arrow key, a press on Back closed the list,
+  // its pick drew the page anew under the press, and Back went nowhere.
+  it("lets a press on Back through after an arrow key, and keeps the pass on show", async () => {
+    const { went } = await open({ wallet: [later, goldenPass] });
+    document.querySelector<HTMLButtonElement>(".select__button")?.click();
+    [...document.querySelectorAll<HTMLInputElement>(".select__options input[type=radio]")].find((radio) => radio.labels?.[0]?.textContent === "Lentepas")?.click();
+    const back = named("Terug");
+    back.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true }));
+
+    expect(went).toEqual([]);
+    expect(back.isConnected).toBe(true);
+    expect(document.querySelector<HTMLButtonElement>(".select__button")?.textContent).toContain("Winterpas");
+  });
+
+  // Found by CodeRabbit: a ride kept while the list of passes was open drew
+  // the list anew, closed.
+  it("keeps the list of passes open when a ride is kept meanwhile", async () => {
+    const { app } = await open({ wallet: [later, goldenPass] });
+    document.querySelector<HTMLButtonElement>(".select__button")?.click();
+    const focused = document.activeElement;
+    const first = goldenRides.find((ride) => ride.wallet_item_id === goldenPass.id)!;
+    await app.client.putRide(playedId(991), { ...writeOf(first), planned_departure: "05:02", planned_arrival: "05:32", base_version: 0 });
+
+    expect(document.querySelector<HTMLElement>(".select__options")?.hidden).toBe(false);
+    expect(document.activeElement).toBe(focused);
+    expect(document.querySelector(".card .section-header__count")?.textContent).toMatch(/^\d+ ritten$/);
+  });
+
+  // The arrow keys walk the list of passes, and the screen goes to the pass
+  // once the list closes. Found in a review of the whole code: each arrow
+  // went to another pass at once, which drew the screen anew and closed the
+  // list under the keyboard.
+  it("goes to a pass picked with the keyboard once the list closes, not on each arrow", async () => {
+    const { went } = await open({ wallet: [later, goldenPass] });
+    document.querySelector<HTMLButtonElement>(".select__button")?.click();
+    // An arrow key clicks a radio button, without a pointer.
+    [...document.querySelectorAll<HTMLInputElement>(".select__options input[type=radio]")].find((radio) => radio.labels?.[0]?.textContent === "Lentepas")?.click();
+
+    expect(went).toEqual([]);
+    expect(document.querySelector<HTMLElement>(".select__options")?.hidden).toBe(false);
+    document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
 
     expect(went).toEqual([`/app/payback?id=${later.id}`]);
   });

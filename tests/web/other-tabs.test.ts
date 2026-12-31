@@ -100,6 +100,17 @@ describe("a tab, once another tab starts a sign-in", () => {
     expect(a.reload).toHaveBeenCalledTimes(1);
   });
 
+  // What a page says on its way to the next screen carries the mark, and the
+  // new load says it only under the same mark (write-message.ts).
+  it("gives the mark all tabs share, which a sign-in replaces", () => {
+    const a = tab();
+    const before = a.tabs.mark();
+    tab().tabs.signingIn();
+
+    expect(a.tabs.mark()).not.toBe(before);
+    expect(a.tabs.mark()).toBe(localStorage.getItem(signInMark));
+  });
+
   it("waits with loading again until it is on show", () => {
     const a = tab({ shown: false });
     tab().tabs.signingIn();

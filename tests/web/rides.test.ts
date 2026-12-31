@@ -1332,6 +1332,27 @@ describe("the calendar of the rides", () => {
     expect(document.querySelector(".empty-state a")).toBeNull();
   });
 
+  // Found in a review of the whole code: a list left open past midnight kept
+  // yesterday as today, and the new day could not be picked.
+  it("follows the day past midnight while the list stays open", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    try {
+      let now = "2026-12-21";
+      const api = playedApi({ today, ...network, rides: structuredClone(rides) });
+      const { app } = appAround(api);
+      await showRides({ ...app, today: () => now }, still);
+      expect(day("dinsdag 22 december 2026")?.disabled).toBe(true);
+
+      now = "2026-12-22";
+      vi.advanceTimersByTime(60_000);
+
+      expect(day("dinsdag 22 december 2026")?.disabled).toBe(false);
+      expect(document.querySelector(".month-grid__day--today")?.getAttribute("data-day")).toBe("2026-12-22");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("counts a day one less once a ride of it is wiped", async () => {
     await open();
     named("Wis", rows()[0]).click();

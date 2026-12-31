@@ -281,6 +281,21 @@ function draw(app: App, still: Still, show: (content: (Node | null)[]) => void, 
   // tell whether that was this list's wipe (Codex on #88).
   const triedBefore = new Map<string, { held: Held[]; readAt: number }>();
 
+  // The wipes of this list, one after another. A wipe of a line or a stop
+  // keeps its undo only when its tombstone takes the number right after its
+  // own read (below). Two rows wiped right after each other both read before
+  // either was written: the second took a number too far, was taken for a
+  // change on another device and offered no undo, and its message pushed
+  // away the undo of the first (found in a review of the whole code). A
+  // route wiped meanwhile would take a number in between too. So each wipe,
+  // with its read, waits for the one before it.
+  let wiping: Promise<unknown> = Promise.resolve();
+  function afterTheWipeBefore<T>(wipe: () => Promise<T>): Promise<T> {
+    const mine = wiping.then(wipe, wipe);
+    wiping = mine.catch(() => undefined);
+    return mine;
+  }
+
   async function wipeLoose<R extends Line | Stop>(how: Kind<R>, row: R, tell: Tell): Promise<Wiped<Row> | null> {
     // An undo writes the row as this list had it, so the list reads first:
     // the row must still be as it had it. For a stop, the read also gives the
@@ -358,7 +373,7 @@ function draw(app: App, still: Still, show: (content: (Node | null)[]) => void, 
     const wipeButton = rowButton({
       label: t("list.wipe"),
       name,
-      onClick: (event) => void wipes.wipe(how.kind, `${how.kind} ${row.id}`, (tell) => wipeLoose(how, row, tell), wipeButton, event),
+      onClick: (event) => void wipes.wipe(how.kind, `${how.kind} ${row.id}`, (tell) => afterTheWipeBefore(() => wipeLoose(how, row, tell)), wipeButton, event),
     });
     if (rides === 0) controls.set(`${how.kind} ${row.id} wipe`, wipeButton);
     const meta = [about, rides > 0 ? counted(t, "routes.loose.inRides", rides) : null].filter((part): part is string => part !== null && part !== "");
@@ -411,7 +426,7 @@ function draw(app: App, still: Still, show: (content: (Node | null)[]) => void, 
     const wipeButton = rowButton({
       label: t("list.wipe"),
       name: t("routes.named.wipe", { route: which }),
-      onClick: (event) => void wipes.wipe("route", `route ${route.id}`, () => wipeRoute(route), wipeButton, event),
+      onClick: (event) => void wipes.wipe("route", `route ${route.id}`, () => afterTheWipeBefore(() => wipeRoute(route)), wipeButton, event),
     });
     const edit = rowLink({ label: t("list.edit"), name: t("routes.named.edit", { route: which }), href: `${editRouteAddress}?id=${route.id}` });
     controls.set(`${route.id} edit`, edit).set(`${route.id} wipe`, wipeButton);

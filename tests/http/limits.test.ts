@@ -11,13 +11,13 @@ import { randomUUID } from "node:crypto";
 import { type AddressInfo, connect } from "node:net";
 import { Readable } from "node:stream";
 import { exportFormat, readExport } from "@turfer/core";
-import { fastify } from "fastify";
+import { type FastifyReply, type FastifyRequest, fastify } from "fastify";
 import { afterEach, describe, expect, it } from "vitest";
 import { z } from "zod";
 import { importBodyLimit } from "../../apps/server/src/api/openapi.ts";
 import { type App, buildApp } from "../../apps/server/src/app.ts";
-import { useErrorFormat } from "../../apps/server/src/http/errors.ts";
-import { type BodyLimit, countedBody, defaultBodyLimit, limitBodies, mostBodyDepth, serverLimits } from "../../apps/server/src/http/limits.ts";
+import { ApiError, earlyErrors, useErrorFormat } from "../../apps/server/src/http/errors.ts";
+import { type BodyLimit, busyRetryAfter, countedBody, defaultBodyLimit, limitBodies, mostBodyDepth, mostWaitingLargeBodies, serverLimits } from "../../apps/server/src/http/limits.ts";
 import { addRoute } from "../../apps/server/src/http/routes.ts";
 import { createLogger } from "../../apps/server/src/logger.ts";
 import { testConfig } from "../config-fixture.ts";
@@ -191,27 +191,28 @@ describe("the bodies of the real app", () => {
     }
   });
 
-  it("refuses an import body that fills its bytes with empty objects, before the session", async () => {
-    const response = await realApp().inject({
-      method: "POST",
-      url: "/v1/import/preview",
-      headers: { origin, "content-type": "application/json", cookie: madeUpCookie },
-      payload: `{"keep_file":[],"file":${emptyObjects(Math.floor((importBodyLimit.bytes - 30) / 3))}}`,
-    });
-
-    expect(response.statusCode).toBe(400);
-    expect(response.json()).toEqual({ code: "bad_request" });
-  });
+  // An import asks for its session before its body is read, also one that
+  // would be refused for its values: the session needs the database, so
+  // tests/database/import-export.test.ts ("the turn of an import") shows it.
 });
+
+// The account of a request in these tests: the header x-account, as the
+// session of the real app. Without it the request is refused as having no
+// session.
+const accountByHeader = (request: FastifyRequest) => {
+  const account = request.headers["x-account"];
+  if (typeof account !== "string") return Promise.reject(new ApiError(401, "unauthenticated"));
+  return Promise.resolve(account);
+};
 
 describe("a large body", () => {
   // A route with a large body that waits until the test lets it answer, and
   // the order in which bodies were parsed and answered.
-  function waitingApp() {
+  function waitingApp(accountOf: (request: FastifyRequest, reply: FastifyReply) => Promise<string> = accountByHeader) {
     const app = fastify({ loggerInstance: quiet() });
     opened.push(app);
     useErrorFormat(app);
-    limitBodies(app);
+    limitBodies(app, accountOf);
     const events: string[] = [];
     const answers = new Map<string, () => void>();
     app.addHook("preValidation", (request, _reply, done) => {
@@ -224,7 +225,7 @@ describe("a large body", () => {
         method: "post",
         path: "/v1/large",
         operationId: "postLarge",
-        access: "public",
+        access: "session",
         body: z.object({ name: z.string() }),
         response: z.object({ name: z.string() }),
         bodyLimit: { bytes: 1024 * 1024, values: 10_000 },
@@ -263,7 +264,7 @@ describe("a large body", () => {
         method: "post",
         path: "/v1/many",
         operationId: "postMany",
-        access: "public",
+        access: "session",
         body: z.object({ name: z.string() }),
         response: z.object({ name: z.string() }),
         bodyLimit: { bytes: defaultBodyLimit.bytes, values: 5_000 },
@@ -273,9 +274,12 @@ describe("a large body", () => {
         return Promise.resolve({ name: body.name });
       },
     );
-    const post = (name: string) => app.inject({ method: "POST", url: "/v1/large", payload: { name } });
+    // Each body of its own account, unless the test names one; null for a
+    // visitor without a session.
+    const headersOf = (account: string | null) => (account === null ? {} : { "x-account": account });
+    const post = (name: string, account: string | null = name) => app.inject({ method: "POST", url: "/v1/large", headers: headersOf(account), payload: { name } });
     const postSmall = (name: string) => app.inject({ method: "POST", url: "/v1/small", payload: { name } });
-    const postMany = (name: string) => app.inject({ method: "POST", url: "/v1/many", payload: { name } });
+    const postMany = (name: string, account: string | null = name) => app.inject({ method: "POST", url: "/v1/many", headers: headersOf(account), payload: { name } });
     const until = async (check: () => boolean) => {
       while (!check()) await new Promise((resolve) => setTimeout(resolve, 5));
     };
@@ -331,18 +335,194 @@ describe("a large body", () => {
     expect(events).toEqual(["parsed large", "answered large", "parsed many", "answered many"]);
   });
 
-  it("frees its turn when it is refused", async () => {
+  it("frees its turn, and the place of its account, when it is refused", async () => {
     const { app, post, events, answers, until } = waitingApp();
 
-    const refused = await app.inject({ method: "POST", url: "/v1/large", headers: { "content-type": "application/json" }, payload: emptyObjects(20_000) });
+    const refused = await app.inject({ method: "POST", url: "/v1/large", headers: { "content-type": "application/json", "x-account": "a" }, payload: emptyObjects(20_000) });
     expect(refused.statusCode).toBe(400);
 
-    const next = post("next");
+    const next = post("next", "a");
     await until(() => answers.has("next"));
     answers.get("next")?.();
 
     expect((await next).statusCode).toBe(200);
     expect(events).toEqual(["parsed next", "answered next"]);
+  });
+
+  // The turn is what a visitor could take from every Turfer, so only someone
+  // with a session waits for it: without one, the answer is 401 before a
+  // byte of the body is read (found in a review of the whole code).
+  it("asks for the session before it waits for its turn, and reads nothing of a body without one", async () => {
+    const { post, events, answers, until } = waitingApp();
+
+    const first = post("first");
+    await until(() => answers.has("first"));
+    const anonymous = await post("anonymous", null);
+
+    expect(anonymous.statusCode).toBe(401);
+    expect(anonymous.json()).toEqual({ code: "unauthenticated" });
+    expect(events).toEqual(["parsed first"]);
+    answers.get("first")?.();
+    expect((await first).statusCode).toBe(200);
+  });
+
+  it("gives an account one place: its next large body, while one is on its way, is refused with server_busy", async () => {
+    const { post, postMany, events, answers, until } = waitingApp();
+
+    const first = post("first", "a");
+    await until(() => answers.has("first"));
+    const refusals = [await post("again", "a"), await postMany("many", "a")];
+
+    for (const refused of refusals) {
+      expect(refused.statusCode).toBe(503);
+      expect(refused.json()).toEqual({ code: "server_busy" });
+      expect(refused.headers["retry-after"]).toBe(String(busyRetryAfter));
+    }
+    expect(events).toEqual(["parsed first"]);
+    answers.get("first")?.();
+    await first;
+    // Its place is free again once its body has its answer.
+    const next = post("next", "a");
+    await until(() => answers.has("next"));
+    answers.get("next")?.();
+    expect((await next).statusCode).toBe(200);
+  });
+
+  it(`lets ${String(mostWaitingLargeBodies)} large bodies wait for their turn, and refuses the next one with server_busy`, async () => {
+    const { post, events, answers, until } = waitingApp();
+
+    const first = post("first");
+    await until(() => answers.has("first"));
+    const names = Array.from({ length: mostWaitingLargeBodies }, (_, index) => `waiting ${String(index)}`);
+    const waiting = names.map((name) => post(name));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    const refused = await post("one too many");
+
+    expect(refused.statusCode).toBe(503);
+    expect(refused.json()).toEqual({ code: "server_busy" });
+    expect(refused.headers["retry-after"]).toBe(String(busyRetryAfter));
+    // The ones that wait get their turn, one by one.
+    answers.get("first")?.();
+    const done = new Set<string>();
+    while (done.size < names.length) {
+      await until(() => names.some((name) => answers.has(name) && !done.has(name)));
+      const name = names.find((each) => answers.has(each) && !done.has(each)) ?? "";
+      done.add(name);
+      answers.get(name)?.();
+    }
+    expect((await Promise.all([first, ...waiting])).map((answer) => answer.statusCode)).toEqual(Array<number>(names.length + 1).fill(200));
+    expect(events).not.toContain("parsed one too many");
+  });
+
+  // Found by CodeRabbit (Change Stack): a body that says it is too large is
+  // refused from that header alone, so it asks no session, which costs a
+  // question to the database of sign-in.
+  it("refuses a body that says it is too large without asking its session", async () => {
+    let asked = 0;
+    const { app } = waitingApp((request) => {
+      asked++;
+      return accountByHeader(request);
+    });
+    const answer = await app.inject({ method: "POST", url: "/v1/large", headers: { "content-type": "application/json" }, payload: `{"name":"${"x".repeat(1024 * 1024)}"}` });
+
+    expect(answer.statusCode).toBe(413);
+    expect(answer.json()).toEqual({ code: "payload_too_large" });
+    expect(asked).toBe(0);
+  });
+
+  // Found by CodeRabbit on the repair: a body that went while it waited for
+  // its turn kept its place in the queue until the turn came to it, so four
+  // that went filled the queue and every other account got server_busy.
+  it("takes a body that went while it waited out of the queue at once", async () => {
+    const asked: Promise<void>[] = [];
+    const gone: Promise<void>[] = [];
+    const { app, post, answers, until } = waitingApp((request, reply) => {
+      if (String(request.headers["x-account"]).startsWith("goes")) {
+        gone.push(new Promise((resolve) => reply.raw.once("close", () => resolve())));
+        asked.push(Promise.resolve());
+      }
+      return accountByHeader(request);
+    });
+    await app.listen({ port: 0, host: "127.0.0.1" });
+    const { port } = app.server.address() as AddressInfo;
+    const first = post("first");
+    await until(() => answers.has("first"));
+    const goers = Array.from({ length: mostWaitingLargeBodies }, (_, at) => {
+      const socket = connect(port, "127.0.0.1", () =>
+        socket.write(`POST /v1/large HTTP/1.1\r\nHost: x\r\nX-Account: goes ${String(at)}\r\nContent-Type: application/json\r\nContent-Length: 100\r\n\r\n{"n`),
+      );
+      socket.on("error", () => undefined);
+      return socket;
+    });
+    await until(() => asked.length === mostWaitingLargeBodies);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    for (const socket of goers) socket.destroy();
+    await Promise.all(gone);
+
+    const fresh = post("fresh");
+    const early = await Promise.race([fresh.then((answer) => answer.statusCode), new Promise((resolve) => setTimeout(() => resolve("waits"), 100))]);
+    expect(early).toBe("waits");
+    answers.get("first")?.();
+    await first;
+    await until(() => answers.has("fresh"));
+    answers.get("fresh")?.();
+    expect((await fresh).statusCode).toBe(200);
+  });
+
+  // Found by Codex on the repair: a sender that closed its connection while
+  // its session was still asked heard nothing of it, took its place and the
+  // turn after, and held both for good, since the close had already been.
+  it("takes no turn for a request whose connection closed while its session was asked", async () => {
+    // The first session of "slow" is asked until the test answers it, once
+    // the server heard the connection close; every later one at once.
+    let asked = () => undefined as void;
+    const askedOnce = new Promise<void>((resolve) => (asked = resolve));
+    let closed = () => undefined as void;
+    const closedOnce = new Promise<void>((resolve) => (closed = resolve));
+    let answerSession = () => undefined as void;
+    let times = 0;
+    const app = fastify({ loggerInstance: quiet() });
+    opened.push(app);
+    useErrorFormat(app);
+    limitBodies(app, (request, reply) => {
+      if (request.headers["x-account"] !== "slow" || ++times > 1) return accountByHeader(request);
+      reply.raw.once("close", closed);
+      asked();
+      return new Promise<string>((resolve) => (answerSession = () => resolve("slow")));
+    });
+    addRoute(
+      app,
+      {
+        method: "post",
+        path: "/v1/large",
+        operationId: "postLarge",
+        access: "session",
+        body: z.object({ name: z.string() }),
+        response: z.object({ name: z.string() }),
+        bodyLimit: { bytes: 1024 * 1024, values: 10_000 },
+      },
+      ({ body }) => Promise.resolve({ name: body.name }),
+    );
+    await app.listen({ port: 0, host: "127.0.0.1" });
+    const { port } = app.server.address() as AddressInfo;
+    const gone = connect(port, "127.0.0.1", () =>
+      gone.write(`POST /v1/large HTTP/1.1\r\nHost: x\r\nX-Account: slow\r\nContent-Type: application/json\r\nContent-Length: 100\r\n\r\n{"n`),
+    );
+    gone.on("error", () => undefined);
+    await askedOnce;
+    gone.destroy();
+    await closedOnce;
+    answerSession();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+
+    // The same account gets the turn at once: neither its place nor the
+    // turn was kept for the request that went.
+    const next = await Promise.race([
+      app.inject({ method: "POST", url: "/v1/large", headers: { "x-account": "slow" }, payload: { name: "next" } }).then((answer) => answer.statusCode),
+      new Promise((resolve) => setTimeout(() => resolve("still waiting"), 1_000)),
+    ]);
+    expect(times).toBe(2);
+    expect(next).toBe(200);
   });
 });
 
@@ -391,16 +571,34 @@ describe("the server's time limits", () => {
 
   // A sender that keeps its side of the connection open, and keeps sending,
   // after its import ran out of time: the server closes the connection
-  // whole, so that the import's turn goes to the next one.
+  // whole, so that the import's turn goes to the next one. An import of the
+  // real app asks for the session before it waits, so here the account comes
+  // from a header, with the server's own limits and early answers.
   it("free the import's turn when its sender keeps sending past its time", async () => {
-    const app = realApp();
+    const app = fastify({ loggerInstance: quiet(), ...serverLimits, ...earlyErrors({}) });
+    opened.push(app);
+    useErrorFormat(app);
+    limitBodies(app, accountByHeader);
+    addRoute(
+      app,
+      {
+        method: "post",
+        path: "/v1/import",
+        operationId: "postImport",
+        access: "profile",
+        body: z.object({ file: z.unknown() }),
+        response: z.object({}),
+        bodyLimit: importBodyLimit,
+      },
+      () => Promise.resolve({}),
+    );
     await app.listen({ port: 0, host: "127.0.0.1" });
     app.server.headersTimeout = 200;
     app.server.requestTimeout = 200;
     const { port } = app.server.address() as AddressInfo;
 
     const stubborn = connect({ port, host: "127.0.0.1", allowHalfOpen: true }, () =>
-      stubborn.write(`POST /v1/import/preview HTTP/1.1\r\nHost: x\r\nOrigin: ${origin}\r\nContent-Type: application/json\r\nContent-Length: 100000\r\n\r\n{"f`),
+      stubborn.write(`POST /v1/import HTTP/1.1\r\nHost: x\r\nX-Account: stubborn\r\nContent-Type: application/json\r\nContent-Length: 100000\r\n\r\n{"f`),
     );
     stubborn.on("error", () => undefined);
     const trickle = setInterval(() => stubborn.writable && stubborn.write(" "), 100);
@@ -410,8 +608,8 @@ describe("the server's time limits", () => {
       // Waits for the turn of the stubborn sender, then is refused for its type.
       const next = await app.inject({
         method: "POST",
-        url: "/v1/import/preview",
-        headers: { origin, "content-type": "application/xml" },
+        url: "/v1/import",
+        headers: { "content-type": "application/xml", "x-account": "next" },
         payload: "<file/>",
       });
 

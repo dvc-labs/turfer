@@ -723,7 +723,7 @@ describe("ways around the scan", () => {
     expect(hook).toMatch(/gitleaks git --pre-commit .*--no-color --config "\$top\/\.gitleaks\.toml" --ignore-gitleaks-allow/);
     for (const [name, value] of attributes) expect(hook).toContain(`${name}=${value}`);
     expect(hook).toContain(".gitleaksignore");
-    expect(ci).toMatch(/git --redact --no-banner --no-color --config \/repo\/\.gitleaks\.toml --ignore-gitleaks-allow \/repo/);
+    expect(ci).toMatch(/git --redact --no-banner --no-color --config \/repo\/\.gitleaks\.toml --ignore-gitleaks-allow --log-opts="--all --full-history --diff-merges=first-parent" \/repo/);
     for (const [name, value] of attributes) expect(ci).toContain(`--env ${name}=${value}`);
     expect(ci).toContain("test ! -e .gitleaksignore");
   });

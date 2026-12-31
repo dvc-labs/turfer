@@ -161,6 +161,20 @@ describe("menu", () => {
     expect(document.activeElement).toBe(built.opener);
   });
 
+  // Found in a review of the whole code: an arrow key on Afmelden, which
+  // moves no choice, left the menu thinking the arrows were on their way,
+  // and a theme clicked with the pointer after it did not close it.
+  it("closes on a theme clicked after an arrow key on Afmelden", () => {
+    const { built, out, chosen, panel } = openable();
+    built.opener.click();
+    out.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
+    const radios = [...(panel()?.querySelectorAll<HTMLInputElement>("input[type=radio]") ?? [])];
+    radios[2]?.click();
+
+    expect(chosen).toHaveBeenCalledWith("dark");
+    expect(panel()?.hidden).toBe(true);
+  });
+
   // An action that leaves the page as it is, as sign-out that did not work,
   // must not leave the keyboard on a button that is hidden now (CodeRabbit
   // on #104).

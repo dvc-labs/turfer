@@ -4,11 +4,12 @@
 // with the rides per line, how often each ran late, the stops visited most
 // and the rewards. The server is the played API; e2e/stats.spec.ts opens the
 // same screen in real browsers.
+import { type Ride, rideWriteFields } from "@turfer/core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { showStats } from "../../apps/web/src/stats.ts";
 import golden from "../core/golden.json" with { type: "json" };
 import { appAround, named, still, texts } from "./app-fixture.ts";
-import { goldenAccount, goldenToday } from "./golden-account.ts";
+import { goldenAccount, goldenRides, goldenToday } from "./golden-account.ts";
 import { type PlayedOptions, playedApi, playedId } from "./played-api.ts";
 
 beforeEach(() => {
@@ -49,7 +50,50 @@ function meanings(): string[][] {
   return shown;
 }
 
+// The fields a write of a ride sends, from a ride of the account.
+const writeOf = (ride: Ride) => Object.fromEntries(rideWriteFields.map((field) => [field, ride[field]])) as Omit<Ride, "id" | "version" | "deleted">;
+
 describe("the statistics", () => {
+  // A write of another screen may end while this one is on show: a ride kept
+  // in a form that was left before its answer came (api/client.md, part 5).
+  // Found in a review of the whole code: the figures missed that ride until
+  // the screen was opened again.
+  // Found by CodeRabbit: the keyboard came back by its place in the screen,
+  // so a first ride, which puts stops before the rewards, moved it from a
+  // reward to a stop; and a reward that was open closed.
+  it("keep the keyboard on the same reward, and that reward open, when a ride is kept meanwhile", async () => {
+    const { app } = await open({ rides: [] });
+    const reward = () => rewardButtons()[1]!;
+    const name = reward().querySelector(".progress-list__name")?.textContent;
+    reward().click();
+    reward().focus();
+    const first = goldenRides[0]!;
+    await app.client.putRide(playedId(992), { ...writeOf(first), planned_departure: "05:03", planned_arrival: "05:33", base_version: 0 });
+
+    expect(document.querySelectorAll("a[href^='/app/stops/stop']").length).toBeGreaterThan(0);
+    const now = rewardButtons().find((button) => button.querySelector(".progress-list__name")?.textContent === name);
+    expect(document.activeElement).toBe(now);
+    expect(now?.getAttribute("aria-expanded")).toBe("true");
+  });
+
+  it("count a ride that is kept while they are on show", async () => {
+    const { app } = await open();
+    const before = tiles()["Totale reistijd"];
+    const first = goldenRides[0]!;
+    await app.client.putRide(playedId(990), {
+      ...writeOf(first),
+      planned_departure: "05:01",
+      planned_arrival: "05:31",
+      departure_delay_min: 0,
+      arrival_delay_min: 0,
+      base_version: 0,
+    });
+
+    // Thirty minutes more.
+    expect(tiles()["Totale reistijd"]).toBe("12 u 45 min");
+    expect(before).toBe("12 u 15 min");
+  });
+
   it("show the figures of the artefact for the same rides, in its order", async () => {
     await open();
     const shown = Object.entries(tiles());

@@ -8,7 +8,7 @@ import type { FastifyBaseLogger, FastifyInstance, FastifyReply, FastifyRequest, 
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
 import { ApiError } from "./errors.ts";
-import { type BodyLimit, routeBodyLimit } from "./limits.ts";
+import { type BodyLimit, routeBodyLimit, takesLargeBodies } from "./limits.ts";
 
 // A Fastify app, whichever logger it was made with.
 export type AnyApp<L extends FastifyBaseLogger = FastifyBaseLogger> = FastifyInstance<
@@ -190,6 +190,11 @@ export function addRoute<S extends RouteSpec, L extends FastifyBaseLogger>(app: 
   if (!/^\/v1\/[\w{}/-]+$/.test(spec.path)) {
     throw new Error(`Every route lives under /v1: ${spec.path}`);
   }
+  // A large body asks for the session before it waits for its turn
+  // (limits.ts), so a route without one cannot take it.
+  if (spec.access === "public" && spec.bodyLimit !== undefined && takesLargeBodies(spec.bodyLimit)) {
+    throw new Error(`A route without a session takes no body larger than an ordinary one: ${spec.path}`);
+  }
   for (const owner of withApp(app)) {
     registry.set(owner, [...routesOf(owner), spec]);
   }
@@ -212,7 +217,9 @@ export function addRoute<S extends RouteSpec, L extends FastifyBaseLogger>(app: 
 // route takes (review of phase 3; the input used to come first). The limits
 // on a body (limits.ts) still come before it: they need no database, so a
 // body that is too large, too deep or too slow is refused without a question
-// to it. Call this before the first route is added.
+// to it. A large body (an import) is the exception: it asks for the session
+// before its turn (limitBodies), and this asks again from the same answer.
+// Call this before the first route is added.
 export function askSessionFirst<L extends FastifyBaseLogger>(
   app: AnyApp<L>,
   signedIn: (request: FastifyRequest, reply: FastifyReply) => Promise<unknown>,

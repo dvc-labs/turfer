@@ -11,11 +11,12 @@ import { bars } from "./components/bars.ts";
 import { card } from "./components/card.ts";
 import { emptyState } from "./components/empty-state.ts";
 import { renderPage } from "./components/page.ts";
-import { progressList } from "./components/progress-list.ts";
+import { openGoal, progressList } from "./components/progress-list.ts";
 import { ranking } from "./components/ranking.ts";
-import { columns, link, text } from "./components/text.ts";
+import { columns, link, region, text } from "./components/text.ts";
 import { tileGrid } from "./components/tile.ts";
-import { loadScreen } from "./load-screen.ts";
+import { controlsIn, keepingFocus } from "./components/list.ts";
+import { followBook, loadScreen } from "./load-screen.ts";
 import { conditionText, progressWords } from "./reward-text.ts";
 import { ridesAddress } from "./rides.ts";
 import { statTile, statTiles, tileFacts } from "./stat-tiles.ts";
@@ -28,17 +29,28 @@ export async function showStats(app: App, still: Still): Promise<void> {
     document.title = t("stats.title");
     const page = (content: Node[]) => renderPage(t, { title: { text: t("stats.heading"), label: t("rides.heading") }, back: ridesAddress, content, ...frame });
     const read = await loadScreen(app, still, { read: () => readBoth(client.load(), client.shared()), page, waiting: "stats.loading", unreachable: "stats.unreachable" });
-    if (read) page(draw(app, client.book(), read.value[1]));
+    if (!read) return;
+    const shared = read.value[1];
+    const content = region([]);
+    page([content.root]);
+    // A write of another screen may end while this one is on show, such as a
+    // ride kept in a form that was left before its answer came: the figures
+    // follow the book (found in a review of the whole code), and the keyboard
+    // stays where it was.
+    // The reward that is open stays open, by its id.
+    const show = () => keepingFocus(() => controlsIn(content.root), () => content.show(draw(app, client.book(), shared, openGoal(content.root))), { within: content.root });
+    followBook(client, still, show);
+    content.show(draw(app, client.book(), shared));
   });
 }
 
-function draw(app: App, book: Book, shared: Shared): Node[] {
+function draw(app: App, book: Book, shared: Shared, open: string | null = null): Node[] {
   const { t } = app;
   const rides = book.rides;
   const stopName = (id: string) => stopNameOf(t, book, id);
   const badgeOf = (id: string) => lineBadgeOf(t, book, id);
 
-  const rewards = rewardList(app, book, shared);
+  const rewards = rewardList(app, book, shared, open);
   if (rides.length === 0) return [emptyState({ title: t("stats.empty.title"), text: t("stats.empty.text") }), rewards];
 
   const facts = tileFacts(app, book, rides);
@@ -93,7 +105,7 @@ function draw(app: App, book: Book, shared: Shared): Node[] {
 // earned first, then from the nearest to the farthest, and last those
 // without an honest figure, with the reason. A tap shows its condition and
 // what is left under it.
-function rewardList(app: App, book: Book, shared: Shared): HTMLElement {
+function rewardList(app: App, book: Book, shared: Shared, open: string | null): HTMLElement {
   const { t, locale } = app;
   const passes = book.wallet.map((pass) => {
     const state = passState(pass, book.rides, shared.tariffs, book.ageGroups, app.today());
@@ -111,10 +123,12 @@ function rewardList(app: App, book: Book, shared: Shared): HTMLElement {
     children: [
       progressList({
         label: t("stats.rewards"),
+        open,
         items: shown.map(({ reward, earned: has, progress }) => {
           const words = progressWords(t, reward.rule, progress, has);
           const condition = [conditionText(t, reward.rule), reward.explanation && inLanguage(reward.explanation, locale)].filter(Boolean).join(" · ");
           return {
+            key: reward.id,
             label: inLanguage(reward.name, locale),
             value: words.value,
             reached: has,

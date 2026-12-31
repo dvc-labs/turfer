@@ -148,6 +148,23 @@ export function heldHeading(heading: Element | null, within?: HTMLElement): Held
   return { key: null, place: { action: "", list: "", at: 0, card: card ? [...within.querySelectorAll(".card")].indexOf(card) : -1 } };
 }
 
+// The controls of a block that has no map of its own for them, such as a
+// screen of figures: each by the key it carries, else its address, else its
+// words, so that the keyboard comes back to the same control once the block
+// is drawn anew. Never by its place: a first ride put stops before the
+// rewards, and the keyboard moved from a reward to a stop (CodeRabbit on the
+// repair). Two with the same name count on.
+export function controlsIn(block: HTMLElement): ReadonlyMap<string, HTMLElement> {
+  const controls = new Map<string, HTMLElement>();
+  for (const control of block.querySelectorAll<HTMLElement>("button, a[href], input")) {
+    const name = control.getAttribute("data-key") ?? control.getAttribute("href") ?? control.textContent ?? "";
+    let key = name;
+    for (let more = 2; controls.has(key); more++) key = `${name} ${String(more)}`;
+    controls.set(key, control);
+  }
+  return controls;
+}
+
 export function keepingFocus(
   controls: () => ReadonlyMap<string, HTMLElement>,
   draw: (held: string | null) => void,

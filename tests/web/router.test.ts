@@ -140,6 +140,31 @@ describe("the router of a page that runs an older build than the server", () => 
 
   // Review of #77: a save of more than one write, still on its way on the
   // screen that is left, would be cut in half by a new load.
+  // What a screen says on its way to the next one is kept in the tab before
+  // the page goes, and said after the load (write-message.ts).
+  it("says that the page is about to load anew before it does, and only then", () => {
+    const steps: string[] = [];
+    router?.stop();
+    history.replaceState(null, "", "/app/rides");
+    const state = { outdated: false };
+    router = createRouter({
+      ...screens().options,
+      outdated: () => state.outdated,
+      leaving: () => void steps.push("leaving"),
+      load: (to) => void steps.push(`load ${to}`),
+      reload: () => void steps.push("this entry again"),
+    });
+    router.start();
+    router.go("/app/rides/new");
+    expect(steps).toEqual([]);
+
+    state.outdated = true;
+    router.go("/app/rides");
+    historyStep("/app");
+
+    expect(steps).toEqual(["leaving", "load /app/rides", "leaving", "this entry again"]);
+  });
+
   it("stays within the page while a write is on its way, and loads anew at the step after", () => {
     const state = { outdated: true, busy: true };
     const { shown, loads } = startOutdated("/app/rides/new", state);

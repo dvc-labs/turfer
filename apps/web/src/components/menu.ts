@@ -70,10 +70,12 @@ export function menu({ label, mark, items }: MenuOptions): Menu {
   });
 
   // A choice closes it, unless the arrows of the keyboard made it on the way
-  // through the group.
+  // through the group. Only an arrow on a choice counts: one on Afmelden
+  // moves nothing, and a theme clicked after it did not close the menu
+  // (found in a review of the whole code).
   let arrowing = false;
   panel.addEventListener("keydown", (event) => {
-    arrowing = event.key.startsWith("Arrow");
+    arrowing = event.key.startsWith("Arrow") && event.target instanceof HTMLInputElement && event.target.type === "radio";
     if (event.key === "Enter" && event.target instanceof HTMLInputElement) {
       event.preventDefault();
       close();

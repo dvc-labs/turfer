@@ -1,5 +1,6 @@
-import { spawnSync } from "node:child_process";
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
+import { randomBytes } from "node:crypto";
+import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -225,6 +226,84 @@ describe("GitHub workflows", () => {
 
       expect(result.status).not.toBe(0);
       expect(result.stdout).toContain("The scan stopped on an error");
+    });
+
+    // Found in a review of the whole code: without options of its own,
+    // gitleaks runs git log without the changes of a merge, so a key that
+    // came in only while a conflict was solved, as in GitHub's editor, where
+    // no hook runs, was never read. The script runs as the runner runs it,
+    // with a stand-in for docker that runs the gitleaks of this machine with
+    // the arguments after the image, on a repository whose only key is in
+    // such a merge. The key is made here, never written in this file.
+    it("finds a key that came in only in a merge that solved a conflict", () => {
+      const script = stepsOf("ci.yml", "secrets").find((step) => step.name === "Scan the whole history")?.run ?? "exit 99";
+      const gitleaks = execFileSync("/bin/sh", ["-c", "command -v gitleaks"], { encoding: "utf8" }).trim();
+      const root = fileURLToPath(new URL("..", import.meta.url));
+      const place = mkdtempSync(join(tmpdir(), "turfer-ci-merge-"));
+      const [bin, repo] = [join(place, "bin"), join(place, "repo")];
+      // A git of its own settings, so that the merge below is a real merge
+      // also where git knows no name: without one, git merge stops before
+      // the conflict, and an ordinary commit took its place.
+      const settings = ["-c", "core.hooksPath=/dev/null", "-c", "user.name=Test", "-c", "user.email=test@example.test", "-c", "commit.gpgsign=false"];
+      const git = (...args: string[]) => execFileSync("git", [...settings, ...args], { cwd: repo, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+      try {
+        mkdirSync(bin);
+        mkdirSync(join(repo, ".github"), { recursive: true });
+        // Run, --rm, --user, --volume and --env, then the image, then what
+        // gitleaks gets, with /repo as the folder the scan runs in.
+        writeFileSync(
+          join(bin, "docker"),
+          [
+            "#!/bin/sh",
+            'while [ "$#" -gt 0 ]; do',
+            '  case "$1" in',
+            '    run | --rm) shift ;;',
+            '    --user | --volume) shift 2 ;;',
+            '    --env) export "$2"; shift 2 ;;',
+            "    *) shift; break ;;",
+            "  esac",
+            "done",
+            "n=$#",
+            'for argument in "$@"; do',
+            '  case "$argument" in /repo*) argument="$PWD${argument#/repo}" ;; esac',
+            '  set -- "$@" "$argument"',
+            "done",
+            'shift "$n"',
+            `exec '${gitleaks}' "$@"`,
+            "",
+          ].join("\n"),
+          { mode: 0o755 },
+        );
+        copyFileSync(join(root, ".gitleaks.toml"), join(repo, ".gitleaks.toml"));
+        copyFileSync(join(root, ".github", "tools.Dockerfile"), join(repo, ".github", "tools.Dockerfile"));
+        git("init", "--quiet", "--initial-branch=main");
+        writeFileSync(join(repo, "settings.txt"), "a=1\n");
+        git("add", "settings.txt");
+        git("commit", "--quiet", "-m", "base");
+        git("checkout", "--quiet", "-b", "side");
+        writeFileSync(join(repo, "settings.txt"), "a=2\n");
+        git("commit", "--quiet", "-am", "side");
+        git("checkout", "--quiet", "main");
+        writeFileSync(join(repo, "settings.txt"), "a=3\n");
+        git("commit", "--quiet", "-am", "main");
+        const merging = spawnSync("git", [...settings, "merge", "--quiet", "side"], { cwd: repo, encoding: "utf8" });
+        expect(merging.status, `${merging.stdout}${merging.stderr}`).toBe(1);
+        expect(merging.stdout).toContain("CONFLICT");
+        const password = randomBytes(12).toString("hex");
+        writeFileSync(join(repo, "settings.txt"), `a=4\nurl=postgres://turfer:${password}@db.example.test/turfer\n`);
+        git("add", "settings.txt");
+        git("commit", "--quiet", "-m", "merge");
+        // A merge: the commit and its two parents.
+        expect(git("rev-list", "--parents", "-n", "1", "HEAD").trim().split(" ")).toHaveLength(3);
+
+        const result = spawnSync("bash", ["-e", "-c", script], { cwd: repo, env: { PATH: `${bin}:/usr/bin:/bin` }, encoding: "utf8" });
+
+        expect(result.status, result.stdout).not.toBe(0);
+        expect(result.stdout).toContain("leaks found: 1");
+        expect(result.stdout).not.toContain(password.slice(0, 12));
+      } finally {
+        rmSync(place, { recursive: true });
+      }
     });
   });
 

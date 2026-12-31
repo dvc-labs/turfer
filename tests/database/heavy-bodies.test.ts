@@ -138,14 +138,14 @@ describe("the real server under heavy bodies", () => {
     const asManyObjectsAsAllowed = padded(`{"keep_file":[],"file":[${emptyObjects(Math.floor(importBodyLimit.values / 2) - 10)}],`, `"x":0}`, importBodyLimit.bytes - 10);
     const ordinaryAtItsLimits = padded(`{"theme":"dark","base_version":0,"junk":[${emptyObjects(Math.floor(defaultBodyLimit.values / 2) - 10)}],`, `"x":0}`, defaultBodyLimit.bytes - 10);
 
-    // Each kind refused before it is parsed, or parsed one large body at a
-    // time and then refused for its session. The first is refused while it
-    // is read, once it holds more values than its route allows.
-    await expectRefusedEarly(s, 400, () => send(6, "POST", "/v1/import/preview", fullOfObjects));
+    // An import asks for its session before a byte of its body is read
+    // (http/limits.ts): the made-up cookie gets 401 for each kind, before the
+    // body has arrived, so a sender may meet the closed connection first.
+    await expectRefusedEarly(s, 401, () => send(6, "POST", "/v1/import/preview", fullOfObjects));
     await alive();
-    expect(new Set(await send(6, "POST", "/v1/import/preview", oneLongText))).toEqual(new Set(["401"]));
+    await expectRefusedEarly(s, 401, () => send(6, "POST", "/v1/import/preview", oneLongText));
     await alive();
-    expect(new Set(await send(6, "POST", "/v1/import", asManyObjectsAsAllowed))).toEqual(new Set(["401"]));
+    await expectRefusedEarly(s, 401, () => send(6, "POST", "/v1/import", asManyObjectsAsAllowed));
     await alive();
     // Refused from its Content-Length alone, without being read.
     await expectRefusedEarly(s, 413, () => send(16, "PUT", "/v1/me", `{"junk":[${emptyObjects(349_500)}]}`));

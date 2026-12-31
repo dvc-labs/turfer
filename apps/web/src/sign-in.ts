@@ -322,6 +322,25 @@ export interface Session {
   expired: () => void;
 }
 
+// The same session, which hears once the first screen opens with someone
+// signed in, before that screen draws; sign-in is no such screen. For what
+// the page before a new load said on its way here (main.ts): over sign-in
+// it would say nothing true (CodeRabbit on the repair).
+export function onFirstScreen(session: Session, first: () => void): Session {
+  let heard = false;
+  return {
+    ...session,
+    open: (still, screen) =>
+      session.open(still, (frame) => {
+        if (!heard) {
+          heard = true;
+          first();
+        }
+        return screen(frame);
+      }),
+  };
+}
+
 // On the home page: says once that this tab just signed out. The note is in
 // the tab and not in the address, because the home page is kept by caches on
 // the way, the same for every visitor.

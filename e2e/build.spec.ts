@@ -85,3 +85,42 @@ test("keeps the way back over the new load", async ({ page }) => {
   await expect(title).toHaveText("Teststad Station");
   expect(errors).toEqual([]);
 });
+
+// A save goes to the list of rides, and once the build is newer that step
+// loads the page anew. What the save said there went with the old page, and
+// "Rit bewaard" never showed (found in a review of the whole code): it is
+// kept in the tab and said once after the load.
+test("says that the ride is kept after a save that loads the page anew", async ({ page }) => {
+  const errors = errorsOf(page);
+  const api = await playApi(page, network);
+  // Another build until the ride is kept: the page that loads after it is
+  // the new build itself.
+  await page.route("**/v1/changes**", async (route) => {
+    const { pathname, search } = new URL(route.request().url());
+    const answer = api.handle({ method: "GET", url: `${pathname}${search}` }) as PlayedAnswer;
+    await route.fulfill({ status: answer.status, json: answer.body, headers: api.state.rides.length === 0 ? { [buildHeader]: other } : {} });
+  });
+  const field = (label: string) => page.locator("input").and(page.getByLabel(label, { exact: true }));
+  const fill = async (label: string, value: string) => {
+    await field(label).fill(value);
+    await field(label).press("Tab");
+  };
+  await page.goto("/app/rides/new");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Nieuwe rit");
+  await expect(page.getByText(message)).toBeVisible();
+  await mark(page);
+
+  await fill("Lijn", "3");
+  await fill("Van (halte)", "Teststad Station");
+  await fill("Naar (halte)", "Teststad Markt");
+  await fill("Gepland vertrek", "742");
+  await fill("Geplande aankomst", "751");
+  await page.getByRole("button", { name: "Rit bewaren" }).click();
+
+  await expect(page).toHaveURL(/\/app\/rides$/);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Ritten");
+  await expect(page.getByRole("status").filter({ hasText: "Rit bewaard" })).toBeVisible();
+  expect(await marked(page)).toBeNull();
+  expect(api.state.rides).toHaveLength(1);
+  expect(errors).toEqual([]);
+});

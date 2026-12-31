@@ -14,11 +14,11 @@ import { disclosure } from "../../apps/web/src/components/disclosure.ts";
 import { field } from "../../apps/web/src/components/field.ts";
 import { form, formWide } from "../../apps/web/src/components/form.ts";
 import { lineBadge, setLineColour } from "../../apps/web/src/components/line-badge.ts";
-import { focusStays, heldAt, heldHeading, keepingFocus, list, listRow, pager, rowButton, rowLink } from "../../apps/web/src/components/list.ts";
+import { controlsIn, focusStays, heldAt, heldHeading, keepingFocus, list, listRow, pager, rowButton, rowLink } from "../../apps/web/src/components/list.ts";
 import { loadingState } from "../../apps/web/src/components/loading-state.ts";
 import { palette, themeColours } from "../../apps/web/src/components/palette.ts";
 import { pill } from "../../apps/web/src/components/pill.ts";
-import { progressList } from "../../apps/web/src/components/progress-list.ts";
+import { openGoal, progressList } from "../../apps/web/src/components/progress-list.ts";
 import { ranking } from "../../apps/web/src/components/ranking.ts";
 import { sectionHeader, subheading } from "../../apps/web/src/components/section.ts";
 import { columns, hint, label, link, region, row, setHint, sign, stack, text } from "../../apps/web/src/components/text.ts";
@@ -211,6 +211,24 @@ describe("a list that is drawn anew", () => {
     expect(document.activeElement).not.toBe(before);
     expect(document.activeElement).toBe(controls.get("b wipe"));
     expect(document.activeElement?.textContent).toBe("Wis b");
+  });
+
+  // A block of figures has no keys for its controls, such as Statistieken:
+  // drawn anew, the keyboard comes back to the same control, by its key,
+  // its address or its words, never by its place (CodeRabbit on the repair:
+  // a first ride put stops before the rewards).
+  it("names the controls of a block by their place, for a block without keys of its own", () => {
+    const block = document.createElement("div");
+    const draw = () => block.replaceChildren(...["Een", "Twee"].map((label) => button({ label })));
+    draw();
+    document.body.replaceChildren(block);
+    [...controlsIn(block).values()][1]?.focus();
+
+    keepingFocus(() => controlsIn(block), draw, { within: block });
+
+    expect([...controlsIn(block).keys()]).toEqual(["Een", "Twee"]);
+    expect(document.activeElement?.textContent).toBe("Twee");
+    expect(document.activeElement).toBe(block.lastElementChild);
   });
 
   it("leaves a focus that is on no control of the list where it is", () => {
@@ -675,6 +693,21 @@ describe("progress list", () => {
   const buttons = (list: HTMLElement) => [...list.querySelectorAll<HTMLButtonElement>("button")];
   const details = (list: HTMLElement) => [...list.querySelectorAll<HTMLElement>(".progress-list__detail")];
   const open = (list: HTMLElement) => details(list).map((detail) => !detail.hidden);
+
+  // Drawn anew, as when a ride is kept meanwhile, a goal stays open by its
+  // key, and its button carries that key for the keyboard (controlsIn).
+  it("opens the goal it is given by its key, and says which is open", () => {
+    const keyed = items.map((item, at) => ({ ...item, key: `g${String(at)}` }));
+    const list = progressList({ label: "Beloningen", items: keyed, open: "g1" });
+    document.body.append(list);
+
+    expect(open(list)).toEqual([false, true, false]);
+    expect(buttons(list).map((button) => button.getAttribute("aria-expanded"))).toEqual(["false", "true", "false"]);
+    expect(openGoal(list)).toBe("g1");
+    expect([...controlsIn(list).keys()]).toEqual(["g0", "g1", "g2"]);
+    buttons(list)[1]?.click();
+    expect(openGoal(list)).toBeNull();
+  });
 
   it("lists each goal as a button with its name and how far, and a bar, or the reason in its place", () => {
     const list = build();

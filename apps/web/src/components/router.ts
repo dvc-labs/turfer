@@ -56,6 +56,10 @@ export interface RouterOptions {
   // that step stays within the page, and the next one loads.
   outdated?: () => boolean;
   busy?: () => boolean;
+  // Just before the page loads anew: what a screen says on its way to the
+  // next one is kept in the tab then, and said after the load
+  // (write-message.ts).
+  leaving?: () => void;
   // Loads the page anew at an address of this site, in a new entry of the
   // history or in the place of this one, with the way back of that step;
   // and loads this entry anew. The browser's own.
@@ -107,6 +111,7 @@ export function createRouter({
   notFound,
   outdated = () => false,
   busy = () => false,
+  leaving = () => undefined,
   // The step is written first, with its way back, and then loaded: a load
   // of another address would lose what the history keeps for it.
   load = (address, replace, kept) => {
@@ -187,6 +192,7 @@ export function createRouter({
     if (anew()) {
       // The screen that is left hears that it is left, before the page goes.
       ++visit;
+      leaving();
       return load(target, replace, kept);
     }
     if (target !== `${window.location.pathname}${window.location.search}${window.location.hash}`) {
@@ -254,6 +260,7 @@ export function createRouter({
     // The browser has set the address of the entry already, with its hash.
     if (anew()) {
       ++visit;
+      leaving();
       reload();
     } else show(true);
   };

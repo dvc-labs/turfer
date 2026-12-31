@@ -563,6 +563,34 @@ describe("lines and stops without a route", () => {
     expect(titles(stopRows())).toEqual(["Teststad Brug", "Teststad Park"]);
   });
 
+  // Two rows wiped right after each other: each wipe reads first, and its
+  // undo is kept only when its tombstone takes the number right after that
+  // read. Found in a review of the whole code: both read before either was
+  // written, the second took a number too far, was taken for a change on
+  // another device and offered no undo, and its message pushed away the
+  // undo of the first. The segments of both stops were lost with them.
+  it("wipes two stops clicked right after each other one after the other, and brings both back with their segments", async () => {
+    const lane = stopOf(6, "Teststad Laan");
+    const held = [segmentOf(bridge.id, stops.church.id, 400, 60, 410), segmentOf(lane.id, stops.market.id, 300, 30, 411)];
+    const { api } = await open({ ...loose, stops: [...loose.stops, lane], segments: [...segments, ...held] });
+    const pair = (each: (typeof held)[number]) => api.state.segments.find((segment) => segment.stop_a_id === each.stop_a_id && segment.stop_b_id === each.stop_b_id)!;
+
+    named("Wis", stopRows()[0]).click();
+    named("Wis", stopRows()[1]).click();
+    await vi.waitFor(() => expect(toast()?.querySelector(".toast__text")?.textContent).toBe("2 haltes gewist"));
+    expect(titles(stopRows())).toEqual(["Teststad Park"]);
+    expect(held.map((each) => pair(each).deleted)).toEqual([true, true]);
+
+    named("Ongedaan maken", toast() ?? document).click();
+
+    await vi.waitFor(() => expect(toast()?.querySelector(".toast__text")?.textContent).toBe("2 haltes teruggezet"));
+    expect(titles(stopRows())).toEqual(["Teststad Brug", "Teststad Laan", "Teststad Park"]);
+    expect(held.map((each) => pair(each))).toMatchObject([
+      { distance_m: 400, duration_s: 60, deleted: false },
+      { distance_m: 300, duration_s: 30, deleted: false },
+    ]);
+  });
+
   it("says how many segments could not come back, without another try for those", async () => {
     const [toChurch, toMarket] = [segmentOf(bridge.id, stops.church.id, 400, 60, 410), segmentOf(bridge.id, stops.market.id, 300, 30, 411)];
     const { api } = await open({ ...loose, segments: [...segments, toChurch, toMarket] });

@@ -80,6 +80,17 @@ const drawsNothing = new Set([
   "saveFile",
   // Keeps the keyboard on a control of a list that is drawn anew.
   "keepingFocus",
+  // Names the controls of a block by their key, address or words, for
+  // keepingFocus.
+  "controlsIn",
+  // Says which goal of a progress list is open, before it is drawn anew.
+  "openGoal",
+  // Keeps what a screen says on its way to the next one in the tab, just
+  // before the page loads anew, and says it once after the load with
+  // showToast.
+  "keepWhatIsSaid",
+  "takeWhatWasKept",
+  "sayKept",
   // Keeps the keyboard on the control that was used, or the other way; the
   // pager and the stops of the route maker use it.
   "focusStays",

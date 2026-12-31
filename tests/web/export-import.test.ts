@@ -549,6 +549,22 @@ describe("an import", () => {
     expect(told()).toEqual([]);
   });
 
+  // Found by CodeRabbit: the preview after an import without an answer can
+  // find no room (server_busy), likely when that very import still writes,
+  // and its own words said that nothing was read in. The file may be in.
+  it("still says that it does not know whether the file is in when the preview after an import without an answer finds no room", async () => {
+    const { api } = await open();
+    await pick(JSON.stringify(theirFile()));
+    api.hooks.after = (request) => (request.url === "/v1/import" ? "offline" : undefined);
+    api.hooks.before = (request) => (request.url === "/v1/import/preview" ? { status: 503, body: { code: "server_busy" } } : undefined);
+    named("Importeren").click();
+    for (let n = 0; n < 8; n++) await settle();
+
+    expect(message()).toBe(t("export.import.unknownUnreachable"));
+    expect(message()).not.toContain("Er is niets ingelezen");
+    expect(api.state.rides).toHaveLength(2);
+  });
+
   it("says that a file is too large for an import, in words of its own", async () => {
     const { api } = await open();
     api.hooks.before = (request) => (request.url === "/v1/import/preview" ? { status: 413, body: { code: "payload_too_large" } } : undefined);
@@ -557,6 +573,23 @@ describe("an import", () => {
     expect(message()).toBe(t("export.import.tooLarge"));
     expect(message()).toContain("te groot");
     expect(api.writes()).toEqual(["POST /v1/import/preview"]);
+  });
+
+  // The server reads one import at a time, and each account has one place
+  // in the queue for it (http/limits.ts).
+  it.each(["/v1/import/preview", "/v1/import"])("says that Turfer is busy and to try again in a minute, when %s finds no room", async (url) => {
+    const { api } = await open();
+    const busy = { status: 503, body: { code: "server_busy" } };
+    api.hooks.before = (request) => (request.url === url ? busy : undefined);
+    await pick(JSON.stringify(theirFile()));
+    if (url === "/v1/import") {
+      named("Importeren").click();
+      for (let n = 0; n < 8; n++) await settle();
+    }
+
+    expect(message()).toBe(t("export.import.busy"));
+    expect(message()).toContain("over een minuut opnieuw");
+    expect(api.state.rides).toHaveLength(1);
   });
 
   it("asks again when the import was never sent: nothing was written", async () => {

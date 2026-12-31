@@ -46,6 +46,8 @@ describe("what became of a write", () => {
     ["unsupported_media_type", "refused"],
     ["import_file_invalid", "refused"],
     ["import_version_unsupported", "refused"],
+    // No room now for an import: the same one may go through in a minute.
+    ["server_busy", "refusedForNow"],
   ];
 
   it.each(table)("calls an answer with %s %s", (code, outcome) => {

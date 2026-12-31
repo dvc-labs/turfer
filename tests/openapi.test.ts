@@ -69,6 +69,15 @@ describe("OpenAPI skeleton", () => {
     }
   });
 
+  // server_busy: a large body whose account has one on its way already, or
+  // that finds the queue for the turn full (http/limits.ts).
+  it("names 503 for the routes that take a large body, and only for those", () => {
+    const busy = routes.filter((r) => operation(r.path, r.method)?.responses["503"] !== undefined).map((r) => r.operationId);
+
+    expect(busy).toEqual(["previewImport", "postImport"]);
+    expect(errorCodes).toContain("server_busy");
+  });
+
   it("asks a ride's day as a date and its times as on the clock, plus the version a write builds on", () => {
     const props = operation("/v1/rides/{id}", "put")?.requestBody?.content["application/json"].schema.properties;
     // Hours 00 to 23 and minutes, nothing else: 24:00 or 7u42 never reaches the database.
