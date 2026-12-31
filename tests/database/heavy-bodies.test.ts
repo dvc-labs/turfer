@@ -11,6 +11,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { importBodyLimit } from "../../apps/server/src/api/openapi.ts";
+import { signUpBodyLimit } from "../../apps/server/src/auth/sign-up.ts";
 import { defaultBodyLimit } from "../../apps/server/src/http/limits.ts";
 import { type Env, freshDatabase } from "./harness.ts";
 
@@ -170,7 +171,7 @@ describe("the real server under heavy bodies", () => {
     const s = await start(env);
     const valid = (n: number) =>
       JSON.stringify({ email: `wave.${String(n)}@example.test`, password: `an invented password ${String(n)}`, locale: "nl", accepted_terms: true, at_least_13: true });
-    const atItsLimit = padded(`{"email":"wave@example.test","password":"${"p".repeat(100)}","locale":"nl","accepted_terms":true,"at_least_13":true,`, `"x":0}`, defaultBodyLimit.bytes - 10);
+    const atItsLimit = padded(`{"email":"wave@example.test","password":"${"p".repeat(100)}","locale":"nl","accepted_terms":true,"at_least_13":true,`, `"x":0}`, signUpBodyLimit.bytes - 10);
 
     const health = (async () => {
       const seen: number[] = [];

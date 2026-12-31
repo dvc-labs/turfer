@@ -4,6 +4,7 @@
 // where a list of closed ones would.
 import { type ErrorCode, agreesToTerms, returnAddress, staysSignedIn } from "@turfer/core";
 import type { FastifyBaseLogger, FastifyReply, FastifyRequest, RouteHandlerMethod } from "fastify";
+import { type BodyLimit, routeBodyLimit } from "../http/limits.ts";
 import type { AnyApp, RouteSpec } from "../http/routes.ts";
 import { type Auth, authBasePath } from "./auth.ts";
 
@@ -117,20 +118,32 @@ export function libraryRequest(path: AuthPath, request: FastifyRequest, origin: 
   return new Request(new URL(`${authBasePath}${path}`, origin), { method: "POST", headers, body });
 }
 
-// A route with a handler of its own (sign-up.ts) is served by it; every other
-// one passes its request on as below.
+// A route with a handler of its own (sign-up.ts) is served by it, with the
+// limit of its body if it has one; every other one passes its request on as
+// below.
+export interface OwnAuthRoute {
+  handler: RouteHandlerMethod;
+  bodyLimit?: BodyLimit;
+}
+
 export function addAuthRoutes<L extends FastifyBaseLogger>(
   app: AnyApp<L>,
   auth: Pick<Auth, "handler">,
   appUrl: string,
-  own: Partial<Record<AuthPath, RouteHandlerMethod>> = {},
+  own: Partial<Record<AuthPath, OwnAuthRoute>> = {},
 ): void {
   const origin = new URL(appUrl).origin;
 
   for (const route of authRoutes) {
-    const handler = own[route.path];
-    if (handler) {
-      app.route({ method: route.method, url: `${authBasePath}${route.path}`, handler });
+    const served = own[route.path];
+    if (served) {
+      const limit = served.bodyLimit;
+      app.route({
+        method: route.method,
+        url: `${authBasePath}${route.path}`,
+        handler: served.handler,
+        ...(limit === undefined ? {} : { bodyLimit: limit.bytes, config: { [routeBodyLimit]: limit } }),
+      });
       continue;
     }
     app.route({

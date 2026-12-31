@@ -21,7 +21,7 @@ import type { Registration } from "./auth/gate.ts";
 import { type HashWork, passwordHashing } from "./auth/passwords.ts";
 import { addAuthRoutes } from "./auth/routes.ts";
 import { sessionOf } from "./auth/sessions.ts";
-import { signUp } from "./auth/sign-up.ts";
+import { signUp, signUpBodyLimit } from "./auth/sign-up.ts";
 import { type Clock, systemClock } from "./clock.ts";
 import type { Config } from "./config.ts";
 import { createAppPool, createAuthPool } from "./db/postgres.ts";
@@ -156,14 +156,17 @@ export function buildApp({
 
   const authHandler = watchAuth(auth.handler);
   addAuthRoutes(app, { handler: authHandler }, config.APP_URL, {
-    "/sign-up/email": signUp({
-      handler: authHandler,
-      pool: authPool,
-      registration,
-      proxies: config.TRUSTED_PROXIES,
-      origin: new URL(config.APP_URL).origin,
-      log: logger,
-    }),
+    "/sign-up/email": {
+      handler: signUp({
+        handler: authHandler,
+        pool: authPool,
+        registration,
+        proxies: config.TRUSTED_PROXIES,
+        origin: new URL(config.APP_URL).origin,
+        log: logger,
+      }),
+      bodyLimit: signUpBodyLimit,
+    },
   });
 
   addRoute(app, sessionRoute, async ({ request, reply }) => ({

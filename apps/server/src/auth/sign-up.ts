@@ -29,6 +29,7 @@ import { watchOutgoing } from "../http/outgoing.ts";
 import { checkedBody } from "../http/routes.ts";
 import { type Auth, registeredName } from "./auth.ts";
 import { type Bounds, Busy, bounded } from "../http/bounded.ts";
+import type { BodyLimit } from "../http/limits.ts";
 import { type Gate, type RegistrationNote, admissionOf, clearLapsed, registrationNote, settingOf } from "./gate.ts";
 import { copyCookies, libraryRequest } from "./routes.ts";
 
@@ -53,6 +54,21 @@ export const passwordCheckRetryAfter = 30;
 // address (security architecture of CodeRabbit on the first pull request).
 export const registrationBounds: Bounds = { atOnce: 2, waiting: 8, waitMs: 2_000 };
 export const registrationRetryAfter = 5;
+
+// Every registration holds its request until its answer leaves, and that
+// answer waits for the floor also when its work is done, or its body was
+// refused, outside the budget above: some 12 KB of memory each. So all
+// registrations on their way, from the moment they come in until their
+// answer, have a bound of their own; past it, 503 server_busy at once,
+// before the body is checked, so the same for every address (security
+// architecture of CodeRabbit on turfer#114, Beslissingen 2026-12-31). That
+// leaves room for some 400 registrations a second.
+export const answeringBounds: Bounds = { atOnce: 256, waiting: 0, waitMs: 1 };
+
+// A registration is small: an address of at most 254 characters, a password
+// of at most 128, a language and two yeses, under 2 KiB however it is
+// written. Its own limit keeps what a waiting answer holds small.
+export const signUpBodyLimit: BodyLimit = { bytes: 4 * 1024, values: 20 };
 
 // The check of breaches has places of its own for its calls out, so that it
 // never crowds out sign-in with Google: one per registration that works.
@@ -94,9 +110,16 @@ function outcomeOf(answer: Answer, note: RegistrationNote): string {
 export function signUp({ handler, pool, registration, proxies, origin, log, floorMs = signUpFloorMs }: SignUpSetup): RouteHandlerMethod {
   const auth = log.child({ module: "auth" });
   const gate: Gate = { registration, pool, log: auth };
+  const answering = bounded(answeringBounds);
   const working = bounded(registrationBounds);
   const checking = bounded(passwordCheckBounds);
   let busySince = -Infinity;
+  // A full bound or limit writes one line a minute at most.
+  const tooBusy = () => {
+    if (performance.now() - busySince <= 60_000) return;
+    busySince = performance.now();
+    auth.warn({ event: "registration", outcome: "server_busy" }, "Registration was too busy: its bound, its budget or the limit on hashes was full");
+  };
 
   // The library's answer, in the one form of Turfer.
   async function libraryAnswer(response: Response, failedCheck: boolean, request: FastifyRequest, reply: FastifyReply): Promise<Answer> {
@@ -122,6 +145,26 @@ export function signUp({ handler, pool, registration, proxies, origin, log, floo
 
   return async function signUpEmail(request, reply) {
     const started = performance.now();
+    // A place from here until the answer has left: past the bound, 503 at
+    // once, before the body is checked, so the same for every address.
+    let done: () => void;
+    try {
+      done = await answering.enter();
+    } catch (error) {
+      if (!(error instanceof Busy)) throw error;
+      tooBusy();
+      reply.header("retry-after", String(registrationRetryAfter));
+      return reply.code(503).send({ code: "server_busy" });
+    }
+    try {
+      return await oneRegistration(request, reply, started);
+    } finally {
+      done();
+    }
+  };
+
+  // The registration itself, its line in the log, the floor and the answer.
+  async function oneRegistration(request: FastifyRequest, reply: FastifyReply, started: number): Promise<FastifyReply> {
     const note: RegistrationNote = {};
     let answer: Answer;
     try {
@@ -179,12 +222,8 @@ export function signUp({ handler, pool, registration, proxies, origin, log, floo
     }
 
     const outcome = outcomeOf(answer, note);
-    if (outcome === "server_busy") {
-      if (performance.now() - busySince > 60_000) {
-        busySince = performance.now();
-        auth.warn({ event: "registration", outcome }, "Registration was too busy: its budget or the limit on hashes was full");
-      }
-    } else {
+    if (outcome === "server_busy") tooBusy();
+    else {
       const network = clientNetwork({ peer: request.socket.remoteAddress, headers: request.headers }, proxies);
       auth.info({ event: "registration", outcome, ...(note.created ? { account: note.created } : {}), network }, "A registration");
     }
@@ -195,5 +234,5 @@ export function signUp({ handler, pool, registration, proxies, origin, log, floo
     }
     if (answer.retryAfter !== undefined) reply.header("retry-after", String(answer.retryAfter));
     return reply.code(answer.status).send(answer.body);
-  };
+  }
 }

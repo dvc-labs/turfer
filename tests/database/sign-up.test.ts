@@ -13,7 +13,7 @@ import { buildApp, type App } from "../../apps/server/src/app.ts";
 import { type Auth, createAuth, passwordSettingPaths } from "../../apps/server/src/auth/auth.ts";
 import { type HashWork, hashingBounds, passwordHashing } from "../../apps/server/src/auth/passwords.ts";
 import { endSessionsNotAdmitted } from "../../apps/server/src/auth/sessions.ts";
-import { passwordCheckTimeoutMs, registrationBounds, signUpFloorMs } from "../../apps/server/src/auth/sign-up.ts";
+import { passwordCheckTimeoutMs, registrationBounds, signUpBodyLimit, signUpFloorMs } from "../../apps/server/src/auth/sign-up.ts";
 import { clearLapsed } from "../../apps/server/src/auth/gate.ts";
 import { installOutgoingFetch } from "../../apps/server/src/http/outgoing.ts";
 import { createLogger } from "../../apps/server/src/logger.ts";
@@ -273,6 +273,34 @@ describe("registering with e-mail and password", () => {
 
     expect([response.statusCode, response.json<{ code: string }>().code]).toEqual([400, code]);
     expect(await rowCounts()).toEqual(before);
+  });
+
+  // A registration has a body limit of its own (Beslissingen 2026-12-31), so
+  // that what an answer holds while it waits for the floor stays small: the
+  // largest registration Turfer takes fits with room to spare, and a larger
+  // body is refused by its size or its number of values alone, before it is
+  // read, for every address alike.
+  it("takes the largest registration within its own body limit", async () => {
+    const email = `${"a".repeat(64)}@${"b".repeat(60)}.${"c".repeat(60)}.${"d".repeat(62)}.test`;
+    expect(email.length).toBe(254);
+    const sent = registration(email, { password: "\u{1F68C}".repeat(128) });
+    expect(Buffer.byteLength(JSON.stringify(sent))).toBeLessThan(signUpBodyLimit.bytes / 4);
+
+    const response = await register(app, sent);
+
+    expect([response.statusCode, response.json()]).toEqual([200, { next: "confirm_address" }]);
+  });
+
+  it.each([
+    ["a body larger than its limit", { pad: "x".repeat(5 * 1024) }, 413, "payload_too_large"],
+    ["a body with more values than its limit", { more: Array.from({ length: 30 }, () => 0) }, 400, "bad_request"],
+  ])("refuses %s at once, by its size alone", async (_case, extra, status, code) => {
+    const started = performance.now();
+
+    const response = await register(app, { ...registration(fresh()), ...extra });
+
+    expect([response.statusCode, response.json<{ code: string }>().code]).toEqual([status, code]);
+    expect(performance.now() - started).toBeLessThan(signUpFloorMs);
   });
 
   // Two locks that each give a known address the answer of a new one and no
