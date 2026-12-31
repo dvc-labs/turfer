@@ -38,6 +38,10 @@ export interface OtherTabs {
   signingIn: () => void;
   // Whether no tab signed in since this page loaded.
   same: () => boolean;
+  // The mark all tabs share now, which every sign-in replaces; null where
+  // nothing is shared. What a page says on its way to a new load carries it
+  // (write-message.ts).
+  mark: () => string | null;
   // A fetch for the data of the account this page loaded for: once another
   // tab signed in, it sends nothing and answers as the API does to nobody.
   guarded: (fetch: typeof window.fetch) => typeof window.fetch;
@@ -119,6 +123,7 @@ export function watchOtherTabs(deps: OtherTabsDeps = browserDeps()): OtherTabs {
       loadedWith = read();
     },
     same,
+    mark: read,
     guarded: (fetch) => (input, init) =>
       same()
         ? fetch(input, init)

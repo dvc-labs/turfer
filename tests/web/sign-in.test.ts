@@ -13,7 +13,7 @@ import { watchBuild } from "../../apps/web/src/build.ts";
 import { renderPage } from "../../apps/web/src/components/page.ts";
 import { text } from "../../apps/web/src/components/text.ts";
 import { showToast } from "../../apps/web/src/components/toast.ts";
-import { type Session, browserDeps, createSession, showSignedOutMessage } from "../../apps/web/src/sign-in.ts";
+import { type Session, browserDeps, createSession, onFirstScreen, showSignedOutMessage } from "../../apps/web/src/sign-in.ts";
 
 const { t } = createTranslator("nl");
 
@@ -1789,5 +1789,43 @@ describe("the theme of a signed-in Turfer", () => {
     expect(localStorage.getItem("turfer.theme")).toBe("dark");
     expect(sent).toEqual([]);
     expect(document.querySelector("[role=status]")).toBeNull();
+  });
+});
+
+// What the page before a new load said on its way to this screen, such as
+// "Rit bewaard" (main.ts): said on the first screen that opens with a
+// session, before it draws, never over sign-in (CodeRabbit on the repair).
+describe("a first screen", () => {
+  const sessionWith = (answer: () => Response) => {
+    const { fetch } = server({ "GET /v1/session": answer, "GET /v1/me": account("dark") });
+    return createSession(t, {
+      fetch,
+      account: createClient(fetch),
+      navigate: vi.fn(),
+      signingIn: vi.fn(),
+      leave: vi.fn(),
+      path: () => "/app/rides",
+      search: () => "",
+      setSearch: vi.fn(),
+      storage: () => sessionStorage,
+    });
+  };
+
+  it("hears it opens with a session, once", async () => {
+    const heard: string[] = [];
+    const session = onFirstScreen(sessionWith(signedInAnswer), () => void heard.push("first"));
+    await session.open(() => true, () => void heard.push("screen"));
+    await session.open(() => true, () => void heard.push("screen"));
+
+    expect(heard).toEqual(["first", "screen", "screen"]);
+  });
+
+  it("hears nothing when the page shows sign-in", async () => {
+    const heard: string[] = [];
+    const session = onFirstScreen(sessionWith(signedOut), () => void heard.push("first"));
+    await session.open(() => true, () => void heard.push("screen"));
+
+    expect(heard).toEqual([]);
+    expect(document.body.textContent).toContain("Aanmelden");
   });
 });

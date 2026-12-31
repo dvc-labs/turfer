@@ -89,7 +89,8 @@ const drawsNothing = new Set([
   // before the page loads anew, and says it once after the load with
   // showToast.
   "keepWhatIsSaid",
-  "sayWhatWasKept",
+  "takeWhatWasKept",
+  "sayKept",
   // Keeps the keyboard on the control that was used, or the other way; the
   // pager and the stops of the route maker use it.
   "focusStays",

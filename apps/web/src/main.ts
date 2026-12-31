@@ -10,12 +10,12 @@ import type { App } from "./app.ts";
 import { watchBuild } from "./build.ts";
 import { type Router, createRouter, isAppPath } from "./components/router.ts";
 import { showToast } from "./components/toast.ts";
-import { keepWhatIsSaid, sayWhatWasKept } from "./components/write-message.ts";
+import { keepWhatIsSaid, sayKept, takeWhatWasKept } from "./components/write-message.ts";
 import { showHome } from "./home.ts";
 import { showNotFound } from "./not-found.ts";
 import { watchOtherTabs } from "./other-tabs.ts";
 import { appScreens } from "./screens.ts";
-import { browserDeps, createSession } from "./sign-in.ts";
+import { browserDeps, createSession, onFirstScreen } from "./sign-in.ts";
 import { applyTheme, followSystem } from "./theme.ts";
 
 const { locale, t } = createTranslator(pickLocale(navigator.languages));
@@ -49,11 +49,16 @@ build.onOutdated(() =>
 );
 
 function startApp(): void {
+  // What the page before this load said on its way to this screen, taken
+  // once: said when the first screen opens with a session, and only if no
+  // tab signed in since, never over sign-in (write-message.ts).
+  const kept = takeWhatWasKept();
+  const session = createSession(t, browserDeps(tabs, client, () => router.leave()));
   const app: App = {
     t,
     locale,
     // Sign-in that takes the place of a screen leaves that screen.
-    session: createSession(t, browserDeps(tabs, client, () => router.leave())),
+    session: kept === null ? session : onFirstScreen(session, () => kept.mark === tabs.mark() && sayKept(kept, t("message.close"))),
     client,
     go: (address, options) => router.go(address, options),
     search: () => window.location.search,
@@ -61,10 +66,8 @@ function startApp(): void {
     now: () => inBrussels().toPlainTime().toString({ smallestUnit: "minute" }),
     newId: () => crypto.randomUUID(),
   };
-  const router: Router = createRouter({ ...appScreens(app), outdated: build.outdated, busy: app.client.writing, leaving: keepWhatIsSaid });
+  const router: Router = createRouter({ ...appScreens(app), outdated: build.outdated, busy: app.client.writing, leaving: () => keepWhatIsSaid(tabs.mark()) });
   router.start();
-  // What the page before this load said on its way to this screen.
-  sayWhatWasKept(t("message.close"));
 }
 
 if (isAppPath(window.location.pathname)) {

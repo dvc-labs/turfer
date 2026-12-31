@@ -6,7 +6,7 @@
 // comes back.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { clearToast, showToast } from "../../apps/web/src/components/toast.ts";
-import { keepWhatIsSaid, kindOf, sayWhatWasKept, sayWrite, writeMessages } from "../../apps/web/src/components/write-message.ts";
+import { keepWhatIsSaid, kindOf, sayKept, sayWrite, takeWhatWasKept, writeMessages } from "../../apps/web/src/components/write-message.ts";
 import type { Outcome } from "../../apps/web/src/outcome.ts";
 
 const close = "Sluiten";
@@ -144,32 +144,31 @@ describe("what a screen says of a write", () => {
   // and "Rit bewaard" never showed (found in a review of the whole code).
   // The router keeps it in the tab before it loads; the new page says it
   // once.
-  it("is said once after the page loads anew for the screen the form goes to", () => {
+  // The new page takes it once, with the sign-in mark of the tabs when it
+  // was kept: main.ts says it only on a screen of the same session
+  // (CodeRabbit on the repair).
+  it("is kept with the sign-in mark, and taken and said once after the page loads anew", () => {
     sessionStorage.clear();
-    sayWrite({ outcome: "kept", text: "Rit bewaard", close, still: onShow, goes: () => keepWhatIsSaid() });
+    sayWrite({ outcome: "kept", text: "Rit bewaard", close, still: onShow, goes: () => keepWhatIsSaid("mark-1") });
     // The new load: a page of its own.
     clearToast();
     document.body.replaceChildren();
-    sayWhatWasKept(close);
+    const kept = takeWhatWasKept();
 
+    expect(kept).toEqual({ kind: "success", text: "Rit bewaard", mark: "mark-1" });
+    expect(takeWhatWasKept()).toBeNull();
+    if (kept) sayKept(kept, close);
     expect(texts()).toEqual(["Rit bewaard"]);
     expect(toasts()[0]?.classList.contains("toast--success")).toBe(true);
-    clearToast();
-    document.body.replaceChildren();
-    sayWhatWasKept(close);
-    expect(toasts()).toEqual([]);
   });
 
   it("keeps nothing for a load after a step that stayed within the page, nor a message with an action", () => {
     sessionStorage.clear();
     sayWrite({ outcome: "kept", text: "Rit bewaard", close, still: onShow, goes: () => undefined });
-    keepWhatIsSaid();
-    sayWrite({ outcome: "kept", text: "Gewist", close, still: onShow, action: { label: "Ongedaan maken", onClick: () => undefined }, goes: () => keepWhatIsSaid() });
-    clearToast();
-    document.body.replaceChildren();
-    sayWhatWasKept(close);
+    keepWhatIsSaid("mark-1");
+    sayWrite({ outcome: "kept", text: "Gewist", close, still: onShow, action: { label: "Ongedaan maken", onClick: () => undefined }, goes: () => keepWhatIsSaid("mark-1") });
 
-    expect(toasts()).toEqual([]);
+    expect(takeWhatWasKept()).toBeNull();
   });
 
   it("neither goes nor says anything once the form was left before", () => {

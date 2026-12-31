@@ -72,32 +72,47 @@ export const kindOf = (outcome: Outcome): "success" | "warning" | "error" => kin
 // step. A page that runs an older build loads anew for that step (router.ts),
 // and the message went with the old page: "Rit bewaard" never showed (found
 // in a review of the whole code). The router keeps it in the tab before the
-// page goes (keepWhatIsSaid), and the new page says it once
-// (sayWhatWasKept). Only a plain message: an action cannot outlive its page.
-let onTheWay: { kind: "info" | "success" | "warning" | "error"; text: string } | null = null;
+// page goes (keepWhatIsSaid), with the sign-in mark the tabs share
+// (other-tabs.ts), and the new page takes it once (takeWhatWasKept) and says
+// it (sayKept) only on a screen of the same session: never over sign-in, and
+// not once another tab signed in since, as another account perhaps
+// (CodeRabbit on the repair). Only a plain message: an action cannot outlive
+// its page.
+type Kind = "info" | "success" | "warning" | "error";
+let onTheWay: { kind: Kind; text: string } | null = null;
 const keptKey = "turfer.said";
 
-export function keepWhatIsSaid(): void {
+export interface Kept {
+  kind: Kind;
+  text: string;
+  mark: string | null;
+}
+
+export function keepWhatIsSaid(mark: string | null): void {
   if (onTheWay === null) return;
   try {
-    window.sessionStorage.setItem(keptKey, JSON.stringify(onTheWay));
+    window.sessionStorage.setItem(keptKey, JSON.stringify({ ...onTheWay, mark }));
   } catch {
     // Nothing is kept: the message goes with the page, as before.
   }
 }
 
-export function sayWhatWasKept(close: string): void {
+export function takeWhatWasKept(): Kept | null {
   let kept: unknown;
   try {
     const text = window.sessionStorage.getItem(keptKey);
     window.sessionStorage.removeItem(keptKey);
     kept = text === null ? null : JSON.parse(text);
   } catch {
-    return;
+    return null;
   }
-  const { kind, text } = (kept ?? {}) as { kind?: unknown; text?: unknown };
-  if (typeof text !== "string" || (kind !== "info" && kind !== "success" && kind !== "warning" && kind !== "error")) return;
-  showToast({ kind, text, close });
+  const { kind, text, mark } = (kept ?? {}) as { kind?: unknown; text?: unknown; mark?: unknown };
+  if (typeof text !== "string" || (kind !== "info" && kind !== "success" && kind !== "warning" && kind !== "error")) return null;
+  return { kind, text, mark: typeof mark === "string" ? mark : null };
+}
+
+export function sayKept(kept: Kept, close: string): void {
+  showToast({ kind: kept.kind, text: kept.text, close });
 }
 
 // Says what became of a write, and gives the message, or null when nothing
