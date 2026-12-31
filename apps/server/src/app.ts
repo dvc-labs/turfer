@@ -22,7 +22,7 @@ import { sessionOf } from "./auth/sessions.ts";
 import { type Clock, systemClock } from "./clock.ts";
 import type { Config } from "./config.ts";
 import { createAppPool, createAuthPool } from "./db/postgres.ts";
-import { earlyErrors, useErrorFormat } from "./http/errors.ts";
+import { ApiError, earlyErrors, useErrorFormat } from "./http/errors.ts";
 import { limitBodies, serverLimits } from "./http/limits.ts";
 import { requireOwnOrigin } from "./http/origin.ts";
 import { addRoute, askSessionFirst, trackRoutes } from "./http/routes.ts";
@@ -90,8 +90,14 @@ export function buildApp({
   const api: Api = { sessions, db, clock, notes: noteCipher(config.NOTE_KEYS), log: logger };
   // Every body is counted before it is parsed, whichever route it is for,
   // and a large one waits for its turn only once its session is known.
-  // Before the first route.
-  limitBodies(app, async (request, reply) => (await signedIn(api, request, reply)).user.profileId);
+  // That answer is for the turn alone: the route asks again once the body is
+  // read, as every route does, so a session that ended while the file came
+  // in writes nothing (CodeRabbit on the repair). Before the first route.
+  limitBodies(app, async (request, reply) => {
+    const session = await sessionOf(sessions, request, reply);
+    if (!session) throw new ApiError(401, "unauthenticated");
+    return session.user.profileId;
+  });
   // Before the first route: the session comes before the input of a route.
   askSessionFirst(app, (request, reply) => signedIn(api, request, reply));
 

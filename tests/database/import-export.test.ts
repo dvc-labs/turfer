@@ -613,6 +613,29 @@ describe("the turn of an import", () => {
   });
 });
 
+// Found by CodeRabbit (Change Stack): the session asked before the turn was
+// all an import asked, so a session that ended while the file came in, by
+// signing out or by its hard limit, still wrote it. The route asks again
+// once the body is read, as every other route does.
+describe("an import whose session ends while its file comes in", () => {
+  it("writes nothing, and is answered as having no session", async () => {
+    const a = await world.turfer();
+    const t = await world.turfer();
+    await filled(a);
+    const file = await exported(a);
+    const slow = new PassThrough();
+    slow.write(`{"keep_file":[],"file":`);
+    const importing = t.app.inject({ method: "POST", url: "/v1/import", headers: { ...t.headers(), "content-type": "application/json" }, payload: slow });
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    await world.env.owner.query(`delete from auth.session where "userId" in (select id from auth."user" where "profileId" = $1)`, [t.profileId]);
+    slow.end(`${JSON.stringify(file)}}`);
+
+    expect(codeOf(await importing)).toEqual([401, "unauthenticated"]);
+    const { rows } = await world.env.owner.query<{ n: string }>("select count(*) as n from app.ride where profile_id = $1", [t.profileId]);
+    expect(rows[0]?.n).toBe("0");
+  });
+});
+
 describe("a note, from one environment to another", () => {
   // The other environment's key, made up; this one has the key of the test
   // configuration, version 1.
