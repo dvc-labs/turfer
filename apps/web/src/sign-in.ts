@@ -21,7 +21,7 @@ import { appAddress } from "./addresses.ts";
 import { type Client, failureOf } from "./api.ts";
 import { button, setBusy } from "./components/button.ts";
 import { check } from "./components/check.ts";
-import { disclosure } from "./components/disclosure.ts";
+import { disclosureButton } from "./components/disclosure.ts";
 import { form } from "./components/form.ts";
 import { loadingState } from "./components/loading-state.ts";
 import type { OtherTabs } from "./other-tabs.ts";
@@ -268,7 +268,8 @@ async function sessionState(deps: AppPageDeps) {
 // longer fits a phone turned sideways.
 //
 // Whoever has no account yet registers with Google under it (Beslissingen
-// 2026-12-31), folded, so that whoever signs in sees only signing in: the
+// 2026-12-31), folded behind "Nog geen account?", so that whoever signs in
+// sees only signing in: the
 // same start, with the two yes of step 4.1, 13 years or older and the terms,
 // each a box ticked on purpose. The server makes a new account only with
 // both, which travel in the encrypted state of the start, and answers
@@ -322,9 +323,12 @@ function showSignedOut(t: T, deps: AppPageDeps, { registering = false } = {}) {
       start(register, { accepted_terms: true, at_least_13: true });
     },
   });
+  // The button beside the main action, so that the page still fits a phone
+  // turned sideways: a line of its own under it did not.
+  const opener = disclosureButton({ label: t("signIn.noAccount"), part: registration.root, open: registering });
   render(t, [stay.root], {
-    mainAction: { label: t("signIn.google"), onClick: (pressed) => start(pressed, {}) },
-    below: [disclosure({ summary: t("signIn.noAccount"), children: [registration.root], open: registering })],
+    mainAction: { label: t("signIn.google"), onClick: (pressed) => start(pressed, {}), beside: opener },
+    below: [registration.root],
   });
 }
 

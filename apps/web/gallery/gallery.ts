@@ -17,7 +17,7 @@ import { dateField } from "../src/components/date-field.ts";
 import { delayField } from "../src/components/delay-field.ts";
 import { celebrate } from "../src/components/confetti.ts";
 import { confirmDialog, messageDialog } from "../src/components/dialog.ts";
-import { disclosure } from "../src/components/disclosure.ts";
+import { disclosure, disclosureButton } from "../src/components/disclosure.ts";
 import { emptyState } from "../src/components/empty-state.ts";
 import { field } from "../src/components/field.ts";
 import { form, formWide } from "../src/components/form.ts";
@@ -679,11 +679,15 @@ function blocks(): Node[] {
       text("De ring toont pas na een korte wachttijd. Met beweging beperken staat ze stil, met de tekst ernaast; anders draait ze en is de tekst alleen voor een schermlezer."),
     ],
   });
+  // A part that a button elsewhere opens, as registering on sign-in.
+  const elsewhere = text("Dit deel opent met de knop erboven, die in een rij met andere knoppen kan staan.");
   const folded = card({
     title: "Uitklapblok",
     children: [
       disclosure({ summary: "Haltes en afstanden per lijn", children: [text("Dicht tot iemand erom vraagt.")] }),
       disclosure({ summary: "Een blok dat open staat", children: [text("De inhoud staat eronder.")], open: true }),
+      disclosureButton({ label: "Nog geen account?", part: elsewhere }),
+      elsewhere,
     ],
   });
 

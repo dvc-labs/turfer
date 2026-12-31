@@ -45,9 +45,9 @@ const signedInAnswer = () => Response.json({ signed_in: true });
 // The account's settings, as GET /v1/me gives them.
 const account = (theme: string, version = 3) => () => Response.json({ locale: "nl", theme, share_dashboard: false, version });
 const checkedTheme = () => document.querySelector<HTMLInputElement>("header input[name=theme]:checked")?.value;
-// The buttons of sign-in: Google, and under it registering with Google,
-// folded under "Nog geen account?".
-const signInButtons = ["Aanmelden met Google", "Registreren met Google"];
+// The buttons of sign-in: Google, beside it the one that opens registering,
+// and under them, hidden until then, registering with Google.
+const signInButtons = ["Aanmelden met Google", "Nog geen account?", "Registreren met Google"];
 // Where the server sends the browser; the page only checks that it is https.
 const googleUrl = "https://provider.example/authorize?client_id=invented";
 
@@ -162,6 +162,7 @@ describe("the page of the app, signed out", () => {
     const buttons = [...document.querySelectorAll("main button")];
     expect(buttons.map((button) => [button.textContent, button.className])).toEqual([
       ["Aanmelden met Google", "button button--primary"],
+      ["Nog geen account?", "button button--text disclosure-button"],
       ["Registreren met Google", "button button--secondary"],
     ]);
     expect(document.querySelector("h1")?.textContent).toBe("Turfer");
@@ -406,24 +407,34 @@ describe("the page of the app, signed out", () => {
 // signing in never makes an account (tests/database/sign-in.test.ts).
 describe("registering with Google, on sign-in", () => {
   const started = () => Response.json({ url: googleUrl, redirect: true });
-  const part = () => document.querySelector<HTMLDetailsElement>("main .page-below details");
+  const part = () => document.querySelector<HTMLFormElement>("main .page-below form");
+  const opener = () => document.querySelector<HTMLButtonElement>("main .page-action .disclosure-button");
   const boxes = () => [...(part()?.querySelectorAll<HTMLInputElement>("input[type=checkbox]") ?? [])];
-  const register = () => [...document.querySelectorAll<HTMLButtonElement>("main button")].find((button) => button.textContent === "Registreren met Google");
+  const register = () => part()?.querySelector<HTMLButtonElement>("button[type=submit]");
+  // As someone does it: open the part first.
+  const opened = () => {
+    opener()?.click();
+    return boxes();
+  };
 
-  it("stands folded under the sign-in, with two boxes to tick, empty, and its own button", async () => {
+  // Beside the sign-in, so that the page still fits a phone turned
+  // sideways (e2e/layout.spec.ts): a line of its own did not.
+  it("stands beside the sign-in, closed, and opens a part under it with two boxes to tick, empty, and its own button", async () => {
     await open({ "GET /v1/session": signedOut });
 
-    expect(part()?.open).toBe(false);
-    expect(part()?.querySelector("summary")?.textContent).toBe("Nog geen account?");
-    expect(boxes().map((box) => [document.querySelector(`label[for="${box.id}"]`)?.textContent, box.checked, box.getAttribute("role")])).toEqual([
+    expect([...document.querySelectorAll(".page-action .button-row > *")].map((each) => each.textContent)).toEqual(["Aanmelden met Google", "Nog geen account?"]);
+    expect(opener()?.getAttribute("aria-expanded")).toBe("false");
+    expect(opener()?.getAttribute("aria-controls")).toBe(part()?.id);
+    expect(part()?.hidden).toBe(true);
+
+    expect(opened().map((box) => [document.querySelector(`label[for="${box.id}"]`)?.textContent, box.checked, box.getAttribute("role")])).toEqual([
       ["Ik ben 13 jaar of ouder.", false, null],
       ["Ik ga akkoord met de gebruiksvoorwaarden.", false, null],
     ]);
-    expect(part()?.querySelector("form")?.getAttribute("aria-label")).toBe("Registreren met Google");
-    expect(register()?.type).toBe("submit");
-    // Under the main action, never above it.
-    const action = document.querySelector(".page-action");
-    expect(action && part() ? action.compareDocumentPosition(part() as Node) & Node.DOCUMENT_POSITION_FOLLOWING : 0).toBeTruthy();
+    expect(part()?.hidden).toBe(false);
+    expect(part()?.getAttribute("aria-label")).toBe("Registreren met Google");
+    expect(register()?.textContent).toBe("Registreren met Google");
+    expect(register()?.className).toBe("button button--secondary");
   });
 
   it.each([
@@ -432,7 +443,7 @@ describe("registering with Google, on sign-in", () => {
   ])("starts the sign-in with both yes and the switch, %s, and follows it to Google", async (_, on) => {
     const { sent, navigate } = await open({ "GET /v1/session": signedOut, "POST /v1/auth/sign-in/social": started });
     if (on) document.querySelector<HTMLInputElement>("main .toggle input")?.click();
-    for (const box of boxes()) box.click();
+    for (const box of opened()) box.click();
 
     register()?.click();
     await settle();
@@ -445,7 +456,7 @@ describe("registering with Google, on sign-in", () => {
 
   it("tells the other tabs that it signs in, before it asks the server", async () => {
     const { calls } = await open({ "GET /v1/session": signedOut, "POST /v1/auth/sign-in/social": started });
-    for (const box of boxes()) box.click();
+    for (const box of opened()) box.click();
 
     register()?.click();
     await settle();
@@ -458,7 +469,7 @@ describe("registering with Google, on sign-in", () => {
   // boxes are ticked.
   it("never sends the yes with the plain sign-in", async () => {
     const { sent } = await open({ "GET /v1/session": signedOut, "POST /v1/auth/sign-in/social": started });
-    for (const box of boxes()) box.click();
+    for (const box of opened()) box.click();
 
     document.querySelector<HTMLButtonElement>("main .page-action button")?.click();
     await settle();
@@ -472,7 +483,7 @@ describe("registering with Google, on sign-in", () => {
     ["only the age", [true, false]],
   ])("sends nothing with %s ticked, says which is missing, and puts the keyboard there", async (_, ticked) => {
     const { sent } = await open({ "GET /v1/session": signedOut, "POST /v1/auth/sign-in/social": started });
-    boxes().forEach((box, index) => {
+    opened().forEach((box, index) => {
       if (ticked[index]) box.click();
     });
 
@@ -487,6 +498,7 @@ describe("registering with Google, on sign-in", () => {
 
   it("forgets what was missing once it is ticked, and then sends", async () => {
     const { sent } = await open({ "GET /v1/session": signedOut, "POST /v1/auth/sign-in/social": started });
+    opener()?.click();
     register()?.click();
     for (const box of boxes()) box.click();
 
@@ -500,7 +512,7 @@ describe("registering with Google, on sign-in", () => {
 
   it("keeps the page as it was when the start fails, with its button ready again", async () => {
     await open({ "GET /v1/session": signedOut, "POST /v1/auth/sign-in/social": () => Response.json({ code: "unavailable" }, { status: 503 }) });
-    for (const box of boxes()) box.click();
+    for (const box of opened()) box.click();
     const button = register();
 
     button?.click();
@@ -520,14 +532,16 @@ describe("registering with Google, on sign-in", () => {
     expect(document.querySelector("[role=alert].toast")?.textContent).toBe(
       "Je hebt nog geen account bij Turfer. Vink onder ‘Nog geen account?’ allebei aan en registreer met Google.",
     );
-    expect(part()?.open).toBe(true);
+    expect(opener()?.getAttribute("aria-expanded")).toBe("true");
+    expect(part()?.hidden).toBe(false);
     expect(address.search).toBe("");
   });
 
   it("stays folded after any other failure on the way back", async () => {
     await open({ "GET /v1/session": signedOut }, { search: "?error=account_not_allowed" });
 
-    expect(part()?.open).toBe(false);
+    expect(opener()?.getAttribute("aria-expanded")).toBe("false");
+    expect(part()?.hidden).toBe(true);
   });
 });
 

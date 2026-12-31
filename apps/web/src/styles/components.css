@@ -763,6 +763,7 @@
 }
 
 .disclosure summary::before,
+.disclosure-button::after,
 .field__toggle::before,
 .select__button::after {
   flex: none;
@@ -774,12 +775,19 @@
   transform: rotate(var(--turn));
 }
 
-.disclosure summary::before {
+.disclosure summary::before,
+.disclosure-button::after {
   transform: rotate(calc(-1 * var(--turn)));
 }
 
-.disclosure[open] summary::before {
+.disclosure[open] summary::before,
+.disclosure-button[aria-expanded="true"]::after {
   transform: rotate(var(--turn));
+}
+
+/* A button that opens a part elsewhere: the same mark, after its words. */
+.disclosure-button {
+  gap: var(--space-2);
 }
 
 .disclosure__content {

@@ -10,7 +10,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { button, buttonLink, buttonRow, isOwnAddress, ownPlaceOf, setBusy } from "../../apps/web/src/components/button.ts";
 import { card } from "../../apps/web/src/components/card.ts";
 import { messageDialog } from "../../apps/web/src/components/dialog.ts";
-import { disclosure } from "../../apps/web/src/components/disclosure.ts";
+import { disclosure, disclosureButton } from "../../apps/web/src/components/disclosure.ts";
 import { field } from "../../apps/web/src/components/field.ts";
 import { form, formWide } from "../../apps/web/src/components/form.ts";
 import { lineBadge, setLineColour } from "../../apps/web/src/components/line-badge.ts";
@@ -432,6 +432,39 @@ describe("disclosure", () => {
     expect(more.open).toBe(false);
     expect(more.querySelector("summary")?.textContent).toBe("Haltes en afstanden per lijn");
     expect(disclosure({ summary: "x", children: [], open: true }).open).toBe(true);
+  });
+
+  // For a part apart from its button, such as registering on sign-in.
+  it("can be a button that opens a part elsewhere, and says whether it is open and which part", () => {
+    const part = text("Registreren");
+    const opener = disclosureButton({ label: "Nog geen account?", part });
+    document.body.append(opener, part);
+
+    expect(opener.tagName).toBe("BUTTON");
+    expect(opener.type).toBe("button");
+    expect(opener.textContent).toBe("Nog geen account?");
+    expect(opener.getAttribute("aria-controls")).toBe(part.id);
+    expect(part.id).not.toBe("");
+    expect(opener.getAttribute("aria-expanded")).toBe("false");
+    expect(part.hidden).toBe(true);
+
+    opener.click();
+    expect(opener.getAttribute("aria-expanded")).toBe("true");
+    expect(part.hidden).toBe(false);
+
+    opener.click();
+    expect(part.hidden).toBe(true);
+    document.body.replaceChildren();
+  });
+
+  it("keeps the id a part has, and can start open", () => {
+    const part = text("x");
+    part.id = "own";
+    const opener = disclosureButton({ label: "x", part, open: true });
+
+    expect(opener.getAttribute("aria-controls")).toBe("own");
+    expect(opener.getAttribute("aria-expanded")).toBe("true");
+    expect(part.hidden).toBe(false);
   });
 });
 

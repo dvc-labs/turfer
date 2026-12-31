@@ -128,7 +128,7 @@
 }
 
 /* Under the main action, such as registering on sign-in: in the middle as
-   well, and what it folds open keeps its words beside each box. */
+   well, and each box keeps its words beside it. */
 .page-below {
   display: flex;
   flex-direction: column;
@@ -137,10 +137,6 @@
 
 .page-main--centred .page-below {
   align-items: center;
-}
-
-.page-main--centred .page-below .disclosure summary {
-  justify-content: center;
 }
 
 .page-main--centred .button-row {
