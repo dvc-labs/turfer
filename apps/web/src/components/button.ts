@@ -93,6 +93,53 @@ export function setBusy(target: HTMLButtonElement, busy: boolean): void {
   else target.removeAttribute("aria-busy");
 }
 
+// Buttons that start the same thing, of which one may work at a time, such
+// as signing in and registering with Google: both go to Google with a state
+// cookie of the same name, so a second start while the first is on its way
+// would lay its cookie over the first one's (CodeRabbit on turfer#114).
+// While one works it says it is busy and the others wait, without saying
+// so; when it fails, all are ready again. So are they when the browser
+// brings the page back with Back, as it was before it left: buttons off.
+export interface OneAtATime {
+  // Starts the pressed one, unless one of them is off already: then false.
+  start: (pressed: HTMLButtonElement) => boolean;
+  // The start failed: all are ready again.
+  failed: () => void;
+}
+
+// Every group on the page, for Back; a group whose buttons left the page,
+// drawn anew since, goes.
+const groups = new Set<readonly HTMLButtonElement[]>();
+let hearingBack = false;
+
+function ready(buttons: readonly HTMLButtonElement[]) {
+  for (const each of buttons) setBusy(each, false);
+}
+
+export function oneAtATime(...buttons: HTMLButtonElement[]): OneAtATime {
+  for (const group of groups) if (!group.some((each) => each.isConnected)) groups.delete(group);
+  groups.add(buttons);
+  if (!hearingBack) {
+    hearingBack = true;
+    window.addEventListener("pageshow", (event) => {
+      if (!event.persisted) return;
+      for (const group of groups) {
+        if (group.some((each) => each.isConnected)) ready(group);
+        else groups.delete(group);
+      }
+    });
+  }
+  return {
+    start(pressed) {
+      if (buttons.some((each) => each.disabled)) return false;
+      for (const each of buttons) each.disabled = true;
+      setBusy(pressed, true);
+      return true;
+    },
+    failed: () => ready(buttons),
+  };
+}
+
 // Turns the main action red while what it does cannot be undone, and back:
 // the import while it replaces a ride of one's own. Its words stay the same.
 export function setKind(target: HTMLButtonElement, kind: "primary" | "danger"): void {

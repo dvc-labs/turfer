@@ -497,6 +497,23 @@ describe("registering with Google, on sign-in", () => {
     expect(navigate).toHaveBeenCalledTimes(1);
   });
 
+  // After a start the browser goes to Google; Back may bring the page back
+  // as it was, with both buttons off.
+  it("has both buttons ready again when the browser brings the page back with Back", async () => {
+    const { navigate } = await open({ "GET /v1/session": signedOut, "POST /v1/auth/sign-in/social": started });
+    for (const box of opened()) box.click();
+    const main = document.querySelector<HTMLButtonElement>("main .page-action .button--primary");
+    register()?.click();
+    await settle();
+    expect(navigate).toHaveBeenCalledWith(googleUrl);
+    expect([main?.disabled, register()?.disabled]).toEqual([true, true]);
+
+    window.dispatchEvent(Object.assign(new Event("pageshow"), { persisted: true }));
+
+    expect([main?.disabled, register()?.disabled]).toEqual([false, false]);
+    expect([main?.hasAttribute("aria-busy"), register()?.hasAttribute("aria-busy")]).toEqual([false, false]);
+  });
+
   it("has both buttons ready again when a start fails", async () => {
     await open({ "GET /v1/session": signedOut, "POST /v1/auth/sign-in/social": () => Response.json({ code: "unavailable" }, { status: 503 }) });
     for (const box of opened()) box.click();

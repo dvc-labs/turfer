@@ -19,7 +19,7 @@ import { type Me, SessionState, type SignInRequest, SignInStart, type ThemeChoic
 import type { Translator } from "@turfer/i18n";
 import { appAddress } from "./addresses.ts";
 import { type Client, failureOf } from "./api.ts";
-import { button, setBusy } from "./components/button.ts";
+import { button, oneAtATime, setBusy } from "./components/button.ts";
 import { check } from "./components/check.ts";
 import { disclosureButton } from "./components/disclosure.ts";
 import { form } from "./components/form.ts";
@@ -278,17 +278,12 @@ async function sessionState(deps: AppPageDeps) {
 function showSignedOut(t: T, deps: AppPageDeps, { registering = false } = {}) {
   document.title = t("signIn.title");
   const stay = toggle({ label: t("signIn.stay"), name: "stay-signed-in", hint: t("signIn.stayHint") });
-  // One start at a time, from either button: both go to Google with a state
-  // cookie of the same name, so a second start while the first is on its
-  // way would lay its cookie over the first one's, and the browser would
-  // follow whichever answer came last, perhaps without the yes just given
-  // (CodeRabbit on turfer#114). The other button waits too, without saying
-  // it is busy; both are ready again when the start fails.
+  // One start at a time, from either button (oneAtATime in button.ts).
+  const google = button({ label: t("signIn.google"), onClick: () => start(google, {}) });
+  const register = button({ label: t("signIn.register"), kind: "secondary", type: "submit" });
+  const starts = oneAtATime(google, register);
   const start = (pressed: HTMLButtonElement, agreement: Pick<SignInRequest, "accepted_terms" | "at_least_13">) => {
-    const both = [google, register];
-    if (both.some((each) => each.disabled)) return;
-    for (const each of both) each.disabled = true;
-    setBusy(pressed, true);
+    if (!starts.start(pressed)) return;
     void (async () => {
       try {
         // The screen to come back to, by its path. The server takes no
@@ -308,18 +303,15 @@ function showSignedOut(t: T, deps: AppPageDeps, { registering = false } = {}) {
         if (!response.ok) throw new Error(`sign-in ${String(response.status)}`);
         deps.navigate(SignInStart.parse(await response.json()).url);
       } catch {
-        for (const each of both) each.disabled = false;
-        setBusy(pressed, false);
+        starts.failed();
         failed(t, "signIn.failed");
       }
     })();
   };
-  const google = button({ label: t("signIn.google"), onClick: () => start(google, {}) });
   const boxes = [
     check({ label: t("signIn.atLeast13"), name: "at-least-13", onChange: (ticked) => ticked && boxes[0]?.setError(null) }),
     check({ label: t("signIn.acceptTerms"), name: "accepted-terms", onChange: (ticked) => ticked && boxes[1]?.setError(null) }),
   ];
-  const register = button({ label: t("signIn.register"), kind: "secondary", type: "submit" });
   const registration = form({
     name: t("signIn.register"),
     children: boxes.map((box) => box.root),
