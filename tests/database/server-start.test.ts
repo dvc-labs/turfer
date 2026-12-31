@@ -22,6 +22,7 @@ const settings = {
   AUTH_SERVER_SECRET: "invented-server-secret-0123456789abcdefghijklmnop",
   AUTH_HMAC_KEY: "invented-hmac-key-0123456789abcdefghijklmnopqrstu",
   NOTE_KEYS: "1:invented-note-key-0123456789abcdefghijklmnopq",
+  PASSWORD_PEPPERS: "1:invented-pepper-0123456789abcdefghijklmnopqrstu",
 };
 
 let env: Env | undefined;

@@ -15,6 +15,7 @@ import { field, parseClockTime, typingClockTime } from "../../apps/web/src/compo
 import { timeField } from "../../apps/web/src/components/time-field.ts";
 import { monthGrid } from "../../apps/web/src/components/month-grid.ts";
 import { select } from "../../apps/web/src/components/select.ts";
+import { check } from "../../apps/web/src/components/check.ts";
 import { toggle } from "../../apps/web/src/components/toggle.ts";
 
 beforeEach(() => document.body.replaceChildren());
@@ -1567,5 +1568,43 @@ describe("switch", () => {
 
   it("can start switched on", () => {
     expect(toggle({ label: "Dashboard delen", name: "share", checked: true }).input.checked).toBe(true);
+  });
+});
+
+// A yes given on purpose, such as agreeing to the terms: a checkbox, never a
+// switch, so that a screen reader says what it is.
+describe("check", () => {
+  it("is a real checkbox with its label, not a switch, empty until ticked", () => {
+    const onChange = vi.fn();
+    const agree = check({ label: "Ik ga akkoord met de gebruiksvoorwaarden.", name: "terms", onChange, hint: "Nog een concept." });
+    document.body.append(agree.root);
+
+    expect(agree.input.type).toBe("checkbox");
+    expect(agree.input.getAttribute("role")).toBeNull();
+    expect(agree.input.labels?.[0]?.textContent).toBe("Ik ga akkoord met de gebruiksvoorwaarden.");
+    expect(agree.input.checked).toBe(false);
+    expect(described(agree.input)).toEqual(["Nog een concept."]);
+
+    agree.input.labels?.[0]?.click();
+    expect(agree.input.checked).toBe(true);
+    expect(onChange).toHaveBeenCalledWith(true);
+  });
+
+  it("can start ticked", () => {
+    expect(check({ label: "Ja", name: "yes", checked: true }).input.checked).toBe(true);
+  });
+
+  // As a field: what is wrong stands under the label, and the box says so.
+  it("says what is wrong under its label, and forgets it again", () => {
+    const agree = check({ label: "Ik ben 13 jaar of ouder.", name: "age", hint: "Zo zegt de wet het." });
+    document.body.append(agree.root);
+
+    agree.setError("Vink dit aan om te registreren.");
+    expect(agree.input.getAttribute("aria-invalid")).toBe("true");
+    expect(described(agree.input)).toEqual(["Zo zegt de wet het.", "Vink dit aan om te registreren."]);
+
+    agree.setError(null);
+    expect(agree.input.hasAttribute("aria-invalid")).toBe(false);
+    expect(described(agree.input)).toEqual(["Zo zegt de wet het."]);
   });
 });

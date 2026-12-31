@@ -7,10 +7,10 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { themes } from "@turfer/core";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { button, buttonLink, buttonRow, isOwnAddress, ownPlaceOf, setBusy } from "../../apps/web/src/components/button.ts";
+import { button, buttonLink, buttonRow, isOwnAddress, oneAtATime, ownPlaceOf, setBusy } from "../../apps/web/src/components/button.ts";
 import { card } from "../../apps/web/src/components/card.ts";
 import { messageDialog } from "../../apps/web/src/components/dialog.ts";
-import { disclosure } from "../../apps/web/src/components/disclosure.ts";
+import { disclosure, disclosureButton } from "../../apps/web/src/components/disclosure.ts";
 import { field } from "../../apps/web/src/components/field.ts";
 import { form, formWide } from "../../apps/web/src/components/form.ts";
 import { lineBadge, setLineColour } from "../../apps/web/src/components/line-badge.ts";
@@ -433,6 +433,39 @@ describe("disclosure", () => {
     expect(more.querySelector("summary")?.textContent).toBe("Haltes en afstanden per lijn");
     expect(disclosure({ summary: "x", children: [], open: true }).open).toBe(true);
   });
+
+  // For a part apart from its button, such as registering on sign-in.
+  it("can be a button that opens a part elsewhere, and says whether it is open and which part", () => {
+    const part = text("Registreren");
+    const opener = disclosureButton({ label: "Nog geen account?", part });
+    document.body.append(opener, part);
+
+    expect(opener.tagName).toBe("BUTTON");
+    expect(opener.type).toBe("button");
+    expect(opener.textContent).toBe("Nog geen account?");
+    expect(opener.getAttribute("aria-controls")).toBe(part.id);
+    expect(part.id).not.toBe("");
+    expect(opener.getAttribute("aria-expanded")).toBe("false");
+    expect(part.hidden).toBe(true);
+
+    opener.click();
+    expect(opener.getAttribute("aria-expanded")).toBe("true");
+    expect(part.hidden).toBe(false);
+
+    opener.click();
+    expect(part.hidden).toBe(true);
+    document.body.replaceChildren();
+  });
+
+  it("keeps the id a part has, and can start open", () => {
+    const part = text("x");
+    part.id = "own";
+    const opener = disclosureButton({ label: "x", part, open: true });
+
+    expect(opener.getAttribute("aria-controls")).toBe("own");
+    expect(opener.getAttribute("aria-expanded")).toBe("true");
+    expect(part.hidden).toBe(false);
+  });
 });
 
 describe("text", () => {
@@ -808,6 +841,81 @@ describe("button", () => {
     setBusy(save, false);
     expect(save.disabled).toBe(false);
     expect(save.getAttribute("aria-busy")).toBeNull();
+  });
+});
+
+// Buttons that start the same thing, of which one may work at a time, such
+// as signing in and registering with Google (CodeRabbit on turfer#114).
+describe("buttons that start one at a time", () => {
+  const pair = () => {
+    const first = button({ label: "Aanmelden met Google" });
+    const second = button({ label: "Registreren met Google", kind: "secondary" });
+    document.body.append(first, second);
+    return { first, second, starts: oneAtATime(first, second) };
+  };
+  const state = (...buttons: HTMLButtonElement[]) => buttons.map((each) => [each.disabled, each.getAttribute("aria-busy")]);
+  // A page that the browser brings back with Back, as it was.
+  const broughtBack = (persisted: boolean) => window.dispatchEvent(Object.assign(new Event("pageshow"), { persisted }));
+
+  it("lets one start, says it is busy, and keeps the others waiting", () => {
+    const { first, second, starts } = pair();
+
+    expect(starts.start(first)).toBe(true);
+    expect(state(first, second)).toEqual([
+      [true, "true"],
+      [true, null],
+    ]);
+    expect(starts.start(second)).toBe(false);
+    expect(state(first, second)).toEqual([
+      [true, "true"],
+      [true, null],
+    ]);
+  });
+
+  it("has them all ready again when the start fails", () => {
+    const { first, second, starts } = pair();
+    starts.start(second);
+
+    starts.failed();
+
+    expect(state(first, second)).toEqual([
+      [false, null],
+      [false, null],
+    ]);
+    expect(starts.start(first)).toBe(true);
+  });
+
+  // After a start that left the page, Back may show it as it was, with its
+  // buttons off: then they are ready again.
+  it("has them ready again when the browser brings the page back with Back", () => {
+    const { first, second, starts } = pair();
+    starts.start(first);
+
+    broughtBack(false);
+    expect(state(first, second)).toEqual([
+      [true, "true"],
+      [true, null],
+    ]);
+
+    broughtBack(true);
+    expect(state(first, second)).toEqual([
+      [false, null],
+      [false, null],
+    ]);
+  });
+
+  it("leaves buttons that are no longer on the page alone", () => {
+    const { first, second, starts } = pair();
+    starts.start(first);
+    first.remove();
+    second.remove();
+
+    broughtBack(true);
+
+    expect(state(first, second)).toEqual([
+      [true, "true"],
+      [true, null],
+    ]);
   });
 });
 

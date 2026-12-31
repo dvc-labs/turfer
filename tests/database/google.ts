@@ -91,10 +91,15 @@ interface Injector {
   inject(options: InjectOptions): Promise<LightMyRequestResponse>;
 }
 
-// The whole round: the button, Google, and back to Turfer. With a body, the
-// start of the sign-in sends it as JSON, as the page sends the address to
-// come back to. Every cookie on the way goes through the one check of the
-// cookies of sign-in.
+// The two yeses of a registration, which a first sign-in needs to make an
+// account (step 4.1). The rounds below send them unless a test says
+// otherwise: most tests start from an empty database.
+export const agreement = { accepted_terms: true, at_least_13: true } as const;
+
+// The whole round: the button, Google, and back to Turfer. The start of the
+// sign-in sends a body as JSON, as the page sends the address to come back
+// to; with the agreement unless the test passes agreed: false. Every cookie
+// on the way goes through the one check of the cookies of sign-in.
 export async function signIn(
   app: Injector,
   google: FakeGoogle,
@@ -102,12 +107,14 @@ export async function signIn(
   browser = new Browser(),
   extra: Record<string, string> = {},
   body?: object,
+  { agreed = true }: { agreed?: boolean } = {},
 ) {
+  const sent = agreed ? { ...agreement, ...body } : body;
   const start = await app.inject({
     method: "POST",
     url: "/v1/auth/sign-in/social",
-    headers: browser.headers({ origin, ...extra, ...(body ? { "content-type": "application/json" } : {}) }),
-    ...(body ? { payload: body } : {}),
+    headers: browser.headers({ origin, ...extra, ...(sent ? { "content-type": "application/json" } : {}) }),
+    ...(sent ? { payload: sent } : {}),
   });
   browser.take(start);
   const authorize = new URL(start.json<{ url: string }>().url);

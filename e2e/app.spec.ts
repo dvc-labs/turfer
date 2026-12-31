@@ -72,6 +72,54 @@ test("offers to stay signed in, and sends the choice with the start of the sign-
   expect(errors).toEqual([]);
 });
 
+// Beslissingen 2026-12-31: registering with Google on sign-in, beside the
+// sign-in itself, with the two yes of step 4.1. The real server takes both
+// into the encrypted state of the start; a plain sign-in carries neither.
+test("offers to register with Google beside the sign-in, and sends both yes with the start", async ({ page, baseURL }) => {
+  const errors = errorsOf(page);
+  const { own } = await stopAtTheDoor(page, baseURL);
+  await page.goto("/app");
+
+  const opener = page.getByRole("button", { name: "Nog geen account?" });
+  await expect(opener).toHaveAttribute("aria-expanded", "false");
+  await expect(page.getByRole("button", { name: "Registreren met Google" })).toBeHidden();
+  await opener.click();
+  await expect(opener).toHaveAttribute("aria-expanded", "true");
+
+  const age = page.getByRole("checkbox", { name: "Ik ben 13 jaar of ouder." });
+  const terms = page.getByRole("checkbox", { name: "Ik ga akkoord met de gebruiksvoorwaarden." });
+  await expect(age).not.toBeChecked();
+  await expect(terms).not.toBeChecked();
+  // Without both, nothing leaves: the page says what is missing.
+  await page.getByText("Ik ga akkoord met de gebruiksvoorwaarden.").click();
+  await page.getByRole("button", { name: "Registreren met Google" }).click();
+  await expect(page.getByText("Vink allebei aan om te registreren.")).toBeVisible();
+  await expect(age).toBeFocused();
+
+  await page.keyboard.press("Space");
+  await expect(age).toBeChecked();
+  const started = page.waitForRequest((request) => request.method() === "POST" && new URL(request.url()).pathname === "/v1/auth/sign-in/social");
+  await page.getByRole("button", { name: "Registreren met Google" }).click();
+  const start = await started;
+  await page.waitForURL((url) => url.origin !== own);
+
+  expect(start.postDataJSON()).toEqual({ return_to: "/app", stay_signed_in: false, accepted_terms: true, at_least_13: true });
+  expect((await start.response())?.status()).toBe(200);
+  expect(errors).toEqual([]);
+});
+
+test("says plainly that a new account needs both yes, with the part to register open", async ({ page }) => {
+  const errors = errorsOf(page);
+  await page.goto("/app?error=terms_not_accepted");
+
+  await expect(page.getByRole("alert").filter({ hasText: "nog geen account" })).toHaveText(
+    "Je hebt nog geen account bij Turfer. Vink onder ‘Nog geen account?’ allebei aan en registreer met Google.",
+  );
+  await expect(page.getByRole("checkbox", { name: "Ik ben 13 jaar of ouder." })).toBeVisible();
+  expect(new URL(page.url()).search).toBe("");
+  expect(errors).toEqual([]);
+});
+
 test("says plainly that another Google account may not get in", async ({ page }) => {
   const errors = errorsOf(page);
   await page.goto("/app?error=account_not_allowed&error_description=account_not_allowed");

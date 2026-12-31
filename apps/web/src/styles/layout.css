@@ -122,8 +122,21 @@
   text-align: center;
 }
 
-.page-main--centred .toggle {
+.page-main--centred .toggle,
+.page-main--centred .check {
   text-align: start;
+}
+
+/* Under the main action, such as registering on sign-in: in the middle as
+   well, and each box keeps its words beside it. */
+.page-below {
+  display: flex;
+  flex-direction: column;
+  gap: var(--flow);
+}
+
+.page-main--centred .page-below {
+  align-items: center;
 }
 
 .page-main--centred .button-row {

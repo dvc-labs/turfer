@@ -186,6 +186,15 @@ export function checkedInput<S extends RouteSpec>(spec: S, raw: RawInput): Pick<
   return { params, query, body } as Pick<RouteInput<S>, "params" | "query" | "body">;
 }
 
+// A body checked against a schema of its own, as checkedInput checks one, for
+// a route outside addRoute: registration (auth/sign-up.ts).
+export function checkedBody<T>(schema: z.ZodType<T>, body: unknown): T {
+  const issues: Issues = { fields: [], rules: [], plain: 0 };
+  const checked = check("body", schema, body, issues) as T | undefined;
+  if (issues.fields.length > 0 || checked === undefined) throw refusal(issues);
+  return checked;
+}
+
 export function addRoute<S extends RouteSpec, L extends FastifyBaseLogger>(app: AnyApp<L>, spec: S, handler: Handler<S>): void {
   if (!/^\/v1\/[\w{}/-]+$/.test(spec.path)) {
     throw new Error(`Every route lives under /v1: ${spec.path}`);

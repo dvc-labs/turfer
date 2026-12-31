@@ -19,6 +19,7 @@ export * from "./schemas/errors.ts";
 export * from "./schemas/line-color.ts";
 export * from "./schemas/line.ts";
 export * from "./schemas/me.ts";
+export * from "./schemas/registration.ts";
 export * from "./schemas/reward.ts";
 export * from "./schemas/ride.ts";
 export * from "./schemas/route.ts";

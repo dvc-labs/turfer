@@ -201,6 +201,57 @@ describe("configuration", () => {
     });
   });
 
+  // The pepper of the passwords: a key of its own that goes into every hash
+  // and is never in the database, in versions as NOTE_KEYS, so that a new
+  // pepper can join while every hash made with the old one still opens.
+  describe("PASSWORD_PEPPERS", () => {
+    const one = "invented-pepper-0123456789abcdefghijklmnopqrstu";
+    const two = "invented-second-pepper-0123456789abcdefghijklm";
+
+    it("takes one pepper with its version", () => {
+      const { PASSWORD_PEPPERS } = loadConfig({ ...local, PASSWORD_PEPPERS: `1:${one}` });
+
+      expect(PASSWORD_PEPPERS.current).toBe(1);
+      expect([...PASSWORD_PEPPERS.keys]).toEqual([[1, one]]);
+    });
+
+    it("takes several, and hashes with the highest version", () => {
+      const { PASSWORD_PEPPERS } = loadConfig({ ...local, PASSWORD_PEPPERS: `2:${two},1:${one}` });
+
+      expect(PASSWORD_PEPPERS.current).toBe(2);
+      expect(PASSWORD_PEPPERS.keys.get(1)).toBe(one);
+    });
+
+    it.each([
+      ["a pepper without a version", one],
+      ["the same version twice", `1:${one},1:${two}`],
+      ["a short pepper", "1:too-short"],
+      ["a pepper with few different characters", `1:${"0123456789abcde".repeat(3)}`],
+    ])("refuses %s, without showing the value", (_case, value) => {
+      const failure = failureOf({ ...local, PASSWORD_PEPPERS: value });
+
+      expect(failure.invalid).toEqual(["PASSWORD_PEPPERS"]);
+      expect(failure.message).not.toContain(one);
+    });
+
+    // Each key has one job: a pepper that is another key would have to be
+    // replaced with it, and every password with it.
+    it.each(["AUTH_SERVER_SECRET", "AUTH_HMAC_KEY"])("refuses a pepper that is also %s", (name) => {
+      const failure = failureOf({ ...local, PASSWORD_PEPPERS: `1:${local[name] ?? ""}` });
+
+      expect(failure.invalid).toEqual(["PASSWORD_PEPPERS"]);
+      expect(failure.message).not.toContain(local[name]);
+    });
+
+    it("refuses a pepper that is also a key of the notes", () => {
+      const note = (local["NOTE_KEYS"] ?? "").slice(2);
+      const failure = failureOf({ ...local, PASSWORD_PEPPERS: `1:${note}` });
+
+      expect(failure.invalid).toEqual(["PASSWORD_PEPPERS"]);
+      expect(failure.message).not.toContain(note);
+    });
+  });
+
   // The library also reads names of its own from the environment. Turfer's
   // names differ, so only config.ts decides what Better Auth gets.
   it("uses no name that Better Auth reads by itself", () => {

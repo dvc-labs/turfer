@@ -6,7 +6,7 @@ import { pino, type DestinationStream, type Logger } from "pino";
 // of the D2 review of step 3.8b). A plain key, such as the key of a stop or a
 // piece of route, stays readable.
 const secretKey =
-  /authorization|cookie|password|secret|token|api[-_]?key|^t?otp$|backup[-_]?codes?|session|private[-_]?key|hmac[-_]?key|^note[-_]?keys$|^app[-_]?key$|access[-_]?key|webhook/i;
+  /authorization|cookie|password|pepper|secret|token|api[-_]?key|^t?otp$|backup[-_]?codes?|session|private[-_]?key|hmac[-_]?key|^note[-_]?keys$|^app[-_]?key$|access[-_]?key|webhook/i;
 
 // A key named code holds an error code, or a code that signs someone in. An
 // error code stays readable: Turfer's own (not_found), Node's (ECONNREFUSED)
@@ -63,7 +63,7 @@ const patterns: [RegExp, string][] = [
   // .env file shows it: NAME=value or NAME: value, in quotes or bare. Last,
   // so that a key in PEM goes whole first.
   [
-    /((?<![A-Za-z0-9_])(?:[A-Z0-9]{1,32}_){0,8}(?:SECRET|TOKEN|PASSWORD|HMAC_KEY|NOTE_KEYS|APP_KEY|PRIVATE_KEY|ACCESS_KEY|ACCESS_KEY_ID|WEBHOOK|DATABASE_URL)\s{0,8}[=:]\s{0,8})(?:'(?:[^'\\\r\n]|''|\\.){0,4096}'?|"(?:[^"\\\r\n]|\\.){0,4096}"?|[^\s"';]+)/g,
+    /((?<![A-Za-z0-9_])(?:[A-Z0-9]{1,32}_){0,8}(?:SECRET|TOKEN|PASSWORD|PEPPERS?|HMAC_KEY|NOTE_KEYS|APP_KEY|PRIVATE_KEY|ACCESS_KEY|ACCESS_KEY_ID|WEBHOOK|DATABASE_URL)\s{0,8}[=:]\s{0,8})(?:'(?:[^'\\\r\n]|''|\\.){0,4096}'?|"(?:[^"\\\r\n]|\\.){0,4096}"?|[^\s"';]+)/g,
     "$1[redacted]",
   ],
 ];
@@ -118,14 +118,16 @@ export function cutAddress(url: string): string {
 }
 
 // What Fastify writes of a request, as its own description does, with the
-// address cut. Anything else under the name req stays as it is.
+// address cut, and without the address and port of the connection: no line
+// holds an IP address. Behind the proxy that address is the proxy's, but
+// locally, or after a change to the proxy, it is the visitor's own. keys.md
+// in turfer-ops finds the proxy for TRUSTED_PROXIES with Docker instead.
+// Anything else under the name req stays as it is.
 interface Asked {
   raw: unknown;
   method?: unknown;
   url?: unknown;
   host?: unknown;
-  ip?: unknown;
-  socket?: { remotePort?: unknown } | null;
 }
 
 const isAsked = (value: unknown): value is Asked => typeof value === "object" && value !== null && "raw" in value;
@@ -136,8 +138,6 @@ const describeRequest = (value: unknown) =>
         method: value.method,
         url: typeof value.url === "string" ? cutAddress(value.url) : value.url,
         host: value.host,
-        remoteAddress: value.ip,
-        remotePort: value.socket?.remotePort,
       }
     : value;
 

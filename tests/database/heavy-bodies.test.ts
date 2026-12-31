@@ -4,12 +4,14 @@
 // session cookie by someone without an account, took more memory than the
 // server has, and the process died. Now every such request is refused or
 // answered, one large body is read at a time, and the server keeps
-// answering.
+// answering. Since step 4.1 also under a wave of registrations, each of which
+// hashes a password outside the heap.
 import { type ChildProcess, spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { importBodyLimit } from "../../apps/server/src/api/openapi.ts";
+import { signUpBodyLimit } from "../../apps/server/src/auth/sign-up.ts";
 import { defaultBodyLimit } from "../../apps/server/src/http/limits.ts";
 import { type Env, freshDatabase } from "./harness.ts";
 
@@ -29,6 +31,7 @@ const settings = {
   AUTH_SERVER_SECRET: "invented-server-secret-0123456789abcdefghijklmnop",
   AUTH_HMAC_KEY: "invented-hmac-key-0123456789abcdefghijklmnopqrstu",
   NOTE_KEYS: "1:invented-note-key-0123456789abcdefghijklmnopq",
+  PASSWORD_PEPPERS: "1:invented-pepper-0123456789abcdefghijklmnopqrstu",
 };
 
 // The heap the container gives the server, read from the Dockerfile.
@@ -56,7 +59,9 @@ afterEach(async () => {
 });
 
 async function start(database: Env) {
-  const child = spawn(process.execPath, [heapFlag ?? "", "apps/server/src/index.ts"], {
+  // No call leaves the machine: the check of breaches is answered by
+  // no-calls-out.ts, loaded before the server.
+  const child = spawn(process.execPath, [heapFlag ?? "", "--import", "./tests/database/no-calls-out.ts", "apps/server/src/index.ts"], {
     cwd: root,
     env: { ...settings, DATABASE_URL: database.url("turfer_app"), AUTH_DATABASE_URL: database.url("turfer_auth") },
   });
@@ -153,5 +158,43 @@ describe("the real server under heavy bodies", () => {
     // As many at once as a Mac lets wait for a connection (128).
     expect(new Set(await send(100, "PUT", "/v1/me", ordinaryAtItsLimits))).toEqual(new Set(["401"]));
     await alive();
+  }, 120_000);
+
+  // A route without a session that hashes a password: a wave of
+  // registrations at once, with a made-up session cookie, and bodies on
+  // their limit. Registration is open here, so that every registration with
+  // a valid body hashes: two work at once and eight wait; the rest get 503
+  // at once. The server keeps answering, and every request gets an answer.
+  it("keeps answering under a wave of registrations, each answered", async () => {
+    env = await freshDatabase();
+    await env.owner.query(`insert into app.setting (key, value) values ('registration', '"open"')`);
+    const s = await start(env);
+    const valid = (n: number) =>
+      JSON.stringify({ email: `wave.${String(n)}@example.test`, password: `an invented password ${String(n)}`, locale: "nl", accepted_terms: true, at_least_13: true });
+    const atItsLimit = padded(`{"email":"wave@example.test","password":"${"p".repeat(100)}","locale":"nl","accepted_terms":true,"at_least_13":true,`, `"x":0}`, signUpBodyLimit.bytes - 10);
+
+    const health = (async () => {
+      const seen: number[] = [];
+      for (let i = 0; i < 20; i++) {
+        seen.push((await fetch(`${appUrl}/healthz`)).status);
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+      return seen;
+    })();
+    const answers = await Promise.all([
+      ...Array.from({ length: 60 }, (_, n) =>
+        fetch(`${appUrl}/v1/auth/sign-up/email`, { method: "POST", headers, body: valid(n) }).then((response) => response.status),
+      ),
+      ...Array.from({ length: 20 }, () =>
+        fetch(`${appUrl}/v1/auth/sign-up/email`, { method: "POST", headers, body: atItsLimit }).then((response) => response.status),
+      ),
+    ]);
+
+    expect(running(s.child), s.output()).toBe(true);
+    expect(new Set(await health)).toEqual(new Set([200]));
+    expect([...new Set(answers)].filter((status) => ![200, 400, 503].includes(status))).toEqual([]);
+    expect(answers.filter((status) => status === 200).length).toBeGreaterThanOrEqual(10);
+    expect(answers.filter((status) => status === 503).length).toBeGreaterThan(0);
+    expect((await fetch(`${appUrl}/healthz`)).status).toBe(200);
   }, 120_000);
 });

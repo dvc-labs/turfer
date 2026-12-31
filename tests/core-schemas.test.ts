@@ -2,6 +2,7 @@
 // browser checks a form with them, the server checks a request with them.
 import { describe, expect, it } from "vitest";
 import {
+  agreesToTerms,
   ApiErrorBody,
   Changes,
   ClockTime,
@@ -15,6 +16,7 @@ import {
   MeWrite,
   nameKey,
   nameWithoutControls,
+  normalAddress,
   plainText,
   Ride,
   RideWrite,
@@ -22,6 +24,8 @@ import {
   rideWriteFields,
   ruleOf,
   SegmentWrite,
+  SignUpAnswer,
+  SignUpRequest,
   Stop,
   StopWrite,
   themeChoices,
@@ -361,6 +365,107 @@ describe("the rules for lines, stops, routes and segments", () => {
     expect(SegmentWrite.safeParse({ ...segment, distance_m: null }).success).toBe(true);
     for (const wrong of [{ distance_m: 0 }, { duration_s: -60 }, { distance_m: 0.5 }, { distance_m: null, duration_s: null }]) {
       expect(SegmentWrite.safeParse({ ...segment, ...wrong }).success, JSON.stringify(wrong)).toBe(false);
+    }
+  });
+});
+
+// Registration with e-mail and password (step 4.1): what a page sends. The
+// server checks it with this schema before the library gets anything, and
+// builds the library's body itself from what passed.
+describe("a registration", () => {
+  const registration = {
+    email: "new.turfer@example.test",
+    password: "correct horse battery staple",
+    locale: "fr",
+    accepted_terms: true,
+    at_least_13: true,
+  };
+  // A valid address of a given length: 64 characters before the @, labels
+  // of at most 63 after it.
+  const longAddress = (length: number) => `${"a".repeat(64)}@${"b".repeat(61)}.${"c".repeat(61)}.${"d".repeat(length - 64 - 1 - 61 - 1 - 61 - 1 - 5)}.test`;
+  const ruleOfPassword = (password: string) => issuesOf(SignUpRequest.safeParse({ ...registration, password })).map(ruleOf);
+
+  it("takes an address, a password, a language and two plain yeses", () => {
+    expect(SignUpRequest.parse(registration)).toEqual(registration);
+  });
+
+  it("leaves out whatever else a page sends, such as a name, a picture or an address to go back to", () => {
+    const parsed = SignUpRequest.parse({ ...registration, name: "<b>x</b>", image: "https://elsewhere.example/x.png", callbackURL: "//elsewhere.example" });
+
+    expect(Object.keys(parsed).sort()).toEqual(["accepted_terms", "at_least_13", "email", "locale", "password"]);
+  });
+
+  // Without both yeses nothing is kept and no mail leaves: the page cannot
+  // send an agreement on someone's behalf other than a plain true.
+  it.each([
+    ["no agreement", { accepted_terms: undefined }],
+    ["a false agreement", { accepted_terms: false }],
+    ["an agreement as text", { accepted_terms: "true" }],
+    ["no declaration of age", { at_least_13: undefined }],
+    ["a false declaration of age", { at_least_13: false }],
+  ])("refuses %s", (_case, changed) => {
+    expect(SignUpRequest.safeParse({ ...registration, ...changed }).success).toBe(false);
+  });
+
+  it("takes only the four languages", () => {
+    for (const locale of locales) expect(SignUpRequest.safeParse({ ...registration, locale }).success, locale).toBe(true);
+    for (const locale of ["es", "NL", "nl-BE", "../nl", ""]) expect(SignUpRequest.safeParse({ ...registration, locale }).success, locale).toBe(false);
+  });
+
+  // An address at most 254 characters, without NUL or a line break.
+  it.each([
+    ["an address of 255 characters", longAddress(255)],
+    ["an address with NUL", "new\u0000turfer@example.test"],
+    ["an address with a line break", "new.turfer@example.test\nBcc: other@example.test"],
+    ["no address", "not an address"],
+  ])("refuses %s", (_case, email) => {
+    expect(SignUpRequest.safeParse({ ...registration, email }).success).toBe(false);
+  });
+
+  it("takes an address of 254 characters", () => {
+    expect(longAddress(254)).toHaveLength(254);
+    expect(SignUpRequest.safeParse({ ...registration, email: longAddress(254) }).success).toBe(true);
+  });
+
+  // 8 to 128 characters, each character counted once (NIST SP 800-63B-4),
+  // in one spelling (NFC). No other rule: no digit or sign asked, never
+  // trimmed. Each limit has a code of its own, so the form can say which.
+  it("takes a password of 8 to 128 characters, spaces and all", () => {
+    for (const password of ["12345678", " ".repeat(8), "x".repeat(128), "😀".repeat(128), "cafe\u0301 au lait"]) {
+      expect(SignUpRequest.safeParse({ ...registration, password }).success, password).toBe(true);
+    }
+  });
+
+  it("refuses a password of 7 characters with password_too_short, and of 129 with password_too_long", () => {
+    expect(ruleOfPassword("1234567")).toEqual(["password_too_short"]);
+    expect(ruleOfPassword("😀".repeat(7))).toEqual(["password_too_short"]);
+    expect(ruleOfPassword("x".repeat(129))).toEqual(["password_too_long"]);
+    expect(ruleOfPassword("😀".repeat(129))).toEqual(["password_too_long"]);
+  });
+
+  it("knows both codes as error codes of the API, and those of a breach", () => {
+    expect(errorCodes).toEqual(
+      expect.arrayContaining(["password_too_short", "password_too_long", "password_breached", "password_check_unavailable"]),
+    );
+  });
+
+  it("keeps an address in small letters, as the library does", () => {
+    expect(normalAddress("New.Turfer@Example.TEST")).toBe("new.turfer@example.test");
+  });
+
+  it("answers the same, whatever became of it", () => {
+    expect(SignUpAnswer.parse({ next: "confirm_address" })).toEqual({ next: "confirm_address" });
+    expect(SignUpAnswer.safeParse({ next: "confirm_address", user: {} }).success).toBe(false);
+  });
+});
+
+// The first sign-in with Google makes an account only with the same two
+// yeses, sent with the start of the sign-in (step 4.1).
+describe("the agreement at a first sign-in with Google", () => {
+  it("counts only two plain yeses", () => {
+    expect(agreesToTerms({ return_to: "/app", accepted_terms: true, at_least_13: true })).toBe(true);
+    for (const sent of [{ accepted_terms: true }, { at_least_13: true }, { accepted_terms: "true", at_least_13: true }, {}, null]) {
+      expect(agreesToTerms(sent), JSON.stringify(sent)).toBe(false);
     }
   });
 });

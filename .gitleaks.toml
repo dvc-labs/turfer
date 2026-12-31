@@ -31,10 +31,12 @@ keywords = ["postgres"]
 regexTarget = "secret"
 regexes = ['''^(?i:wachtwoord|password|invented(?:-[a-z]+)*)$''', '''^<[^<>]+>$''', '''^(?:\$\{[^{}]*\})+$''']
 
-# NOTE_KEYS: one or more keys, each after its version and a colon.
+# NOTE_KEYS and PASSWORD_PEPPERS: one or more keys, each after its version
+# and a colon. The pepper of the passwords has exactly the shape of a key
+# for notes, so this one rule finds both; secret-hook.test.ts tries each.
 [[rules]]
 id = "turfer-note-keys"
-description = "A key for notes, after its version"
+description = "A key for notes or a pepper for passwords, after its version"
 # config.ts takes a version of up to six digits that does not start with 0,
 # and a key from 32 characters on, padding included, in base64 or base64url;
 # so does the rule. A random key of 32 characters can fall to an entropy near

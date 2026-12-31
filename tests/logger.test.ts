@@ -259,6 +259,10 @@ describe("logger: the secrets of keys.md", () => {
       const [one, two] = [base64(48), base64(48)];
       return { value: `2:${two},1:${one}`, secret: `${one} ${two}` };
     }],
+    ["PASSWORD_PEPPERS", () => {
+      const [one, two] = [base64(48), base64(48)];
+      return { value: `2:${two},1:${one}`, secret: `${one} ${two}` };
+    }],
     ["APP_KEY", () => ({ value: ["base64", ":", base64(32)].join(""), secret: "" })],
     ["SMTP_PASSWORD", () => ({ value: randomUUID(), secret: "" })],
     ["GOOGLE_CLIENT_SECRET", () => ({ value: ["GOC", "SPX-", pick(alphanumeric, 28)].join(""), secret: "" })],
@@ -459,16 +463,20 @@ describe("logger: the address of a request", () => {
     expect(output).not.toContain("invented-token-in-the-address");
   });
 
-  it("keeps the method and the host next to it", async () => {
+  // No line holds an IP address (accounts.md in turfer-ops). Behind the
+  // proxy the address of the connection is the proxy's, but locally, or
+  // after a change to the proxy, it would be the visitor's own: it never
+  // goes into the line, nor its port.
+  it("keeps the method and the host next to it, and never the address or port of the connection", async () => {
     const { logger, lines } = capture();
     const app = fastify({ loggerInstance: logger });
     app.get("/x", (_request, reply) => reply.send({ ok: true }));
-    await app.inject({ method: "GET", url: "/x", headers: { host: "turfer.example.test" } });
+    await app.inject({ method: "GET", url: "/x", headers: { host: "turfer.example.test" }, remoteAddress: "198.51.100.23" });
     await app.close();
 
-    expect(JSON.parse(lines[0] ?? "")).toMatchObject({
-      msg: "incoming request",
-      req: { method: "GET", url: "/x", host: "turfer.example.test" },
-    });
+    const incoming = JSON.parse(lines[0] ?? "") as { req?: Record<string, unknown> };
+    expect(incoming).toMatchObject({ msg: "incoming request", req: { method: "GET", url: "/x", host: "turfer.example.test" } });
+    expect(Object.keys(incoming.req ?? {}).sort()).toEqual(["host", "method", "url"]);
+    expect(lines.join("")).not.toContain("198.51.100.23");
   });
 });

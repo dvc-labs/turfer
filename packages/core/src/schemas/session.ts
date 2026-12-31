@@ -24,8 +24,15 @@ export const isScreenAddress = (path: string): boolean => path.length <= longest
 
 // What a page sends with the start of a sign-in: the path of the screen to
 // come back to, and whether the session stays signed in (the switch on the
-// sign-in screen). Nothing else: no query, no other site.
-export const SignInRequest = z.object({ return_to: z.string().refine(isScreenAddress), stay_signed_in: z.boolean().optional() });
+// sign-in screen). A page that registers with Google sends the two yeses of
+// a registration as well (registration.ts): a first sign-in makes an account
+// only with them. Nothing else: no query, no other site.
+export const SignInRequest = z.object({
+  return_to: z.string().refine(isScreenAddress),
+  stay_signed_in: z.boolean().optional(),
+  accepted_terms: z.literal(true).optional(),
+  at_least_13: z.literal(true).optional(),
+});
 export type SignInRequest = z.infer<typeof SignInRequest>;
 
 // Where a browser comes back after signing in: the screen the page named,
@@ -51,3 +58,8 @@ export const SignInStart = z.object({ url: z.url({ protocol: /^https$/ }) });
 // may not get in while registration is closed. Any other code is a failure
 // on the way, such as a sign-in that took too long.
 export const signInRefused = "account_not_allowed";
+
+// terms_not_accepted: a Google account that may get in, but has no account
+// at Turfer yet, signed in without the two yeses of a registration. It
+// registers first, on the screen that asks them (step 4.1).
+export const termsNotAccepted = "terms_not_accepted";

@@ -2,8 +2,9 @@
 // every other address under /v1/auth is answered by Fastify with 404, however
 // it is spelled. A list of allowed routes misses nothing a plugin adds later,
 // where a list of closed ones would.
-import { type ErrorCode, returnAddress, staysSignedIn } from "@turfer/core";
-import type { FastifyBaseLogger, FastifyReply, FastifyRequest } from "fastify";
+import { type ErrorCode, agreesToTerms, returnAddress, staysSignedIn } from "@turfer/core";
+import type { FastifyBaseLogger, FastifyReply, FastifyRequest, RouteHandlerMethod } from "fastify";
+import { type BodyLimit, routeBodyLimit } from "../http/limits.ts";
 import type { AnyApp, RouteSpec } from "../http/routes.ts";
 import { type Auth, authBasePath } from "./auth.ts";
 
@@ -27,7 +28,12 @@ export const authRoutes = [
   { method: "GET", path: "/callback/google", operationId: "callbackOAuth", access: "public" },
   // Ends the session of its own cookie, and no other.
   { method: "POST", path: "/sign-out", operationId: "signOut", access: "session" },
+  // Registration with e-mail and password (step 4.1): Turfer checks the
+  // request, builds the library's body and answers itself (sign-up.ts).
+  { method: "POST", path: "/sign-up/email", operationId: "signUpEmail", access: "public" },
 ] as const satisfies readonly AuthRoute[];
+
+export type AuthPath = (typeof authRoutes)[number]["path"];
 
 // What Turfer asks of the library, whatever the browser sent. Of that, only
 // the address to come back to is used, and only as the path of a screen:
@@ -35,14 +41,16 @@ export const authRoutes = [
 // comes back to the same screen, where sign-in stands, with a code. And
 // whether the session stays signed in, which only a plain true turns on: the
 // library keeps it in the encrypted state of the sign-in, and auth.ts reads
-// it back when the session is made.
+// it back when the session is made. The same state carries whether the page
+// sent the two yeses of a registration: only then does a first sign-in make
+// an account (step 4.1).
 function signIn(sent: unknown): string {
   const address = returnAddress(sent);
   return JSON.stringify({
     provider: "google",
     callbackURL: address,
     errorCallbackURL: address,
-    additionalData: { staySignedIn: staysSignedIn(sent) },
+    additionalData: { staySignedIn: staysSignedIn(sent), agreedToTerms: agreesToTerms(sent) },
   });
 }
 
@@ -64,6 +72,9 @@ const codes: Partial<Record<number, ErrorCode>> = {
   401: "unauthenticated",
   403: "forbidden",
   404: "not_found",
+  // The only 503 of the library is Turfer's own: too many passwords are
+  // hashed at once (passwords.ts).
+  503: "server_busy",
 };
 
 // Copies the cookies the library set onto Fastify's answer. A cookie it set
@@ -78,11 +89,14 @@ export function copyCookies(from: Headers, reply: FastifyReply): void {
 
 // The library's answer, in Turfer's format: its redirects and cookies as they
 // are, and for an error only a code. Its own message is an English sentence,
-// so it goes to the log.
-async function send(response: Response, reply: FastifyReply, log: FastifyBaseLogger) {
+// so it goes to the log. A 503 keeps its Retry-After, which says when to try
+// again.
+export async function send(response: Response, reply: FastifyReply, log: FastifyBaseLogger) {
   copyCookies(response.headers, reply);
   const location = response.headers.get("location");
   if (location !== null) reply.header("location", location);
+  const retryAfter = response.headers.get("retry-after");
+  if (response.status === 503 && retryAfter !== null) reply.header("retry-after", retryAfter);
 
   if (response.status >= 400) {
     const answer: unknown = await response.json().catch(() => null);
@@ -96,10 +110,42 @@ async function send(response: Response, reply: FastifyReply, log: FastifyBaseLog
   return reply.code(response.status).send(await response.text());
 }
 
-export function addAuthRoutes<L extends FastifyBaseLogger>(app: AnyApp<L>, auth: Pick<Auth, "handler">, appUrl: string): void {
+// The request for the library at the address of a route, not the one the
+// browser sent, with the headers of the browser and a body of Turfer's.
+export function libraryRequest(path: AuthPath, request: FastifyRequest, origin: string, body: string): Request {
+  const headers = webHeaders(request);
+  headers.set("content-type", "application/json");
+  return new Request(new URL(`${authBasePath}${path}`, origin), { method: "POST", headers, body });
+}
+
+// A route with a handler of its own (sign-up.ts) is served by it, with the
+// limit of its body if it has one; every other one passes its request on as
+// below.
+export interface OwnAuthRoute {
+  handler: RouteHandlerMethod;
+  bodyLimit?: BodyLimit;
+}
+
+export function addAuthRoutes<L extends FastifyBaseLogger>(
+  app: AnyApp<L>,
+  auth: Pick<Auth, "handler">,
+  appUrl: string,
+  own: Partial<Record<AuthPath, OwnAuthRoute>> = {},
+): void {
   const origin = new URL(appUrl).origin;
 
   for (const route of authRoutes) {
+    const served = own[route.path];
+    if (served) {
+      const limit = served.bodyLimit;
+      app.route({
+        method: route.method,
+        url: `${authBasePath}${route.path}`,
+        handler: served.handler,
+        ...(limit === undefined ? {} : { bodyLimit: limit.bytes, config: { [routeBodyLimit]: limit } }),
+      });
+      continue;
+    }
     app.route({
       method: route.method,
       url: `${authBasePath}${route.path}`,

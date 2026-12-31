@@ -96,6 +96,27 @@ describe("lint: tests that do not run", () => {
   });
 });
 
+// The synchronous Argon2 hashes on the thread that answers every request
+// (step 4.1): the server takes the asynchronous one, through passwords.ts.
+describe("lint: hashing a password", () => {
+  it.each([
+    ["importing it", 'import { argon2Sync } from "node:crypto";\nexport const hash = argon2Sync;'],
+    ["calling it on the module", 'import * as crypto from "node:crypto";\nexport const hash = crypto.argon2Sync;'],
+    ["bracket access", 'import * as crypto from "node:crypto";\nexport const hash = crypto["argon2Sync"];'],
+    ["a template key", 'import * as crypto from "node:crypto";\nexport const hash = crypto[`argon2Sync`];'],
+  ])("rejects the synchronous Argon2 by %s in the server", async (_name, code) => {
+    expect(await brokenRules(code, "apps/server/src/probe.ts")).toContain("no-restricted-syntax");
+  });
+
+  it("allows the asynchronous one", async () => {
+    expect(await brokenRules('import { argon2 } from "node:crypto";\nexport const hash = argon2;', "apps/server/src/probe.ts")).toEqual([]);
+  });
+
+  it("still refuses HTML in the server", async () => {
+    expect(await brokenRules("document.body.innerHTML = location.hash;", "apps/server/src/probe.ts")).toContain("no-restricted-syntax");
+  });
+});
+
 describe("lint: the environment", () => {
   const read = "export const port = process.env.PORT;";
 

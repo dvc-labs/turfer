@@ -325,7 +325,7 @@ export const getExportRoute = {
 // it. That took 115 MB for 5 MiB, 206 MB for 15 MiB, 277 MB for 25 MiB and
 // 431 MB for 49 MiB, measured on made-up files full of rides with a heap of
 // 256 MB, before the server's own memory and before anything is written.
-// The heap is 384 MB (Dockerfile) in a container of 512 MB (compose.yaml):
+// The heap is 384 MB (Dockerfile) in a container of 768 MB (compose.yaml):
 // a file of 15 MiB leaves room there for the server itself and for the
 // writing, and a server that runs out is stopped. A higher limit needs more
 // memory there first, or an import that reads its file in parts.

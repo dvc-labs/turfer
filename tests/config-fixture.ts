@@ -16,6 +16,7 @@ export const inventedEnv = {
   AUTH_SERVER_SECRET: "invented-server-secret-0123456789abcdefghijklmnop",
   AUTH_HMAC_KEY: "invented-hmac-key-0123456789abcdefghijklmnopqrstu",
   NOTE_KEYS: "1:invented-note-key-0123456789abcdefghijklmnopq",
+  PASSWORD_PEPPERS: "1:invented-pepper-0123456789abcdefghijklmnopqrstu",
 } as const;
 
 // GOOGLE_ALLOWED_SUB_TWO is optional, so it is not in inventedEnv: a test that

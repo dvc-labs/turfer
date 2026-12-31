@@ -36,6 +36,7 @@ const settings: Record<string, string> = {
   AUTH_SERVER_SECRET: `${marker}-server-0123456789abcdefghij`,
   AUTH_HMAC_KEY: `${marker}-hmac-0123456789abcdefghijkl`,
   NOTE_KEYS: `1:${marker}-notes-0123456789abcdefghij`,
+  PASSWORD_PEPPERS: `1:${marker}-pepper-0123456789abcdefghi`,
   HOST_PORT: "18099",
 };
 const settingNames = [...variableNames, ...migrationVariableNames].filter((name) => name !== "NODE_ENV");
@@ -302,3 +303,98 @@ describe("an app older than its database", () => {
     }
   });
 });
+
+// Passwords are hashed with Node's own Argon2id (step 4.1), in a container
+// with the memory of compose.yaml: each hash takes some 19 MiB outside the
+// heap, and the limit lets two run at once and eight wait. Here 60 at once
+// in a one-off container with the hardening of compose.yaml: the placed ones
+// hash and open, the rest are refused at once, and the process grows by no
+// more than two hashes.
+describe("passwords in the image", () => {
+  const script = `
+    import { passwordHashing } from "/app/apps/server/src/auth/passwords.ts";
+    const peppers = { current: 1, keys: new Map([[1, "${marker}-pepper-0123456789abcdefghi"]]) };
+    const hashing = passwordHashing({ peppers });
+    const base = process.memoryUsage().rss;
+    let peak = base;
+    const sampler = setInterval(() => { peak = Math.max(peak, process.memoryUsage().rss); }, 2);
+    const results = await Promise.allSettled(Array.from({ length: 60 }, (_, n) => hashing.hash("an invented password " + n)));
+    clearInterval(sampler);
+    const made = results.filter((result) => result.status === "fulfilled").map((result) => result.value);
+    const busy = results.filter((result) => result.status === "rejected" && result.reason?.body?.code === "server_busy").length;
+    const opens = await hashing.verify({ hash: made[0], password: "an invented password 0" });
+    const wrong = await hashing.verify({ hash: made[0], password: "another invented password" });
+    process.stdout.write(JSON.stringify({ made: made.length, busy, opens, wrong, kind: made[0].split("$").slice(0, 4).join("$"), grewMiB: (peak - base) / 1048576 }));
+  `;
+
+  it("hashes with Node's own Argon2id, two at once, within its memory", () => {
+    const { status, stdout, output } = run("node", "--input-type=module", "--eval", script);
+
+    expect(status, output).toBe(0);
+    const result = JSON.parse(stdout) as { made: number; busy: number; opens: boolean; wrong: boolean; kind: string; grewMiB: number };
+    expect(result).toMatchObject({ made: 10, busy: 50, opens: true, wrong: false, kind: "$argon2id$v=19$m=19456,t=2,p=1,k=1" });
+    expect(result.grewMiB).toBeLessThan(2 * 19 + 24);
+  });
+
+  // The app itself, with the memory of compose.yaml, under 50 registrations
+  // at once: each gets an answer, the health check stays 200, and Docker
+  // stops nothing for memory. No call leaves the machine: the check of
+  // breaches is answered by no-calls-out.ts, loaded before the server, as in
+  // the database tests. The app of the tests above makes way for it.
+  it("keeps answering 50 registrations at once, each with its answer", async () => {
+    const wave = `${project}-wave`;
+    // Open, so that every registration hashes.
+    await database.owner.query(`insert into app.setting (key, value) values ('registration', '"open"') on conflict (key) do update set value = excluded.value`);
+    compose("stop", "app");
+    const started = compose(
+      "run",
+      "--detach",
+      "--service-ports",
+      "--name",
+      wave,
+      "--volume",
+      `${join(root, "tests/database/no-calls-out.ts")}:/app/no-calls-out.ts:ro`,
+      "app",
+      "node",
+      "--max-old-space-size=384",
+      "--import",
+      "./no-calls-out.ts",
+      "apps/server/src/index.ts",
+    );
+    try {
+      expect(started.status, started.output).toBe(0);
+      expect(await until(60, async () => (await status("/healthz")) === 200), docker(["logs", wave]).output).toBe(true);
+      const body = (n: number) =>
+        JSON.stringify({ email: `wave.${String(n)}@example.test`, password: `an invented password ${String(n)}`, locale: "nl", accepted_terms: true, at_least_13: true });
+      const health: number[] = [];
+      const watching = (async () => {
+        for (let i = 0; i < 10; i++) {
+          health.push(await status("/healthz"));
+          await new Promise((resolve) => setTimeout(resolve, 100));
+        }
+      })();
+
+      const answers = await Promise.all(
+        Array.from({ length: 50 }, (_, n) =>
+          fetch(`${address}/v1/auth/sign-up/email`, {
+            method: "POST",
+            headers: { origin: settings["APP_URL"] ?? "", "content-type": "application/json" },
+            body: body(n),
+          }).then(
+            (response) => response.status,
+            () => 0,
+          ),
+        ),
+      );
+      await watching;
+
+      expect([...new Set(answers)].filter((answer) => ![200, 503].includes(answer)), docker(["logs", wave]).output).toEqual([]);
+      expect(answers.filter((answer) => answer === 200).length).toBeGreaterThanOrEqual(10);
+      expect(new Set(health)).toEqual(new Set([200]));
+      expect(docker(["inspect", wave, "--format", "{{.State.Running}} {{.State.OOMKilled}}"]).stdout.trim()).toBe("true false");
+    } finally {
+      docker(["rm", "--force", wave]);
+    }
+  });
+});
+

@@ -17,7 +17,7 @@ import { dateField } from "../src/components/date-field.ts";
 import { delayField } from "../src/components/delay-field.ts";
 import { celebrate } from "../src/components/confetti.ts";
 import { confirmDialog, messageDialog } from "../src/components/dialog.ts";
-import { disclosure } from "../src/components/disclosure.ts";
+import { disclosure, disclosureButton } from "../src/components/disclosure.ts";
 import { emptyState } from "../src/components/empty-state.ts";
 import { field } from "../src/components/field.ts";
 import { form, formWide } from "../src/components/form.ts";
@@ -44,6 +44,7 @@ import { themeIcon } from "../src/components/theme-icon.ts";
 import { tile, tileGrid } from "../src/components/tile.ts";
 import { timeField } from "../src/components/time-field.ts";
 import { closeToast, showToast } from "../src/components/toast.ts";
+import { check } from "../src/components/check.ts";
 import { toggle } from "../src/components/toggle.ts";
 import { sayWrite, writeMessages } from "../src/components/write-message.ts";
 import { colourTokens } from "../src/components/tokens.ts";
@@ -193,6 +194,8 @@ function rideForm(main = false): { root: HTMLElement; save: HTMLButtonElement } 
       late.root,
       distance.root,
       formWide(toggle({ label: "Omleiding of extra route", name: "detour", hint: "Die afstand wordt niet hergebruikt voor andere ritten." }).root),
+      formWide(check({ label: "Ik ben 13 jaar of ouder.", name: "age-example" }).root),
+      formWide(check({ label: "Ik ga akkoord met de gebruiksvoorwaarden.", name: "terms-example", checked: true }).root),
     ],
     actions: main ? [] : [inForm, button({ label: "Annuleren", kind: "secondary" })],
     // What a check finds: the field says what, the form says to check, and
@@ -676,11 +679,15 @@ function blocks(): Node[] {
       text("De ring toont pas na een korte wachttijd. Met beweging beperken staat ze stil, met de tekst ernaast; anders draait ze en is de tekst alleen voor een schermlezer."),
     ],
   });
+  // A part that a button elsewhere opens, as registering on sign-in.
+  const elsewhere = text("Dit deel opent met de knop erboven, die in een rij met andere knoppen kan staan.");
   const folded = card({
     title: "Uitklapblok",
     children: [
       disclosure({ summary: "Haltes en afstanden per lijn", children: [text("Dicht tot iemand erom vraagt.")] }),
       disclosure({ summary: "Een blok dat open staat", children: [text("De inhoud staat eronder.")], open: true }),
+      disclosureButton({ label: "Nog geen account?", part: elsewhere }),
+      elsewhere,
     ],
   });
 

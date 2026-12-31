@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { parse } from "yaml";
 import { importBodyLimit } from "../apps/server/src/api/openapi.ts";
+import { argon2Cost, hashingBounds } from "../apps/server/src/auth/passwords.ts";
 
 interface Service {
   build?: unknown;
@@ -108,15 +109,33 @@ describe("compose.yaml for Coolify", () => {
   // the server reads at a time, and Node itself: its young generation, its
   // code and its stacks. A heap raised without the limit would let the
   // kernel stop the server before Node collects garbage.
-  it("gives the server more memory than its heap, /tmp and one large body", () => {
+  //
+  // Since step 4.1 also the hashes of passwords, each with its memory of
+  // Argon2 outside the heap, as many as may run at once (auth/passwords.ts;
+  // measured: RSS grew 38 MiB with two at once), and the health check, which
+  // starts a Node of its own in the same container every 10 seconds (some
+  // 51 MiB of RSS, measured in the image).
+  it("gives the server more memory than its heap, /tmp, one large body, its hashes and the health check", () => {
     const megabytes = (value = "") => Number(/^(\d+)m$/.exec(value)?.[1]);
     const heap = Number(/--max-old-space-size=(\d+)/.exec(read("Dockerfile"))?.[1]);
     const tmp = megabytes(app()?.tmpfs?.[0]?.split("=")[1]);
     const largestBody = Math.ceil(importBodyLimit.bytes / 1024 / 1024);
     const nodeItself = 64;
+    const hashes = Math.ceil((hashingBounds.atOnce * argon2Cost.memory) / 1024);
+    const healthCheck = 64;
 
     expect(heap).toBeGreaterThan(0);
-    expect(megabytes(app()?.mem_limit)).toBeGreaterThanOrEqual(heap + tmp + largestBody + nodeItself);
+    expect(hashes).toBe(38);
+    expect(app()?.healthcheck?.test).toContain("node");
+    expect(megabytes(app()?.mem_limit)).toBeGreaterThanOrEqual(heap + tmp + largestBody + nodeItself + hashes + healthCheck);
+  });
+
+  // The sum above is 597 MB. The container gets 768 MB (Beslissingen
+  // 2026-12-31: first 640, then 768 for room beyond what was measured, such
+  // as a large import while passwords are hashed, which the image test does
+  // not measure yet). Pinned, so that it does not go back down unseen.
+  it("gives the server 768 MB, room beyond the sum", () => {
+    expect(app()?.mem_limit).toBe("768m");
   });
 
   // Node answers requests on one thread, and collects garbage, hashes and

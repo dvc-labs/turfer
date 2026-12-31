@@ -5,7 +5,7 @@
 import { randomUUID } from "node:crypto";
 import { betterAuth } from "better-auth";
 import { getMigrations } from "better-auth/db/migration";
-import { fastify } from "fastify";
+import { type LightMyRequestResponse, fastify } from "fastify";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { buildApp, type App } from "../../apps/server/src/app.ts";
 import { type Auth, authBasePath, authOptions, createAuth, keyedHash } from "../../apps/server/src/auth/auth.ts";
@@ -576,6 +576,8 @@ describe("what the library gets", () => {
       payload: {
         return_to: "/app/rides",
         stay_signed_in: true,
+        accepted_terms: true,
+        at_least_13: true,
         provider: "github",
         callbackURL: "//elders.example",
         newUserCallbackURL: "//elders.example",
@@ -609,7 +611,7 @@ describe("what the library gets", () => {
       provider: "google",
       callbackURL: "/app/rides",
       errorCallbackURL: "/app/rides",
-      additionalData: { staySignedIn: true },
+      additionalData: { staySignedIn: true, agreedToTerms: true },
     });
     // Only Google's way back keeps its query: the library needs its code and
     // its state, and takes nothing else from it.
@@ -984,8 +986,76 @@ describe("a write from another site", () => {
   });
 });
 
-// Regression test 4 of step 2.4, with a password account made by hand:
-// Turfer has no password sign-up yet (step 4.1).
+// The same agreement as a registration with e-mail and password (step 4.1):
+// a first sign-in with Google makes an account only when the page sent the
+// two yeses with its start. They ride in the encrypted state of the sign-in,
+// so nobody can add them on the way back.
+describe("the agreement at a first sign-in with Google", () => {
+  const newcomer = (n: number): Identity => ({ sub: `10000000000000000006${String(n)}`, email: `newcomer${String(n)}@example.test`, name: "Invented" });
+  const rowOf = async (email: string) =>
+    (await env.owner.query<Record<string, unknown>>(`select "termsVersion", "termsAcceptedAt" from auth."user" where email = $1`, [email])).rows[0];
+
+  it("makes no account without the two yeses, says terms_not_accepted, and leaves no trace", async () => {
+    const identity = newcomer(1);
+    const before = await counts();
+
+    const { back, browser } = await signIn(appFor(identity.sub), google, identity, new Browser(), {}, { return_to: "/app/rides" }, { agreed: false });
+
+    expect(back.headers.location).toBe("/app/rides?error=terms_not_accepted&error_description=terms_not_accepted");
+    expect(browser.jar.has(sessionCookie)).toBe(false);
+    expect(await counts()).toEqual(before);
+    expect(await everything()).not.toContain(identity.email);
+  });
+
+  it.each([
+    ["only the terms", { accepted_terms: true }],
+    ["only the age", { at_least_13: true }],
+    ["yeses as text", { accepted_terms: "true", at_least_13: "true" }],
+    ["noes", { accepted_terms: false, at_least_13: false }],
+  ])("counts %s as no agreement", async (_case, sent) => {
+    const identity = newcomer(2);
+    const before = await counts();
+
+    const { browser } = await signIn(appFor(identity.sub), google, identity, new Browser(), {}, { return_to: "/app", ...sent }, { agreed: false });
+
+    expect(browser.jar.has(sessionCookie)).toBe(false);
+    expect(await counts()).toEqual(before);
+  });
+
+  it("keeps the version of the terms and the time of a new account, and never answers them", async () => {
+    const identity = newcomer(3);
+    const made = appFor(identity.sub);
+    const before = Date.now();
+
+    const { browser } = await signIn(made, google, identity);
+    const row = await rowOf(identity.email);
+    const me = await made.inject({ method: "GET", url: "/v1/me", headers: browser.headers() });
+
+    expect(row?.["termsVersion"]).toBe("concept-2026-12");
+    expect((row?.["termsAcceptedAt"] as Date).getTime()).toBeGreaterThanOrEqual(before - 1_000);
+    expect(me.body).not.toContain("concept-2026-12");
+    expect(me.body).not.toMatch(/terms/i);
+  });
+
+  it("asks nothing of an account that exists: it signs in without the yeses", async () => {
+    const identity = newcomer(4);
+    const made = appFor(identity.sub);
+    await signIn(made, google, identity);
+
+    const { browser } = await signIn(made, google, identity, new Browser(), {}, undefined, { agreed: false });
+
+    expect(browser.jar.has(sessionCookie)).toBe(true);
+  });
+
+  it("still refuses a Google account that may not get in, with its own code, also with the yeses", async () => {
+    const { back } = await signIn(app, google, stranger);
+
+    expect(new URL(back.headers.location ?? "", origin).searchParams.get("error")).toBe("account_not_allowed");
+  });
+});
+
+// Regression test 4 of step 2.4, with a password account made by hand: a
+// registration of step 4.1 is unconfirmed, and confirming comes with 4.2.
 describe("an account with the same e-mail address", () => {
   async function passwordAccount(email: string) {
     const userId = randomUUID();
@@ -1126,16 +1196,54 @@ describe("the log of sign-in", () => {
       vi.spyOn(globalThis.console, name as "log").mockImplementation(() => undefined),
     );
     const before = lines.length;
+    // Counted before the spies go: putting one back also forgets its calls,
+    // and the check after it could never fail.
+    let calls: number[] | undefined;
     try {
       await app.inject({ method: "GET", url: "/v1/auth/callback/google?code=invented&state=invented" });
       await signIn(app, google, stranger);
     } finally {
+      calls = console.map((spy) => spy.mock.calls.length);
       for (const spy of console) spy.mockRestore();
     }
 
-    for (const spy of console) expect(spy).not.toHaveBeenCalled();
+    expect(calls).toEqual([0, 0, 0, 0, 0]);
     expect(lines.slice(before).some((line) => (JSON.parse(line) as { module?: string }).module === "auth")).toBe(true);
     expect(lines.join("")).not.toContain(stranger.email);
+  });
+
+  // An error the library did not expect, here a refused write of a session,
+  // it wrote whole to the console itself, past the logger that masks, with
+  // the values of a row in its detail (turfer-ops#130). Now Turfer answers it
+  // as the library did, and the log has only its code.
+  it("writes an error of the database nowhere but in the log, as its code", async () => {
+    const invented = "row.value.130@example.test";
+    await env.owner.query(
+      `create function auth.refuse_session() returns trigger language plpgsql as $$ begin raise exception 'refused' using errcode = '23514', detail = 'Failing row contains (${invented})'; end $$`,
+    );
+    await env.owner.query(`create trigger refuse_session before insert on auth.session for each row execute function auth.refuse_session()`);
+    const console = ["log", "info", "warn", "error", "debug"].map((name) =>
+      vi.spyOn(globalThis.console, name as "log").mockImplementation(() => undefined),
+    );
+    const before = lines.length;
+    let back: LightMyRequestResponse | undefined;
+    // Counted before the spies go, as above.
+    let calls: number[] | undefined;
+    try {
+      ({ back } = await signIn(app, google, owner));
+    } finally {
+      calls = console.map((spy) => spy.mock.calls.length);
+      for (const spy of console) spy.mockRestore();
+      await env.owner.query(`drop trigger refuse_session on auth.session`);
+      await env.owner.query(`drop function auth.refuse_session()`);
+    }
+
+    expect([back?.statusCode, back?.json()]).toEqual([500, { code: "internal_error" }]);
+    expect(calls).toEqual([0, 0, 0, 0, 0]);
+    const written = lines.slice(before).join("\n");
+    expect(written).toContain('"code":"23514"');
+    expect(written).not.toContain(invented);
+    expect(written).not.toContain("Failing row");
   });
 
   // What the lines of a whole round hold, after the masking: no address, no
@@ -1268,20 +1376,36 @@ describe("a second allowed account, in GOOGLE_ALLOWED_SUB_TWO", () => {
   it.each([
     ["without", undefined],
     ["with", second.sub],
-  ])("never lets a Google profile without a sub in, %s a second account", (_, two) => {
+  ])("never lets a Google profile without a sub in, %s a second account", async (_, two) => {
     const options = authOptions({
       config: testConfig({ AUTH_DATABASE_URL: env.url("turfer_auth"), ...(two ? { GOOGLE_ALLOWED_SUB_TWO: two } : {}) }),
       pool: env.pool("turfer_auth"),
       logger: createLogger({ write: () => undefined }),
     });
     const check = (profile: Record<string, unknown>) =>
-      options.user.validateUserInfo({
-        user: {},
-        source: { action: "create-user", method: "oauth", oauth: { providerId: "google", profile } },
-      });
+      options.user.validateUserInfo(
+        { user: {}, source: { action: "sign-in", method: "oauth", oauth: { providerId: "google", profile } } },
+        undefined as never,
+      );
 
-    expect(check({})).toEqual({ error: "account_not_allowed" });
-    expect(check({ sub: undefined })).toEqual({ error: "account_not_allowed" });
-    expect(check({ sub: owner.sub })).toBeUndefined();
+    expect(await check({})).toEqual({ error: "account_not_allowed" });
+    expect(await check({ sub: undefined })).toEqual({ error: "account_not_allowed" });
+    expect(await check({ sub: owner.sub })).toBeUndefined();
+  });
+
+  // The gate on its own: a new account of an admitted sub, without the two
+  // yeses in the state of the sign-in, is refused with its own code.
+  it("asks a new account of an admitted sub for the agreement", async () => {
+    const options = authOptions({
+      config: testConfig({ AUTH_DATABASE_URL: env.url("turfer_auth") }),
+      pool: env.pool("turfer_auth"),
+      logger: createLogger({ write: () => undefined }),
+    });
+    const created = await options.user.validateUserInfo(
+      { user: {}, source: { action: "create-user", method: "oauth", oauth: { providerId: "google", profile: { sub: owner.sub } } } },
+      undefined as never,
+    );
+
+    expect(created).toEqual({ error: "terms_not_accepted" });
   });
 });

@@ -65,6 +65,13 @@ const outcomes: Record<FailureCode, Exclude<Outcome, "kept">> = {
   unsupported_media_type: "refused",
   import_file_invalid: "refused",
   import_version_unsupported: "refused",
+  // A new password that may never be set: the same one stays refused.
+  password_too_short: "refused",
+  password_too_long: "refused",
+  password_breached: "refused",
+  // The check of breaches did not answer: the same password may go through
+  // once it does.
+  password_check_unavailable: "refusedForNow",
 };
 
 export const outcomeOf = (code: FailureCode): Exclude<Outcome, "kept"> => outcomes[code];

@@ -18,6 +18,9 @@ for (const path of [
   "/does-not-exist",
   "/app?error=account_not_allowed",
   "/app?error=state_mismatch",
+  // Back from Google without both yes: the message, and the part to
+  // register open under the sign-in.
+  "/app?error=terms_not_accepted",
 ]) {
   test(`fits the screen, upright and sideways, at ${path}`, async ({ page }) => {
     await page.goto(path);
@@ -50,7 +53,9 @@ for (const path of [
     // With a message that stays, the page may need a little scrolling on a
     // phone turned sideways: the message takes room at the end of the page,
     // so it lies over neither the main action nor the footnote.
-    await expect(page.getByRole("alert")).toBeVisible();
+    // The message: the form to register has a place for an alert of its
+    // own, empty until it says something.
+    await expect(page.getByRole("alert").filter({ hasText: /./ })).toBeVisible();
     await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
     const ends = await page.evaluate(() => {
       const edge = (selector: string, side: "top" | "bottom") => {

@@ -178,6 +178,7 @@ describe("IDOR coverage", () => {
       ["POST", "/sign-in/social", "public"],
       ["GET", "/callback/google", "public"],
       ["POST", "/sign-out", "session"],
+      ["POST", "/sign-up/email", "public"],
     ]);
   });
 });

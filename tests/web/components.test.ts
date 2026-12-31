@@ -920,6 +920,22 @@ describe("the page", () => {
     expect(document.querySelector("h1")?.textContent).toBe("Nieuwe rit");
   });
 
+  // Something for fewer visitors than the main action is for, such as
+  // registering on sign-in: under that action, never above it.
+  it("puts what a screen has for fewer visitors under the main action, with the button that opens it beside that action", () => {
+    const opener = button({ label: "Nog geen account?", kind: "text" });
+    renderPage(t, {
+      title: { text: "Turfer" },
+      content: [text("Inhoud")],
+      mainAction: { label: "Aanmelden met Google", onClick: vi.fn(), beside: opener },
+      below: [text("Registreren"), null],
+    });
+
+    expect(zones()).toEqual(["title-block", "page-content", "page-action", "page-below"]);
+    expect([...document.querySelectorAll(".page-action .button-row > *")].map((each) => each.textContent)).toEqual(["Aanmelden met Google", "Nog geen account?"]);
+    expect(document.querySelector(".page-below")?.textContent).toBe("Registreren");
+  });
+
   it("leaves out the zones a screen does not use, and offers no sign-out where none is given", () => {
     renderPage(t, { title: { text: "Turfer", display: true } });
 
