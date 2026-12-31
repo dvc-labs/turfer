@@ -414,6 +414,22 @@ describe("a large body", () => {
     expect(events).not.toContain("parsed one too many");
   });
 
+  // Found by CodeRabbit (Change Stack): a body that says it is too large is
+  // refused from that header alone, so it asks no session, which costs a
+  // question to the database of sign-in.
+  it("refuses a body that says it is too large without asking its session", async () => {
+    let asked = 0;
+    const { app } = waitingApp((request) => {
+      asked++;
+      return accountByHeader(request);
+    });
+    const answer = await app.inject({ method: "POST", url: "/v1/large", headers: { "content-type": "application/json" }, payload: `{"name":"${"x".repeat(1024 * 1024)}"}` });
+
+    expect(answer.statusCode).toBe(413);
+    expect(answer.json()).toEqual({ code: "payload_too_large" });
+    expect(asked).toBe(0);
+  });
+
   // Found by CodeRabbit on the repair: a body that went while it waited for
   // its turn kept its place in the queue until the turn came to it, so four
   // that went filled the queue and every other account got server_busy.

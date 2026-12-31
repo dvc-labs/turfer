@@ -188,17 +188,23 @@ export type AccountOf = (request: FastifyRequest, reply: FastifyReply) => Promis
 // its body is read: only one is read at a time, and a visitor without an
 // account who sent one a byte at a time held that turn until its time ran
 // out, while every import of a Turfer waited behind it (review of the whole
-// code). Then each account has one place, on the turn or waiting for it, and
-// the queue a limit: past either, server_busy (503) with Retry-After, at
-// once. All other bodies keep the order of api/client.md: their limits
-// first, which need no database, then the session.
+// code). Only one that says it is too large is refused before, from that
+// header alone. Then each account has one place, on the turn or waiting for
+// it, and the queue a limit: past either, server_busy (503) with
+// Retry-After, at once. The answer of the session is for the turn alone:
+// the route asks again once the body is read. All other bodies keep the
+// order of api/client.md: their limits first, which need no database, then
+// the session.
 export function limitBodies<L extends FastifyBaseLogger>(app: AnyApp<L>, accountOf: AccountOf): void {
   const largeBody = oneAtATime();
   // The accounts with a large body on the turn or waiting for it.
   const placed = new Set<string>();
   app.addHook("preParsing", async (request, reply, payload) => {
     const limit = limitOf(request);
-    if (takesLargeBodies(limit)) {
+    // A body that says it is too large is refused from that header alone,
+    // without a byte read: it needs no session, which costs a question to
+    // the database of sign-in, and no turn (CodeRabbit on the repair).
+    if (takesLargeBodies(limit) && !saysTooLarge(request, limit)) {
       // Heard before the session is asked: a connection that closes while it
       // is asked takes no place and no turn. Heard only after, the close had
       // already been, and the place and the turn were held for good (Codex
@@ -210,8 +216,7 @@ export function limitBodies<L extends FastifyBaseLogger>(app: AnyApp<L>, account
         free();
       });
       const account = await accountOf(request, reply);
-      // A body that says it is too large is refused without being read.
-      if (!closed && !saysTooLarge(request, limit)) {
+      if (!closed) {
         if (placed.has(account) || largeBody.waiting() >= mostWaitingLargeBodies) {
           reply.header("retry-after", String(busyRetryAfter));
           throw new ApiError(503, "server_busy");
