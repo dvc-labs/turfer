@@ -14,7 +14,7 @@ import { disclosure } from "../../apps/web/src/components/disclosure.ts";
 import { field } from "../../apps/web/src/components/field.ts";
 import { form, formWide } from "../../apps/web/src/components/form.ts";
 import { lineBadge, setLineColour } from "../../apps/web/src/components/line-badge.ts";
-import { focusStays, heldAt, heldHeading, keepingFocus, list, listRow, pager, rowButton, rowLink } from "../../apps/web/src/components/list.ts";
+import { controlsIn, focusStays, heldAt, heldHeading, keepingFocus, list, listRow, pager, rowButton, rowLink } from "../../apps/web/src/components/list.ts";
 import { loadingState } from "../../apps/web/src/components/loading-state.ts";
 import { palette, themeColours } from "../../apps/web/src/components/palette.ts";
 import { pill } from "../../apps/web/src/components/pill.ts";
@@ -211,6 +211,22 @@ describe("a list that is drawn anew", () => {
     expect(document.activeElement).not.toBe(before);
     expect(document.activeElement).toBe(controls.get("b wipe"));
     expect(document.activeElement?.textContent).toBe("Wis b");
+  });
+
+  // A block of figures has no keys for its controls, such as Statistieken:
+  // drawn anew, the keyboard comes back to the control in the same place.
+  it("names the controls of a block by their place, for a block without keys of its own", () => {
+    const block = document.createElement("div");
+    const draw = () => block.replaceChildren(...["Een", "Twee"].map((label) => button({ label })));
+    draw();
+    document.body.replaceChildren(block);
+    [...controlsIn(block).values()][1]?.focus();
+
+    keepingFocus(() => controlsIn(block), draw, { within: block });
+
+    expect([...controlsIn(block).keys()]).toEqual(["0", "1"]);
+    expect(document.activeElement?.textContent).toBe("Twee");
+    expect(document.activeElement).toBe(block.lastElementChild);
   });
 
   it("leaves a focus that is on no control of the list where it is", () => {

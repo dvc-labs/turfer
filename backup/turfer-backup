@@ -103,6 +103,7 @@ matches BACKUP_S3_BUCKET '^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$' ||
 matches BACKUP_PREFIX '^[a-z0-9]([a-z0-9-]*[a-z0-9])?$' ||
   fail "BACKUP_PREFIX may hold only lowercase letters, digits and hyphens"
 
+full="/tmp is full: give the backup service more room in compose.backup.yaml"
 work=$(mktemp -d /tmp/turfer-backup.XXXXXX)
 trap 'rm -rf "$work"' EXIT
 trap 'exit 1' HUP INT TERM
@@ -132,11 +133,11 @@ if ! PGPASSWORD="$password" PGCONNECT_TIMEOUT=15 pg_dump --format=custom --no-pa
   # A full /tmp leaves the logs above empty too, so it is looked for first:
   # one more byte does not fit.
   if ! { printf x >"$work/room"; } 2>/dev/null; then
-    fail "/tmp is full: give the backup service more room in compose.backup.yaml"
+    fail "$full"
   fi
   if [ -s "$work/age.log" ]; then
     fail "age failed: $(cause "$work/age.log" \
-      'no space left' '/tmp is full: give the backup service more room in compose.backup.yaml' \
+      'no space left' "$full" \
       'recipient' 'BACKUP_AGE_RECIPIENT is not a valid age public key')"
   fi
   fail "pg_dump failed: $(cause "$work/dump.log" \
