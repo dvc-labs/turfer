@@ -49,7 +49,11 @@ export async function showRides(app: App, still: Still): Promise<void> {
 
 function draw(app: App, frame: Frame, still: Still): void {
   const { t, locale, client } = app;
-  const today = app.today();
+  // Today, as the list was last drawn. A list may stay open past midnight:
+  // yesterday stayed today then, and the new day could not be picked (found
+  // in a review of the whole code). It is looked at every minute while the
+  // list is on show, and the list draws again once the day changed.
+  let today = app.today();
   // The day picked in the calendar, if any: the list then shows that day.
   let picked: string | null = null;
   // The part of the list on show, and how many rides a part holds.
@@ -58,7 +62,7 @@ function draw(app: App, frame: Frame, still: Still): void {
   let book = client.book();
 
   // The day of the week above the date, as in the prototype.
-  const lead = dayLead(locale, today);
+  let lead = dayLead(locale, today);
 
   // After a ride went or came back: the list and the days of the calendar.
   // The list may follow a ride, to the part that holds it.
@@ -126,6 +130,13 @@ function draw(app: App, frame: Frame, still: Still): void {
   // on the control it was on, by what that control is for (controls below),
   // and the list leafs to the part that holds its ride.
   followBook(client, still, () => keepingFocus(() => controls, (held) => redraw(held?.split(" ")[0])));
+  const everyMinute = setInterval(() => {
+    if (!still()) return void clearInterval(everyMinute);
+    if (app.today() === today) return;
+    today = app.today();
+    lead = dayLead(locale, today);
+    keepingFocus(() => controls, (held) => redraw(held?.split(" ")[0]));
+  }, 60_000);
   // The controls of the list on show, each by the id of its ride and what it
   // does; those that are of no ride by their own name.
   const controls = new Map<string, HTMLElement>();
@@ -296,9 +307,9 @@ function draw(app: App, frame: Frame, still: Still): void {
   let counts = perDay();
   const grid = monthGrid({
     month: today.slice(0, 7),
-    today,
+    today: () => today,
     min: firstRideDay,
-    max: today,
+    max: () => today,
     locale,
     labels: { previousMonth: t("date.previousMonth"), nextMonth: t("date.nextMonth") },
     // The month beside the list follows the month on show.
