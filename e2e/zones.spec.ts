@@ -17,7 +17,7 @@ interface Box {
   width: number;
   height: number;
 }
-type Measured = Partial<Record<"menu" | "way" | "back" | "title" | "main" | "cancel" | "wait" | "footer", Box>> & {
+type Measured = Partial<Record<"menu" | "way" | "back" | "title" | "main" | "action" | "cancel" | "wait" | "footer", Box>> & {
   primaryButtons: number;
   // What the menu of the header offers first: sign out, or nothing.
   account?: string;
@@ -52,6 +52,18 @@ async function measure(page: Page, waits = false, wayIn = true): Promise<Measure
       back: box(named("Terug", "main")),
       title: box(document.querySelector("h1")),
       main: box(document.querySelector("main .button--primary")),
+      // The row of the main action, from its first button to its last: with
+      // a button beside the main action, such as "Nog geen account?" on
+      // sign-in, the row stands in the middle of a short screen.
+      action: (() => {
+        const parts = [...document.querySelectorAll("main .page-action .button-row > *")].map((part) => part.getBoundingClientRect());
+        if (parts.length === 0) return undefined;
+        const left = Math.min(...parts.map((part) => part.left));
+        const right = Math.max(...parts.map((part) => part.right));
+        const top = Math.min(...parts.map((part) => part.top));
+        const bottom = Math.max(...parts.map((part) => part.bottom));
+        return { x: Math.round(left), y: Math.round(top), width: Math.round(right - left), height: Math.round(bottom - top) };
+      })(),
       // The way out of a form, beside its main action in the zone of the page.
       cancel: box(named("Annuleren", "main .page-action")),
       // The ring of a page that waits, not one inside a block.
@@ -252,9 +264,11 @@ test("keeps the menu, back, the title and the main action in their place on ever
     "stop",
   ]);
   // Under the title: on a short screen in the middle, as the title
-  // (Beslissingen 2026-12-30); on a screen of the app at its left edge.
+  // (Beslissingen 2026-12-30), the main action with what stands beside it
+  // (on sign-in "Nog geen account?", Beslissingen 2026-12-31); on a screen
+  // of the app at its left edge.
   for (const [name, box] of mains) {
-    if (short.includes(name)) expect(Math.abs(centre(box) - centre(screens[name]?.title)), name).toBeLessThanOrEqual(1);
+    if (short.includes(name)) expect(Math.abs(centre(screens[name]?.action) - centre(screens[name]?.title)), name).toBeLessThanOrEqual(1);
     else expect(box.x, name).toBe(screens[name]?.title?.x);
     expect(box.height, name).toBe(48);
   }
