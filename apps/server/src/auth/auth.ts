@@ -211,6 +211,14 @@ export function authOptions({ config, pool, logger, admitted }: AuthSetup) {
       defaultCookieAttributes: { secure: true, httpOnly: true, sameSite: "lax", path: "/" },
       // No address of the visitor with a session.
       ipAddress: { disableIpTracking: true },
+      // The library's own checks of the Origin of a write and of CSRF, set
+      // here so that they hold in every run. Left to the library, both are
+      // off whenever NODE_ENV is test or TEST holds anything but "false", as
+      // in every run of vitest (finding L17 of the D2 review of step 3.8b).
+      // Turfer's own check of the Origin (http/origin.ts) comes first; these
+      // stand behind it.
+      disableOriginCheck: false,
+      disableCSRFCheck: false,
     },
     // Back from Google, the cookie follows the switch. Off: a cookie without
     // an expiry, which a browser forgets when it closes, and the library's

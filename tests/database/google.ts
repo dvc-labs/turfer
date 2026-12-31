@@ -3,6 +3,7 @@
 import { randomBytes } from "node:crypto";
 import type { InjectOptions, LightMyRequestResponse } from "fastify";
 import { inventedEnv } from "../config-fixture.ts";
+import { expectHostCookies } from "../http/cookies.ts";
 
 export const origin = inventedEnv.APP_URL;
 
@@ -92,7 +93,8 @@ interface Injector {
 
 // The whole round: the button, Google, and back to Turfer. With a body, the
 // start of the sign-in sends it as JSON, as the page sends the address to
-// come back to.
+// come back to. Every cookie on the way goes through the one check of the
+// cookies of sign-in.
 export async function signIn(
   app: Injector,
   google: FakeGoogle,
@@ -110,13 +112,23 @@ export async function signIn(
   browser.take(start);
   const authorize = new URL(start.json<{ url: string }>().url);
   const state = authorize.searchParams.get("state") ?? "";
+  const code = google.codeFor(identity);
   const back = await app.inject({
     method: "GET",
-    url: `/v1/auth/callback/google?code=${google.codeFor(identity)}&state=${encodeURIComponent(state)}`,
+    url: `/v1/auth/callback/google?code=${code}&state=${encodeURIComponent(state)}`,
     headers: browser.headers(extra),
   });
   browser.take(back);
-  return { start, back, browser, authorize };
+  expectHostCookies(start, back);
+  return { start, back, browser, authorize, code };
+}
+
+// Signing out, as the page does it, through the same check of the cookies.
+export async function signOut(app: Injector, browser: Browser): Promise<LightMyRequestResponse> {
+  const out = await app.inject({ method: "POST", url: "/v1/auth/sign-out", headers: browser.headers({ origin }) });
+  browser.take(out);
+  expectHostCookies(out);
+  return out;
 }
 
 export async function signedIn(app: Injector, browser: Browser): Promise<boolean> {
