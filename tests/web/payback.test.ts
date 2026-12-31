@@ -92,6 +92,8 @@ describe("the bus between two visits", () => {
     await open({ rides: structuredClone(goldenRides.slice(0, 9)) });
     await frame();
     expect(driving()).toBe(true);
+    // Stop by stop, as the browser ends each stretch.
+    for (let n = 0; n < 3; n++) document.querySelector(".route-line__bus")?.dispatchEvent(new Event("animationend"));
     expect(popped()).toEqual(["7", "8", "9"]);
 
     // Nothing came in since: it stands still.

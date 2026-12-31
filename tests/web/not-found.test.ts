@@ -10,9 +10,12 @@ const { t } = createTranslator("nl");
 
 beforeEach(() => document.body.replaceChildren());
 
+// The frame of a visitor, as the session gives it.
+const visitor = { account: "visitor" } as const;
+
 describe("the not-found screen", () => {
   it("says that the address does not exist, in the language of the browser", () => {
-    showNotFound(t);
+    showNotFound(t, visitor);
 
     expect(document.title).toBe("Turfer · niet gevonden");
     expect(document.querySelector("h1")?.textContent).toBe("Niet gevonden");
@@ -20,7 +23,7 @@ describe("the not-found screen", () => {
   });
 
   it("leads to the home page with its one main action, a real link", () => {
-    showNotFound(t);
+    showNotFound(t, visitor);
     const primary = [...document.querySelectorAll(".button--primary")];
 
     expect(primary).toHaveLength(1);
@@ -30,7 +33,7 @@ describe("the not-found screen", () => {
   });
 
   it("is a short screen, without back or sign out, with the theme and the footnote", () => {
-    showNotFound(t);
+    showNotFound(t, visitor);
 
     expect(document.querySelector("main")?.className).toBe("page-main page-main--centred");
     expect(document.querySelector(".page-back")).toBeNull();

@@ -206,6 +206,28 @@ test("closes the menu once the keyboard comes back from leaving the page", async
   expect(errors).toEqual([]);
 });
 
+// The home page is drawn again once it knows who is there. A menu opened in
+// the meantime stays open, with the keyboard on the same choice (CodeRabbit
+// on #108: it closed under the keyboard).
+test("keeps the menu open, with the keyboard in it, when it learns who is there", async ({ page }) => {
+  const errors = errorsOf(page);
+  const api = await playApi(page);
+  const answer = Promise.withResolvers<void>();
+  api.hooks.wait = (request) => (request.url === "/v1/session" ? answer.promise : undefined);
+  await page.goto("/");
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+  const opener = page.getByRole("banner").getByRole("button", { name: "Menu" });
+  await opener.focus();
+  await page.keyboard.press("Enter");
+  await page.getByRole("radio", { name: "Systeem" }).focus();
+  answer.resolve();
+
+  await expect(page.getByRole("banner").getByRole("link", { name: "Mijn ritten" })).toBeVisible();
+  await expect(opener).toHaveAttribute("aria-expanded", "true");
+  await expect(page.getByRole("radio", { name: "Systeem" })).toBeFocused();
+  expect(errors).toEqual([]);
+});
+
 // For a visitor the home page asks only whether this browser is signed in,
 // and nothing about any account.
 test("asks only who is there, and keeps the place of the way in until it knows", async ({ page }) => {

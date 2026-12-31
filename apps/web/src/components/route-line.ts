@@ -7,9 +7,12 @@
 // Beslissingen 2026-12-31), drawn anew by Turfer, flat, in the colours of the
 // theme: a body, four windows, a band and two wheels. It rocks gently, and it
 // drives on from the stop where it stood when the screen was last on show
-// (`from`, which the screen remembers), while each stop it passes pops in
-// turn. Nothing moves for who asked for less motion: the stylesheet moves it
-// only for who does not mind, and the line sets nothing off for anyone else.
+// (`from`, which the screen remembers): stop by stop, slowing down at each,
+// also round the end of a row, and each stop pops as the bus reaches it. It
+// first went in a straight line, from stop 4 straight down to stop 9, and the
+// stops popped out of step with it (CodeRabbit on #108). Nothing moves for
+// who asked for less motion: the stylesheet moves it only for who does not
+// mind, and the line sets nothing off for anyone else.
 import { el, svg } from "../dom.ts";
 
 export interface RouteLineOptions {
@@ -44,6 +47,9 @@ function bus(waiting: boolean): HTMLElement {
 
 const lessMotion = () => window.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true;
 
+// A long drive takes as long as six stops: past six, each stretch is shorter.
+const longest = 6;
+
 export function routeLine({ stops, reached, marks, summary, from }: RouteLineOptions): HTMLElement {
   const at = Math.max(1, Math.min(stops, reached));
   // The stops reached since the last visit, on the line: each pops in turn.
@@ -51,7 +57,10 @@ export function routeLine({ stops, reached, marks, summary, from }: RouteLineOpt
   const passed = Array.from({ length: Math.max(0, Math.min(reached, stops) - first + 1) }, (_, index) => first + index);
   const moving = passed.length > 0 && !lessMotion();
   const fromAt = Math.max(1, Math.min(stops, from ?? at));
-  const drives = moving && fromAt < at;
+  // The stops it drives to, in turn. A stop passed that it does not drive
+  // to, stop 1 after the first ride, pops at once.
+  const hops = Array.from({ length: Math.max(0, at - fromAt) }, (_, index) => fromAt + index + 1);
+  const drives = moving && hops.length > 0;
 
   const theBus = bus(reached === 0);
   // Out of sight until it is set off from where it stood: drawn where it
@@ -75,28 +84,56 @@ export function routeLine({ stops, reached, marks, summary, from }: RouteLineOpt
   );
   const root = el("div", { class: "route-line" }, el("p", { class: "visually-hidden" }, summary), stopsList);
 
+  const pop = (number: number) => stopsList.children[number - 1]?.classList.add("route-line__stop--pop");
   if (moving) {
-    // Once the page stands, the stops are where they are drawn: the bus
-    // starts at the dot of the stop it stood at, and the stops on the way
-    // pop as it passes them. A line that is not on show by then, as one
-    // drawn anew, stands where it is.
+    // Once the page stands, the stops are where they are drawn. The bus
+    // stands at the stop it reached; each stretch moves it from where one
+    // stop is to where the next is, measured from there. A line that is not
+    // on show by then, as one drawn anew, stands where it is.
     requestAnimationFrame(() => {
       theBus.classList.remove("route-line__bus--setting-off");
       if (!root.isConnected) return;
+      for (const number of passed) if (!hops.includes(number)) pop(number);
+      if (!drives) return;
       const dot = (number: number) => stopsList.children[number - 1]?.querySelector(".route-line__dot")?.getBoundingClientRect();
-      const start = dot(fromAt);
       const end = dot(at);
-      if (drives && start && end) {
-        theBus.style.setProperty("--drive-x", `${String(start.left - end.left)}px`);
-        theBus.style.setProperty("--drive-y", `${String(start.top - end.top)}px`);
+      const offset = (number: number) => {
+        const here = dot(number);
+        return here && end ? [here.left - end.left, here.top - end.top] : [0, 0];
+      };
+      const places = [fromAt, ...hops].map(offset);
+      theBus.style.setProperty("--hop-share", String(Math.min(1, longest / hops.length)));
+      let stretch = 0;
+      const drive = () => {
+        const [fromX = 0, fromY = 0] = places[stretch] ?? [];
+        const [toX = 0, toY = 0] = places[stretch + 1] ?? [];
+        theBus.style.setProperty("--hop-from-x", `${String(fromX)}px`);
+        theBus.style.setProperty("--hop-from-y", `${String(fromY)}px`);
+        theBus.style.setProperty("--hop-to-x", `${String(toX)}px`);
+        theBus.style.setProperty("--hop-to-y", `${String(toY)}px`);
+        // Again from the start: a class that comes back starts its
+        // animation anew only after the browser saw it go.
+        theBus.classList.remove("route-line__bus--driving");
+        void theBus.offsetWidth;
         theBus.classList.add("route-line__bus--driving");
-      }
-      for (const [index, number] of passed.entries()) {
-        const stop = stopsList.children[number - 1];
-        if (!(stop instanceof HTMLElement)) continue;
-        stop.style.setProperty("--pop-share", String(Math.round(((index + 1) / passed.length) * 1000) / 1000));
-        stop.classList.add("route-line__stop--pop");
-      }
+      };
+      // At a stop: it pops, and the bus drives on to the next. A drive the
+      // browser breaks off, as when the page is hidden, ends where the bus
+      // stands, and every stop it passed pops.
+      theBus.addEventListener("animationend", (event) => {
+        if (event.target !== theBus || !theBus.classList.contains("route-line__bus--driving")) return;
+        pop(hops[stretch] ?? at);
+        stretch += 1;
+        if (stretch < hops.length) drive();
+        else theBus.classList.remove("route-line__bus--driving");
+      });
+      theBus.addEventListener("animationcancel", (event) => {
+        if (event.target !== theBus || !theBus.classList.contains("route-line__bus--driving")) return;
+        theBus.classList.remove("route-line__bus--driving");
+        for (const number of hops.slice(stretch)) pop(number);
+        stretch = hops.length;
+      });
+      drive();
     });
   }
   return root;

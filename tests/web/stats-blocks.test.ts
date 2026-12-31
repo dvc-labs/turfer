@@ -106,9 +106,11 @@ describe("the line with its stops", () => {
 
 // The bus as in the artefact (wish (e) of the UI review of 3.9a,
 // Beslissingen 2026-12-31): drawn anew by Turfer with a body, four windows,
-// a band and two wheels, rocking gently; it drives on from the stop where it
-// stood at the last visit, and each stop it passes pops in turn. Nothing
-// moves for who asked for less motion.
+// a band and two wheels, rocking gently. It drives on from the stop where it
+// stood at the last visit, stop by stop, also round the end of a row, and
+// each stop pops as the bus reaches it (CodeRabbit on #108: it went in a
+// straight line, and the stops popped out of step). Nothing moves for who
+// asked for less motion.
 describe("the bus on the line", () => {
   const motion = (reduced: boolean) =>
     vi.stubGlobal("matchMedia", (query: string) => ({ matches: query.includes("reduce") ? reduced : !reduced, media: query }));
@@ -118,8 +120,11 @@ describe("the bus on the line", () => {
     return root;
   };
   const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
-  const popped = (root: HTMLElement) =>
-    [...root.querySelectorAll<HTMLElement>(".route-line__stop--pop")].map((stop) => [stop.querySelector(".route-line__dot")?.textContent, stop.style.getPropertyValue("--pop-share")]);
+  const popped = (root: HTMLElement) => [...root.querySelectorAll<HTMLElement>(".route-line__stop--pop .route-line__dot")].map((dot) => dot.textContent);
+  const busOf = (root: HTMLElement) => root.querySelector<HTMLElement>(".route-line__bus");
+  // The browser says that one stretch of the drive is done.
+  const arrives = (root: HTMLElement, kind = "animationend") => busOf(root)?.dispatchEvent(new Event(kind));
+  const hop = (root: HTMLElement) => ["--hop-from-x", "--hop-from-y", "--hop-to-x", "--hop-to-y"].map((name) => busOf(root)?.style.getPropertyValue(name));
 
   afterEach(() => vi.unstubAllGlobals());
 
@@ -137,23 +142,68 @@ describe("the bus on the line", () => {
     expect(drawing?.querySelectorAll(".route-line__hub")).toHaveLength(2);
   });
 
-  it("drives on from the stop of the last visit, and pops each stop on the way in turn", async () => {
+  it("drives on from the stop of the last visit, stop by stop, and pops each stop as it reaches it", async () => {
     motion(false);
     const root = drawn(9, 6);
-    const bus = root.querySelector<HTMLElement>(".route-line__bus");
+    const bus = busOf(root);
     // Out of sight until it is set off from where it stood.
     expect(bus?.classList.contains("route-line__bus--setting-off")).toBe(true);
     await frame();
 
     expect(bus?.classList.contains("route-line__bus--setting-off")).toBe(false);
     expect(bus?.classList.contains("route-line__bus--driving")).toBe(true);
-    expect(bus?.style.getPropertyValue("--drive-x")).toMatch(/^-?\d+(\.\d+)?px$/);
-    expect(bus?.style.getPropertyValue("--drive-y")).toMatch(/^-?\d+(\.\d+)?px$/);
-    expect(popped(root)).toEqual([
-      ["7", "0.333"],
-      ["8", "0.667"],
-      ["9", "1"],
-    ]);
+    expect(bus?.style.getPropertyValue("--hop-share")).toBe("1");
+    for (const value of hop(root)) expect(value).toMatch(/^-?\d+(\.\d+)?px$/);
+    expect(popped(root)).toEqual([]);
+
+    arrives(root);
+    expect(popped(root)).toEqual(["7"]);
+    expect(bus?.classList.contains("route-line__bus--driving")).toBe(true);
+    arrives(root);
+    expect(popped(root)).toEqual(["7", "8"]);
+    // The last stretch ends where the bus stands: no offset left.
+    expect(hop(root).slice(2)).toEqual(["0px", "0px"]);
+    arrives(root);
+    expect(popped(root)).toEqual(["7", "8", "9"]);
+    expect(bus?.classList.contains("route-line__bus--driving")).toBe(false);
+  });
+
+  // Each stretch starts where the one before ended: from stop 4 to 9 it goes
+  // along the row to 5, round to 6 and on, never straight down.
+  it("goes along every stop on the way, also round the end of a row", async () => {
+    motion(false);
+    const root = drawn(9, 4);
+    await frame();
+    const stretches = [hop(root)];
+    for (let n = 0; n < 4; n++) {
+      arrives(root);
+      stretches.push(hop(root));
+    }
+
+    expect(stretches).toHaveLength(5);
+    for (const [at, stretch] of stretches.entries()) {
+      if (at > 0) expect(stretch.slice(0, 2), String(at)).toEqual(stretches[at - 1]?.slice(2));
+    }
+    expect(stretches.at(-1)?.slice(2)).toEqual(["0px", "0px"]);
+  });
+
+  it("drives faster past six stops, so that a long drive takes as long as six stops", async () => {
+    motion(false);
+    const root = drawn(15, 3);
+    await frame();
+
+    expect(busOf(root)?.style.getPropertyValue("--hop-share")).toBe("0.5");
+  });
+
+  it("drives only to the end of the line, also past it", async () => {
+    motion(false);
+    const root = drawn(20, 13);
+    await frame();
+    arrives(root);
+    arrives(root);
+
+    expect(popped(root)).toEqual(["14", "15"]);
+    expect(root.querySelector(".route-line__bus--driving")).toBeNull();
   });
 
   // The first ride: the bus waited at stop 1 and stands there still, no
@@ -164,16 +214,19 @@ describe("the bus on the line", () => {
     await frame();
 
     expect(root.querySelector(".route-line__bus--driving, .route-line__bus--setting-off")).toBeNull();
-    expect(popped(root)).toEqual([["1", "1"]]);
+    expect(popped(root)).toEqual(["1"]);
   });
 
-  it("drives only to the end of the line, also past it", async () => {
+  // A drive the browser breaks off, as when the page is hidden: the bus
+  // stands at its stop, and every stop it passed pops.
+  it("stands at its stop and pops the rest once the drive is broken off", async () => {
     motion(false);
-    const root = drawn(20, 13);
+    const root = drawn(9, 6);
     await frame();
+    arrives(root, "animationcancel");
 
-    expect(root.querySelector(".route-line__bus--driving")).not.toBeNull();
-    expect(popped(root).map(([stop]) => stop)).toEqual(["14", "15"]);
+    expect(root.querySelector(".route-line__bus--driving")).toBeNull();
+    expect(popped(root)).toEqual(["7", "8", "9"]);
   });
 
   it.each([

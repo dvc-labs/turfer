@@ -436,16 +436,22 @@ function blocks(): Node[] {
     });
   const signedInMenu = menu({ label: "Menu", mark: themeIcon("dark"), items: [menuAction({ label: "Afmelden", icon: lineIcon("sign-out"), onClick: nothing }), menuTheme("gallery-menu-in")] });
   const visitorMenu = menu({ label: "Menu", mark: themeIcon("dark"), items: [menuTheme("gallery-menu-visitor")] });
+  const signInFace = { label: "Aanmelden" };
+  const ridesFace = { label: "Mijn ritten", person: true };
   const menus = card({
     title: "Menu van de kop",
     children: [
       text("Naast het menu de weg naar de app. Een bezoeker: Aanmelden. Aangemeld: Mijn ritten, en Afmelden in het menu. Op het aanmeldscherm alleen het menu met het thema."),
+      text("Elke toestand houdt de plaats van de andere, dus de knop is altijd even breed."),
       label("Aangemeld"),
-      row([accountLink({ label: "Mijn ritten", href: "/app/rides", person: true }), signedInMenu.root]),
+      row([accountLink({ label: "Mijn ritten", href: "/app/rides", person: true, room: signInFace }), signedInMenu.root]),
       label("Een bezoeker"),
-      row([accountLink({ label: "Aanmelden", href: "/app" }), visitorMenu.root]),
+      row([accountLink({ label: "Aanmelden", href: "/app", room: ridesFace }), visitorMenu.root]),
       label("Op Ritten zelf, en alleen haar plaats: terwijl de pagina vraagt wie er is, en op het aanmeldscherm"),
-      row([accountLink({ label: "Mijn ritten", href: "/app/rides", person: true, current: true }), accountLink({ label: "Aanmelden", href: "/app", kept: true })]),
+      row([
+        accountLink({ label: "Mijn ritten", href: "/app/rides", person: true, current: true, room: signInFace }),
+        accountLink({ label: "Aanmelden", href: "/app", kept: true, room: ridesFace }),
+      ]),
       label("De iconen"),
       row([...themeChoices.map((choice) => themeIcon(choice)), lineIcon("person"), lineIcon("sign-out")]),
       button({ label: "Toon het icoon van Licht op de eerste knop", kind: "secondary", size: "compact", onClick: () => setMenuMark(signedInMenu.root, themeIcon("light")) }),

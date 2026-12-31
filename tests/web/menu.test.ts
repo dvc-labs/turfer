@@ -215,10 +215,29 @@ describe("the way into the app", () => {
 
   it("puts a person before the words of a signed-in Turfer, for the eye only", () => {
     const link = accountLink({ label: "Mijn ritten", href: "/app/rides", person: true });
+    const mark = link.querySelector(".account-link__face:not(.account-link__face--room) .account-link__mark");
 
     expect(link.textContent).toBe("Mijn ritten");
-    expect(link.firstElementChild?.getAttribute("aria-hidden")).toBe("true");
-    expect(link.firstElementChild?.querySelector(".line-icon--person")).not.toBeNull();
+    expect(mark?.getAttribute("aria-hidden")).toBe("true");
+    expect(mark?.querySelector(".line-icon--person")).not.toBeNull();
+  });
+
+  // As wide in every state, so the header never moves once it is known who
+  // is there (CodeRabbit on #108): it keeps the room of its other face, the
+  // words in the stylesheet's own content and its person, unseen and
+  // unheard.
+  it("keeps the room of its other face, unseen and unheard", () => {
+    const visitor = accountLink({ label: "Aanmelden", href: "/app", room: { label: "Mijn ritten", person: true } });
+    const room = visitor.querySelector<HTMLElement>(".account-link__face--room");
+
+    expect(visitor.textContent).toBe("Aanmelden");
+    expect(room?.getAttribute("aria-hidden")).toBe("true");
+    expect(room?.getAttribute("data-room")).toBe("Mijn ritten");
+    expect(room?.querySelector(".line-icon--person")).not.toBeNull();
+
+    const signedIn = accountLink({ label: "Mijn ritten", href: "/app/rides", person: true, room: { label: "Aanmelden" } });
+    expect(signedIn.querySelector(".account-link__face--room")?.getAttribute("data-room")).toBe("Aanmelden");
+    expect(signedIn.querySelector(".account-link__face--room svg")).toBeNull();
   });
 
   it("says that its screen is on show, and keeps only its place where asked", () => {

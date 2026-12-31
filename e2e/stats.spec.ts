@@ -159,6 +159,21 @@ for (const motion of ["no-preference", "reduce"] as const) {
   test(`drives the bus on from the last visit, with motion: ${motion}`, async ({ page }) => {
     const errors = errorsOf(page);
     await page.emulateMedia({ reducedMotion: motion });
+    // What the bus did, noted as it happens: each stretch it drove, and each
+    // stop that popped, in their order.
+    await page.addInitScript(() => {
+      const seen: string[] = [];
+      (window as { busSeen?: string[] }).busSeen = seen;
+      new MutationObserver((changes) => {
+        for (const change of changes) {
+          const target = change.target;
+          if (!(target instanceof HTMLElement)) continue;
+          if (target.classList.contains("route-line__bus--driving")) seen.push(`drive ${getComputedStyle(target).animationName}`);
+          const stop = `pop ${target.querySelector(".route-line__dot")?.textContent ?? ""}`;
+          if (target.classList.contains("route-line__stop--pop") && !seen.includes(stop)) seen.push(stop);
+        }
+      }).observe(document, { subtree: true, attributes: true, attributeFilter: ["class"] });
+    });
     const api = await playApi(page, { ...account, rides: structuredClone(account.rides.slice(0, 6)) });
     await page.goto("/app/payback");
     await expect(page.locator(".route-line__stop--done")).toHaveCount(6);
@@ -170,19 +185,22 @@ for (const motion of ["no-preference", "reduce"] as const) {
     await page.reload();
     await expect(page.locator(".route-line__stop--done")).toHaveCount(9);
     const bus = page.locator(".route-line__bus");
+    const seen = () => page.evaluate(() => ((window as { busSeen?: string[] }).busSeen ?? []).join(" | "));
     if (motion === "reduce") {
+      await page.waitForTimeout(1200);
+      expect(await seen()).toBe("");
       await expect(page.locator(".route-line__bus--driving, .route-line__stop--pop")).toHaveCount(0);
       expect(await bus.evaluate((element) => getComputedStyle(element).animationName)).toBe("none");
       expect(await bus.locator("svg").evaluate((element) => getComputedStyle(element).animationName)).toBe("none");
     } else {
-      await expect(bus).toHaveClass(/route-line__bus--driving/);
-      expect(await bus.evaluate((element) => getComputedStyle(element).animationName)).toBe("route-line-drive");
-      expect(await bus.locator("svg").evaluate((element) => getComputedStyle(element).animationName)).toBe("route-line-rock");
+      // Stop by stop, each stop popping as the bus reaches it, then still.
       await expect(page.locator(".route-line__stop--pop .route-line__dot")).toHaveText(["7", "8", "9"]);
+      expect((await seen()).replace(/(drive route-line-hop \| )+/g, "drive | ")).toBe("drive | pop 7 | drive | pop 8 | drive | pop 9");
+      await expect(page.locator(".route-line__bus--driving")).toHaveCount(0);
+      expect(await bus.locator("svg").evaluate((element) => getComputedStyle(element).animationName)).toBe("route-line-rock");
     }
     // Wherever it drove, it ends over stop 9, inside the screen.
     await expect(bus).toBeVisible();
-    await page.waitForTimeout(1200);
     const at = await page.evaluate(() => {
       const bus = document.querySelector(".route-line__bus")?.getBoundingClientRect();
       const dot = document.querySelectorAll(".route-line__dot")[8]?.getBoundingClientRect();

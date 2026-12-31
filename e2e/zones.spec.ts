@@ -26,9 +26,12 @@ type Measured = Partial<Record<"menu" | "way" | "back" | "title" | "main" | "can
 };
 
 // Measured at the top of the page, with the letters loaded. A page that
-// waits has no title yet; its ring shows after a moment.
-async function measure(page: Page, waits = false): Promise<Measured> {
+// waits has no title yet; its ring shows after a moment. A page that shows
+// the way into the app is measured once it knows who is there: before, it
+// keeps only the place of the link (CodeRabbit on #108).
+async function measure(page: Page, waits = false, wayIn = true): Promise<Measured> {
   await expect(waits ? page.locator("main .loading-state__spinner") : page.getByRole("heading", { level: 1 })).toBeVisible();
+  if (wayIn) await expect(page.locator("header .account-link:not(.account-link--kept)")).toBeVisible();
   await page.evaluate(() => document.fonts.ready);
   return page.evaluate(() => {
     const box = (element: Element | null | undefined) => {
@@ -75,7 +78,7 @@ test("keeps the menu, back, the title and the main action in their place on ever
     ["sample: blocks", galleryUrl],
   ] as const) {
     await page.goto(address);
-    screens[name] = await measure(page, name === "sample: waiting");
+    screens[name] = await measure(page, name === "sample: waiting", !["sign in", "sample: waiting"].includes(name));
   }
   // The screens of someone who is signed in: the rides and the form of a ride.
   await playApi(page, { ...network, rides: [rideOf(1)] });
@@ -155,6 +158,8 @@ test("keeps the menu, back, the title and the main action in their place on ever
   for (const [name, box] of having("way")) {
     expect(box.y, name).toBe(screens["coming soon"]?.menu?.y);
     expect(box.height, name).toBe(screens["coming soon"]?.menu?.height);
+    // As wide in every state: Aanmelden keeps the room of Mijn ritten.
+    expect(box.width, name).toBe(screens["coming soon"]?.way?.width);
     expect(box.x + box.width, name).toBeLessThan(screens["coming soon"]?.menu?.x ?? 0);
     expect(box.x + box.width, name).toBe((screens["coming soon"]?.way?.x ?? 0) + (screens["coming soon"]?.way?.width ?? 0));
   }

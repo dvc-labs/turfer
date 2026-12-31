@@ -21,12 +21,21 @@ export interface AccountLinkOptions {
   // not jump once it is known, and on sign-in, so the header stands as on
   // every other screen. It can be neither seen, reached nor heard.
   kept?: boolean;
+  // The face of its other state, whose room it keeps unseen, so that it is
+  // as wide in every state and the header never moves once it is known who
+  // is there (CodeRabbit on #108). Its words come from the stylesheet's own
+  // content, so they are no text of the page, and a screen reader hears
+  // nothing of it.
+  room?: { label: string; person?: boolean };
 }
 
-export function accountLink({ label, href, person = false, current = false, kept = false }: AccountLinkOptions): HTMLAnchorElement {
+const mark = () => el("span", { class: "account-link__mark", attrs: { "aria-hidden": "true" } }, lineIcon("person"));
+
+export function accountLink({ label, href, person = false, current = false, kept = false, room }: AccountLinkOptions): HTMLAnchorElement {
   const link = buttonLink({ label, href, kind: "secondary", size: "compact" });
   link.classList.add("account-link");
-  if (person) link.prepend(el("span", { class: "account-link__mark", attrs: { "aria-hidden": "true" } }, lineIcon("person")));
+  link.replaceChildren(el("span", { class: "account-link__face" }, person ? mark() : null, label));
+  if (room) link.append(el("span", { class: "account-link__face account-link__face--room", attrs: { "aria-hidden": "true", "data-room": room.label } }, room.person ? mark() : null));
   if (current) link.setAttribute("aria-current", "page");
   if (kept) {
     link.classList.add("account-link--kept");

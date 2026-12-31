@@ -25,6 +25,8 @@ export interface MenuOptions {
 export interface Menu {
   root: HTMLElement;
   opener: HTMLButtonElement;
+  // Opens it as its button does, for a page drawn anew while it was open.
+  open: () => void;
   close: () => void;
 }
 
@@ -55,11 +57,15 @@ export function menu({ label, mark, items }: MenuOptions): Menu {
   // which leaves the focus where it was (popup.ts): so Escape closes it, and
   // Tab goes on into it. Without a ring after a click with a pointer: Safari
   // gives a button no focus on a click, and drew the ring of the keyboard.
-  opener.addEventListener("click", () => {
-    if (shown.isOpen()) return shown.close();
+  const open = () => {
+    if (shown.isOpen()) return;
     shown.open();
     fit();
     window.addEventListener("resize", fit);
+  };
+  opener.addEventListener("click", () => {
+    if (shown.isOpen()) return shown.close();
+    open();
     if (document.activeElement !== opener) opener.focus({ focusVisible: false });
   });
 
@@ -84,7 +90,7 @@ export function menu({ label, mark, items }: MenuOptions): Menu {
   panel.addEventListener("click", (event) => {
     if (event.target instanceof Element && event.target.closest("button, a")) close();
   });
-  return { root, opener, close };
+  return { root, opener, open, close };
 }
 
 // Puts another mark before the word of a menu that is on show, such as the

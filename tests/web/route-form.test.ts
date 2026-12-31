@@ -429,6 +429,9 @@ describe("a route that is edited", () => {
     await showRouteEdit(app, still);
 
     expect(document.querySelector("h1")?.textContent).toBe("Niet gevonden");
+    // As on every screen: the way to the rides and sign-out (CodeRabbit on #108).
+    expect(document.querySelector("header .account-link")?.textContent).toBe("Mijn ritten");
+    expect([...document.querySelectorAll("header .menu__panel button")].map((button) => button.textContent)).toEqual(["Afmelden"]);
   });
 });
 

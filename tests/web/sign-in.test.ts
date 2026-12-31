@@ -945,6 +945,22 @@ describe("a page for anyone", () => {
     expect(document.querySelector(".toast")).toBeNull();
   });
 
+  // The menu opened while the page asked stays open, with the keyboard on
+  // the same choice, once the page is drawn with the answer (CodeRabbit on
+  // #108).
+  it("keeps the menu open, with the keyboard in it, once it knows who is there", async () => {
+    const { gate, page } = anyone({ "GET /v1/session": signedOut });
+    const shown = page();
+    document.querySelector<HTMLButtonElement>("header .menu__opener")?.click();
+    document.querySelector<HTMLInputElement>("header input[value=light]")?.focus();
+    gate.resolve();
+    await shown;
+
+    expect(wayIn()?.classList.contains("account-link--kept")).toBe(false);
+    expect(document.querySelector("header .menu__opener")?.getAttribute("aria-expanded")).toBe("true");
+    expect(document.activeElement).toBe(document.querySelector("header input[value=light]"));
+  });
+
   it("draws nothing more once it is left before the answer comes", async () => {
     let shown = true;
     const { gate, page, drawn } = anyone({ "GET /v1/session": signedOut });

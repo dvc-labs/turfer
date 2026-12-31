@@ -1007,7 +1007,9 @@ describe("the page", () => {
     expect(account()?.tagName).toBe("A");
     expect(account()?.textContent).toBe("Aanmelden");
     expect(account()?.getAttribute("href")).toBe("/app");
-    expect(account()?.querySelector("svg")).toBeNull();
+    expect(account()?.querySelector(".account-link__face:not(.account-link__face--room) svg")).toBeNull();
+    // It keeps the room of "Mijn ritten" with its person, so it is as wide.
+    expect(account()?.querySelector(".account-link__face--room")?.getAttribute("data-room")).toBe("Mijn ritten");
     expect(account()?.hasAttribute("aria-current")).toBe(false);
     // The name, then the way into the app, then the menu, at the far end.
     const end = document.querySelector("header .page-header__end");
@@ -1025,6 +1027,8 @@ describe("the page", () => {
 
     expect(account()?.textContent).toBe("Mijn ritten");
     expect(account()?.getAttribute("href")).toBe("/app/rides");
+    // It keeps the room of the link to sign in, so it is as wide.
+    expect(account()?.querySelector(".account-link__face--room")?.getAttribute("data-room")).toBe("Aanmelden");
     expect(account()?.querySelector(".line-icon--person")?.getAttribute("aria-hidden")).toBe("true");
     expect(account()?.hasAttribute("aria-current")).toBe(false);
     expect(panel()?.firstElementChild?.textContent).toBe("Afmelden");
@@ -1046,6 +1050,38 @@ describe("the page", () => {
     expect(account()?.classList.contains("account-link--kept")).toBe(true);
     expect(account()?.hasAttribute("inert")).toBe(true);
     expect(account()?.getAttribute("aria-hidden")).toBe("true");
+  });
+
+  // A page is drawn anew once it is known who is there, as the home page:
+  // an open menu stays open, and the keyboard stays on the same control of
+  // the header (CodeRabbit on #108: the menu closed under the keyboard).
+  it("keeps an open menu open, and the keyboard on its control, when the page is drawn anew", () => {
+    document.body.replaceChildren();
+    renderPage(t, { title: { text: "Turfer", display: true }, account: "kept" });
+    opener()?.click();
+    document.querySelector<HTMLInputElement>("header input[value=dark]")?.focus();
+
+    renderPage(t, { title: { text: "Turfer", display: true }, account: "signedIn", signOut: vi.fn() });
+
+    expect(opener()?.getAttribute("aria-expanded")).toBe("true");
+    expect(panel()?.hidden).toBe(false);
+    expect(document.activeElement).toBe(document.querySelector("header input[value=dark]"));
+    expect(document.activeElement?.isConnected).toBe(true);
+  });
+
+  it.each([
+    ["the button of the menu", ".menu__opener"],
+    ["the way into the app", ".account-link"],
+    ["the name", ".brand"],
+  ])("keeps the keyboard on %s when the page is drawn anew, with the menu closed", (_name, selector) => {
+    document.body.replaceChildren();
+    renderPage(t, { title: { text: "Ritten" }, account: "signedIn", signOut: vi.fn() });
+    document.querySelector<HTMLElement>(`header ${selector}`)?.focus();
+
+    renderPage(t, { title: { text: "Ritten" }, account: "signedIn", signOut: vi.fn() });
+
+    expect(document.activeElement).toBe(document.querySelector(`header ${selector}`));
+    expect(opener()?.getAttribute("aria-expanded")).toBe("false");
   });
 
   it("leaves the way into the app out where none is given", () => {

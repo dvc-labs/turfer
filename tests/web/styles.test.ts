@@ -317,6 +317,17 @@ describe("styles of the shared blocks", () => {
     expect(rule(layout, ".brand::after")).toMatch(/content:\s*"";/);
   });
 
+  // The way into the app is as wide in every state: both faces in one cell,
+  // the other one unseen, its words from its own attribute (CodeRabbit on
+  // #108: the header moved once it was known who is there).
+  it("keep the way into the app as wide in every state", () => {
+    const components = read("components.css");
+    expect(rule(components, ".account-link")).toMatch(/display:\s*inline-grid;/);
+    expect(rule(components, ".account-link__face")).toMatch(/grid-area:\s*1 \/ 1;/);
+    expect(rule(components, ".account-link__face--room")).toMatch(/visibility:\s*hidden;/);
+    expect(rule(components, ".account-link__face--room::after")).toMatch(/content:\s*attr\(data-room\);/);
+  });
+
   // Sign-out in the menu is a row like the choices of the theme: as tall as
   // a touch, the same size of letters (A5 of the menu review of 3.9a).
   it("draw an action in the menu as a row like the themes", () => {
@@ -349,10 +360,11 @@ describe("styles of the shared blocks", () => {
       expect(nested(still, selector), selector).not.toMatch(/animation|visibility/);
     }
     expect(nested(moving, ".route-line__drawing")).toMatch(/animation:\s*route-line-rock calc\(var\(--bus-rock-time\) \/ 2\) ease-in-out infinite alternate;/);
-    expect(nested(moving, ".route-line__bus--driving")).toMatch(/animation:\s*route-line-drive var\(--bus-drive\)/);
-    expect(nested(moving, ".route-line__stop--pop .route-line__dot")).toMatch(/animation:\s*route-line-pop var\(--stop-pop\) cubic-bezier\(0\.34, 1\.56, 0\.64, 1\) calc\(var\(--pop-share\) \* var\(--bus-drive\)\) both;/);
+    // A stretch to the next stop at a time, slowing down at each stop.
+    expect(nested(moving, ".route-line__bus--driving")).toMatch(/animation:\s*route-line-hop calc\(var\(--bus-hop\) \* var\(--hop-share\)\) ease-in-out both;/);
+    expect(nested(moving, ".route-line__stop--pop .route-line__dot")).toMatch(/animation:\s*route-line-pop var\(--stop-pop\) cubic-bezier\(0\.34, 1\.56, 0\.64, 1\);/);
     expect(nested(moving, ".route-line__bus--setting-off")).toMatch(/visibility:\s*hidden;/);
-    expect(still).toMatch(/@keyframes route-line-drive\s*\{\s*from\s*\{\s*translate:\s*var\(--drive-x\) var\(--drive-y\);/);
+    expect(still).toMatch(/@keyframes route-line-hop\s*\{\s*from\s*\{\s*translate:\s*var\(--hop-from-x\) var\(--hop-from-y\);\s*\}\s*to\s*\{\s*translate:\s*var\(--hop-to-x\) var\(--hop-to-y\);/);
   });
 
   it("keep the name Turfer in its yellow block as wide as a narrow phone at most", () => {

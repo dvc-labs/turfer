@@ -87,10 +87,22 @@ export interface Cancel {
 
 // No name until phase 4 brings one the Turfer chooses: "Mijn ritten" for
 // whoever is signed in (Beslissingen 2026-12-31).
+// Each keeps the room of the other, so the link is as wide in every state.
 function wayIn(t: T, account: PageOptions["account"]): HTMLAnchorElement | null {
   if (account === undefined) return null;
-  if (account === "signedIn") return accountLink({ label: t("account.rides"), href: ridesAddress, person: true, current: window.location.pathname === ridesAddress });
-  return accountLink({ label: t("account.signIn"), href: appAddress, kept: account === "kept" });
+  const signIn = { label: t("account.signIn") };
+  const rides = { label: t("account.rides"), person: true };
+  if (account === "signedIn") return accountLink({ ...rides, href: ridesAddress, current: window.location.pathname === ridesAddress, room: signIn });
+  return accountLink({ ...signIn, href: appAddress, kept: account === "kept", room: rides });
+}
+
+// Where the keyboard is in the header, said so that the same control of the
+// header drawn anew can be found: every control in it is new then.
+function inHeader(header: Element | null): string | null {
+  const active = document.activeElement;
+  if (!header || !(active instanceof HTMLElement) || !header.contains(active)) return null;
+  if (active instanceof HTMLInputElement) return `input[value="${CSS.escape(active.value)}"]`;
+  return [".brand", ".account-link", ".menu__opener", ".menu__action"].find((selector) => active.matches(selector)) ?? null;
 }
 
 export function renderPage(t: T, { title, content = [], back, mainAction, signOut, account, centred = false, onThemeChosen }: PageOptions): HTMLButtonElement | HTMLAnchorElement | null {
@@ -119,21 +131,23 @@ export function renderPage(t: T, { title, content = [], back, mainAction, signOu
   // again around the same blocks, as when a preview comes: moving an element
   // takes the focus off it.
   const focused = !onContent && document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
+  // The header is drawn anew too, as when it turns out who is there: a menu
+  // that is open stays open, and the keyboard stays on the same control of
+  // the header (CodeRabbit on #108: the menu closed under the keyboard).
+  const oldHeader = document.querySelector(".page-header");
+  const menuWasOpen = oldHeader?.querySelector(".menu__opener")?.getAttribute("aria-expanded") === "true";
+  const headerFocus = inHeader(oldHeader);
   // What comes after a wait comes in gently; a screen that is drawn again,
   // as after a ride was wiped, stays put.
   const waited = document.querySelector("main .loading-state") !== null;
   const mainClass = ["page-main", centred ? "page-main--centred" : null, waited ? "page-main--appear" : null].filter(Boolean).join(" ");
 
+  const theMenu = menu({ label: t("menu.label"), mark: themeIcon(storedChoice()), items: [out, themeControl(t, onThemeChosen, () => header)] });
   const header: HTMLElement = el(
     "header",
     { class: "page-header" },
     el("a", { class: "brand", attrs: { href: "/" } }, t("app.name")),
-    el(
-      "div",
-      { class: "page-header__end" },
-      wayIn(t, account),
-      menu({ label: t("menu.label"), mark: themeIcon(storedChoice()), items: [out, themeControl(t, onThemeChosen, () => header)] }).root,
-    ),
+    el("div", { class: "page-header__end" }, wayIn(t, account), theMenu.root),
   );
   document.body.replaceChildren(
     el("a", { class: "skip-link", attrs: { href: "#main" } }, t("app.skipToContent")),
@@ -150,8 +164,10 @@ export function renderPage(t: T, { title, content = [], back, mainAction, signOu
     ...(message ? [message] : []),
     ...(confetti ? [confetti] : []),
   );
+  if (menuWasOpen) theMenu.open();
   if (onContent) document.getElementById("main")?.focus();
   else if (focused?.isConnected) focused.focus({ preventScroll: true });
+  else if (headerFocus) header.querySelector<HTMLElement>(headerFocus)?.focus({ preventScroll: true });
   return main;
 }
 
