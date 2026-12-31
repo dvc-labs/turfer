@@ -658,6 +658,34 @@ describe("the limit on hashes", () => {
     await releaseUntil(placed, waiting);
   });
 
+  // Codex on turfer#114: who may register is read through the pool of the
+  // app, which every signed-in request shares. Only within the budget, also
+  // while registration is closed, so that a wave waits in front of that
+  // pool instead of filling it, and the next one is refused before it reads.
+  it("reads who may register only within its budget, also while closed", async () => {
+    const waiting: (() => void)[] = [];
+    let reads = 0;
+    const readRegistration = async () => {
+      reads++;
+      await new Promise<void>((resolve) => waiting.push(resolve));
+      return "closed" as const;
+    };
+    const limited = appWith({ readRegistration });
+    const placed = Array.from({ length: registrationBounds.atOnce + registrationBounds.waiting }, () => register(limited, registration(fresh())));
+    await sleep(200);
+    expect(reads).toBe(registrationBounds.atOnce);
+
+    const refused = await register(limited, registration(fresh()));
+
+    expect([refused.statusCode, refused.json()]).toEqual([503, { code: "server_busy" }]);
+    expect(refused.headers["retry-after"]).toBe("5");
+    expect(reads).toBe(registrationBounds.atOnce);
+    await releaseUntil(placed, waiting);
+    expect((await Promise.all(placed)).map((answer) => [answer.statusCode, answer.body])).toEqual(
+      placed.map(() => [200, JSON.stringify({ next: "confirm_address" })]),
+    );
+  });
+
   // No hash holds a connection to the database while it works: five
   // registrations with a hash of 2 seconds leave the pool of sign-in free.
   it("holds no connection while it hashes", async () => {

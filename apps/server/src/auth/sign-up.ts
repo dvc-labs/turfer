@@ -44,9 +44,10 @@ export const passwordCheckTimeoutMs = 3_000;
 // to wait.
 export const passwordCheckRetryAfter = 30;
 
-// Registrations have a budget of their own, in front of all they ask of the
-// database of sign-in and of the library: the pool of sign-in has five
-// connections, and the sessions of those who are signed in need them too.
+// Registrations have a budget of their own, in front of all they ask of a
+// database and of the library, who may register included: the pool of
+// sign-in has five connections and that of the app ten, and those who are
+// signed in need them too.
 // Two at once, as many as hash at once; eight wait, for two seconds at
 // most. The next one gets 503 server_busy at once, the same for every
 // address (security architecture of CodeRabbit on the first pull request).
@@ -126,28 +127,34 @@ export function signUp({ handler, pool, registration, proxies, origin, log, floo
     try {
       const sent = checkedBody(SignUpRequest, request.body);
       const address = normalAddress(sent.email);
-      // Who may register, read for every address before the library looks
-      // it up: a known address then does the same reads as a new one, and a
-      // slow read shows in both alike. The gate uses this answer. Closed, or
-      // unreadable, nothing can be made: the same answer as any refusal,
-      // without asking the database of sign-in or the library anything.
-      const setting = await settingOf(gate);
-      if (setting === "closed" || setting === "unreadable") {
-        note.refused = setting;
-        answer = { status: 200, body: answered };
-      } else {
-        let leave: () => void;
-        try {
-          leave = await working.enter();
-        } catch (error) {
-          if (!(error instanceof Busy)) throw error;
-          throw Object.assign(new ApiError(503, "server_busy"), { retryAfter: registrationRetryAfter });
-        }
-        try {
+      // A place in the budget first: everything a registration asks of a
+      // database, even who may register (through the pool of the app, which
+      // every signed-in request shares), waits here, also while closed, so
+      // that a wave queues in front of those pools instead of filling them
+      // (Codex on turfer#114). Past the budget, at once 503.
+      let leave: () => void;
+      try {
+        leave = await working.enter();
+      } catch (error) {
+        if (!(error instanceof Busy)) throw error;
+        throw Object.assign(new ApiError(503, "server_busy"), { retryAfter: registrationRetryAfter });
+      }
+      try {
+        // Who may register, read for every address before the library looks
+        // it up: a known address then does the same reads as a new one, and
+        // a slow read shows in both alike. The gate uses this answer.
+        // Closed, or unreadable, nothing can be made: the same answer as any
+        // refusal, without asking the database of sign-in or the library
+        // anything.
+        const setting = await settingOf(gate);
+        if (setting === "closed" || setting === "unreadable") {
+          note.refused = setting;
+          answer = { status: 200, body: answered };
+        } else {
           note.admission = await admissionOf(gate, address, setting);
           await clearLapsed(pool, auth, address);
-          // In the one spelling Turfer counts and hashes it (NFC), so that the
-          // library's own count and the check of breaches see the same.
+          // In the one spelling Turfer counts and hashes it (NFC), so that
+          // the library's own count and the check of breaches see the same.
           const body = JSON.stringify({
             name: registeredName,
             email: address,
@@ -160,9 +167,9 @@ export function signUp({ handler, pool, registration, proxies, origin, log, floo
             watchOutgoing(passwordCheckTimeoutMs, () => handler(libraryRequest("/sign-up/email", request, origin, body)), checking),
           );
           answer = await libraryAnswer(response, failed, request, reply);
-        } finally {
-          leave();
         }
+      } finally {
+        leave();
       }
     } catch (error) {
       if (!(error instanceof ApiError)) throw error;
