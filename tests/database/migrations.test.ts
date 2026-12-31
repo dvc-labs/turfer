@@ -214,7 +214,7 @@ describe("migrations", () => {
   // The way back of 0017 would drop every recorded agreement to the terms
   // and every invitation, for good: re-applying it brings neither back. So
   // it stops while any is there, as 0014 does for an earned reward, and a
-  // repair goes forward (Beslissingen 2026-12-31, on the security
+  // repair goes forward (Beslissingen 2027-01-01, on the security
   // architecture of CodeRabbit on turfer#114).
   it.each([
     ["an agreement to the terms", "agreement"],
