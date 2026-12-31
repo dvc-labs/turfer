@@ -1069,6 +1069,39 @@ describe("the page", () => {
     expect(document.activeElement?.isConnected).toBe(true);
   });
 
+  // The panel scrolls in itself, and drawn anew it starts at its top, with
+  // sign-out now above the themes: the choice the keyboard is put back on
+  // is scrolled into the panel, without scrolling the page (CodeRabbit on
+  // #108: Dark (OLED) stood mostly out of sight on an iPhone SE sideways).
+  it("shows the choice the keyboard is put back on inside the panel, without scrolling the page", () => {
+    document.body.replaceChildren();
+    renderPage(t, { title: { text: "Turfer", display: true }, account: "kept" });
+    opener()?.click();
+    document.querySelector<HTMLInputElement>("header input[value=oled]")?.focus();
+    const rect = (top: number, height: number) => ({ top, bottom: top + height, left: 0, right: 200, width: 200, height, x: 0, y: top, toJSON: () => ({}) });
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      if (this.classList.contains("menu__panel")) return rect(56, 252);
+      if (this instanceof HTMLLabelElement && (this.control as HTMLInputElement | null)?.value === "oled") return rect(56 + 242, 44);
+      return rect(0, 0);
+    });
+    // The panel shows 248 px inside a border of 2 px.
+    const panelOnly = (value: number) =>
+      function (this: HTMLElement) {
+        return this.classList.contains("menu__panel") ? value : 0;
+      };
+    vi.spyOn(HTMLElement.prototype, "clientTop", "get").mockImplementation(panelOnly(2));
+    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockImplementation(panelOnly(248));
+    const page = vi.spyOn(window, "scrollTo");
+
+    renderPage(t, { title: { text: "Turfer", display: true }, account: "signedIn", signOut: vi.fn() });
+    vi.restoreAllMocks();
+
+    expect(document.activeElement).toBe(document.querySelector("header input[value=oled]"));
+    // From 242 to 286 px, where the panel shows up to 250 px: it scrolls 36 px.
+    expect(panel()?.scrollTop).toBe(36);
+    expect(page).not.toHaveBeenCalled();
+  });
+
   it.each([
     ["the button of the menu", ".menu__opener"],
     ["the way into the app", ".account-link"],

@@ -105,6 +105,25 @@ function inHeader(header: Element | null): string | null {
   return [".brand", ".account-link", ".menu__opener", ".menu__action"].find((selector) => active.matches(selector)) ?? null;
 }
 
+// The keyboard back on a control of the header, without scrolling the page.
+// The panel of the menu scrolls in itself, and drawn anew it starts at its
+// top, with sign-out perhaps above the themes now: a choice put back on is
+// scrolled into the panel, as the browser does when the keyboard moves
+// there (CodeRabbit on #108: Dark (OLED) stood mostly out of sight on an
+// iPhone SE sideways).
+function focusInHeader(control: HTMLElement): void {
+  control.focus({ preventScroll: true });
+  const panel = control.closest<HTMLElement>(".menu__panel");
+  if (!panel) return;
+  const seen = (control instanceof HTMLInputElement ? control.labels?.[0] : null) ?? control;
+  // What the panel shows: inside its border.
+  const top = panel.getBoundingClientRect().top + panel.clientTop;
+  const bottom = top + panel.clientHeight;
+  const box = seen.getBoundingClientRect();
+  if (box.bottom > bottom) panel.scrollTop += box.bottom - bottom;
+  else if (box.top < top) panel.scrollTop -= top - box.top;
+}
+
 export function renderPage(t: T, { title, content = [], back, mainAction, signOut, account, centred = false, onThemeChosen }: PageOptions): HTMLButtonElement | HTMLAnchorElement | null {
   const out = signOut ? menuAction({ label: t("signIn.signOut"), icon: lineIcon("sign-out"), onClick: (action) => signOut(action) }) : null;
   const main = !mainAction
@@ -167,7 +186,10 @@ export function renderPage(t: T, { title, content = [], back, mainAction, signOu
   if (menuWasOpen) theMenu.open();
   if (onContent) document.getElementById("main")?.focus();
   else if (focused?.isConnected) focused.focus({ preventScroll: true });
-  else if (headerFocus) header.querySelector<HTMLElement>(headerFocus)?.focus({ preventScroll: true });
+  else if (headerFocus) {
+    const control = header.querySelector<HTMLElement>(headerFocus);
+    if (control) focusInHeader(control);
+  }
   return main;
 }
 

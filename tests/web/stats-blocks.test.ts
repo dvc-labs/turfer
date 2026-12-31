@@ -178,7 +178,7 @@ describe("the bus on the line", () => {
       const number = Number(this.classList.contains("route-line__dot") ? this.textContent : 0);
       const left = ((number - 1) % 5) * 60;
       const top = Math.floor((number - 1) / 5) * 80;
-      return { left, top, right: left + 32, bottom: top + 32, width: 32, height: 32, x: left, y: top, toJSON: () => ({}) } as DOMRect;
+      return { left, top, right: left + 32, bottom: top + 32, width: 32, height: 32, x: left, y: top, toJSON: () => ({}) };
     });
     const root = drawn(9, 4);
     await frame();

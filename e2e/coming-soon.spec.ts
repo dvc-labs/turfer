@@ -228,6 +228,36 @@ test("keeps the menu open, with the keyboard in it, when it learns who is there"
   expect(errors).toEqual([]);
 });
 
+// The choice the keyboard is on stays in sight inside the panel, which
+// scrolls in itself, also once sign-out came above the themes: on an iPhone
+// SE sideways Dark (OLED) stood mostly out of sight (CodeRabbit on #108).
+test("keeps the choice the keyboard is on in sight in the menu, when it learns who is there", async ({ page }) => {
+  const errors = errorsOf(page);
+  const api = await playApi(page);
+  const answer = Promise.withResolvers<void>();
+  api.hooks.wait = (request) => (request.url === "/v1/session" ? answer.promise : undefined);
+  await page.goto("/");
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+  const opener = page.getByRole("banner").getByRole("button", { name: "Menu" });
+  await opener.focus();
+  await page.keyboard.press("Enter");
+  await page.getByRole("radio", { name: "Donker (OLED)" }).focus();
+  answer.resolve();
+
+  await expect(page.getByRole("banner").getByRole("button", { name: "Afmelden" })).toBeVisible();
+  await expect(page.getByRole("radio", { name: "Donker (OLED)" })).toBeFocused();
+  const shown = page.locator(".menu__panel label", { hasText: "OLED" });
+  await expect(shown).toBeInViewport({ ratio: 1 });
+  const inside = await page.evaluate(() => {
+    const panel = document.querySelector(".menu__panel")?.getBoundingClientRect();
+    const label = [...document.querySelectorAll(".menu__panel label")].find((each) => each.textContent?.includes("OLED"))?.getBoundingClientRect();
+    return panel && label ? label.top >= panel.top - 0.5 && label.bottom <= panel.bottom + 0.5 : false;
+  });
+  expect(inside).toBe(true);
+  expect(await page.evaluate(() => window.scrollY)).toBe(0);
+  expect(errors).toEqual([]);
+});
+
 // For a visitor the home page asks only whether this browser is signed in,
 // and nothing about any account.
 test("asks only who is there, and keeps the place of the way in until it knows", async ({ page }) => {
