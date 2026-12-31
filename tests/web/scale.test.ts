@@ -118,8 +118,9 @@ describe("stylesheets", () => {
 
   it("use only variables that exist", () => {
     const defined = new Set(files.flatMap((file) => [...read(file).matchAll(/(--[\w-]+)\s*:/g)].map(([, name = ""]) => name)));
-    // Set from code, on the element itself: the colour of a line.
-    const fromCode = ["--line-colour", "--on-line-colour", "--progress", "--confetti-x", "--confetti-delay", "--confetti-drift"];
+    // Set from code, on the element itself: the colour of a line, the room
+    // under the button of the menu, and each stretch the bus drives.
+    const fromCode = ["--line-colour", "--on-line-colour", "--progress", "--confetti-x", "--confetti-delay", "--confetti-drift", "--menu-room", "--hop-from-x", "--hop-from-y", "--hop-to-x", "--hop-to-y", "--hop-share"];
     for (const file of files) {
       for (const [, name = ""] of read(file).matchAll(/var\(\s*(--[\w-]+)/g)) {
         expect([...defined, ...fromCode], `${file}: ${name}`).toContain(name);

@@ -325,6 +325,9 @@ describe("the screen of a stop", () => {
   it("shows that it is not found for a stop that does not exist, or that is wiped", async () => {
     await openStop(playedId(990));
     expect(document.querySelector("h1")?.textContent).toBe(t("notFound.heading"));
+    // As on every screen: the way to the rides and sign-out (CodeRabbit on #108).
+    expect(document.querySelector("header .account-link")?.textContent).toBe("Mijn ritten");
+    expect([...document.querySelectorAll("header .menu__panel button")].map((button) => button.textContent)).toEqual(["Afmelden"]);
 
     document.body.replaceChildren();
     await openStop(park.id, { stops: [...network.stops, { ...park, deleted: true }] });

@@ -24,7 +24,7 @@ import { form, formWide } from "../src/components/form.ts";
 import { lineBadge } from "../src/components/line-badge.ts";
 import { list, listRow, pager, rowButton, rowLink } from "../src/components/list.ts";
 import { loadingState } from "../src/components/loading-state.ts";
-import { menu, setMenuMark } from "../src/components/menu.ts";
+import { menu, menuAction, setMenuMark } from "../src/components/menu.ts";
 import { monthGrid } from "../src/components/month-grid.ts";
 import { renderPage } from "../src/components/page.ts";
 import { routeLine } from "../src/components/route-line.ts";
@@ -38,6 +38,8 @@ import { subheading } from "../src/components/section.ts";
 import { segmentFields } from "../src/components/segment-fields.ts";
 import { select } from "../src/components/select.ts";
 import { columns, hint, label, link, row, sign, stack, text } from "../src/components/text.ts";
+import { accountLink } from "../src/components/account-link.ts";
+import { lineIcon } from "../src/components/line-icon.ts";
 import { themeIcon } from "../src/components/theme-icon.ts";
 import { tile, tileGrid } from "../src/components/tile.ts";
 import { timeField } from "../src/components/time-field.ts";
@@ -249,7 +251,10 @@ const rewardList = () =>
   });
 
 // The line of the payback screen, with the bus at the ninth stop of fifteen.
-const payback = () =>
+// The bus of the artefact: it rocks where it stands, and with the rides of
+// a last visit it drives on from there, popping each stop it passes; only
+// for who does not mind motion.
+const payback = (from?: number) =>
   routeLine({
     stops: 15,
     reached: 9,
@@ -258,6 +263,7 @@ const payback = () =>
       { at: 12, label: "Terugverdiend" },
     ],
     summary: "De bus staat bij halte 9 van 15.",
+    ...(from === undefined ? {} : { from }),
   });
 
 // A route as the route maker shows it: each stop with up, down and wipe, and
@@ -344,10 +350,22 @@ function blocks(): Node[] {
       row([lineBadge({ line: "ABCDEFGHIJKL", name: "Lijn ABCDEFGHIJKL" })]),
     ],
   });
+  let driven = payback();
   const progress = card({
     title: "Terugverdienen",
     children: [
-      payback(),
+      driven,
+      // As the next visit after five rides came in: from stop 4 to stop 9.
+      button({
+        label: "Laat de bus rijden vanaf halte 4",
+        kind: "secondary",
+        size: "compact",
+        onClick: () => {
+          const next = payback(4);
+          driven.replaceWith(next);
+          driven = next;
+        },
+      }),
       routeLine({ stops: 5, reached: 0, marks: [{ at: 5, label: "Minimum" }], summary: "De bus wacht bij de eerste halte." }),
       lineBars(),
       lateBars(),
@@ -402,9 +420,10 @@ function blocks(): Node[] {
       ]),
     ],
   });
-  // The menu of the header: sign-out or sign-in, then the theme as a list
-  // with the icon of each theme. Its button shows the icon of the theme on
-  // show; setMenuMark puts another.
+  // The header beside the name: the way into the app, then the menu with
+  // sign-out (only when signed in) and the theme as a list with the icon of
+  // each theme. Its button shows the icon of the theme on show; setMenuMark
+  // puts another.
   const menuTheme = (name: string) =>
     choiceGroup({
       legend: "Thema",
@@ -415,15 +434,26 @@ function blocks(): Node[] {
       value: "dark",
       onChange: nothing,
     });
-  const signedInMenu = menu({ label: "Menu", mark: themeIcon("dark"), items: [button({ label: "Afmelden", kind: "text", size: "compact" }), menuTheme("gallery-menu-in")] });
-  const homeMenu = menu({ label: "Menu", mark: themeIcon("dark"), items: [buttonLink({ label: "Aanmelden", href: "/app", kind: "text", size: "compact" }), menuTheme("gallery-menu-home")] });
+  const signedInMenu = menu({ label: "Menu", mark: themeIcon("dark"), items: [menuAction({ label: "Afmelden", icon: lineIcon("sign-out"), onClick: nothing }), menuTheme("gallery-menu-in")] });
+  const visitorMenu = menu({ label: "Menu", mark: themeIcon("dark"), items: [menuTheme("gallery-menu-visitor")] });
+  const signInFace = { label: "Aanmelden" };
+  const ridesFace = { label: "Mijn ritten", person: true };
   const menus = card({
     title: "Menu van de kop",
     children: [
-      text("Aangemeld: Afmelden en het thema. Op de startpagina: Aanmelden en het thema. Op het aanmeldscherm alleen het thema."),
-      row([signedInMenu.root, homeMenu.root]),
-      label("De iconen van de thema's"),
-      row(themeChoices.map((choice) => themeIcon(choice))),
+      text("Naast het menu de weg naar de app. Een bezoeker: Aanmelden. Aangemeld: Mijn ritten, en Afmelden in het menu. Op het aanmeldscherm alleen het menu met het thema."),
+      text("Elke toestand houdt de plaats van de andere, dus de knop is altijd even breed."),
+      label("Aangemeld"),
+      row([accountLink({ label: "Mijn ritten", href: "/app/rides", person: true, room: signInFace }), signedInMenu.root]),
+      label("Een bezoeker"),
+      row([accountLink({ label: "Aanmelden", href: "/app", room: ridesFace }), visitorMenu.root]),
+      label("Op Ritten zelf, en alleen haar plaats: terwijl de pagina vraagt wie er is, en op het aanmeldscherm"),
+      row([
+        accountLink({ label: "Mijn ritten", href: "/app/rides", person: true, current: true, room: signInFace }),
+        accountLink({ label: "Aanmelden", href: "/app", kept: true, room: ridesFace }),
+      ]),
+      label("De iconen"),
+      row([...themeChoices.map((choice) => themeIcon(choice)), lineIcon("person"), lineIcon("sign-out")]),
       button({ label: "Toon het icoon van Licht op de eerste knop", kind: "secondary", size: "compact", onClick: () => setMenuMark(signedInMenu.root, themeIcon("light")) }),
     ],
   });
@@ -707,12 +737,14 @@ const overview = window.location.pathname;
 
 if (screen === "short") {
   // As the coming-soon page and sign-in: the name, one line or the switch
-  // of sign-in, one action.
+  // of sign-in, one action; in the header the link to sign in, as on the
+  // home page.
   renderPage(t, {
     title: { text: t("app.name"), label: "Label", display: true },
     content: [text("Een kort scherm staat in het midden.")],
     mainAction: { label: "Hoofdactie", onClick: nothing },
     centred: true,
+    account: "visitor",
   });
 } else if (screen === "list") {
   renderPage(t, {
@@ -727,6 +759,7 @@ if (screen === "short") {
     back: overview,
     mainAction: { label: "Nieuwe rit", onClick: nothing },
     signOut: nothing,
+    account: "signedIn",
   });
 } else if (screen === "stats") {
   // As the statistics and the payback screen: the stage of a pass with its
@@ -750,14 +783,15 @@ if (screen === "short") {
     ],
     back: overview,
     signOut: nothing,
+    account: "signedIn",
   });
 } else if (screen === "waiting") {
   // While Turfer asks who is signed in: no title yet, the header and the
   // footnote in their places, and the ring after a moment.
-  renderPage(t, { content: [loadingState(t("app.loading"))], centred: true });
+  renderPage(t, { content: [loadingState(t("app.loading"))], centred: true, account: "kept" });
 } else if (screen === "not-found") {
   // The screen of Turfer itself, as an address that has nothing shows it.
-  showNotFound(t);
+  showNotFound(t, { account: "visitor" });
 } else if (screen === "form") {
   // A form in its card, with Rit bewaren and Annuleren as the main action
   // of the page, as the ride form and the route maker of the app.
@@ -767,6 +801,7 @@ if (screen === "short") {
     content: [ride.root],
     back: overview,
     signOut: nothing,
+    account: "signedIn",
     mainAction: { button: ride.save, cancel: { label: "Annuleren", href: overview } },
   });
 } else {
@@ -775,5 +810,6 @@ if (screen === "short") {
     content: blocks(),
     back: overview,
     signOut: nothing,
+    account: "signedIn",
   });
 }

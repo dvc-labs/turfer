@@ -1,19 +1,23 @@
 // The layout of every screen, with the same zones in the same order, so the
 // same thing sits in the same place everywhere: a skip link; the header with
-// the name (a link to the home page) and the menu, which holds sign-in or
-// sign-out and the theme (wish (b) of 2026-12-30); then
-// back, the title, the content and the one main action; and the footnote.
+// the name (a link to the home page), the way into the app (one step less to
+// sign in, Beslissingen 2026-12-31) and the menu, which holds sign-out and
+// the theme (wish (b) of 2026-12-30); then back, the title, the content and
+// the one main action; and the footnote.
 // A screen fills the zones; it never moves them. Back is a link to the
 // screen the visitor came from, or else to the screen's own place before
 // it (wayBack in router.ts); a main action that goes somewhere else is a
 // link too. What follows a wait comes in gently.
 import { themeChoices } from "@turfer/core";
 import type { Translator } from "@turfer/i18n";
+import { appAddress, ridesAddress } from "../addresses.ts";
 import { el } from "../dom.ts";
 import { pickTheme, storedChoice, type ThemeChoice } from "../theme.ts";
+import { accountLink } from "./account-link.ts";
 import { button, buttonLink, buttonRow } from "./button.ts";
 import { choiceGroup, setChoice } from "./choice-group.ts";
-import { menu, setMenuMark } from "./menu.ts";
+import { lineIcon } from "./line-icon.ts";
+import { menu, menuAction, setMenuMark } from "./menu.ts";
 import { wayBack } from "./router.ts";
 import { themeIcon } from "./theme-icon.ts";
 import { titleBlock } from "./title-block.ts";
@@ -39,9 +43,13 @@ export interface PageOptions {
     | { button: HTMLButtonElement; cancel?: Cancel };
   // Only for someone who is signed in: first in the menu of the header.
   signOut?: (button: HTMLButtonElement) => void;
-  // A link to sign in, first in the menu, such as /app on the home page. It
-  // is only a link: signing in itself happens on the screen it opens.
-  signIn?: string;
+  // The way into the app, in the header before the menu: for a visitor a
+  // link to sign in (/app), for a signed-in Turfer one to the rides. Only a
+  // link: signing in itself happens on the screen it opens. Only its place
+  // ("kept") while the page asks who is there, and on sign-in, where
+  // signing in is the main action: the header then stands as on every other
+  // screen, also where it wraps on the narrowest phone.
+  account?: "visitor" | "signedIn" | "kept";
   // A short screen, such as sign-in, sits in the middle of the page.
   centred?: boolean;
   // After the visitor picks a theme: a signed-in Turfer keeps it in the
@@ -77,9 +85,47 @@ export interface Cancel {
   back?: string;
 }
 
-export function renderPage(t: T, { title, content = [], back, mainAction, signOut, signIn, centred = false, onThemeChosen }: PageOptions): HTMLButtonElement | HTMLAnchorElement | null {
-  const out = signOut ? button({ label: t("signIn.signOut"), kind: "text", size: "compact", onClick: () => signOut(out as HTMLButtonElement) }) : null;
-  const into = !out && signIn ? buttonLink({ label: t("menu.signIn"), href: signIn, kind: "text", size: "compact" }) : null;
+// No name until phase 4 brings one the Turfer chooses: "Mijn ritten" for
+// whoever is signed in (Beslissingen 2026-12-31).
+// Each keeps the room of the other, so the link is as wide in every state.
+function wayIn(t: T, account: PageOptions["account"]): HTMLAnchorElement | null {
+  if (account === undefined) return null;
+  const signIn = { label: t("account.signIn") };
+  const rides = { label: t("account.rides"), person: true };
+  if (account === "signedIn") return accountLink({ ...rides, href: ridesAddress, current: window.location.pathname === ridesAddress, room: signIn });
+  return accountLink({ ...signIn, href: appAddress, kept: account === "kept", room: rides });
+}
+
+// Where the keyboard is in the header, said so that the same control of the
+// header drawn anew can be found: every control in it is new then.
+function inHeader(header: Element | null): string | null {
+  const active = document.activeElement;
+  if (!header || !(active instanceof HTMLElement) || !header.contains(active)) return null;
+  if (active instanceof HTMLInputElement) return `input[value="${CSS.escape(active.value)}"]`;
+  return [".brand", ".account-link", ".menu__opener", ".menu__action"].find((selector) => active.matches(selector)) ?? null;
+}
+
+// The keyboard back on a control of the header, without scrolling the page.
+// The panel of the menu scrolls in itself, and drawn anew it starts at its
+// top, with sign-out perhaps above the themes now: a choice put back on is
+// scrolled into the panel, as the browser does when the keyboard moves
+// there (CodeRabbit on #108: Dark (OLED) stood mostly out of sight on an
+// iPhone SE sideways).
+function focusInHeader(control: HTMLElement): void {
+  control.focus({ preventScroll: true });
+  const panel = control.closest<HTMLElement>(".menu__panel");
+  if (!panel) return;
+  const seen = (control instanceof HTMLInputElement ? control.labels?.[0] : null) ?? control;
+  // What the panel shows: inside its border.
+  const top = panel.getBoundingClientRect().top + panel.clientTop;
+  const bottom = top + panel.clientHeight;
+  const box = seen.getBoundingClientRect();
+  if (box.bottom > bottom) panel.scrollTop += box.bottom - bottom;
+  else if (box.top < top) panel.scrollTop -= top - box.top;
+}
+
+export function renderPage(t: T, { title, content = [], back, mainAction, signOut, account, centred = false, onThemeChosen }: PageOptions): HTMLButtonElement | HTMLAnchorElement | null {
+  const out = signOut ? menuAction({ label: t("signIn.signOut"), icon: lineIcon("sign-out"), onClick: (action) => signOut(action) }) : null;
   const main = !mainAction
     ? null
     : "button" in mainAction
@@ -104,16 +150,23 @@ export function renderPage(t: T, { title, content = [], back, mainAction, signOu
   // again around the same blocks, as when a preview comes: moving an element
   // takes the focus off it.
   const focused = !onContent && document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
+  // The header is drawn anew too, as when it turns out who is there: a menu
+  // that is open stays open, and the keyboard stays on the same control of
+  // the header (CodeRabbit on #108: the menu closed under the keyboard).
+  const oldHeader = document.querySelector(".page-header");
+  const menuWasOpen = oldHeader?.querySelector(".menu__opener")?.getAttribute("aria-expanded") === "true";
+  const headerFocus = inHeader(oldHeader);
   // What comes after a wait comes in gently; a screen that is drawn again,
   // as after a ride was wiped, stays put.
   const waited = document.querySelector("main .loading-state") !== null;
   const mainClass = ["page-main", centred ? "page-main--centred" : null, waited ? "page-main--appear" : null].filter(Boolean).join(" ");
 
+  const theMenu = menu({ label: t("menu.label"), mark: themeIcon(storedChoice()), items: [out, themeControl(t, onThemeChosen, () => header)] });
   const header: HTMLElement = el(
     "header",
     { class: "page-header" },
     el("a", { class: "brand", attrs: { href: "/" } }, t("app.name")),
-    menu({ label: t("menu.label"), mark: themeIcon(storedChoice()), items: [out ?? into, themeControl(t, onThemeChosen, () => header)] }).root,
+    el("div", { class: "page-header__end" }, wayIn(t, account), theMenu.root),
   );
   document.body.replaceChildren(
     el("a", { class: "skip-link", attrs: { href: "#main" } }, t("app.skipToContent")),
@@ -130,8 +183,13 @@ export function renderPage(t: T, { title, content = [], back, mainAction, signOu
     ...(message ? [message] : []),
     ...(confetti ? [confetti] : []),
   );
+  if (menuWasOpen) theMenu.open();
   if (onContent) document.getElementById("main")?.focus();
   else if (focused?.isConnected) focused.focus({ preventScroll: true });
+  else if (headerFocus) {
+    const control = header.querySelector<HTMLElement>(headerFocus);
+    if (control) focusInHeader(control);
+  }
   return main;
 }
 

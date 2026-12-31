@@ -10,8 +10,14 @@
 // names its path, and the server sends the browser back to it if it is the
 // path of a screen. After signing out the browser goes to the home page,
 // which says so once.
-import { type Me, SessionState, type SignInRequest, SignInStart, type ThemeChoice, signInRefused } from "@turfer/core";
+//
+// A page for anyone, such as the home page or not-found, asks who is there
+// too, but never shows sign-in: the header then offers the way into the app
+// that fits, a link to sign in or one to the rides (one step less to sign
+// in, Beslissingen 2026-12-31).
+import { type Me, SessionState, type SignInRequest, SignInStart, type ThemeChoice, isScreenAddress, signInRefused } from "@turfer/core";
 import type { Translator } from "@turfer/i18n";
+import { appAddress } from "./addresses.ts";
 import { type Client, failureOf } from "./api.ts";
 import { setBusy } from "./components/button.ts";
 import { loadingState } from "./components/loading-state.ts";
@@ -143,9 +149,11 @@ function comeBack(deps: AppPageDeps): string | null {
 
 // The name, one text, and at most one main action: short enough for a phone
 // turned sideways. Sign out has its place in the header. What goes wrong is
-// said by the one system for messages, and stays until it is closed.
+// said by the one system for messages, and stays until it is closed. The
+// header keeps only the place of the way into the app: signing in is the
+// main action here, and the header stands as on every other screen.
 function render(t: T, content: Node[], options: Partial<PageOptions> = {}) {
-  renderPage(t, { title: { text: t("app.name"), display: true }, content, centred: true, ...options });
+  renderPage(t, { title: { text: t("app.name"), display: true }, content, centred: true, account: "kept", ...options });
 }
 
 const failed = (t: T, key: "signIn.refused" | "signIn.failed" | "signIn.unreachable") =>
@@ -291,17 +299,26 @@ function showSignedOut(t: T, deps: AppPageDeps) {
   });
 }
 
-// What a screen of someone who is signed in puts in its page: sign out in
-// the header, and the theme that is kept in the account.
-export type Frame = Pick<PageOptions, "signOut" | "onThemeChosen">;
+// What a screen puts in its page around its own content: for someone who is
+// signed in, the way to the rides and sign-out in the header, and the theme
+// that is kept in the account; for anyone else, the link to sign in.
+export type Frame = Pick<PageOptions, "signOut" | "onThemeChosen" | "account">;
 
 export interface Session {
   // Shows the screen to someone who is signed in, and sign-in to anyone else.
   // The answer may come after the visitor went to another screen: then it
   // draws nothing, as the screen itself would not.
   open: (still: Still, screen: (frame: Frame) => void | Promise<void>) => Promise<void>;
+  // A page for anyone, such as the home page or not-found: drawn at once,
+  // with the place of the way into the app kept, and again once it is known
+  // who is there. A signed-in Turfer gets the same frame as on a screen of
+  // the app; anyone else, also when Turfer cannot be reached, the link to
+  // sign in. It never shows sign-in, and asks only while it does not know.
+  forAnyone: (still: Still, page: (frame: Frame) => void) => Promise<void>;
   // For a screen that hears from the API that nobody is signed in any more,
-  // as after signing out in another tab: sign-in takes its place.
+  // as after signing out in another tab: sign-in takes its place. A page
+  // outside the app, such as the home page, has no screen to sign in on:
+  // it goes to the app, which shows sign-in.
   expired: () => void;
 }
 
@@ -323,6 +340,16 @@ export function createSession(t: T, deps: AppPageDeps): Session {
   // stays in this browser, as on sign-in.
   let chosenWhileWaiting: ThemeChoice | null = null;
 
+  // On the page that waits: the place of the way into the app is kept, and
+  // a theme chosen there is kept for whoever turns out to be there.
+  const waiting: Frame = {
+    account: "kept",
+    onThemeChosen: (theme) => {
+      chosenWhileWaiting = theme;
+    },
+  };
+  const visitor: Frame = { account: "visitor" };
+
   const expired = () => {
     frame = undefined;
     // The screen is left: what it still awaits, such as a wipe on its way,
@@ -330,7 +357,8 @@ export function createSession(t: T, deps: AppPageDeps): Session {
     // the undo of a wipe, goes with it.
     deps.leave();
     clearToast();
-    showSignedOut(t, deps);
+    if (isScreenAddress(deps.path())) showSignedOut(t, deps);
+    else deps.navigate(appAddress);
   };
 
   const signOut = (out: HTMLButtonElement) => {
@@ -379,7 +407,7 @@ export function createSession(t: T, deps: AppPageDeps): Session {
       chosen = true;
       keep(theme);
     };
-    const built: Frame = { signOut, onThemeChosen: choose };
+    const built: Frame = { signOut, onThemeChosen: choose, account: "signedIn" };
     void me.then((settings) => {
       if (!settings || chosen || visitorPicks() !== picksBefore || frame !== built) return;
       chooseTheme(settings.theme);
@@ -391,20 +419,32 @@ export function createSession(t: T, deps: AppPageDeps): Session {
 
   return {
     expired,
+    async forAnyone(still, page) {
+      if (frame) return page(frame);
+      if (still()) page(waiting);
+      let state: SessionState | null = null;
+      try {
+        state = await sessionState(deps);
+      } catch {
+        // Turfer cannot be reached: the link to sign in, whose screen says so.
+      }
+      if (!still()) return;
+      // Another page of this tab may have learned it in the meantime.
+      if (frame) return page(frame);
+      if (!state?.signed_in) {
+        chosenWhileWaiting = null;
+        return page(visitor);
+      }
+      frame = frameOf(settingsOf(deps.account), chosenWhileWaiting);
+      chosenWhileWaiting = null;
+      return page(frame);
+    },
     async open(still, screen) {
       if (frame) return screen(frame);
 
       // Who is signed in is not known yet, so neither is the screen: the
       // page waits, rather than standing empty.
-      if (still()) {
-        renderPage(t, {
-          content: [loadingState(t("app.loading"))],
-          centred: true,
-          onThemeChosen: (theme) => {
-            chosenWhileWaiting = theme;
-          },
-        });
-      }
+      if (still()) renderPage(t, { content: [loadingState(t("app.loading"))], centred: true, ...waiting });
       let state;
       try {
         state = await sessionState(deps);

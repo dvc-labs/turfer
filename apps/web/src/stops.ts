@@ -110,7 +110,7 @@ export async function showStop(app: App, still: Still): Promise<void> {
     const id = Uuid.safeParse(new URLSearchParams(app.search()).get("id"));
     const stop = id.success ? client.book().stops.find((known) => known.id === id.data) : undefined;
     if (!stop) {
-      showNotFound(t);
+      showNotFound(t, frame);
       return;
     }
     const content = region([]);

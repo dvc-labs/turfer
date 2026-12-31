@@ -578,7 +578,9 @@ describe("an import", () => {
     await pick(JSON.stringify(theirFile()));
 
     expect(document.body.textContent).toContain("Op de telefoon");
-    expect(document.body.textContent).not.toContain("Mijn rit");
+    // The old note is gone from the screen; "Mijn ritten" in the header is
+    // the way to the rides.
+    expect(document.querySelector("main")?.textContent).not.toContain("Mijn rit");
     keepFile().click();
     named("Importeren").click();
     for (let n = 0; n < 5; n++) await settle();

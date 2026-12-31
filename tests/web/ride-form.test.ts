@@ -2802,6 +2802,9 @@ describe("the form of a ride that exists", () => {
 
     expect(document.querySelector("h1")?.textContent).toBe("Niet gevonden");
     expect(document.querySelector("form")).toBeNull();
+    // As on every screen: the way to the rides and sign-out (CodeRabbit on #108).
+    expect(document.querySelector("header .account-link")?.textContent).toBe("Mijn ritten");
+    expect([...document.querySelectorAll("header .menu__panel button")].map((button) => button.textContent)).toEqual(["Afmelden"]);
   });
 });
 

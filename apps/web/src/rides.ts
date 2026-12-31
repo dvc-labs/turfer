@@ -20,7 +20,8 @@ import type { Frame } from "./sign-in.ts";
 import { statTile, statTiles, tileFacts } from "./stat-tiles.ts";
 import { type Counts, type Wiped, wipeUndo } from "./wipe-undo.ts";
 
-export const ridesAddress = "/app/rides";
+// One address for the rides, also for the way into the app in the header.
+export { ridesAddress } from "./addresses.ts";
 export const newRideAddress = "/app/rides/new";
 export const editRideAddress = "/app/rides/edit";
 

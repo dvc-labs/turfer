@@ -41,6 +41,8 @@ const shownThrough: Record<string, string> = {
   progressBar: "tile",
   popup: "select",
   closeButton: "showToast",
+  // The lines of every icon: the icons of the themes are drawn with it.
+  drawn: "themeIcon",
 };
 // Draws nothing of its own: it reads, sets or keeps something for a block
 // that the catalogue shows.

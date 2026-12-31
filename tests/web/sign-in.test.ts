@@ -138,6 +138,17 @@ beforeEach(() => {
 });
 
 describe("the page of the app, signed out", () => {
+  // Signing in is the main action of the screen: the header offers no link
+  // to it as well (wish (b) of 2026-12-30), and keeps only its place, so it
+  // stands as on every other screen, also where it wraps on a narrow phone.
+  it("offers no other way in in the header, and keeps only its place", async () => {
+    await open({ "GET /v1/session": signedOut });
+
+    expect(document.querySelector("header .account-link:not(.account-link--kept)")).toBeNull();
+    expect(document.querySelector("header .account-link--kept")?.getAttribute("aria-hidden")).toBe("true");
+    expect([...document.querySelectorAll("main button")].map((button) => button.textContent)).toEqual(["Aanmelden met Google"]);
+  });
+
   // The button says what to do: no line above the switch, so that the page
   // fits a phone turned sideways (e2e/layout.spec.ts).
   it("offers to sign in with Google, as the one primary button, under the switch alone", async () => {
@@ -487,6 +498,17 @@ describe("the page of the app, signed in", () => {
     expect(document.querySelectorAll("main button")).toHaveLength(0);
   });
 
+  // One step less to sign in (Beslissingen 2026-12-31): the way to the rides
+  // stands in the header of every screen, without a name.
+  it("offers the way to the rides in the header, beside the menu", async () => {
+    await open({ "GET /v1/session": signedInAnswer });
+    const wayIn = document.querySelector<HTMLAnchorElement>("header .account-link");
+
+    expect(wayIn?.textContent).toBe("Mijn ritten");
+    expect(wayIn?.getAttribute("href")).toBe("/app/rides");
+    expect(wayIn?.querySelector(".line-icon--person")).not.toBeNull();
+  });
+
   // Step 3.5a: signing out ends on the home page, which says so. The page
   // only leaves a note for it in this tab: nothing goes in the address.
   it("signs out, and leaves for the home page with a note that it did", async () => {
@@ -689,11 +711,14 @@ describe("the way into a screen", () => {
 
     expect(document.querySelector("main [role=status]")?.textContent).toBe("Laden…");
     expect(document.querySelector("h1")).toBeNull();
-    // Nobody is known to be signed in yet: nothing to sign out of.
+    // Nobody is known to be signed in yet: nothing to sign out of, and the
+    // place of the way into the app is kept, unseen.
     expect(document.querySelectorAll("header .menu__panel button")).toHaveLength(0);
+    expect(document.querySelector("header .account-link")?.classList.contains("account-link--kept")).toBe(true);
     gate.resolve();
     await opening;
     expect(document.querySelector("main")?.textContent).toContain("Het scherm van wie aangemeld is.");
+    expect(document.querySelector("header .account-link")?.textContent).toBe("Mijn ritten");
   });
 
   it("waits for nothing once it knows who is signed in", async () => {
@@ -846,6 +871,174 @@ describe("the way into a screen", () => {
 
 // After signing out the browser is on the home page, which says so once.
 // Cloudflare keeps that page, so the note is in the tab, never in the address.
+// A page for anyone, as the home page and not-found (one step less to sign
+// in, Beslissingen 2026-12-31, and A3 of the menu review of 3.9a): it asks
+// who is there with GET /v1/session, which names no account, and never shows
+// sign-in. The header then offers the way into the app that fits.
+describe("a page for anyone", () => {
+  const wayIn = () => document.querySelector<HTMLAnchorElement>("header .account-link");
+  const menuButtons = () => [...document.querySelectorAll<HTMLButtonElement>("header .menu__panel button")].map((button) => button.textContent);
+
+  function anyone(answers: Record<string, (body: unknown) => Response | Promise<Response>>, path = "/") {
+    const { fetch, calls, sent } = server(answers);
+    const gate = Promise.withResolvers<void>();
+    // Who is there answers once the test lets it.
+    const slow: typeof globalThis.fetch = async (input, init) => {
+      if (typeof input === "string" && input.endsWith("/v1/session")) await gate.promise;
+      return fetch(input, init);
+    };
+    const navigate = vi.fn();
+    const leave = vi.fn();
+    const session = createSession(t, { fetch: slow, account: createClient(fetch), navigate, path: () => path, search: () => "", setSearch: vi.fn(), storage: () => sessionStorage, signingIn: vi.fn(), leave });
+    let drawn = 0;
+    const page = (still: () => boolean = () => true) =>
+      session.forAnyone(still, (frame) => {
+        drawn += 1;
+        renderPage(t, { title: { text: "Turfer", display: true }, centred: true, ...frame });
+      });
+    return { session, gate, calls, sent, navigate, leave, page, drawn: () => drawn };
+  }
+
+  it("is drawn at once with the place of the way in kept, and offers a visitor the link to sign in", async () => {
+    const { gate, calls, page } = anyone({ "GET /v1/session": signedOut });
+    const shown = page();
+
+    expect(document.querySelector("h1")?.textContent).toBe("Turfer");
+    expect(wayIn()?.classList.contains("account-link--kept")).toBe(true);
+    gate.resolve();
+    await shown;
+
+    expect(wayIn()?.classList.contains("account-link--kept")).toBe(false);
+    expect(wayIn()?.textContent).toBe("Aanmelden");
+    expect(wayIn()?.getAttribute("href")).toBe("/app");
+    expect(menuButtons()).toEqual([]);
+    // Never sign-in itself, and nothing of an account.
+    expect(document.querySelector("main button")).toBeNull();
+    expect(calls).toEqual([{ url: "/v1/session", method: "GET" }]);
+  });
+
+  it("offers a signed-in Turfer the way to the rides, sign-out and the theme of the account", async () => {
+    const { gate, calls, page } = anyone({ "GET /v1/session": signedInAnswer, "GET /v1/me": account("dark") });
+    const shown = page();
+    gate.resolve();
+    await shown;
+    await settle();
+
+    expect(wayIn()?.textContent).toBe("Mijn ritten");
+    expect(wayIn()?.getAttribute("href")).toBe("/app/rides");
+    expect(menuButtons()).toEqual(["Afmelden"]);
+    expect(document.documentElement.dataset["theme"]).toBe("dark");
+    expect(calls).toEqual([
+      { url: "/v1/session", method: "GET" },
+      { url: "/v1/me", method: "GET" },
+    ]);
+  });
+
+  it("offers the link to sign in when Turfer cannot be reached, whose screen says so", async () => {
+    const { gate, page } = anyone({ "GET /v1/session": () => Response.json({ code: "internal_error" }, { status: 500 }) });
+    const shown = page();
+    gate.resolve();
+    await shown;
+
+    expect(wayIn()?.classList.contains("account-link--kept")).toBe(false);
+    expect(wayIn()?.textContent).toBe("Aanmelden");
+    expect(document.querySelector(".toast")).toBeNull();
+  });
+
+  // The menu opened while the page asked stays open, with the keyboard on
+  // the same choice, once the page is drawn with the answer (CodeRabbit on
+  // #108).
+  it("keeps the menu open, with the keyboard in it, once it knows who is there", async () => {
+    const { gate, page } = anyone({ "GET /v1/session": signedOut });
+    const shown = page();
+    document.querySelector<HTMLButtonElement>("header .menu__opener")?.click();
+    document.querySelector<HTMLInputElement>("header input[value=light]")?.focus();
+    gate.resolve();
+    await shown;
+
+    expect(wayIn()?.classList.contains("account-link--kept")).toBe(false);
+    expect(document.querySelector("header .menu__opener")?.getAttribute("aria-expanded")).toBe("true");
+    expect(document.activeElement).toBe(document.querySelector("header input[value=light]"));
+  });
+
+  it("draws nothing more once it is left before the answer comes", async () => {
+    let shown = true;
+    const { gate, page, drawn } = anyone({ "GET /v1/session": signedOut });
+    const opening = page(() => shown);
+    shown = false;
+    gate.resolve();
+    await opening;
+
+    expect(drawn()).toBe(1);
+    expect(wayIn()?.classList.contains("account-link--kept")).toBe(true);
+  });
+
+  it("asks nothing once it is known who is there", async () => {
+    const { gate, calls, page, drawn } = anyone({ "GET /v1/session": signedInAnswer, "GET /v1/me": account("system") });
+    gate.resolve();
+    await page();
+    const before = drawn();
+    await page();
+
+    expect(calls.filter((call) => call.url === "/v1/session")).toHaveLength(1);
+    // The second page is drawn once, at once, with what is known.
+    expect(drawn()).toBe(before + 1);
+    expect(wayIn()?.textContent).toBe("Mijn ritten");
+  });
+
+  it("keeps a theme chosen while it asks in the account of a signed-in Turfer, and in this browser for anyone else", async () => {
+    const signedIn = anyone({
+      "GET /v1/session": signedInAnswer,
+      "GET /v1/me": account("dark", 3),
+      "PUT /v1/me": (body) => Response.json({ locale: "nl", theme: (body as { theme: string }).theme, share_dashboard: false, version: 4 }),
+    });
+    const opening = signedIn.page();
+    document.querySelector<HTMLInputElement>("header input[value=light]")?.click();
+    signedIn.gate.resolve();
+    await opening;
+    await settle();
+    await settle();
+    expect(signedIn.sent).toEqual([{ key: "PUT /v1/me", body: { theme: "light", base_version: 3 } }]);
+    expect(checkedTheme()).toBe("light");
+
+    localStorage.clear();
+    const visitor = anyone({ "GET /v1/session": signedOut });
+    const visiting = visitor.page();
+    document.querySelector<HTMLInputElement>("header input[value=oled]")?.click();
+    visitor.gate.resolve();
+    await visiting;
+    await settle();
+    expect(visitor.sent).toEqual([]);
+    expect(localStorage.getItem("turfer.theme")).toBe("oled");
+  });
+
+  // The home page has no screen to sign in on: once the session turns out
+  // to be gone, as when keeping a theme hears it, sign-in is at the app.
+  it("goes to the app to sign in again once the session is gone, outside the app", async () => {
+    const { gate, session, navigate, leave, page } = anyone({ "GET /v1/session": signedInAnswer, "GET /v1/me": account("system") });
+    gate.resolve();
+    await page();
+
+    session.expired();
+
+    expect(leave).toHaveBeenCalledTimes(1);
+    expect(navigate.mock.calls).toEqual([["/app"]]);
+    expect(document.querySelector("main button")).toBeNull();
+  });
+
+  // Not-found under /app is a screen address: sign-in takes its place there.
+  it("shows sign-in in place once the session is gone at an address of the app", async () => {
+    const { gate, session, navigate, page } = anyone({ "GET /v1/session": signedInAnswer, "GET /v1/me": account("system") }, "/app/does-not-exist");
+    gate.resolve();
+    await page();
+
+    session.expired();
+
+    expect(navigate).not.toHaveBeenCalled();
+    expect([...document.querySelectorAll("main button")].map((button) => button.textContent)).toEqual(["Aanmelden met Google"]);
+  });
+});
+
 describe("the message on the home page after signing out", () => {
   const messages = () => [...document.querySelectorAll("[role=status]")].map((message) => message.textContent);
 

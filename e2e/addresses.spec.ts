@@ -5,6 +5,8 @@
 // screens of the rides then show sign-in at their own address
 // (e2e/rides.spec.ts has them for someone who is signed in).
 import type { Page } from "@playwright/test";
+import { openMenu } from "./menu.ts";
+import { playApi } from "./played.ts";
 import { expect, test } from "./test.ts";
 
 // Every error in the console, but the one Chromium writes for a page that
@@ -91,6 +93,26 @@ test("shows the not-found screen, with 404, at any other address that has nothin
 
   expect(response?.status()).toBe(404);
   await notFoundShown(page);
+  expect(errors).toEqual([]);
+});
+
+// The not-found screen under /app asks who is there, as every screen (A3 of
+// the menu review of 3.9a): a visitor gets the link to sign in, a signed-in
+// Turfer sign-out and the way to the rides, never sign-in itself.
+test("offers whoever is there the way in that fits on the not-found screen", async ({ page }) => {
+  const errors = errorsOf(page);
+  await page.goto("/app/does-not-exist");
+  await notFoundShown(page);
+  await expect(page.getByRole("banner").getByRole("link", { name: "Aanmelden" })).toBeVisible();
+
+  await playApi(page);
+  // Firefox writes an error for a font still on its way when the page goes.
+  await page.evaluate(() => document.fonts.ready);
+  await page.reload();
+  await notFoundShown(page);
+  await expect(page.getByRole("banner").getByRole("link", { name: "Mijn ritten" })).toBeVisible();
+  await openMenu(page);
+  await expect(page.getByRole("banner").getByRole("button", { name: "Afmelden" })).toBeVisible();
   expect(errors).toEqual([]);
 });
 

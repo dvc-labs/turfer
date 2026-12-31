@@ -1,10 +1,10 @@
-// The icon of a theme, drawn by Turfer with lines in the colour of the text
-// around it: a computer for the system, a sun for light, a moon for dark and
-// a light bulb for Dark (OLED). For the eye only: the words beside it say
-// the theme. Flat, with the line width of the signs of a message, and the
-// same shapes in every theme. No font or file is loaded for it.
+// The icon of a theme, drawn by Turfer with lines (line-icon.ts) in the
+// colour of the text around it: a computer for the system, a sun for light,
+// a moon for dark and a light bulb for Dark (OLED). For the eye only: the
+// words beside it say the theme.
 import type { ThemeChoice } from "@turfer/core";
 import { svg } from "../dom.ts";
+import { drawn } from "./line-icon.ts";
 
 // The shapes of each icon, on a grid of 24 by 24.
 const shapes: Record<ThemeChoice, () => SVGElement[]> = {
@@ -33,21 +33,5 @@ const shapes: Record<ThemeChoice, () => SVGElement[]> = {
 };
 
 export function themeIcon(choice: ThemeChoice): SVGSVGElement {
-  return svg(
-    "svg",
-    {
-      class: `theme-icon theme-icon--${choice}`,
-      attrs: {
-        viewBox: "0 0 24 24",
-        fill: "none",
-        stroke: "currentColor",
-        "stroke-width": "2",
-        "stroke-linecap": "round",
-        "stroke-linejoin": "round",
-        "aria-hidden": "true",
-        focusable: "false",
-      },
-    },
-    ...shapes[choice](),
-  );
+  return drawn(`theme-icon theme-icon--${choice}`, shapes[choice]());
 }

@@ -102,7 +102,7 @@ async function open(app: App, still: Still, editing: boolean): Promise<void> {
     }
     const ride = rideAt("id");
     if (ride) shown(draw(app, still, heading, { ride }));
-    else showNotFound(t);
+    else showNotFound(t, frame);
   });
 }
 

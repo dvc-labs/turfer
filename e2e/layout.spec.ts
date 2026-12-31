@@ -114,7 +114,29 @@ for (const path of ["/", "/app/rides", "/app/rides/new", "/app/stats", "/app/pay
     await page.getByRole("button", { name: "Menu" }).click();
     await expect(page.getByRole("radio", { name: "Licht" })).toBeAttached();
     expect(await sticking()).toEqual([]);
+    // Never past the bottom of the screen: it scrolls in itself, so its last
+    // theme is reached there (A2 of the menu review of 3.9a).
+    await expect(page.locator(".menu__panel")).toBeInViewport({ ratio: 1 });
+    await page.locator(".menu__panel label", { hasText: "OLED" }).scrollIntoViewIfNeeded();
+    await expect(page.locator(".menu__panel label", { hasText: "OLED" })).toBeInViewport({ ratio: 1 });
     await page.keyboard.press("Escape");
     expect(errors).toEqual([]);
   });
 }
+
+// The open menu of someone who is signed in, with sign-out and the four
+// themes, stays on the screen: on an iPhone SE turned sideways Dark (OLED)
+// fell 18 px below it (A2 of the menu review of 3.9a).
+test("keeps the open menu of a signed-in Turfer on the screen", async ({ page }) => {
+  const errors = errorsOf(page);
+  await playApi(page, played);
+  await page.goto("/app/rides");
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+  await page.getByRole("banner").getByRole("button", { name: "Menu" }).click();
+
+  await expect(page.getByRole("banner").getByRole("button", { name: "Afmelden" })).toBeVisible();
+  await expect(page.locator(".menu__panel")).toBeInViewport({ ratio: 1 });
+  await page.locator(".menu__panel label", { hasText: "OLED" }).scrollIntoViewIfNeeded();
+  await expect(page.locator(".menu__panel label", { hasText: "OLED" })).toBeInViewport({ ratio: 1 });
+  expect(errors).toEqual([]);
+});

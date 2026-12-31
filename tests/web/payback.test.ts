@@ -73,6 +73,90 @@ describe("the payback of a pass", () => {
   });
 });
 
+// The bus drives on from where it stood at the last visit (wish (e) of the
+// UI review of 3.9a, Beslissingen 2026-12-31): this browser remembers, per
+// pass, the rides of the last time the payback was on show.
+describe("the bus between two visits", () => {
+  const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+  const popped = () => [...document.querySelectorAll(".route-line__stop--pop .route-line__dot")].map((dot) => dot.textContent);
+  const driving = () => document.querySelector(".route-line__bus--driving") !== null;
+  beforeEach(() => vi.stubGlobal("matchMedia", (query: string) => ({ matches: !query.includes("reduce"), media: query })));
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("stands where it is at the first visit, and drives on from there once rides came in", async () => {
+    await open({ rides: structuredClone(goldenRides.slice(0, 6)) });
+    await frame();
+    expect(driving()).toBe(false);
+    expect(popped()).toEqual([]);
+
+    await open({ rides: structuredClone(goldenRides.slice(0, 9)) });
+    await frame();
+    expect(driving()).toBe(true);
+    // Stop by stop, as the browser ends each stretch.
+    for (let n = 0; n < 3; n++) document.querySelector(".route-line__bus")?.dispatchEvent(new Event("animationend"));
+    expect(popped()).toEqual(["7", "8", "9"]);
+
+    // Nothing came in since: it stands still.
+    await open({ rides: structuredClone(goldenRides.slice(0, 9)) });
+    await frame();
+    expect(driving()).toBe(false);
+  });
+
+  it("remembers each pass on its own, as a count and nothing else", async () => {
+    const later = { ...goldenPass, id: playedId(501), name: "Lentepas", first_day: "2027-03-01", last_day: "2027-03-31", version: 501 };
+    await open({ rides: structuredClone(goldenRides.slice(0, 6)), wallet: [goldenPass, later] });
+    await open({ rides: structuredClone(goldenRides.slice(0, 6)), wallet: [goldenPass, later] }, { search: `?id=${later.id}` });
+
+    expect(JSON.parse(localStorage.getItem("turfer.bus") ?? "null")).toEqual({ [goldenPass.id]: 6, [later.id]: 0 });
+  });
+
+  it("keeps the rides of at most twenty passes, the latest", async () => {
+    localStorage.setItem("turfer.bus", JSON.stringify(Object.fromEntries(Array.from({ length: 20 }, (_, n) => [playedId(600 + n), n]))));
+    await open({ rides: structuredClone(goldenRides.slice(0, 6)) });
+
+    const kept = JSON.parse(localStorage.getItem("turfer.bus") ?? "null") as Record<string, number>;
+    expect(Object.keys(kept)).toHaveLength(20);
+    expect(kept[playedId(600)]).toBeUndefined();
+    expect(kept[goldenPass.id]).toBe(6);
+  });
+
+  it("drives nothing, and breaks nothing, when the browser keeps nothing or kept something else", async () => {
+    localStorage.setItem("turfer.bus", "not a list");
+    await open({ rides: structuredClone(goldenRides.slice(0, 9)) });
+    await frame();
+    expect(driving()).toBe(false);
+
+    // Something under the name that is no whole number of rides counts as
+    // nothing kept, and is not kept again.
+    for (const kept of [{ [goldenPass.id]: "6" }, { [goldenPass.id]: -3 }, { [goldenPass.id]: 2.5 }, [6], null, 6]) {
+      localStorage.setItem("turfer.bus", JSON.stringify(kept));
+      await open({ rides: structuredClone(goldenRides.slice(0, 9)) });
+      await frame();
+      expect(driving(), JSON.stringify(kept)).toBe(false);
+      expect(JSON.parse(localStorage.getItem("turfer.bus") ?? "null"), JSON.stringify(kept)).toEqual({ [goldenPass.id]: 9 });
+    }
+
+    // A browser that refuses its storage, as some do with strict settings:
+    // even asking for it throws.
+    const own = Object.getOwnPropertyDescriptor(window, "localStorage");
+    Object.defineProperty(window, "localStorage", {
+      configurable: true,
+      get: () => {
+        throw new DOMException("The operation is insecure.", "SecurityError");
+      },
+    });
+    try {
+      await open({ rides: structuredClone(goldenRides.slice(0, 12)) });
+      await frame();
+      expect(driving()).toBe(false);
+      expect(document.querySelector(".route-line__bus")?.closest(".route-line__stop")).toBe(stops()[11]);
+    } finally {
+      if (own) Object.defineProperty(window, "localStorage", own);
+      else Reflect.deleteProperty(window, "localStorage");
+    }
+  });
+});
+
 describe("a pass without an amount", () => {
   it("says that the age group is unknown, and shows no amount", async () => {
     await open({ ageGroups: [] });

@@ -73,7 +73,7 @@ async function open(app: App, still: Still, editing: boolean): Promise<void> {
     const id = Uuid.safeParse(new URLSearchParams(app.search()).get("id"));
     const route = id.success ? client.book().routes.find((known) => known.id === id.data) : undefined;
     const line = route ? client.book().lines.find((known) => known.id === route.line_id) : undefined;
-    if (!route || !line) return showNotFound(t);
+    if (!route || !line) return showNotFound(t, frame);
     const maker = draw(app, still, { route, line });
     page(t("routeForm.headingEdit", { line: line.public_number }), [maker.root], maker.save);
   });
