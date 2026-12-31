@@ -143,7 +143,8 @@ describe("the form for a new ride", () => {
     await open({ signedIn: false });
 
     expect(named("Aanmelden met Google")).toBeTruthy();
-    expect(document.querySelector("form")).toBeNull();
+    // No ride form; sign-in has one of its own, to register with Google.
+    expect(document.querySelector('form[aria-label="Nieuwe rit"]')).toBeNull();
   });
 
   it("keeps a ride with one write, goes back to the rides and says it is kept", async () => {
@@ -2217,7 +2218,8 @@ describe("a ride that cannot be kept", () => {
     await showNewRide(app, still);
 
     expect(named("Aanmelden met Google")).toBeTruthy();
-    expect(document.querySelector("form")).toBeNull();
+    // No ride form; sign-in has one of its own, to register with Google.
+    expect(document.querySelector('form[aria-label="Nieuwe rit"]')).toBeNull();
   });
 
   // The server made the line as a bus and its answer got lost; then the
