@@ -111,8 +111,12 @@ export function countedBody(payload: RequestPayload, limit: BodyLimit): RequestP
   return payload.pipe(counted as Transform);
 }
 
-// One at a time, in the order they came. Entering gives the way out, which
-// hands the turn to the next one.
+// One at a time, in the order they came. Entering gives the turn, once it
+// comes, and the way out: out of the turn, which goes to the next one, or
+// out of the queue while it still waits. One that left the queue counts no
+// more: four that went while they waited filled it until the turn came to
+// each of them, and every other account got server_busy (CodeRabbit on the
+// repair).
 function oneAtATime() {
   let busy = false;
   const waiting: (() => void)[] = [];
@@ -124,15 +128,27 @@ function oneAtATime() {
   return {
     // How many wait for the turn, besides the one that has it.
     waiting: () => waiting.length,
-    enter: async (): Promise<() => void> => {
-      if (busy) await new Promise<void>((resolve) => waiting.push(resolve));
-      else busy = true;
-      let left = false;
-      return () => {
-        if (left) return;
-        left = true;
-        handOver();
+    enter(): { turn: Promise<void>; leave: () => void } {
+      let state: "waits" | "has" | "left" = busy ? "waits" : "has";
+      busy = true;
+      let come = () => undefined as void;
+      const turn = new Promise<void>((resolve) => (come = resolve));
+      const take = () => {
+        state = "has";
+        come();
       };
+      if (state === "has") come();
+      else waiting.push(take);
+      const leave = () => {
+        if (state === "left") return;
+        if (state === "waits") {
+          waiting.splice(waiting.indexOf(take), 1);
+          // Whoever waits for this turn goes on, and reads a body that is gone.
+          come();
+        } else handOver();
+        state = "left";
+      };
+      return { turn, leave };
     },
   };
 }
@@ -204,10 +220,10 @@ export function limitBodies<L extends FastifyBaseLogger>(app: AnyApp<L>, account
         // It waits here, before a byte is read, until the large body before
         // it has its answer or its connection closed; so does the next one
         // after it.
-        const turn = largeBody.enter();
+        const { turn, leave } = largeBody.enter();
         free = () => {
           placed.delete(account);
-          void turn.then((leave) => leave());
+          leave();
         };
         await turn;
       }

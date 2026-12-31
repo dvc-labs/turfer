@@ -11,7 +11,7 @@ import { randomUUID } from "node:crypto";
 import { type AddressInfo, connect } from "node:net";
 import { Readable } from "node:stream";
 import { exportFormat, readExport } from "@turfer/core";
-import { type FastifyRequest, fastify } from "fastify";
+import { type FastifyReply, type FastifyRequest, fastify } from "fastify";
 import { afterEach, describe, expect, it } from "vitest";
 import { z } from "zod";
 import { importBodyLimit } from "../../apps/server/src/api/openapi.ts";
@@ -208,11 +208,11 @@ const accountByHeader = (request: FastifyRequest) => {
 describe("a large body", () => {
   // A route with a large body that waits until the test lets it answer, and
   // the order in which bodies were parsed and answered.
-  function waitingApp() {
+  function waitingApp(accountOf: (request: FastifyRequest, reply: FastifyReply) => Promise<string> = accountByHeader) {
     const app = fastify({ loggerInstance: quiet() });
     opened.push(app);
     useErrorFormat(app);
-    limitBodies(app, accountByHeader);
+    limitBodies(app, accountOf);
     const events: string[] = [];
     const answers = new Map<string, () => void>();
     app.addHook("preValidation", (request, _reply, done) => {
@@ -414,19 +414,66 @@ describe("a large body", () => {
     expect(events).not.toContain("parsed one too many");
   });
 
+  // Found by CodeRabbit on the repair: a body that went while it waited for
+  // its turn kept its place in the queue until the turn came to it, so four
+  // that went filled the queue and every other account got server_busy.
+  it("takes a body that went while it waited out of the queue at once", async () => {
+    const asked: Promise<void>[] = [];
+    const gone: Promise<void>[] = [];
+    const { app, post, answers, until } = waitingApp((request, reply) => {
+      if (String(request.headers["x-account"]).startsWith("goes")) {
+        gone.push(new Promise((resolve) => reply.raw.once("close", () => resolve())));
+        asked.push(Promise.resolve());
+      }
+      return accountByHeader(request);
+    });
+    await app.listen({ port: 0, host: "127.0.0.1" });
+    const { port } = app.server.address() as AddressInfo;
+    const first = post("first");
+    await until(() => answers.has("first"));
+    const goers = Array.from({ length: mostWaitingLargeBodies }, (_, at) => {
+      const socket = connect(port, "127.0.0.1", () =>
+        socket.write(`POST /v1/large HTTP/1.1\r\nHost: x\r\nX-Account: goes ${String(at)}\r\nContent-Type: application/json\r\nContent-Length: 100\r\n\r\n{"n`),
+      );
+      socket.on("error", () => undefined);
+      return socket;
+    });
+    await until(() => asked.length === mostWaitingLargeBodies);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    for (const socket of goers) socket.destroy();
+    await Promise.all(gone);
+
+    const fresh = post("fresh");
+    const early = await Promise.race([fresh.then((answer) => answer.statusCode), new Promise((resolve) => setTimeout(() => resolve("waits"), 100))]);
+    expect(early).toBe("waits");
+    answers.get("first")?.();
+    await first;
+    await until(() => answers.has("fresh"));
+    answers.get("fresh")?.();
+    expect((await fresh).statusCode).toBe(200);
+  });
+
   // Found by Codex on the repair: a sender that closed its connection while
   // its session was still asked heard nothing of it, took its place and the
   // turn after, and held both for good, since the close had already been.
   it("takes no turn for a request whose connection closed while its session was asked", async () => {
+    // The first session of "slow" is asked until the test answers it, once
+    // the server heard the connection close; every later one at once.
+    let asked = () => undefined as void;
+    const askedOnce = new Promise<void>((resolve) => (asked = resolve));
+    let closed = () => undefined as void;
+    const closedOnce = new Promise<void>((resolve) => (closed = resolve));
     let answerSession = () => undefined as void;
+    let times = 0;
     const app = fastify({ loggerInstance: quiet() });
     opened.push(app);
     useErrorFormat(app);
-    limitBodies(app, (request) =>
-      request.headers["x-account"] === "slow"
-        ? new Promise<string>((resolve) => (answerSession = () => resolve("slow")))
-        : accountByHeader(request),
-    );
+    limitBodies(app, (request, reply) => {
+      if (request.headers["x-account"] !== "slow" || ++times > 1) return accountByHeader(request);
+      reply.raw.once("close", closed);
+      asked();
+      return new Promise<string>((resolve) => (answerSession = () => resolve("slow")));
+    });
     addRoute(
       app,
       {
@@ -446,17 +493,19 @@ describe("a large body", () => {
       gone.write(`POST /v1/large HTTP/1.1\r\nHost: x\r\nX-Account: slow\r\nContent-Type: application/json\r\nContent-Length: 100\r\n\r\n{"n`),
     );
     gone.on("error", () => undefined);
-    await new Promise((resolve) => setTimeout(resolve, 100));
+    await askedOnce;
     gone.destroy();
-    await new Promise((resolve) => setTimeout(resolve, 100));
+    await closedOnce;
     answerSession();
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await new Promise((resolve) => setTimeout(resolve, 20));
 
-    // The next large body gets the turn, and its place is free too.
+    // The same account gets the turn at once: neither its place nor the
+    // turn was kept for the request that went.
     const next = await Promise.race([
-      app.inject({ method: "POST", url: "/v1/large", headers: { "x-account": "slow-again" }, payload: { name: "next" } }).then((answer) => answer.statusCode),
+      app.inject({ method: "POST", url: "/v1/large", headers: { "x-account": "slow" }, payload: { name: "next" } }).then((answer) => answer.statusCode),
       new Promise((resolve) => setTimeout(() => resolve("still waiting"), 1_000)),
     ]);
+    expect(times).toBe(2);
     expect(next).toBe(200);
   });
 });
