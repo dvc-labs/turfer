@@ -2,6 +2,7 @@ import { randomBytes, randomInt, randomUUID } from "node:crypto";
 import { fastify } from "fastify";
 import { describe, expect, it } from "vitest";
 import { createLogger } from "../apps/server/src/logger.ts";
+import { expectCleanLog } from "./http/log-catcher.ts";
 
 // Made-up values, assembled at runtime where they would look like a key.
 const hidden = ["not", "for", "logs"].join("-");
@@ -294,25 +295,27 @@ describe("logger: the secrets of keys.md", () => {
       return { value: ["https", "://coolify.example.test/api/v1/deploy?uuid=", uuid].join(""), secret: uuid };
     }],
   ];
+  // What must not show, by every piece of 12 characters: another pattern
+  // that masks part of a random value by chance must not pass for this one.
   const shown = (made: { value: string; secret: string }) => (made.secret === "" ? [made.value] : made.secret.split(" "));
 
   it.each(secrets)("masks %s as a field", (name, make) => {
-    const { logger, output } = capture();
+    const { logger, lines } = capture();
     const made = make();
 
     logger.info({ [name]: made.value }, "settings");
 
-    for (const secret of shown(made)) expect(output()).not.toContain(secret);
+    expectCleanLog(lines, { tokens: shown(made) });
   });
 
   it.each(secrets)("masks %s in a settings line", (name, make) => {
-    const { logger, output } = capture();
+    const { logger, lines } = capture();
     const made = make();
 
     logger.info(`${name}=${made.value}`);
     logger.info(`${name}: '${made.value}'`);
 
-    for (const secret of shown(made)) expect(output()).not.toContain(secret);
+    expectCleanLog(lines, { tokens: shown(made) });
   });
 
   it.each([

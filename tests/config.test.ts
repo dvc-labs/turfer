@@ -408,11 +408,14 @@ describe("configuration of the migration job", () => {
 });
 
 describe("starting the server", () => {
+  // A server that gets past its configuration waits minutes for a database
+  // that is not there: stopped after 20 seconds, it fails the test instead.
   const start = (env: Record<string, string>) => {
     const result = spawnSync(process.execPath, ["apps/server/src/index.ts"], {
       cwd: root,
       env,
       encoding: "utf8",
+      timeout: 20_000,
     });
     return { status: result.status, output: result.stdout + result.stderr };
   };
