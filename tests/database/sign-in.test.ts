@@ -1354,4 +1354,20 @@ describe("a second allowed account, in GOOGLE_ALLOWED_SUB_TWO", () => {
     expect(await check({ sub: undefined })).toEqual({ error: "account_not_allowed" });
     expect(await check({ sub: owner.sub })).toBeUndefined();
   });
+
+  // The gate on its own: a new account of an admitted sub, without the two
+  // yeses in the state of the sign-in, is refused with its own code.
+  it("asks a new account of an admitted sub for the agreement", async () => {
+    const options = authOptions({
+      config: testConfig({ AUTH_DATABASE_URL: env.url("turfer_auth") }),
+      pool: env.pool("turfer_auth"),
+      logger: createLogger({ write: () => undefined }),
+    });
+    const created = await options.user.validateUserInfo(
+      { user: {}, source: { action: "create-user", method: "oauth", oauth: { providerId: "google", profile: { sub: owner.sub } } } },
+      undefined as never,
+    );
+
+    expect(created).toEqual({ error: "terms_not_accepted" });
+  });
 });

@@ -123,9 +123,15 @@ async function staysSignedIn(): Promise<boolean> {
 }
 
 // Whether a sign-in with Google on its way started with the two yeses of a
-// registration, kept in the same encrypted state (routes.ts).
+// registration, kept in the same encrypted state (routes.ts). Without such a
+// state, as outside a sign-in, there was no agreement.
 async function agreedAtStart(): Promise<boolean> {
-  const state: unknown = await getOAuthState();
+  let state: unknown;
+  try {
+    state = await getOAuthState();
+  } catch {
+    return false;
+  }
   return typeof state === "object" && state !== null && "agreedToTerms" in state && state.agreedToTerms === true;
 }
 

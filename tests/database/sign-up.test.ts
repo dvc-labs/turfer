@@ -83,12 +83,13 @@ function appWith({ hashWork, watchAuth, database = env.url("turfer_app"), allowe
 
 // The library on its own, for what Turfer does not serve yet: signing in
 // with the password (step 4.2) to try the sessions of such an account.
-function library(): Auth {
+function library(registration: "open" | "closed" = "closed"): Auth {
   return createAuth({
     config: testConfig({ AUTH_DATABASE_URL: env.url("turfer_auth") }),
     pool: env.pool("turfer_auth"),
     logger: createLogger({ write: () => undefined }),
     hashing: passwordHashing({ peppers: testConfig().PASSWORD_PEPPERS }),
+    registration: () => Promise.resolve(registration),
   });
 }
 
@@ -315,6 +316,28 @@ describe("who may register", () => {
 
     expect([response.statusCode, response.json()]).toEqual([200, { next: "confirm_address" }]);
     expect(await userOf(email)).toHaveLength(0);
+  });
+
+  // Two locks, each tried on its own: the gate asks for both yeses, and so
+  // does the hook that writes the new user, so that a path past the gate
+  // still makes nothing.
+  it("is shut without both yeses by the gate and by the hook that writes the user, each on its own", async () => {
+    await setRegistration("open");
+    const options = (await library("open").$context).options;
+    const gate = options.user?.validateUserInfo;
+    const hook = options.databaseHooks?.user?.create?.before;
+    const user = { email: fresh(), name: "Turfer", emailVerified: false, createdAt: new Date(), updatedAt: new Date() };
+    const asked = (body: unknown) => ({ path: "/sign-up/email", body }) as never;
+
+    expect(await gate?.({ user, source: { action: "create-user", method: "email-password" } }, asked({ accepted_terms: true }))).toEqual({
+      error: "account_not_allowed",
+    });
+    expect(await gate?.({ user, source: { action: "create-user", method: "email-password" } }, asked({ accepted_terms: true, at_least_13: true }))).toBeUndefined();
+    expect(await hook?.(user as never, asked({ at_least_13: true }))).toBe(false);
+    expect(await hook?.(user as never, asked({ accepted_terms: true, at_least_13: true, locale: "de" }))).toMatchObject({
+      data: { termsVersion: "concept-2026-12", locale: "de" },
+    });
+    expect(await hook?.(user as never, { path: "/callback/:id", body: undefined } as never)).toBe(false);
   });
 
   it("refuses an account by any other way in, such as a code by mail or a magic link", async () => {
