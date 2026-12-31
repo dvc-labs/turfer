@@ -60,9 +60,22 @@ describe("the outgoing fetch", () => {
     const call = createOutgoingFetch(hangingService("stopped by the caller"), { timeoutMs: 60_000 })("https://service.invalid/slow", {
       signal: caller.signal,
     });
+    // Once the call is out, the service hears the caller stop.
+    await sleep(5);
     caller.abort();
 
     await expect(call).rejects.toThrow("stopped by the caller");
+  });
+
+  it("goes no further when the caller stops before it got its place", async () => {
+    const { base, seen } = recorder();
+    const caller = new AbortController();
+
+    const call = createOutgoingFetch(base)("https://service.invalid/never", { signal: caller.signal });
+    caller.abort();
+
+    await expect(call).rejects.toThrow(/abort/i);
+    expect(seen).toEqual([]);
   });
 
   it("is installed once for the whole process, however often it is asked", async () => {
@@ -136,4 +149,58 @@ describe("the bounds on calls out", () => {
 
     expect(failed).toBe(false);
   });
+
+  // The place is held until the body of the answer is read or given up, not
+  // only until its headers came: a service that sends its headers and then
+  // its body slowly holds a place all that time.
+  it("holds its place until the body of the answer is read", async () => {
+    let release = () => undefined as void;
+    const seen: string[] = [];
+    const slowBody: typeof fetch = (input, init) => {
+      seen.push(new Request(input, init).url);
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          release = () => {
+            controller.enqueue(new TextEncoder().encode("done"));
+            controller.close();
+          };
+        },
+      });
+      return Promise.resolve(new Response(body, { headers: { "content-type": "text/plain" } }));
+    };
+    const outgoing = createOutgoingFetch(slowBody, { bounds: { atOnce: 1, waiting: 1, waitMs: 2_000 } });
+
+    const first = await outgoing("https://service.invalid/one");
+    const second = outgoing("https://service.invalid/two");
+    await sleep(20);
+    expect(seen).toHaveLength(1);
+
+    release();
+    expect(await first.text()).toBe("done");
+    await second;
+    expect(seen).toHaveLength(2);
+  });
+
+  it("tells that part of a body that breaks off after its headers", async () => {
+    const breaking: typeof fetch = () =>
+      Promise.resolve(
+        new Response(
+          new ReadableStream<Uint8Array>({
+            start(controller) {
+              controller.enqueue(new TextEncoder().encode("half"));
+              setTimeout(() => controller.error(new Error("connection lost")), 5);
+            },
+          }),
+          { headers: { "content-type": "text/plain" } },
+        ),
+      );
+
+    const { value, failed } = await watchOutgoing(1_000, () =>
+      createOutgoingFetch(breaking)("https://service.invalid/range").then((response) => response.text().then(() => "read", () => "broke")),
+    );
+
+    expect(value).toBe("broke");
+    expect(failed).toBe(true);
+  });
 });
+

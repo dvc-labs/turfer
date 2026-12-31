@@ -66,17 +66,19 @@ const apps: App[] = [];
 
 interface AppOptions {
   hashWork?: HashWork;
+  readRegistration?: () => Promise<"open" | "invite_only" | "closed">;
   watchAuth?: (handler: Auth["handler"]) => Auth["handler"];
   database?: string;
   allowedSub?: string;
 }
 
-function appWith({ hashWork, watchAuth, database = env.url("turfer_app"), allowedSub = inventedEnv.GOOGLE_ALLOWED_SUB }: AppOptions = {}) {
+function appWith({ hashWork, readRegistration, watchAuth, database = env.url("turfer_app"), allowedSub = inventedEnv.GOOGLE_ALLOWED_SUB }: AppOptions = {}) {
   const config = testConfig({ AUTH_DATABASE_URL: env.url("turfer_auth"), DATABASE_URL: database, GOOGLE_ALLOWED_SUB: allowedSub });
   const made = buildApp({
     logger: createLogger({ write: (line) => void lines.push(line) }),
     config,
     ...(hashWork ? { hashWork } : {}),
+    ...(readRegistration ? { readRegistration } : {}),
     ...(watchAuth ? { watchAuth } : {}),
   });
   apps.push(made);
@@ -269,6 +271,20 @@ describe("registering with e-mail and password", () => {
     expect(emailAndPassword).toMatchObject({ enabled: true, requireEmailVerification: true, autoSignIn: false, minPasswordLength: 8, maxPasswordLength: 256 });
   });
 
+  // Counted as Turfer counts it, in one spelling (NFC): 128 syllables typed
+  // as 384 separate letters are 128 characters, and the library gets them
+  // in that spelling, so its own count and the check of breaches agree.
+  it("takes a password of 128 characters typed in decomposed letters", async () => {
+    const email = fresh();
+    const decomposed = "\u1100\u1161\u11a8".repeat(128);
+    expect(decomposed.length).toBe(384);
+
+    const response = await register(app, registration(email, { password: decomposed }));
+
+    expect([response.statusCode, response.json()]).toEqual([200, { next: "confirm_address" }]);
+    expect(await userOf(email)).toHaveLength(1);
+  });
+
   it("keeps the password as Argon2id with the version of its pepper, never as typed", async () => {
     const email = fresh();
     await register(app, registration(email));
@@ -401,14 +417,32 @@ describe("the same answer for every address", () => {
     expect(Math.min(...Object.values(medians))).toBeGreaterThanOrEqual(signUpFloorMs);
   });
 
+  // Who may register is read for every address before the library looks at
+  // it: a slow read of the setting then takes as long for a known address as
+  // for a new one, also past the floor.
+  it("answers a known and a new address alike while the setting is slow to read", async () => {
+    const slowly = appWith({ readRegistration: () => sleep(900).then(() => "open" as const) });
+    const known = fresh("known-slow");
+    await register(slowly, registration(known));
+
+    const medians = await sameAnswer(
+      {
+        new: (round) => register(slowly, registration(fresh(`slow${String(round)}`))),
+        known: () => register(slowly, registration(known)),
+      },
+      { rounds: 3 },
+    );
+
+    expect(Math.min(...Object.values(medians))).toBeGreaterThanOrEqual(900);
+  });
+
   it("answers an invited address and one that is not alike", async () => {
     await setRegistration("invite_only");
+    // Invited before the clock runs: only the answers are timed.
+    const invited = Array.from({ length: 5 }, (_, round) => fresh(`invited${String(round)}`));
+    for (const email of invited) await invite(email);
     await sameAnswer({
-      invited: async (round) => {
-        const email = fresh(`invited${String(round)}`);
-        await invite(email);
-        return register(app, registration(email));
-      },
+      invited: (round) => register(app, registration(invited[round] ?? "")),
       "not invited": (round) => register(app, registration(fresh(`uninvited${String(round)}`))),
     });
   });
@@ -586,14 +620,16 @@ describe("the limit on hashes", () => {
       return Buffer.alloc(32);
     };
     const limited = appWith({ hashWork: slow });
-    const browser = new Browser();
+    // Signed in, so that the session asks the pool of sign-in for its row.
+    const { browser } = await signIn(limited, google, { sub: inventedEnv.GOOGLE_ALLOWED_SUB, email: fresh("pool"), name: "Invented" });
+    expect(browser.jar.has(sessionCookie)).toBe(true);
     const running = Array.from({ length: 5 }, () => register(limited, registration(fresh())));
     await sleep(300);
 
     const started = performance.now();
     const session = await limited.inject({ method: "GET", url: "/v1/session", headers: browser.headers() });
 
-    expect(session.statusCode).toBe(200);
+    expect(session.json()).toEqual({ signed_in: true });
     expect(performance.now() - started).toBeLessThan(1_000);
     await Promise.all(running);
   });
@@ -697,6 +733,46 @@ describe("a registration that lapsed", () => {
     expect(await userOf(young)).toHaveLength(1);
     expect(await userOf(confirmed)).toHaveLength(1);
     expect((await env.owner.query(`select 1 from auth."user" where id = $1`, [googleOnly])).rows).toHaveLength(1);
+  });
+
+  // A user row whose account row never came (a write that stopped halfway)
+  // lapses too; one of Google, with its address confirmed, stays.
+  it("goes also without an account row", async () => {
+    const [bare, confirmed] = [randomUUID(), randomUUID()];
+    for (const [id, verified] of [[bare, false], [confirmed, true]] as const) {
+      await env.owner.query(
+        `insert into auth."user" (id, name, email, "emailVerified", "profileId", "createdAt") values ($1, 'Invented', $2, $3, $4, now() - interval '2 days')`,
+        [id, fresh("bare"), verified, randomUUID()],
+      );
+    }
+
+    await register(app, registration(fresh()));
+
+    expect((await env.owner.query(`select 1 from auth."user" where id = $1`, [bare])).rows).toHaveLength(0);
+    expect((await env.owner.query(`select 1 from auth."user" where id = $1`, [confirmed])).rows).toHaveLength(1);
+  });
+
+  // However many lapsed before it: the address that registers again is
+  // cleared itself, so the new registration takes its place.
+  it("clears the address that registers again, also behind many older ones", async () => {
+    for (let n = 0; n < 25; n++) {
+      const id = randomUUID();
+      await env.owner.query(
+        `insert into auth."user" (id, name, email, "emailVerified", "profileId", "createdAt") values ($1, 'Invented', $2, false, $3, now() - interval '3 days')`,
+        [id, fresh("older"), randomUUID()],
+      );
+      await env.owner.query(`insert into auth.account (id, "accountId", "providerId", "userId", password, "updatedAt") values ($1, $2, 'credential', $2, 'x', now())`, [randomUUID(), id]);
+    }
+    const email = fresh("behind");
+    await register(app, registration(email));
+    await env.owner.query(`update auth."user" set "createdAt" = now() - interval '25 hours' where email = $1`, [email]);
+    const [before] = await userOf(email);
+
+    await register(app, registration(email, { password: "the second invented password" }));
+    const [after] = await userOf(email);
+
+    expect(after?.["id"]).not.toBe(before?.["id"]);
+    expect(after?.["password"]).not.toBe(before?.["password"]);
   });
 
   it("leaves its address free for a new registration", async () => {

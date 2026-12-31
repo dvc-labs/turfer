@@ -37,22 +37,66 @@ export async function watchOutgoing<T>(timeoutMs: number, task: () => Promise<T>
   return { value, failed: watch.failed };
 }
 
+// A call holds its place until its answer is read whole, given up, or its
+// time is up: the body comes after the headers, and a service that sends it
+// slowly would otherwise let more calls out than the bounds allow. A body
+// that breaks off counts as a failed call too.
 export function createOutgoingFetch(base: typeof fetch, { timeoutMs = defaultTimeoutMs, bounds = outgoingBounds } = {}): typeof fetch {
   const limit = bounded(bounds);
   return async (input, init) => {
     const watch = watched.getStore();
+    const failed = () => {
+      if (watch) watch.failed = true;
+    };
     const request = new Request(input, init);
     const headers = new Headers(request.headers);
     headers.set("user-agent", userAgent);
     const timeout = AbortSignal.timeout(Math.min(timeoutMs, watch?.timeoutMs ?? timeoutMs));
+    let leave: () => void;
     try {
-      const response = await limit.run(() => base(new Request(request, { headers, signal: AbortSignal.any([request.signal, timeout]) })));
-      if (!response.ok && watch) watch.failed = true;
-      return response;
+      leave = await limit.enter();
     } catch (error) {
-      if (watch) watch.failed = true;
+      failed();
       throw error;
     }
+    timeout.addEventListener("abort", leave, { once: true });
+    const signal = AbortSignal.any([request.signal, timeout]);
+    let response: Response;
+    try {
+      // Stopped while it waited for its place: it goes no further.
+      signal.throwIfAborted();
+      response = await base(new Request(request, { headers, signal }));
+    } catch (error) {
+      leave();
+      failed();
+      throw error;
+    }
+    if (!response.ok) failed();
+    if (response.body === null) {
+      leave();
+      return response;
+    }
+    const reader: ReadableStreamDefaultReader<Uint8Array> = response.body.getReader();
+    const body = new ReadableStream<Uint8Array>({
+      async pull(controller) {
+        try {
+          const chunk = await reader.read();
+          if (chunk.done) {
+            leave();
+            controller.close();
+          } else controller.enqueue(chunk.value);
+        } catch (error) {
+          leave();
+          failed();
+          controller.error(error);
+        }
+      },
+      cancel(reason) {
+        leave();
+        return reader.cancel(reason);
+      },
+    });
+    return new Response(body, { status: response.status, statusText: response.statusText, headers: response.headers });
   };
 }
 

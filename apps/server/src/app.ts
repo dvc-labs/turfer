@@ -17,6 +17,7 @@ import { addSharedDataRoutes } from "./api/shared-data.ts";
 import { addStopRoutes } from "./api/stops.ts";
 import { addWalletRoutes } from "./api/wallet.ts";
 import { type Auth, admittedSubs, appPath, createAuth } from "./auth/auth.ts";
+import type { Registration } from "./auth/gate.ts";
 import { type HashWork, passwordHashing } from "./auth/passwords.ts";
 import { addAuthRoutes } from "./auth/routes.ts";
 import { sessionOf } from "./auth/sessions.ts";
@@ -50,7 +51,8 @@ const answersWithCode = (path: string) => /^\/(v1|assets)(\/|$)/i.test(path);
 // may get in; the server takes those of its configuration. A test can
 // watch every request that Turfer hands to Better Auth, as the library gets
 // it (tests/http/auth-recorder.ts); the server hands them straight on. And a
-// test can time or count the hashing of passwords (auth/passwords.ts).
+// test can time or count the hashing of passwords (auth/passwords.ts), and
+// slow down the reading of the setting registration.
 export function buildApp({
   logger,
   config,
@@ -58,6 +60,7 @@ export function buildApp({
   admitted = admittedSubs(config),
   watchAuth = (handler) => handler,
   hashWork,
+  readRegistration,
 }: {
   logger: Logger;
   config: Config;
@@ -65,6 +68,7 @@ export function buildApp({
   admitted?: ReadonlySet<string>;
   watchAuth?: (handler: Auth["handler"]) => Auth["handler"];
   hashWork?: HashWork;
+  readRegistration?: () => Promise<Registration>;
 }) {
   const web = loadWebApp();
   const headers = securityHeaders(web.scriptHashes);
@@ -98,7 +102,8 @@ export function buildApp({
   const authPool = createAuthPool(config.AUTH_DATABASE_URL, logger);
   const settings = createSettings(db, logger);
   const hashing = passwordHashing({ peppers: config.PASSWORD_PEPPERS, ...(hashWork ? { work: hashWork } : {}) });
-  const auth = createAuth({ config, pool: authPool, logger, admitted, hashing, registration: () => settings.get("registration") });
+  const registration = readRegistration ?? (() => settings.get("registration"));
+  const auth = createAuth({ config, pool: authPool, logger, admitted, hashing, registration });
   const sessions = { auth, pool: authPool, admitted, log: logger };
   app.addHook("onClose", () => authPool.end());
   const api: Api = { sessions, db, clock, notes: noteCipher(config.NOTE_KEYS), log: logger };
@@ -154,6 +159,7 @@ export function buildApp({
     "/sign-up/email": signUp({
       handler: authHandler,
       pool: authPool,
+      registration,
       proxies: config.TRUSTED_PROXIES,
       origin: new URL(config.APP_URL).origin,
       log: logger,

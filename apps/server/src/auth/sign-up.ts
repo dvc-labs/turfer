@@ -28,7 +28,7 @@ import { ApiError } from "../http/errors.ts";
 import { watchOutgoing } from "../http/outgoing.ts";
 import { checkedBody } from "../http/routes.ts";
 import { type Auth, registeredName } from "./auth.ts";
-import { type RegistrationNote, clearLapsed, registrationNote } from "./gate.ts";
+import { type Gate, type RegistrationNote, admissionOf, clearLapsed, registrationNote } from "./gate.ts";
 import { copyCookies, libraryRequest } from "./routes.ts";
 
 // No answer before this many milliseconds: hashing a password, asking the
@@ -45,8 +45,10 @@ export const passwordCheckRetryAfter = 30;
 
 export interface SignUpSetup {
   handler: Auth["handler"];
-  // As turfer_auth: to clear lapsed registrations and invitations.
+  // As turfer_auth: to read the invitations and clear lapsed registrations.
   pool: Pick<Pool, "query">;
+  // The setting registration, as the app reads it.
+  registration: Gate["registration"];
   proxies: BlockList;
   origin: string;
   log: Logger;
@@ -74,8 +76,9 @@ function outcomeOf(answer: Answer, note: RegistrationNote): string {
   return "code" in answer.body ? answer.body.code : "failed";
 }
 
-export function signUp({ handler, pool, proxies, origin, log, floorMs = signUpFloorMs }: SignUpSetup): RouteHandlerMethod {
+export function signUp({ handler, pool, registration, proxies, origin, log, floorMs = signUpFloorMs }: SignUpSetup): RouteHandlerMethod {
   const auth = log.child({ module: "auth" });
+  const gate: Gate = { registration, pool, log: auth };
   let busySince = -Infinity;
 
   // The library's answer, in the one form of Turfer.
@@ -106,11 +109,18 @@ export function signUp({ handler, pool, proxies, origin, log, floorMs = signUpFl
     let answer: Answer;
     try {
       const sent = checkedBody(SignUpRequest, request.body);
-      await clearLapsed(pool, auth);
+      const address = normalAddress(sent.email);
+      await clearLapsed(pool, auth, address);
+      // Who may register, read for every address before the library looks
+      // it up: a known address then does the same reads as a new one, and a
+      // slow read shows in both alike. The gate uses this answer.
+      note.admission = await admissionOf(gate, address);
+      // In the one spelling Turfer counts and hashes it (NFC), so that the
+      // library's own count and the check of breaches see the same.
       const body = JSON.stringify({
         name: registeredName,
-        email: normalAddress(sent.email),
-        password: sent.password,
+        email: address,
+        password: sent.password.normalize("NFC"),
         locale: sent.locale,
         accepted_terms: sent.accepted_terms,
         at_least_13: sent.at_least_13,

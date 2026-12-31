@@ -25,6 +25,9 @@ export interface Bounds {
 
 export interface Bounded {
   run<T>(task: () => Promise<T>): Promise<T>;
+  // A place for work that ends later than a task can say, such as reading
+  // the body of an answer: the way out frees it, once, whenever it is called.
+  enter(): Promise<() => void>;
   // How many run and how many wait, now.
   load(): { running: number; waiting: number };
 }
@@ -54,17 +57,28 @@ export function bounded({ atOnce, waiting: mostWaiting, waitMs }: Bounds): Bound
       queue.push(take);
     });
 
+  async function enter() {
+    if (running < atOnce) running++;
+    else if (queue.length >= mostWaiting) throw new Busy();
+    // The place of the one that ends passes straight to this one.
+    else await place();
+    let left = false;
+    return () => {
+      if (left) return;
+      left = true;
+      handOn();
+    };
+  }
+
   return {
     load: () => ({ running, waiting: queue.length }),
+    enter,
     async run(task) {
-      if (running < atOnce) running++;
-      else if (queue.length >= mostWaiting) throw new Busy();
-      // The place of the one that ends passes straight to this one.
-      else await place();
+      const leave = await enter();
       try {
         return await task();
       } finally {
-        handOn();
+        leave();
       }
     },
   };

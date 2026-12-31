@@ -20,9 +20,20 @@ import type { SettingValue } from "../settings.ts";
 
 export type Registration = SettingValue<"registration">;
 
-// What became of one registration, for its line in the log: the gate notes a
-// refusal, the hook of a new user its id. Neither: the address was known.
+// Who may register with one address: the setting, and whether the address
+// has an invitation that did not lapse. Unreadable refuses.
+export interface Admission {
+  registration: Registration | "unreadable";
+  invited: boolean;
+}
+
+// What one registration carries through the library: who may register,
+// read before the library looks at the address (sign-up.ts), so that a known
+// and a new address do the same reads, however slow they are; and, for its
+// line in the log, a refusal of the gate or the id of a new user. Neither:
+// the address was known.
 export interface RegistrationNote {
+  admission?: Admission;
   refused?: "closed" | "not_invited" | "no_agreement" | "unreadable";
   created?: string;
 }
@@ -38,6 +49,21 @@ export interface Gate {
 
 const codeOf = (error: unknown) => (error instanceof Error && "code" in error && typeof error.code === "string" ? error.code : "unknown");
 
+// Reads who may register with an address. The invitations are read only
+// while registration is invite_only: that depends on the setting, never on
+// the address.
+export async function admissionOf(gate: Gate, email: string): Promise<Admission> {
+  try {
+    const registration = await gate.registration();
+    if (registration !== "invite_only") return { registration, invited: false };
+    const { rows } = await gate.pool.query(`select 1 from auth.invitation where address = $1 and expires_at > now()`, [normalAddress(email)]);
+    return { registration, invited: rows.length > 0 };
+  } catch (error) {
+    gate.log.warn({ module: "auth", code: codeOf(error) }, "Could not read who may register; refused");
+    return { registration: "unreadable", invited: false };
+  }
+}
+
 export async function mayRegister(gate: Gate, email: string, body: unknown): Promise<boolean> {
   const note = registrationNote.getStore();
   const refuse = (reason: NonNullable<RegistrationNote["refused"]>) => {
@@ -45,36 +71,35 @@ export async function mayRegister(gate: Gate, email: string, body: unknown): Pro
     return false;
   };
   if (!agreesToTerms(body)) return refuse("no_agreement");
-  try {
-    const registration = await gate.registration();
-    if (registration === "open") return true;
-    if (registration !== "invite_only") return refuse("closed");
-    const { rows } = await gate.pool.query(`select 1 from auth.invitation where address = $1 and expires_at > now()`, [normalAddress(email)]);
-    return rows.length > 0 || refuse("not_invited");
-  } catch (error) {
-    gate.log.warn({ module: "auth", code: codeOf(error) }, "Could not read who may register; refused");
-    return refuse("unreadable");
-  }
+  // As read before the library looked at the address, or now, on a path
+  // that did not read it first.
+  const { registration, invited } = note?.admission ?? (await admissionOf(gate, email));
+  if (registration === "unreadable") return refuse("unreadable");
+  if (registration === "open") return true;
+  if (registration !== "invite_only") return refuse("closed");
+  return invited || refuse("not_invited");
 }
 
 // Registrations whose address was never confirmed lapse after a day, and
 // invitations after their 30 days. The next registration clears a few of
-// each, oldest first: the planner of tasks comes only with step 5.1. Only
-// an account with a password and nothing else: an account of Google keeps
-// its own state. When it fails, the registration goes on; the log has only
-// the code.
+// each, oldest first: the planner of tasks comes only with step 5.1. Also
+// its own address, if that lapsed, however many lapsed before it: else the
+// new registration would meet the old one and be dropped unseen. Never an
+// account with another provider than a password: an account of Google keeps
+// its own state. A user row without any account row goes too, as from a
+// write that stopped halfway. When it fails, the registration goes on; the
+// log has only the code.
 export const unconfirmedLapsesAfterHours = 24;
 const clearedAtOnce = 20;
 
-export async function clearLapsed(pool: Pick<Pool, "query">, log: Pick<Logger, "warn">): Promise<void> {
+const lapsed = `not u."emailVerified" and u."createdAt" < now() - make_interval(hours => $1::int)
+  and not exists (select 1 from auth.account a where a."userId" = u.id and a."providerId" <> 'credential')`;
+
+export async function clearLapsed(pool: Pick<Pool, "query">, log: Pick<Logger, "warn">, address: string): Promise<void> {
   try {
+    await pool.query(`delete from auth."user" u where u.email = $2 and ${lapsed}`, [unconfirmedLapsesAfterHours, normalAddress(address)]);
     await pool.query(
-      `delete from auth."user" where id in (
-        select u.id from auth."user" u
-        where not u."emailVerified" and u."createdAt" < now() - make_interval(hours => $1::int)
-          and exists (select 1 from auth.account a where a."userId" = u.id and a."providerId" = 'credential')
-          and not exists (select 1 from auth.account a where a."userId" = u.id and a."providerId" <> 'credential')
-        order by u."createdAt" limit $2)`,
+      `delete from auth."user" where id in (select u.id from auth."user" u where ${lapsed} order by u."createdAt" limit $2)`,
       [unconfirmedLapsesAfterHours, clearedAtOnce],
     );
     await pool.query(
