@@ -60,12 +60,16 @@ interface Answer {
   // Answered at once, without waiting for the floor: only a full limit, the
   // same for every address.
   now?: boolean;
+  // What became of it, where the answer does not say: an account that was
+  // not made after all.
+  outcome?: string;
 }
 
 const answered: SignUpAnswer = { next: "confirm_address" };
 
 // What became of a registration, for its line in the log.
 function outcomeOf(answer: Answer, note: RegistrationNote): string {
+  if (answer.outcome !== undefined) return answer.outcome;
   if (answer.status === 200) return note.created ? "created" : note.refused ? `refused_${note.refused}` : "known_address";
   return "code" in answer.body ? answer.body.code : "failed";
 }
@@ -84,6 +88,13 @@ export function signUp({ handler, pool, proxies, origin, log, floorMs = signUpFl
       return { status: 503, body: { code: "server_busy" }, retryAfter: Number(response.headers.get("retry-after")) || 5, now: true };
     }
     if (response.status === 400 && libraryCode === "PASSWORD_COMPROMISED") return { status: 400, body: { code: "password_breached" } };
+    // The library could not write the account. That happens only to an
+    // address that had none when it looked: two registrations of one new
+    // address at once, the second of which meets the first one's address, or
+    // a write that failed. Answered as a known address is, so that the pair
+    // never tells that the address had no account (or was invited). The log
+    // says what happened, without the address.
+    if (libraryCode === "FAILED_TO_CREATE_USER") return { status: 200, body: answered, outcome: "not_created" };
     if (failedCheck) return { status: 503, body: { code: "password_check_unavailable" }, retryAfter: passwordCheckRetryAfter };
     request.log.warn({ status: response.status, libraryCode }, "Registration refused a request");
     return { status: response.status >= 500 ? 500 : 400, body: { code: response.status >= 500 ? "internal_error" : "bad_request" } };

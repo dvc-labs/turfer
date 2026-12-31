@@ -19,7 +19,7 @@ import { createLogger } from "../../apps/server/src/logger.ts";
 import { inventedEnv, testConfig } from "../config-fixture.ts";
 import { authRecorder, expectPostsBuiltByTurfer } from "../http/auth-recorder.ts";
 import { expectCleanLog } from "../http/log-catcher.ts";
-import { sameAnswer } from "../http/same-answer.ts";
+import { sameAnswer, shapeOf } from "../http/same-answer.ts";
 import { Browser, type Identity, fakeGoogle, origin, signIn } from "./google.ts";
 import { type Env, freshDatabase } from "./harness.ts";
 
@@ -411,6 +411,42 @@ describe("the same answer for every address", () => {
       },
       "not invited": (round) => register(app, registration(fresh(`uninvited${String(round)}`))),
     });
+  });
+
+  // Two registrations of the same new address at once: both find no account,
+  // both hash, and the second write meets the first one's address. That must
+  // answer as a known address does, or the pair would say that the address
+  // had no account yet (or, while invite_only, that it was invited).
+  it.each(["open", "invite_only"] as const)("answers two registrations of one new address at once alike, as two of a known one (%s)", async (setting) => {
+    await setRegistration(setting);
+    const known = fresh("known-pair");
+    if (setting === "invite_only") await invite(known);
+    await register(app, registration(known));
+    const from = lines.length;
+    const pairOf = async (email: string) => {
+      const [one, two] = await Promise.all([register(app, registration(email)), register(app, registration(email))]);
+      return [one, two].map((response) => shapeOf(response));
+    };
+
+    const addresses = [known];
+    for (let round = 0; round < 3; round++) {
+      const email = fresh(`pair${String(round)}`);
+      addresses.push(email);
+      if (setting === "invite_only") await invite(email);
+      const fresher = await pairOf(email);
+      const older = await pairOf(known);
+
+      expect(fresher, `round ${String(round)}`).toEqual(older);
+      expect(fresher[0]).toEqual(fresher[1]);
+      expect(await userOf(email)).toHaveLength(1);
+    }
+    // The second write fails in the library, which logs the error of
+    // Postgres: its name and message, never the address it met.
+    expectCleanLog(lines.slice(from), { addresses });
+    // The race did happen: a write that met the address of the other.
+    const outcomes = lines.slice(from).map((line) => (JSON.parse(line) as { outcome?: unknown }).outcome);
+    expect(outcomes).toContain("not_created");
+    expect(lines.slice(from).join("\n")).not.toMatch(/Key \(email\)/);
   });
 
   it("answers a password from a breach alike for a known and a new address", async () => {
