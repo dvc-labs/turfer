@@ -130,6 +130,14 @@ describe("compose.yaml for Coolify", () => {
     expect(megabytes(app()?.mem_limit)).toBeGreaterThanOrEqual(heap + tmp + largestBody + nodeItself + hashes + healthCheck);
   });
 
+  // The sum above is 597 MB. The container gets 768 MB (Beslissingen
+  // 2026-12-31: first 640, then 768 for room beyond what was measured, such
+  // as a large import while passwords are hashed, which the image test does
+  // not measure yet). Pinned, so that it does not go back down unseen.
+  it("gives the server 768 MB, room beyond the sum", () => {
+    expect(app()?.mem_limit).toBe("768m");
+  });
+
   // Node answers requests on one thread, and collects garbage, hashes and
   // reads files on others. With one CPU for the whole container those other
   // threads take their time from the one that answers: under large bodies

@@ -58,8 +58,9 @@ services:
       - no-new-privileges:true
     # The heap of the Dockerfile (384 MB), and outside it /tmp, one large
     # body, Node itself, two hashes of passwords at once and the Node of the
-    # health check (tests/compose.test.ts adds them up).
-    mem_limit: 640m
+    # health check (tests/compose.test.ts adds them up: 597 MB), with room
+    # beyond what was measured.
+    mem_limit: 768m
     # One for the thread that answers requests, one for the threads beside it
     # (garbage collection, hashing, files).
     cpus: 2.0
