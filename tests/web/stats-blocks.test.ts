@@ -169,9 +169,17 @@ describe("the bus on the line", () => {
   });
 
   // Each stretch starts where the one before ended: from stop 4 to 9 it goes
-  // along the row to 5, round to 6 and on, never straight down.
+  // along the row to 5, round to 6 and on, never straight down. The stops
+  // stand as the stylesheet sets them, five in a row: here 60 px apart, and
+  // rows 80 px apart.
   it("goes along every stop on the way, also round the end of a row", async () => {
     motion(false);
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      const number = Number(this.classList.contains("route-line__dot") ? this.textContent : 0);
+      const left = ((number - 1) % 5) * 60;
+      const top = Math.floor((number - 1) / 5) * 80;
+      return { left, top, right: left + 32, bottom: top + 32, width: 32, height: 32, x: left, y: top, toJSON: () => ({}) } as DOMRect;
+    });
     const root = drawn(9, 4);
     await frame();
     const stretches = [hop(root)];
@@ -179,12 +187,17 @@ describe("the bus on the line", () => {
       arrives(root);
       stretches.push(hop(root));
     }
+    vi.restoreAllMocks();
 
-    expect(stretches).toHaveLength(5);
-    for (const [at, stretch] of stretches.entries()) {
-      if (at > 0) expect(stretch.slice(0, 2), String(at)).toEqual(stretches[at - 1]?.slice(2));
-    }
-    expect(stretches.at(-1)?.slice(2)).toEqual(["0px", "0px"]);
+    // Each from where the stop was to where the next one is, measured from
+    // stop 9, where the bus stands.
+    expect(stretches).toEqual([
+      ["0px", "-80px", "60px", "-80px"],
+      ["60px", "-80px", "-180px", "0px"],
+      ["-180px", "0px", "-120px", "0px"],
+      ["-120px", "0px", "-60px", "0px"],
+      ["-60px", "0px", "0px", "0px"],
+    ]);
   });
 
   it("drives faster past six stops, so that a long drive takes as long as six stops", async () => {
