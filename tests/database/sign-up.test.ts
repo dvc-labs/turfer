@@ -755,6 +755,11 @@ describe("a registration that lapsed", () => {
   // However many lapsed before it: the address that registers again is
   // cleared itself, so the new registration takes its place.
   it("clears the address that registers again, also behind many older ones", async () => {
+    const email = fresh("behind");
+    await register(app, registration(email));
+    await env.owner.query(`update auth."user" set "createdAt" = now() - interval '25 hours' where email = $1`, [email]);
+    // More older lapsed registrations than one registration clears, made
+    // after the first one, which clears some itself.
     for (let n = 0; n < 25; n++) {
       const id = randomUUID();
       await env.owner.query(
@@ -763,9 +768,6 @@ describe("a registration that lapsed", () => {
       );
       await env.owner.query(`insert into auth.account (id, "accountId", "providerId", "userId", password, "updatedAt") values ($1, $2, 'credential', $2, 'x', now())`, [randomUUID(), id]);
     }
-    const email = fresh("behind");
-    await register(app, registration(email));
-    await env.owner.query(`update auth."user" set "createdAt" = now() - interval '25 hours' where email = $1`, [email]);
     const [before] = await userOf(email);
 
     await register(app, registration(email, { password: "the second invented password" }));
