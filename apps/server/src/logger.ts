@@ -41,9 +41,10 @@ const patterns: [RegExp, string][] = [
   // A password named in text, outside a query string: bare or in quotes, as
   // Node writes out an object, after the name of a setting such as
   // SMTP_PASSWORD, and in SQL (password 'x'), as the tests set the passwords
-  // of the roles (finding L31 of the D2 review of step 3.8b).
+  // of the roles (finding L31 of the D2 review of step 3.8b). A quote inside
+  // the value does not end it: SQL doubles it, other text escapes it.
   [
-    /((?<![a-z0-9])(?:password|passwd|pwd)["']?(?:\s{0,8}[=:]\s{0,8}|\s{1,8}(?=['"])))(?:'[^'\r\n]{0,1024}'?|"[^"\r\n]{0,1024}"?|[^\s&,;"']+)/gi,
+    /((?<![a-z0-9])(?:password|passwd|pwd)["']?(?:\s{0,8}[=:]\s{0,8}|\s{1,8}(?=['"])))(?:'(?:[^'\\\r\n]|''|\\.){0,1024}'?|"(?:[^"\\\r\n]|\\.){0,1024}"?|[^\s&,;"']+)/gi,
     "$1[redacted]",
   ],
   // A key in PEM, also when its end is missing. Base64 has no dash, so the
@@ -62,7 +63,7 @@ const patterns: [RegExp, string][] = [
   // .env file shows it: NAME=value or NAME: value, in quotes or bare. Last,
   // so that a key in PEM goes whole first.
   [
-    /((?<![A-Za-z0-9_])(?:[A-Z0-9]{1,32}_){0,8}(?:SECRET|TOKEN|PASSWORD|HMAC_KEY|NOTE_KEYS|APP_KEY|PRIVATE_KEY|ACCESS_KEY|ACCESS_KEY_ID|WEBHOOK|DATABASE_URL)\s{0,8}[=:]\s{0,8})(?:'[^'\r\n]{0,4096}'?|"[^"\r\n]{0,4096}"?|[^\s"';]+)/g,
+    /((?<![A-Za-z0-9_])(?:[A-Z0-9]{1,32}_){0,8}(?:SECRET|TOKEN|PASSWORD|HMAC_KEY|NOTE_KEYS|APP_KEY|PRIVATE_KEY|ACCESS_KEY|ACCESS_KEY_ID|WEBHOOK|DATABASE_URL)\s{0,8}[=:]\s{0,8})(?:'(?:[^'\\\r\n]|''|\\.){0,4096}'?|"(?:[^"\\\r\n]|\\.){0,4096}"?|[^\s"';]+)/g,
     "$1[redacted]",
   ],
 ];
@@ -101,14 +102,18 @@ function mask(value: unknown): unknown {
 // The address of a request goes into the log cut to 2 KiB, before the
 // masking (finding L30 of the D2 review of step 3.8b). A visitor chooses the
 // address, Node takes up to 16 KiB of headers, and masking runs every pattern
-// over the whole line. The cut falls on a /, ?, & or #, so that no piece of a
-// value stays behind: half a secret escapes the patterns that know its shape.
+// over the whole line. The cut falls at the end of a part, so that no piece
+// of a value stays behind: half a secret escapes the patterns that know its
+// shape. In the path that is a /. In the query it is only the ? or an &
+// between two parameters: a value may hold a / or a ?, as a key in base64
+// does.
 export const longestAddress = 2048;
 
 export function cutAddress(url: string): string {
   if (url.length <= longestAddress) return url;
   const kept = url.slice(0, longestAddress);
-  const edge = Math.max(...["/", "?", "&", "#"].map((separator) => kept.lastIndexOf(separator)));
+  const query = kept.indexOf("?");
+  const edge = query === -1 ? kept.lastIndexOf("/") : Math.max(query, kept.lastIndexOf("&"));
   return `${kept.slice(0, edge + 1)}[cut]`;
 }
 

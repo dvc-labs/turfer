@@ -345,6 +345,11 @@ describe("logger: the secrets of keys.md", () => {
     ["SQL", (password: string) => `alter role turfer_app password '${password}'`],
     ["the name of a setting", (password: string) => `SMTP_PASSWORD=${password}`],
     ["the name of a setting with a colon", (password: string) => `POSTGRES_PASSWORD: ${password}`],
+    // A quote inside the value does not end it: SQL doubles it, other text
+    // puts a backslash before it.
+    ["SQL with a doubled quote in it", (password: string) => `alter role turfer_app password 'pre''${password}'`],
+    ["double quotes with an escaped quote in them", (password: string) => `password="pre\\"${password}"`],
+    ["single quotes with an escaped quote in them", (password: string) => `password: 'pre\\'${password}'`],
   ])("masks a password in %s", (_name, written) => {
     const { logger, output } = capture();
     const password = hex(24);
@@ -353,6 +358,21 @@ describe("logger: the secrets of keys.md", () => {
 
     expect(output()).not.toContain(password);
     expect(output()).toContain("[redacted]");
+  });
+
+  it.each([
+    ["a doubled quote", (key: string) => `AUTH_HMAC_KEY='pre''${key}'`],
+    ["an escaped double quote", (key: string) => `NOTE_KEYS="1:pre\\"${key}"`],
+    ["an escaped single quote", (key: string) => `APP_KEY: 'pre\\'${key}'`],
+  ])("masks a quoted setting with %s in it, to its end", (_name, written) => {
+    const { logger, lines } = capture();
+    // Without a /, so that no pattern for a secret in a path masks part of
+    // it by chance.
+    const key = randomBytes(48).toString("base64url");
+
+    logger.info(written(key));
+
+    expectCleanLog(lines, { tokens: [key] });
   });
 
   // The key of a stop or a piece of route, the version of the key of a
@@ -405,6 +425,25 @@ describe("logger: the address of a request", () => {
 
     expect(address).toBe("/x?a=1&[cut]");
     expect(output).not.toContain(half.slice(0, 12));
+  });
+
+  // In the query the cut falls only between two parameters: a value may
+  // hold a /, as a key in base64 does, and a piece of it would escape the
+  // pattern that knows the whole key. Just under 2 KiB the key stays whole,
+  // and its pattern masks it.
+  it.each([1993, 1980])("keeps no piece of a key in base64 whose / falls near the cut (%i characters before it)", async (padding) => {
+    const key = ["base64", ":", "Ab3cD4eF5gH6iJ7k", "/", "L".repeat(25), "A", "="].join("");
+    const { address, output } = await logged(`/x?p=${"a".repeat(padding)}&v=${key}`);
+
+    expect(address.length).toBeLessThanOrEqual(2048 + "[cut]".length);
+    expectCleanLog([output], { tokens: [key.slice("base64:".length)] });
+  });
+
+  it("is cut in the path at the end of a part", async () => {
+    const { address } = await logged(`/x/${"part/".repeat(500)}`);
+
+    expect(address).toMatch(/^\/x\/(part\/)+\[cut\]$/);
+    expect(address.length).toBeLessThanOrEqual(2048 + "[cut]".length);
   });
 
   it("drops what comes after 2 KiB, a secret included", async () => {

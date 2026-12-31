@@ -53,6 +53,20 @@ describe("the endpoints of Better Auth", () => {
     expect(unplaced(endpoints, authRoutes, { ...closedEndpoints, "GET ok": " " })).toEqual(["GET ok"]);
   });
 
+  // Two paths name the same address when they have as many parts, and each
+  // pair of parts is the same word or holds a part that varies, wherever it
+  // stands.
+  it.each([
+    ["/v1/auth/callback/:id", "/v1/auth/{kind}/google", true],
+    ["/v1/auth/callback/:id", "/v1/auth/callback/google", true],
+    ["/v1/auth/:a/:b", "/v1/auth/callback/google", true],
+    ["/v1/auth/callback/:id", "/v1/auth/callback/google/more", false],
+    ["/v1/auth/callback/:id", "/v1/auth/sign-in/google", false],
+    ["/v1/auth/ok", "/v1/auth/OK", false],
+  ] as const)("take %s and %s for one address: %s", (one, other, same) => {
+    expect([samePlace(one, other), samePlace(other, one)]).toEqual([same, same]);
+  });
+
   // An own route with the name or the address of an endpoint of the library
   // could be taken for it: by a list that places endpoints by their key, by
   // the IDOR coverage that finds a suite by its name, or by whoever reads the

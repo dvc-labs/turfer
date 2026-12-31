@@ -72,15 +72,19 @@ export function libraryOfTheApp(): Auth {
   });
 }
 
-// A path as a pattern: every part that varies, as :id or {id}, matches any
-// one part.
-const pattern = (path: string) =>
-  new RegExp(`^${path.split("/").map((part) => (/^(:\w+|\{\w+\})$/.test(part) ? "[^/]+" : part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))).join("/")}$`);
-const sample = (path: string) => path.replace(/:\w+|\{\w+\}/g, "x");
+// Whether two paths can name the same address: as many parts, and each pair
+// of parts the same word, or one of them a part that varies (:id or {id}),
+// wherever it stands in either path.
+const varies = (part: string) => /^(:\w+|\{\w+\})$/.test(part);
 
-// Whether two paths can name the same address.
-export const samePlace = (one: string, other: string): boolean =>
-  pattern(one).test(sample(other)) || pattern(other).test(sample(one));
+export function samePlace(one: string, other: string): boolean {
+  const ours = one.split("/");
+  const theirs = other.split("/");
+  return ours.length === theirs.length && ours.every((part, index) => {
+    const their = theirs[index] ?? "";
+    return part === their || varies(part) || varies(their);
+  });
+}
 
 interface Opened {
   method: string;
