@@ -83,7 +83,7 @@ function appWith({ hashWork, watchAuth, database = env.url("turfer_app"), allowe
 
 // The library on its own, for what Turfer does not serve yet: signing in
 // with the password (step 4.2) to try the sessions of such an account.
-function library(registration: "open" | "closed" = "closed"): Auth {
+function library(registration: "open" | "invite_only" | "closed" = "closed"): Auth {
   return createAuth({
     config: testConfig({ AUTH_DATABASE_URL: env.url("turfer_auth") }),
     pool: env.pool("turfer_auth"),
@@ -258,6 +258,15 @@ describe("registering with e-mail and password", () => {
     expect(await rowCounts()).toEqual(before);
   });
 
+  // Two locks that each give a known address the answer of a new one and no
+  // session: the library answers a known address so whenever either holds.
+  // Pinned, so that neither goes back unseen (Voorwaarden bij Better Auth).
+  it("keeps the settings that give no session and one answer for a known address", async () => {
+    const { emailAndPassword } = (await library().$context).options;
+
+    expect(emailAndPassword).toMatchObject({ enabled: true, requireEmailVerification: true, autoSignIn: false, minPasswordLength: 8, maxPasswordLength: 256 });
+  });
+
   it("keeps the password as Argon2id with the version of its pepper, never as typed", async () => {
     const email = fresh();
     await register(app, registration(email));
@@ -340,11 +349,26 @@ describe("who may register", () => {
     expect(await hook?.(user as never, { path: "/callback/:id", body: undefined } as never)).toBe(false);
   });
 
+  // The gate on its own, without the clearing that a registration does
+  // first: an invitation that lapsed lets nobody in.
+  it("lets nobody in on a lapsed invitation, also before it is cleared", async () => {
+    const lapsed = fresh("lapsed-at-the-gate");
+    await invite(lapsed, true);
+    const gate = (await library("invite_only").$context).options.user?.validateUserInfo;
+    const asked = { path: "/sign-up/email", body: { accepted_terms: true, at_least_13: true } } as never;
+
+    expect(await gate?.({ user: { email: lapsed }, source: { action: "create-user", method: "email-password" } }, asked)).toEqual({ error: "account_not_allowed" });
+    await env.owner.query(`update auth.invitation set expires_at = now() + interval '1 day' where address = $1`, [lapsed]);
+    expect(await gate?.({ user: { email: lapsed }, source: { action: "create-user", method: "email-password" } }, asked)).toBeUndefined();
+  });
+
+  // With registration open, so that only the way in refuses.
   it("refuses an account by any other way in, such as a code by mail or a magic link", async () => {
-    const auth = library();
+    const auth = library("open");
     const validate = (await auth.$context).options.user?.validateUserInfo;
     for (const method of ["email-otp", "magic-link", "anonymous", "admin", "phone-number"]) {
-      expect(await validate?.({ user: { email: fresh() }, source: { action: "create-user", method } as never }, undefined as never), method).toEqual({
+      const asked = { path: "/sign-up/email", body: { accepted_terms: true, at_least_13: true } } as never;
+      expect(await validate?.({ user: { email: fresh() }, source: { action: "create-user", method } as never }, asked), method).toEqual({
         error: "account_not_allowed",
       });
     }
