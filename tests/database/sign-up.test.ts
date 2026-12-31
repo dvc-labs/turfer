@@ -162,6 +162,18 @@ function register(target: App, body: unknown, url = "/v1/auth/sign-up/email"): P
   return target.inject({ method: "POST", url, headers: { origin, "content-type": "application/json" }, payload: body as object });
 }
 
+// Until clearing waits for a row that an open transaction holds.
+async function waitingForALock() {
+  for (let tries = 0; tries < 400; tries++) {
+    const { rows } = await env.owner.query(
+      `select 1 from pg_stat_activity where datname = current_database() and usename = 'turfer_auth' and wait_event_type = 'Lock'`,
+    );
+    if (rows.length > 0) return;
+    await sleep(5);
+  }
+  throw new Error("clearing never waited for the row");
+}
+
 async function userOf(email: string) {
   return (
     await env.owner.query<Record<string, unknown>>(
@@ -686,10 +698,48 @@ describe("the limit on hashes", () => {
     );
   });
 
-  // No hash holds a connection to the database while it works: five
-  // registrations with a hash of 2 seconds leave the pool of sign-in free.
+  // Who may register is decided when a registration gets its place
+  // (Beslissingen 2026-12-31): closing while one is on its way stops the
+  // next ones, not that one. It makes an unconfirmed account, without a
+  // session, as it would have a moment before.
+  it("decides at admission: a registration that read open keeps its account when registration closes while it hashes", async () => {
+    const waiting: (() => void)[] = [];
+    let hashed = 0;
+    const held: HashWork = async () => {
+      hashed++;
+      await new Promise<void>((resolve) => waiting.push(resolve));
+      return Buffer.alloc(32);
+    };
+    let current: "open" | "closed" = "open";
+    const limited = appWith({ hashWork: held, readRegistration: () => Promise.resolve(current) });
+    const email = fresh("closed-meanwhile");
+    const on = register(limited, registration(email));
+    while (hashed < 1) await sleep(5);
+
+    current = "closed";
+    const placed = [on];
+    await releaseUntil(placed, waiting);
+    const response = await on;
+    const after = register(limited, registration(fresh("after-closing")));
+    const afterResponse = await after;
+
+    expect([response.statusCode, response.json()]).toEqual([200, { next: "confirm_address" }]);
+    expect(response.cookies).toEqual([]);
+    expect((await userOf(email)).map((row) => [row["emailVerified"], row["providerId"]])).toEqual([[false, "credential"]]);
+    expect([afterResponse.statusCode, afterResponse.json()]).toEqual([200, { next: "confirm_address" }]);
+    expect(hashed).toBe(1);
+  });
+
+  // No hash holds a connection to the database while it works. Only two
+  // hash at once (the budget of registration) and the pool of sign-in has
+  // five, so the session alone would answer even if each held one
+  // (CodeRabbit on turfer#114): Postgres is asked too, while both hashes
+  // work, whether a connection of sign-in is busy or in a transaction.
+  // Better Auth runs sign-up in a transaction whenever its adapter has them.
   it("holds no connection while it hashes", async () => {
+    let hashing = 0;
     const slow: HashWork = async () => {
+      hashing++;
       await sleep(2_000);
       return Buffer.alloc(32);
     };
@@ -697,12 +747,16 @@ describe("the limit on hashes", () => {
     // Signed in, so that the session asks the pool of sign-in for its row.
     const { browser } = await signIn(limited, google, { sub: inventedEnv.GOOGLE_ALLOWED_SUB, email: fresh("pool"), name: "Invented" });
     expect(browser.jar.has(sessionCookie)).toBe(true);
-    const running = Array.from({ length: 5 }, () => register(limited, registration(fresh())));
-    await sleep(300);
+    const running = Array.from({ length: registrationBounds.atOnce }, () => register(limited, registration(fresh())));
+    while (hashing < registrationBounds.atOnce) await sleep(5);
 
+    const { rows } = await env.owner.query(
+      `select state from pg_stat_activity where datname = current_database() and usename = 'turfer_auth' and state is distinct from 'idle'`,
+    );
     const started = performance.now();
     const session = await limited.inject({ method: "GET", url: "/v1/session", headers: browser.headers() });
 
+    expect(rows).toEqual([]);
     expect(session.json()).toEqual({ signed_in: true });
     expect(performance.now() - started).toBeLessThan(1_000);
     await Promise.all(running);
@@ -843,12 +897,18 @@ describe("a registration that lapsed", () => {
       await env.owner.query(`insert into auth.account (id, "accountId", "providerId", "userId", password, "updatedAt") values ($1, $2, 'credential', $2, 'x', now())`, [randomUUID(), id]);
     }
     const [before] = await userOf(email);
+    expect(before?.["providerId"]).toBe("credential");
 
     await register(app, registration(email, { password: "the second invented password" }));
-    const [after] = await userOf(email);
+    const rows = await userOf(email);
 
-    expect(after?.["id"]).not.toBe(before?.["id"]);
-    expect(after?.["password"]).not.toBe(before?.["password"]);
+    // One account with a password, the new one: a registration that cleared
+    // the old one and made nothing would pass the comparisons on their own,
+    // as nothing differs from the old id (CodeRabbit on turfer#114).
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.["providerId"]).toBe("credential");
+    expect(rows[0]?.["id"]).not.toBe(before?.["id"]);
+    expect(rows[0]?.["password"]).not.toBe(before?.["password"]);
   });
 
   it("leaves its address free for a new registration", async () => {
@@ -869,19 +929,51 @@ describe("a registration that lapsed", () => {
   it("leaves an invitation that is renewed while it is cleared", async () => {
     const renewed = fresh("renewed");
     await invite(renewed, true);
+    const warn = vi.fn();
     const owner = await env.owner.connect();
     try {
       await owner.query("begin");
       await owner.query(`update auth.invitation set invited_at = now(), expires_at = now() + interval '30 days' where address = $1`, [renewed]);
-      const clearing = clearLapsed(env.pool("turfer_auth"), { warn: () => undefined }, fresh("other"));
-      await sleep(200);
+      const clearing = clearLapsed(env.pool("turfer_auth"), { warn }, fresh("other"));
+      await waitingForALock();
       await owner.query("commit");
       await clearing;
     } finally {
       owner.release();
     }
 
+    // Clearing swallows its errors: a statement that broke would leave the
+    // row as well.
+    expect(warn).not.toHaveBeenCalled();
     expect((await env.owner.query(`select 1 from auth.invitation where address = $1`, [renewed])).rows).toHaveLength(1);
+  });
+
+  // The same for a registration: one that is confirmed while the batch
+  // deletes it stays (CodeRabbit on turfer#114). Nothing confirms an
+  // address before step 4.2; then it can happen.
+  it("leaves a registration that is confirmed while it is cleared", async () => {
+    const id = randomUUID();
+    // The oldest of all, so that the batch surely takes it.
+    await env.owner.query(
+      `insert into auth."user" (id, name, email, "emailVerified", "profileId", "createdAt") values ($1, 'Invented', $2, false, $3, now() - interval '10 years')`,
+      [id, fresh("confirmed-meanwhile"), randomUUID()],
+    );
+    await env.owner.query(`insert into auth.account (id, "accountId", "providerId", "userId", password, "updatedAt") values ($1, $2, 'credential', $2, 'x', now())`, [randomUUID(), id]);
+    const warn = vi.fn();
+    const owner = await env.owner.connect();
+    try {
+      await owner.query("begin");
+      await owner.query(`update auth."user" set "emailVerified" = true where id = $1`, [id]);
+      const clearing = clearLapsed(env.pool("turfer_auth"), { warn }, fresh("other"));
+      await waitingForALock();
+      await owner.query("commit");
+      await clearing;
+    } finally {
+      owner.release();
+    }
+
+    expect(warn).not.toHaveBeenCalled();
+    expect((await env.owner.query(`select 1 from auth."user" where id = $1`, [id])).rows).toHaveLength(1);
   });
 
   it("takes an invitation that lapsed along", async () => {

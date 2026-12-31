@@ -456,12 +456,18 @@ describe("registering with Google, on sign-in", () => {
 
   it("tells the other tabs that it signs in, before it asks the server", async () => {
     const { calls } = await open({ "GET /v1/session": signedOut, "POST /v1/auth/sign-in/social": started });
+    expect(calls.map((call) => call.method)).not.toContain("TOLD");
     for (const box of opened()) box.click();
 
     register()?.click();
     await settle();
 
+    // Both, once each, before the order counts: without the first, its
+    // index would be -1 and come first all the same (CodeRabbit on
+    // turfer#114).
     const order = calls.map((call) => `${call.method} ${call.url}`);
+    expect(order.filter((call) => call.startsWith("TOLD"))).toHaveLength(1);
+    expect(order.filter((call) => call === "POST /v1/auth/sign-in/social")).toHaveLength(1);
     expect(order.indexOf("TOLD the other tabs")).toBeLessThan(order.indexOf("POST /v1/auth/sign-in/social"));
   });
 

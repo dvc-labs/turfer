@@ -12,6 +12,14 @@
 // both plain yeses (the terms and the age). A refusal gives the same answer
 // as an account that was made: the library turns it into its answer for a
 // known address (requireEmailVerification in auth.ts), and no mail leaves.
+//
+// Who may register is read once, when a registration gets its place in the
+// budget (sign-up.ts), and holds for that registration (Beslissingen
+// 2026-12-31, on the security architecture of CodeRabbit on turfer#114):
+// closing registration or withdrawing an invitation stops every
+// registration that reads after it, not the few already on their way. Those
+// are at most as many as work at once (registrationBounds), and each makes
+// at most an unconfirmed account, without a session.
 import { AsyncLocalStorage } from "node:async_hooks";
 import { agreesToTerms, normalAddress } from "@turfer/core";
 import type { Pool } from "pg";
@@ -108,8 +116,11 @@ const lapsed = `not u."emailVerified" and u."createdAt" < now() - make_interval(
 export async function clearLapsed(pool: Pick<Pool, "query">, log: Pick<Logger, "warn">, address: string): Promise<void> {
   try {
     await pool.query(`delete from auth."user" u where u.email = $2 and ${lapsed}`, [unconfirmedLapsesAfterHours, normalAddress(address)]);
+    // Deleted only if it is still lapsed when it is deleted, as the
+    // invitations below: an address confirmed meanwhile (step 4.2) stays.
+    // Outside the brackets u is the row deleted; inside, the row chosen.
     await pool.query(
-      `delete from auth."user" where id in (select u.id from auth."user" u where ${lapsed} order by u."createdAt" limit $2)`,
+      `delete from auth."user" u where u.id in (select u.id from auth."user" u where ${lapsed} order by u."createdAt" limit $2) and ${lapsed}`,
       [unconfirmedLapsesAfterHours, clearedAtOnce],
     );
     // Deleted only if it is still lapsed when it is deleted: the owner may
