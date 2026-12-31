@@ -413,6 +413,52 @@ describe("a large body", () => {
     expect((await Promise.all([first, ...waiting])).map((answer) => answer.statusCode)).toEqual(Array<number>(names.length + 1).fill(200));
     expect(events).not.toContain("parsed one too many");
   });
+
+  // Found by Codex on the repair: a sender that closed its connection while
+  // its session was still asked heard nothing of it, took its place and the
+  // turn after, and held both for good, since the close had already been.
+  it("takes no turn for a request whose connection closed while its session was asked", async () => {
+    let answerSession = () => undefined as void;
+    const app = fastify({ loggerInstance: quiet() });
+    opened.push(app);
+    useErrorFormat(app);
+    limitBodies(app, (request) =>
+      request.headers["x-account"] === "slow"
+        ? new Promise<string>((resolve) => (answerSession = () => resolve("slow")))
+        : accountByHeader(request),
+    );
+    addRoute(
+      app,
+      {
+        method: "post",
+        path: "/v1/large",
+        operationId: "postLarge",
+        access: "session",
+        body: z.object({ name: z.string() }),
+        response: z.object({ name: z.string() }),
+        bodyLimit: { bytes: 1024 * 1024, values: 10_000 },
+      },
+      ({ body }) => Promise.resolve({ name: body.name }),
+    );
+    await app.listen({ port: 0, host: "127.0.0.1" });
+    const { port } = app.server.address() as AddressInfo;
+    const gone = connect(port, "127.0.0.1", () =>
+      gone.write(`POST /v1/large HTTP/1.1\r\nHost: x\r\nX-Account: slow\r\nContent-Type: application/json\r\nContent-Length: 100\r\n\r\n{"n`),
+    );
+    gone.on("error", () => undefined);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    gone.destroy();
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    answerSession();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+
+    // The next large body gets the turn, and its place is free too.
+    const next = await Promise.race([
+      app.inject({ method: "POST", url: "/v1/large", headers: { "x-account": "slow-again" }, payload: { name: "next" } }).then((answer) => answer.statusCode),
+      new Promise((resolve) => setTimeout(() => resolve("still waiting"), 1_000)),
+    ]);
+    expect(next).toBe(200);
+  });
 });
 
 describe("the server's time limits", () => {

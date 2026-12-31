@@ -215,6 +215,28 @@ describe("the choice of a pass", () => {
     expect(went).toEqual([`/app/payback?id=${later.id}`]);
   });
 
+  // Found by Codex on the repair: the list, left open after an arrow key
+  // when the visitor went Back, closed once the next screen took the focus,
+  // and Terugbetaald went to the pass picked, over the step Back.
+  it("goes nowhere for a pick once the visitor went elsewhere", async () => {
+    let shown = true;
+    const api = playedApi({ today: goldenToday, ...structuredClone(goldenAccount), wallet: [later, goldenPass] });
+    const { app, went } = appAround(api, { day: goldenToday });
+    await showPayback(app, () => shown);
+    document.querySelector<HTMLButtonElement>(".select__button")?.click();
+    [...document.querySelectorAll<HTMLInputElement>(".select__options input[type=radio]")].find((radio) => radio.labels?.[0]?.textContent === "Lentepas")?.click();
+
+    // Back: another screen is on show, and its content takes the focus.
+    shown = false;
+    const elsewhere = document.createElement("main");
+    elsewhere.tabIndex = -1;
+    document.body.append(elsewhere);
+    elsewhere.focus();
+
+    expect(document.querySelector<HTMLElement>(".select__options")?.hidden).toBe(true);
+    expect(went).toEqual([]);
+  });
+
   // The arrow keys walk the list of passes, and the screen goes to the pass
   // once the list closes. Found in a review of the whole code: each arrow
   // went to another pass at once, which drew the screen anew and closed the

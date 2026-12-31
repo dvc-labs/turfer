@@ -56,9 +56,9 @@ export async function showPayback(app: App, still: Still): Promise<void> {
     // ride kept in a form that was left before its answer came: the payback
     // follows the book (found in a review of the whole code), and the
     // keyboard stays where it was. The pass stays the one on show.
-    const show = () => content.show(draw(app, client.book(), shared, client.book().wallet.find((item) => item.id === pass.id) ?? pass));
+    const show = () => content.show(draw(app, still, client.book(), shared, client.book().wallet.find((item) => item.id === pass.id) ?? pass));
     followBook(client, still, () => keepingFocus(() => controlsIn(content.root), show, { within: content.root }));
-    content.show(draw(app, book, shared, pass));
+    content.show(draw(app, still, book, shared, pass));
   });
 }
 
@@ -72,7 +72,7 @@ function chosenPass(wallet: readonly WalletItem[], id: string | null, today: str
   );
 }
 
-function draw(app: App, book: Book, shared: Shared, pass: WalletItem): Node[] {
+function draw(app: App, still: Still, book: Book, shared: Shared, pass: WalletItem): Node[] {
   const { t } = app;
   const state = passState(pass, book.rides, shared.tariffs, book.ageGroups, app.today());
   const picker =
@@ -82,7 +82,12 @@ function draw(app: App, book: Book, shared: Shared, pass: WalletItem): Node[] {
           name: "pass",
           options: book.wallet.map((item) => ({ value: item.id, label: item.name })),
           value: pass.id,
-          onPicked: (id) => app.go(`${paybackAddress}?id=${id}`, { replace: true }),
+          // Only while this screen is on show: the list, left open when the
+          // visitor went Back, closes once the next screen takes the focus,
+          // and its pick went over that step (Codex on the repair).
+          onPicked: (id) => {
+            if (still()) app.go(`${paybackAddress}?id=${id}`, { replace: true });
+          },
         }).root
       : null;
   return [picker, ...(state.kind === "priced" ? priced(app, state, pass) : unpriced(app, state, pass))].filter((node) => node !== null);

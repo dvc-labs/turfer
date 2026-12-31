@@ -183,9 +183,19 @@ export function limitBodies<L extends FastifyBaseLogger>(app: AnyApp<L>, account
   app.addHook("preParsing", async (request, reply, payload) => {
     const limit = limitOf(request);
     if (takesLargeBodies(limit)) {
+      // Heard before the session is asked: a connection that closes while it
+      // is asked takes no place and no turn. Heard only after, the close had
+      // already been, and the place and the turn were held for good (Codex
+      // on the repair).
+      let closed = false;
+      let free = () => undefined as void;
+      reply.raw.once("close", () => {
+        closed = true;
+        free();
+      });
       const account = await accountOf(request, reply);
       // A body that says it is too large is refused without being read.
-      if (!saysTooLarge(request, limit)) {
+      if (!closed && !saysTooLarge(request, limit)) {
         if (placed.has(account) || largeBody.waiting() >= mostWaitingLargeBodies) {
           reply.header("retry-after", String(busyRetryAfter));
           throw new ApiError(503, "server_busy");
@@ -195,10 +205,10 @@ export function limitBodies<L extends FastifyBaseLogger>(app: AnyApp<L>, account
         // it has its answer or its connection closed; so does the next one
         // after it.
         const turn = largeBody.enter();
-        reply.raw.once("close", () => {
+        free = () => {
           placed.delete(account);
           void turn.then((leave) => leave());
-        });
+        };
         await turn;
       }
     }
