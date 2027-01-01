@@ -194,11 +194,15 @@ describe("registering", () => {
     expect(document.activeElement).toBe(input(name));
   });
 
-  it("counts a password as the server does: each character once, in one spelling", async () => {
+  it.each([
+    // Eight characters, two of them an e and an accent that make one é.
+    ["an é in two parts", "cafe\u0301caf\u00e9!"],
+    // A hundred characters, each two units of UTF-16: 200 as .length counts.
+    ["a hundred emoji", "😀".repeat(100)],
+    ["128 letters", "p".repeat(128)],
+  ])("counts a password as the server does, each character once in one spelling: %s goes", async (_, typed) => {
     const { sent } = await open({ "POST /v1/auth/sign-up/email": confirmAddress });
-    // Eight letters, four of them an e and an accent that make one é, and
-    // an emoji that is two UTF-16 units.
-    fillIn({ password: "cafe\u0301cafe\u0301😀😀" });
+    fillIn({ password: typed });
     register();
     await settle();
     expect(sent).toHaveLength(1);
