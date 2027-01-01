@@ -7,7 +7,7 @@ import { look } from "../../apps/server/src/mail/look.ts";
 
 const written = page(
   { locale: "fr", subject: "Votre code pour Turfer", footer: "© 2026 Turfer" },
-  card(paragraph("Une phrase <b>à moi</b> & « la tienne »."), code("482915"), paragraph("La fin.", { tone: "soft", last: true })),
+  card(paragraph("Une phrase <b>à moi</b> & « la tienne »."), code("482915"), paragraph("La fin <i>& rien</i>.", { tone: "soft", last: true })),
 );
 
 describe("the blocks of a mail", () => {
@@ -20,19 +20,20 @@ describe("the blocks of a mail", () => {
 
   it("escape every word they are given", () => {
     expect(written).toContain("Une phrase &lt;b&gt;à moi&lt;/b&gt; &amp; « la tienne ».");
-    expect(written).not.toContain("<b>");
+    expect(written).toContain("La fin &lt;i&gt;&amp; rien&lt;/i&gt;.");
+    expect(written).not.toMatch(/<b>|<i>/);
   });
 
   it("put a paragraph in the colour of text, or of softer text, with room under it unless it is the last", () => {
     expect(written).toMatch(new RegExp(`<p class="mail-text" style="margin: 0 0 ${look.scale["space-4"]} 0; color: ${look.light.text};[^"]*">Une phrase`));
-    expect(written).toMatch(new RegExp(`<p class="mail-soft" style="margin: 0; color: ${look.light["text-soft"]};[^"]*">La fin\\.</p>`));
+    expect(written).toMatch(new RegExp(`<p class="mail-soft" style="margin: 0; color: ${look.light["text-soft"]};[^"]*">La fin &lt;i&gt;&amp; rien&lt;/i&gt;\\.</p>`));
   });
 
   it("put a code alone in its own cell, inside the card, in the order they are given", () => {
     const card = written.indexOf('class="mail-card"');
     const text = written.indexOf("Une phrase");
     const value = written.indexOf(">482915</td>");
-    const end = written.indexOf("La fin.");
+    const end = written.indexOf("La fin ");
     expect([card, text, value, end].every((at, index, all) => at > -1 && (index === 0 || at > (all[index - 1] ?? 0)))).toBe(true);
   });
 });
