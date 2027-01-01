@@ -39,7 +39,9 @@ import {
   withoutControls,
 } from "@turfer/core";
 
-// A code of the API, or "unreachable" when no answer came at all. An answer
+// A code of the API, or "unreachable" when no answer came at all, also when
+// something in front of Turfer answered a redirect, which is never followed
+// (answerOf). An answer
 // that is not one of the API, such as the error page of a proxy, or one that
 // does not fit its schema, is "internal_error": an answer came, so the
 // connection is not what failed. "outdated": the answer does not fit, and
@@ -294,6 +296,12 @@ export function createClient(fetch: typeof window.fetch, outdated: () => boolean
     try {
       response = await fetch(address, {
         method,
+        // The API never redirects: a redirect comes from something in front
+        // of Turfer, and a browser follows a 307 or a 308 with the same
+        // request, body and all, also a password (the first external review
+        // of turfer#117). So none is followed: the fetch fails, as without an
+        // answer.
+        redirect: "error",
         headers: { accept: "application/json", ...(body === undefined ? {} : { "content-type": "application/json" }) },
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
       });

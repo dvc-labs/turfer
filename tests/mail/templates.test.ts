@@ -116,6 +116,37 @@ describe("the HTML of a mail", () => {
       expect(() => linksStartWith(elsewhere, appUrl), elsewhere).toThrow();
     }
   });
+
+  // Not only an address with http: or https:: every href and src, whatever
+  // it holds, and every // that no https: stands right before, as //host in
+  // the text or in a style (the first external review of turfer#117; a
+  // webmail makes https://host of //host and \\host).
+  it("refuses an href or src that does not start with APP_URL, whatever it holds, and a // that no https: stands before", () => {
+    for (const ours of ['<a href="https://turfer.example/app/reset#abc">x</a>', '<a href="https://turfer.example/app?a=1&amp;b=2">x</a>', '<img src="cid:turfer-wordmark" width="128">']) {
+      expect(() => linksStartWith(ours, appUrl), ours).not.toThrow();
+    }
+    for (const elsewhere of [
+      '<a href="/app">x</a>',
+      '<a href="//elders.example/x">x</a>',
+      '<img src="//elders.example/p.png">',
+      "<a href=//elders.example/x>x</a>",
+      "<a href='/x'>x</a>",
+      '<a href="">x</a>',
+      '<a href="https:/elders.example/x">x</a>',
+      '<a href="https:\\\\elders.example/x">x</a>',
+      '<a href="\\\\elders.example/x">x</a>',
+      '<a href="https&#58;//elders.example/x">x</a>',
+      '<a href="javascript:alert(1)">x</a>',
+      '<a href="data:text/html,x">x</a>',
+      '<a href="mailto:x@elders.example">x</a>',
+      '<a href="ftp://elders.example/x">x</a>',
+      '<img src="cid:other">',
+      "Open //elders.example/x",
+      '<td style="background: url(//elders.example/p.png)">x</td>',
+    ]) {
+      expect(() => linksStartWith(elsewhere, appUrl), elsewhere).toThrow();
+    }
+  });
 });
 
 describe("the look of a mail", () => {

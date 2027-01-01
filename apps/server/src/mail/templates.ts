@@ -53,14 +53,6 @@ export function html(parts: TemplateStringsArray, ...values: (string | number | 
   });
 }
 
-// Every link in a mail starts with APP_URL and its slash, never with
-// anything from a request: the mail module refuses one that does not.
-export function linksStartWith(written: string, appUrl: string): void {
-  const own = `${appUrl.replace(/\/+$/, "")}/`;
-  for (const [link] of written.matchAll(/https?:\/\/[^\s"'<>]*/gi)) {
-    if (!`${link}/`.startsWith(own)) throw new Error("A mail may only link to Turfer itself");
-  }
-}
 
 // The name Turfer as the app draws its display title, twice as large as it
 // is shown, so that it is sharp on every screen (styles.md in turfer-ops,
@@ -71,6 +63,26 @@ const wordmark: InlineImage = {
   contentType: "image/png",
   cid: "turfer-wordmark",
 };
+
+// Every link in a mail starts with APP_URL and its slash, never with
+// anything from a request: the mail module refuses one that does not. That
+// is every address with a scheme, every href and src of the HTML whatever
+// it holds (a path, //, javascript:, mailto:), the picture inside the mail
+// aside, and every // or \\ that no http: or https: stands right before, as
+// //host in the text or in a style: a webmail makes https://host of it (the
+// external reviews of turfer#117).
+export function linksStartWith(written: string, appUrl: string): void {
+  const own = `${appUrl.replace(/\/+$/, "")}/`;
+  const ours = (link: string) => `${link}/`.startsWith(own);
+  const links = [
+    ...[...written.matchAll(/https?:\/\/[^\s"'<>]*/gi)].map(([link]) => link),
+    ...[...written.matchAll(/\b(?:href|src)\s*=\s*("[^"]*"|'[^']*'|[^\s>]*)/gi)]
+      .map(([, value = ""]) => value.replace(/^(["'])(.*)\1$/s, "$2"))
+      .filter((value) => value !== `cid:${wordmark.cid}`),
+  ];
+  if (!links.every(ours) || /(?<!https?:)[\\/]{2}/i.test(written)) throw new Error("A mail may only link to Turfer itself");
+}
+
 const wordmarkSize = { width: 128, height: 44 };
 
 const fill = (text: string, values: Record<string, string | number>) => text.replace(/\{\{(\w+)\}\}/g, (_, name: string) => String(values[name] ?? ""));

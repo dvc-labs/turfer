@@ -324,11 +324,14 @@ function showSignedOut(t: T, deps: AppPageDeps) {
     label: t("signIn.google"),
     onClick: () => {
       if (!starts.start(google)) return;
-      startWithGoogle(deps, { return_to: deps.path(), stay_signed_in: stay.input.checked }, shown).catch(() => {
-        if (!shown()) return;
-        starts.failed();
-        failed(t, "signIn.failed");
-      });
+      startWithGoogle(deps, { return_to: deps.path(), stay_signed_in: stay.input.checked }, shown).then(
+        () => starts.left(),
+        () => {
+          if (!shown()) return;
+          starts.failed();
+          failed(t, "signIn.failed");
+        },
+      );
     },
   });
   const starts = oneAtATime(google);

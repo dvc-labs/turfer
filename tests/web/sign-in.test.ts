@@ -28,6 +28,8 @@ function server(answers: Record<string, (body: unknown) => Response | Promise<Re
   const sent: { key: string; body: unknown }[] = [];
   // The signal of each request, if it had one.
   const signals: { key: string; signal: AbortSignal | undefined }[] = [];
+  // The same request again, where a redirect sends it.
+  let again: (path: string, init?: RequestInit) => Promise<Response> = () => Promise.reject(new Error("not yet"));
   const fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const address = input instanceof Request ? input.url : input instanceof URL ? input.href : input;
     const request = new Request(new URL(address, "http://127.0.0.1"), init);
@@ -38,18 +40,26 @@ function server(answers: Record<string, (body: unknown) => Response | Promise<Re
     if (body !== undefined) sent.push({ key, body });
     const answer = answers[key];
     const answered = answer ? answer(body) : Response.json({ code: "not_found" }, { status: 404 });
+    // As a browser: a 307 or a 308 is followed with the same request, body
+    // and all, unless the request follows none; then its fetch fails.
+    const followed = Promise.resolve(answered).then((response) => {
+      if (response.status !== 307 && response.status !== 308) return response;
+      if (request.redirect === "error") throw new TypeError("Failed to fetch");
+      return again(new URL(response.headers.get("location") ?? "", request.url).pathname, init);
+    });
     // As a browser: a request stopped before its answer came gets none, and
     // its fetch fails.
     const signal = init?.signal ?? undefined;
     signals.push({ key, signal });
-    if (!signal) return answered;
+    if (!signal) return followed;
     return new Promise<Response>((resolve, reject) => {
       const stop = () => reject(new DOMException("The operation was aborted.", "AbortError"));
       if (signal.aborted) return stop();
       signal.addEventListener("abort", stop, { once: true });
-      void Promise.resolve(answered).then(resolve, reject);
+      void followed.then(resolve, reject);
     });
   });
+  again = (path, init) => fetch(path, init);
   return { fetch: fetch as unknown as typeof globalThis.fetch, calls, sent, signals };
 }
 
@@ -486,6 +496,29 @@ describe("the way to register, on sign-in", () => {
     await settle();
     await settle();
     expect(navigate).toHaveBeenCalledExactlyOnceWith(`${googleUrl}&state=registration`);
+    expect(document.querySelector(".toast")).toBeNull();
+  });
+
+  // A start still waiting for its answer keeps the button off, Back or not:
+  // the answer still comes, and the start still goes (the first external
+  // review of turfer#117).
+  it("keeps the button busy when the browser brings the page back with Back while its start still waits, and follows only that start", async () => {
+    const answer = Promise.withResolvers<Response>();
+    const { sent, signals, navigate } = await open({ "GET /v1/session": signedOut, "POST /v1/auth/sign-in/social": () => answer.promise });
+    const google = document.querySelector<HTMLButtonElement>("main .page-action .button--primary");
+    google?.click();
+    await settle();
+    window.dispatchEvent(Object.assign(new Event("pageshow"), { persisted: true }));
+    expect([google?.disabled, google?.getAttribute("aria-busy")]).toEqual([true, "true"]);
+
+    google?.click();
+    await settle();
+    expect(sent.filter((entry) => entry.key === "POST /v1/auth/sign-in/social")).toHaveLength(1);
+    expect(signals.filter((entry) => entry.key === "POST /v1/auth/sign-in/social").map((entry) => entry.signal?.aborted)).toEqual([false]);
+    answer.resolve(Response.json({ url: googleUrl, redirect: true }));
+    await settle();
+    await settle();
+    expect(navigate).toHaveBeenCalledExactlyOnceWith(googleUrl);
     expect(document.querySelector(".toast")).toBeNull();
   });
 

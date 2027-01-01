@@ -175,11 +175,14 @@ export function showRegistration(t: T, still: Still, deps: RegistrationDeps): vo
     }
     registration.setError(null);
     if (!starts.start(google)) return;
-    deps.startGoogle({ accepted_terms: true, at_least_13: true }).catch(() => {
-      if (!still()) return;
-      starts.failed();
-      deps.startFailed();
-    });
+    deps.startGoogle({ accepted_terms: true, at_least_13: true }).then(
+      () => starts.left(),
+      () => {
+        if (!still()) return;
+        starts.failed();
+        deps.startFailed();
+      },
+    );
   };
 
   renderPage(t, {

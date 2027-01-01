@@ -6,6 +6,8 @@
 // Turfer goes on to the rides. The server is played by a stand-in for fetch;
 // e2e/register.spec.ts opens the screen in the browsers.
 import { createTranslator } from "@turfer/i18n";
+import { setFlagsFromString } from "node:v8";
+import { runInNewContext } from "node:vm";
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { createClient } from "../../apps/web/src/api.ts";
 import { watchBuild } from "../../apps/web/src/build.ts";
@@ -24,6 +26,8 @@ function server(answers: Record<string, (body: unknown) => Response | Promise<Re
   const sent: { key: string; body: unknown }[] = [];
   // The signal of each request, if it had one.
   const signals: { key: string; signal: AbortSignal | undefined }[] = [];
+  // The same request again, where a redirect sends it.
+  let again: (path: string, init?: RequestInit) => Promise<Response> = () => Promise.reject(new Error("not yet"));
   const fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const address = input instanceof Request ? input.url : input instanceof URL ? input.href : input;
     const request = new Request(new URL(address, "http://127.0.0.1"), init);
@@ -34,18 +38,26 @@ function server(answers: Record<string, (body: unknown) => Response | Promise<Re
     if (body !== undefined) sent.push({ key, body });
     const answer = answers[key];
     const answered = answer ? answer(body) : Response.json({ code: "not_found" }, { status: 404 });
+    // As a browser: a 307 or a 308 is followed with the same request, body
+    // and all, unless the request follows none; then its fetch fails.
+    const followed = Promise.resolve(answered).then((response) => {
+      if (response.status !== 307 && response.status !== 308) return response;
+      if (request.redirect === "error") throw new TypeError("Failed to fetch");
+      return again(new URL(response.headers.get("location") ?? "", request.url).pathname, init);
+    });
     // As a browser: a request stopped before its answer came gets none, and
     // its fetch fails.
     const signal = init?.signal ?? undefined;
     signals.push({ key, signal });
-    if (!signal) return answered;
+    if (!signal) return followed;
     return new Promise<Response>((resolve, reject) => {
       const stop = () => reject(new DOMException("The operation was aborted.", "AbortError"));
       if (signal.aborted) return stop();
       signal.addEventListener("abort", stop, { once: true });
-      void Promise.resolve(answered).then(resolve, reject);
+      void followed.then(resolve, reject);
     });
   });
+  again = (path, init) => fetch(path, init);
   return { fetch: fetch as unknown as typeof globalThis.fetch, calls, sent, signals };
 }
 
@@ -90,6 +102,17 @@ async function open(answers: Record<string, (body: unknown) => Response | Promis
 
 function settle() {
   return new Promise((resolve) => setTimeout(resolve, 0));
+}
+
+// A full collection of what nothing holds any more, as a browser makes one
+// sooner or later.
+setFlagsFromString("--expose-gc");
+const collect = runInNewContext("gc") as () => void;
+async function collected() {
+  for (let round = 0; round < 4; round++) {
+    await settle();
+    collect();
+  }
 }
 
 const input = (name: string) => {
@@ -352,6 +375,73 @@ describe("registering", () => {
     await settle();
     await settle();
     expect(formError()).toBe(t("register.unsure"));
+  });
+
+  // The API never redirects: a redirect comes from something in front of
+  // Turfer, and a browser follows a 307 or a 308 with the same request,
+  // password and all. None is followed (the first external review of
+  // turfer#117).
+  it("says it is not sure when something in front of Turfer answers a redirect, and sends the password once", async () => {
+    let inFront = true;
+    const { sent } = await open({
+      "POST /v1/auth/sign-up/email": () => {
+        if (!inFront) return confirmAddress();
+        inFront = false;
+        return new Response(null, { status: 307, headers: { location: "/v1/auth/sign-up/email" } });
+      },
+    });
+    fillIn();
+    register();
+    await settle();
+    await settle();
+
+    expect(sent).toHaveLength(1);
+    expect(formError()).toBe(t("register.unsure"));
+    expect(document.querySelector(".form__error")?.classList.contains("form__error--warning")).toBe(true);
+    expect(input("password").value).toBe("a sentence of my own");
+    expect(buttonNamed(t("register.submit")).disabled).toBe(false);
+  });
+
+  // Once the form made way, nothing holds it any more, nor the password in
+  // it (the first external review of turfer#117).
+  it("lets go of the password once the registration is sent and the form made way", async () => {
+    await open({ "POST /v1/auth/sign-up/email": confirmAddress });
+    fillIn();
+    const watched = new WeakRef(input("password"));
+    register();
+    await settle();
+    await settle();
+    expect(document.querySelector(".page-content")?.textContent).toContain(t("register.sent"));
+    await collected();
+    expect(watched.deref()).toBeUndefined();
+  });
+
+  // Back may bring the page back while the registration is still on its
+  // way, as a browser that keeps loading it while the page is away: the
+  // buttons stay off until its answer comes (the first external review of
+  // turfer#117).
+  it("sends nothing more when the browser brings the page back with Back while the registration is on its way, and is as before once it is refused", async () => {
+    const answer = Promise.withResolvers<Response>();
+    const { sent } = await open({ "POST /v1/auth/sign-up/email": () => answer.promise, "POST /v1/auth/sign-in/social": () => Response.json({ url: googleUrl, redirect: true }) });
+    fillIn();
+    register();
+    await settle();
+    window.dispatchEvent(Object.assign(new Event("pageshow"), { persisted: true }));
+    expect([buttonNamed(t("register.submit")).disabled, buttonNamed(t("register.google")).disabled]).toEqual([true, true]);
+    expect(buttonNamed(t("register.submit")).getAttribute("aria-busy")).toBe("true");
+
+    register();
+    buttonNamed(t("register.google")).click();
+    document.querySelector("main form")?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    await settle();
+    expect(sent.map((entry) => entry.key)).toEqual(["POST /v1/auth/sign-up/email"]);
+
+    answer.resolve(Response.json({ code: "password_breached" }, { status: 400 }));
+    await settle();
+    await settle();
+    expect([buttonNamed(t("register.submit")).disabled, buttonNamed(t("register.google")).disabled]).toEqual([false, false]);
+    expect([input("email").readOnly, input("password").readOnly, input("at-least-13").disabled]).toEqual([false, false, false]);
+    expect(errorOf("password")).toBe(t("register.breached"));
   });
 
   it("says that Turfer was updated when a newer Turfer answers what this page cannot read", async () => {
