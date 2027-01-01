@@ -2,8 +2,8 @@
 // (apps/web/gallery): every kind of mail in every language, light and dark
 // side by side, and an .eml of each to open in a mail program such as
 // Outlook or Apple Mail. npm run mail:catalog writes it to a folder of its
-// own and says where (write-catalog.ts); nothing of it is kept in the
-// repository, and it is not in the image: the image copies only
+// own and says where (write-catalog.ts), never over a file that is there;
+// nothing of it is kept in the repository, and it is not in the image: the image copies only
 // apps/server/src. A new kind of mail gets a sample here: the type asks for
 // one of every kind.
 //
@@ -37,6 +37,11 @@ const darkQuestion = "@media (prefers-color-scheme: dark) {";
 const inDark = (written: string) => written.replace(darkQuestion, "@media all {");
 const inLight = (written: string) => written.replace(darkQuestion, "@media not all {");
 
+// A file is written only where none is, and no link is followed: a folder
+// that is named may hold files of someone else (the architecture review of
+// CodeRabbit on turfer#120). The first file that is there stops the run.
+const writeNew = (path: string, data: string | Buffer) => writeFileSync(path, data, { flag: "wx" });
+
 // The mail as it leaves, headers, text, HTML and picture, in one file.
 const composer = createTransport({ streamTransport: true, buffer: true, newline: "unix", disableFileAccess: true, disableUrlAccess: true });
 
@@ -56,10 +61,10 @@ export async function writeCatalog(folder: string): Promise<{ index: string; mai
         attachments: written.attachments,
       })) as { message: Buffer };
       const mail = join(folder, `${name}.eml`);
-      writeFileSync(mail, sent.message);
+      writeNew(mail, sent.message);
       mails.push(mail);
-      writeFileSync(join(folder, `${name}-light.html`), inLight(inPage(written.html)));
-      writeFileSync(join(folder, `${name}-dark.html`), inDark(inPage(written.html)));
+      writeNew(join(folder, `${name}-light.html`), inLight(inPage(written.html)));
+      writeNew(join(folder, `${name}-dark.html`), inDark(inPage(written.html)));
       sections.push(
         html`<section>
 <h2>${sample.kind} · ${locale} · ${written.subject}</h2>
@@ -73,7 +78,7 @@ export async function writeCatalog(folder: string): Promise<{ index: string; mai
   }
   const index = join(folder, "index.html");
   // Each section is escaped by html already; they are only put together.
-  writeFileSync(
+  writeNew(
     index,
     [
       `<!doctype html>

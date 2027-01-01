@@ -3,7 +3,7 @@
 // and an .eml of each to open in a mail program. It is written to a folder
 // of its own, never into the repository, and is not in the image.
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -71,6 +71,37 @@ describe("the catalogue of the mails", () => {
       expect(raw, mail).toMatch(/^Subject: /m);
       expect(raw, mail).toMatch(/^Content-Type: text\/html/m);
     }
+  });
+
+  // A folder that is named may hold files of someone else: the catalogue
+  // writes a file only where none is, and follows no link (the architecture
+  // review of CodeRabbit on turfer#120).
+  it("overwrites no file in a folder it is given, and stops there", async () => {
+    const folder = newFolder();
+    writeFileSync(join(folder, "index.html"), "mine");
+
+    await expect(writeCatalog(folder)).rejects.toThrow();
+    expect(readFileSync(join(folder, "index.html"), "utf8")).toBe("mine");
+  });
+
+  it("follows no link in a folder it is given", async () => {
+    const folder = newFolder();
+    const elsewhere = join(newFolder(), "elsewhere.txt");
+    writeFileSync(elsewhere, "mine");
+    symlinkSync(elsewhere, join(folder, "registration_code-nl.eml"));
+
+    await expect(writeCatalog(folder)).rejects.toThrow();
+    expect(readFileSync(elsewhere, "utf8")).toBe("mine");
+  });
+
+  it("refuses a named folder that holds files already, and says to name a new or empty one", () => {
+    const folder = newFolder();
+    writeFileSync(join(folder, "notes.txt"), "mine");
+    const result = spawnSync(process.execPath, ["apps/server/catalog/write-catalog.ts", folder], { cwd: root, encoding: "utf8" });
+
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("new or empty folder");
+    expect(readdirSync(folder)).toEqual(["notes.txt"]);
   });
 
   // Without a folder, each run gets a new folder of its own in the system's
