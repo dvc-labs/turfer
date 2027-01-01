@@ -24,6 +24,7 @@ const inMarkup = [
   ["srcdoc in markup written as a template", `export const page = \`<iframe title="x" ${attribute}="\${location.hash}"></iframe>\`;`],
   ["srcdoc in a template, after a value", `const title = "x";\nexport const page = \`<iframe title="\${title}" ${attribute}="\${location.hash}"></iframe>\`;`],
   ["srcdoc in a string of markup", `export const page = "<iframe ${attribute}=x></iframe>";`],
+  ["srcdoc right before a value put in", `const title = "x";\nexport const page = \`<iframe title="\${title}" ${attribute}=\${location.hash}></iframe>\`;`],
 ] as const;
 
 describe("lint: HTML injection sinks", () => {

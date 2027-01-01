@@ -37,6 +37,14 @@ describe("the blocks of a mail", () => {
     expect(Object.keys(blocks).sort()).toEqual(["card", "code", "html", "page", "paragraph", "wordmark"]);
   });
 
+  // A plain object with a text is no block: the card and the page take only
+  // what the blocks made, also when the type is got round.
+  it("take no plain object for a block, so that nothing lands in a mail unescaped", () => {
+    const plain = { text: "<b>not escaped</b>" } as unknown as Parameters<typeof card>[0];
+    expect(() => card(plain)).toThrow();
+    expect(() => page({ locale: "nl", subject: "S", footer: "F" }, plain)).toThrow();
+  });
+
   it("put a code alone in its own cell, inside the card, in the order they are given", () => {
     const card = written.indexOf('class="mail-card"');
     const text = written.indexOf("Une phrase");
