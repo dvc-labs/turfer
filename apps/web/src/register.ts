@@ -22,7 +22,7 @@ import { button, oneAtATime } from "./components/button.ts";
 import { check } from "./components/check.ts";
 import { choiceGroup } from "./components/choice-group.ts";
 import { field } from "./components/field.ts";
-import { form } from "./components/form.ts";
+import { form, formWide } from "./components/form.ts";
 import { type PageOptions, renderPage } from "./components/page.ts";
 import type { Still } from "./components/router.ts";
 import { text } from "./components/text.ts";
@@ -87,7 +87,10 @@ export function showRegistration(t: T, still: Still, deps: RegistrationDeps): vo
 
   const registration = form({
     name: t("register.heading"),
-    children: [email.root, password.root, language, ...boxes.map((box) => box.root)],
+    // The address and the password side by side on a wide screen; the
+    // language and each box on a row of their own, so that a box never
+    // stands beside the choice of a language.
+    children: [email.root, password.root, formWide(language), ...boxes.map((box) => formWide(box.root))],
     actions: [],
     onSubmit: () => void send(),
   });
