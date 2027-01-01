@@ -21,6 +21,11 @@ const skipped = (ecosystem: string) =>
 const update = (ecosystem: string) =>
   updates.find((entry) => entry["package-ecosystem"] === ecosystem);
 
+const serverDependencies = () =>
+  (JSON.parse(readFileSync(new URL("../apps/server/package.json", import.meta.url), "utf8")) as {
+    dependencies: Record<string, string>;
+  }).dependencies;
+
 describe("Dependabot", () => {
   it.each(["npm", "docker", "docker-compose", "github-actions"])(
     "follows %s and waits a week",
@@ -73,11 +78,20 @@ describe("Dependabot", () => {
   });
 
   it("finds Better Auth pinned to one exact version", () => {
-    const server = JSON.parse(readFileSync(new URL("../apps/server/package.json", import.meta.url), "utf8")) as {
-      dependencies: Record<string, string>;
-    };
+    expect(serverDependencies()["better-auth"]).toMatch(/^\d+\.\d+\.\d+$/);
+  });
 
-    expect(server.dependencies["better-auth"]).toMatch(/^\d+\.\d+\.\d+$/);
+  // The lockfile names the same version, for the server and for what is
+  // installed: after a rebase by Dependabot it once said ^ for the server,
+  // and nothing failed.
+  it("finds that same version of Better Auth in the lockfile", () => {
+    const lock = JSON.parse(readFileSync(new URL("../package-lock.json", import.meta.url), "utf8")) as {
+      packages: Record<string, { version?: string; dependencies?: Record<string, string> }>;
+    };
+    const pinned = serverDependencies()["better-auth"];
+
+    expect(lock.packages["apps/server"]?.dependencies?.["better-auth"]).toBe(pinned);
+    expect(lock.packages["node_modules/better-auth"]?.version).toBe(pinned);
   });
 
   // The local and CI databases are pinned to a minor version and a digest, so

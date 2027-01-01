@@ -10,7 +10,8 @@ import { setTimeout as sleep } from "node:timers/promises";
 import type { LightMyRequestResponse } from "fastify";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { buildApp, type App } from "../../apps/server/src/app.ts";
-import { type Auth, createAuth, passwordSettingPaths } from "../../apps/server/src/auth/auth.ts";
+import { betterAuth } from "better-auth";
+import { type Auth, authOptions, createAuth, passwordSettingPaths } from "../../apps/server/src/auth/auth.ts";
 import { type HashWork, hashingBounds, passwordHashing } from "../../apps/server/src/auth/passwords.ts";
 import { endSessionsNotAdmitted } from "../../apps/server/src/auth/sessions.ts";
 import { passwordCheckTimeoutMs, registrationBounds, signUpBodyLimit, signUpFloorMs } from "../../apps/server/src/auth/sign-up.ts";
@@ -429,6 +430,34 @@ describe("who may register", () => {
       data: { termsVersion: "concept-2026-12", locale: "de" },
     });
     expect(await hook?.(user as never, { path: "/callback/:id", body: undefined } as never)).toBe(false);
+    // Outside a request the library gives the hook no context: null since
+    // Better Auth 1.7.32, undefined before. Neither is an agreement.
+    expect(await hook?.(user as never, null)).toBe(false);
+    expect(await hook?.(user as never, undefined as never)).toBe(false);
+  });
+
+  // What a refusal of the hook does is up to the library: it must keep no
+  // user. With a gate that lets everyone through, only the hook stands in
+  // the way, so a version of the library that ignored it would fail here.
+  it("keeps no user when the hook refuses, also behind a gate that lets everyone through", async () => {
+    const options = authOptions({
+      config: testConfig({ AUTH_DATABASE_URL: env.url("turfer_auth") }),
+      pool: env.pool("turfer_auth"),
+      logger: createLogger({ write: () => undefined }),
+      hashing: passwordHashing({ peppers: testConfig().PASSWORD_PEPPERS }),
+      registration: () => Promise.resolve("open"),
+    });
+    const open = betterAuth({ ...options, user: { ...options.user, validateUserInfo: () => Promise.resolve(undefined) } });
+    const refused = fresh("refused-by-the-hook");
+    const agreed = fresh("agreed-past-the-open-gate");
+
+    await expect(open.api.signUpEmail({ body: { email: refused, password, name: "Turfer", at_least_13: true } as never })).rejects.toMatchObject({
+      body: { code: "FAILED_TO_CREATE_USER" },
+    });
+    await open.api.signUpEmail({ body: { email: agreed, password, name: "Turfer", accepted_terms: true, at_least_13: true } as never });
+
+    expect(await userOf(refused)).toHaveLength(0);
+    expect(await userOf(agreed)).toHaveLength(1);
   });
 
   // The gate on its own, without the clearing that a registration does
