@@ -117,6 +117,7 @@ async function open(
       address.search = query;
     },
     storage,
+    languages: () => ["nl-BE"],
   });
   await show(session);
   // The account may answer after the screen is drawn: it does not wait.
@@ -690,7 +691,7 @@ describe("a session question answered late", () => {
       await gate.promise;
       return fetch(input, init);
     };
-    const session = createSession(t, { fetch: slow, account: createClient(slow), navigate: vi.fn(), path: () => "/app/rides", search: () => "", setSearch: vi.fn(), storage: () => sessionStorage, signingIn: vi.fn(), leave: vi.fn() });
+    const session = createSession(t, { fetch: slow, account: createClient(slow), navigate: vi.fn(), path: () => "/app/rides", search: () => "", setSearch: vi.fn(), storage: () => sessionStorage, signingIn: vi.fn(), leave: vi.fn(), languages: () => ["nl-BE"] });
     let onShow = true;
     const screen = vi.fn();
 
@@ -717,7 +718,7 @@ describe("a session question answered late", () => {
       if (typeof input === "string" && input.endsWith("/v1/me")) await gate.promise;
       return fetch(input, init);
     };
-    const session = createSession(t, { fetch: slow, account: createClient(slow), navigate: vi.fn(), path: () => "/app/rides", search: () => "", setSearch: vi.fn(), storage: () => sessionStorage, signingIn: vi.fn(), leave: vi.fn() });
+    const session = createSession(t, { fetch: slow, account: createClient(slow), navigate: vi.fn(), path: () => "/app/rides", search: () => "", setSearch: vi.fn(), storage: () => sessionStorage, signingIn: vi.fn(), leave: vi.fn(), languages: () => ["nl-BE"] });
     let onShow = true;
     const screen = vi.fn();
 
@@ -748,7 +749,7 @@ describe("the way into a screen", () => {
       if (typeof input === "string" && input.endsWith(path)) await gate.promise;
       return fetch(input, init);
     };
-    const session = createSession(t, { fetch: slow, account: createClient(slow), navigate: vi.fn(), path: () => "/app/rides", search: () => "", setSearch: vi.fn(), storage: () => sessionStorage, signingIn: vi.fn(), leave: vi.fn() });
+    const session = createSession(t, { fetch: slow, account: createClient(slow), navigate: vi.fn(), path: () => "/app/rides", search: () => "", setSearch: vi.fn(), storage: () => sessionStorage, signingIn: vi.fn(), leave: vi.fn(), languages: () => ["nl-BE"] });
     return { session, gate, calls, sent };
   }
 
@@ -937,7 +938,7 @@ describe("a page for anyone", () => {
     };
     const navigate = vi.fn();
     const leave = vi.fn();
-    const session = createSession(t, { fetch: slow, account: createClient(fetch), navigate, path: () => path, search: () => "", setSearch: vi.fn(), storage: () => sessionStorage, signingIn: vi.fn(), leave });
+    const session = createSession(t, { fetch: slow, account: createClient(fetch), navigate, path: () => path, search: () => "", setSearch: vi.fn(), storage: () => sessionStorage, signingIn: vi.fn(), leave, languages: () => ["nl-BE"] });
     let drawn = 0;
     const page = (still: () => boolean = () => true) =>
       session.forAnyone(still, (frame) => {
@@ -1738,7 +1739,7 @@ describe("the theme of a signed-in Turfer", () => {
   // the build that answers, as every client of /v1 does.
   it("reads and keeps the account through the client of the app, and leaves a screen as the router does", () => {
     const tabs = { signingIn: vi.fn() };
-    const client = { me: vi.fn(), putMe: vi.fn() };
+    const client = { me: vi.fn(), putMe: vi.fn(), signUp: vi.fn() };
 
     // And the screen on show is left as the router says, which main.ts
     // hands in.
@@ -1856,6 +1857,7 @@ describe("a first screen", () => {
       search: () => "",
       setSearch: vi.fn(),
       storage: () => sessionStorage,
+      languages: () => ["nl-BE"],
     });
   };
 

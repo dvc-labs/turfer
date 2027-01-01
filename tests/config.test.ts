@@ -24,6 +24,8 @@ const production = {
   NODE_ENV: "production",
   APP_URL: "https://turfer.example",
   ADMIN_URL: "https://admin.turfer.example",
+  SMTP_HOST: "smtp.mail.example",
+  SMTP_PORT: "465",
   SMTP_USER: "invented-user",
   SMTP_PASSWORD: "invented-password",
 };
@@ -83,6 +85,23 @@ describe("configuration", () => {
     expect(failure.missing).toEqual(["SMTP_USER", "SMTP_PASSWORD"]);
   });
 
+  // TLS from the start, with the certificate checked, on the port of the
+  // mail service that speaks it: in production anything else is a setting
+  // that would send mail, codes included, without TLS (accounts.md in
+  // turfer-ops, "Wat een buitenstaander uitlokt, is begrensd").
+  it.each(["587", "25", "1025", "2465"])("wants port 465 of the mail service in production, not %s", (port) => {
+    expect(failureOf({ ...production, SMTP_PORT: port }).invalid).toEqual(["SMTP_PORT"]);
+  });
+
+  it("names the port of the mail service with every other problem at once", () => {
+    const failure = failureOf(without({ ...production, SMTP_PORT: "587" }, "GOOGLE_CLIENT_ID"));
+    expect([failure.missing, failure.invalid]).toEqual([["GOOGLE_CLIENT_ID"], ["SMTP_PORT"]]);
+  });
+
+  it("takes Mailpit on another port outside production", () => {
+    expect(loadConfig({ ...local, SMTP_PORT: "1025" })).toMatchObject({ SMTP_PORT: 1025 });
+  });
+
   it.each(["APP_URL", "ADMIN_URL"])("wants https for %s in production", (name) => {
     const failure = failureOf({ ...production, [name]: "http://turfer.example" });
 
@@ -98,6 +117,10 @@ describe("configuration", () => {
     ["SMTP_PORT", "0"],
     ["SMTP_PORT", "70000"],
     ["SMTP_PORT", "25.5"],
+    // The sender is one address: the name comes from the texts of the mails.
+    ["MAIL_FROM", "Turfer <noreply@example.com>"],
+    ["MAIL_FROM", "noreply"],
+    ["MAIL_FROM", "noreply@example.com\r\nBcc: someone@example.com"],
   ])("rejects %s=%s", (name, value) => {
     expect(failureOf({ ...local, [name]: value }).invalid).toEqual([name]);
   });

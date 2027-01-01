@@ -14,10 +14,13 @@ updates:
         # Each update of these is a pull request of its own: Better Auth is
         # read against its changelog first, as the conditions for using it ask,
         # and Kysely, which it uses, may break in a minor version while in 0.x.
+        # The mail package sees the password of the mail service and every
+        # mail to a Turfer, so it never changes unseen in a group.
         exclude-patterns:
           - better-auth
           - "@better-auth/*"
           - kysely
+          - nodemailer
     ignore:
       # The lint setup does not support the next major version yet.
       - dependency-name: typescript

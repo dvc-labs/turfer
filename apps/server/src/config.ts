@@ -70,11 +70,23 @@ const proxies = z
     }
   });
 
+// The port of the mail service that speaks TLS from the start: in
+// production the only one, so that no mail, a code included, ever leaves
+// without TLS and the certificate checked (accounts.md in turfer-ops, "Wat
+// een buitenstaander uitlokt, is begrensd"). A rule on the field, so that it
+// is named with every other problem at once.
+export const mailPortWithTls = 465;
+
+// One address, as the mail package takes a sender: the name beside it comes
+// from the texts of the mails, never from here.
+const mailAddress = z.string().max(254).pipe(z.email());
+
 // Locally the app runs without TLS and Mailpit asks for no login. Production
 // gets neither of those allowances.
 function schemaFor(production: boolean) {
   const webAddress = z.url({ protocol: production ? /^https$/ : /^https?$/ });
   const mailLogin = production ? text : text.optional();
+  const mailPort = production ? port.refine((value) => value === mailPortWithTls) : port;
 
   return z
     .object({
@@ -84,10 +96,10 @@ function schemaFor(production: boolean) {
       APP_URL: webAddress,
       ADMIN_URL: webAddress,
       SMTP_HOST: text,
-      SMTP_PORT: port,
+      SMTP_PORT: mailPort,
       SMTP_USER: mailLogin,
       SMTP_PASSWORD: mailLogin,
-      MAIL_FROM: text,
+      MAIL_FROM: mailAddress,
       GOOGLE_CLIENT_ID: text,
       GOOGLE_CLIENT_SECRET: text,
       // While registration is closed, only this Google account gets in.

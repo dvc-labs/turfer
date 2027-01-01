@@ -27,7 +27,7 @@ function home(signedIn: boolean) {
     if (path === "/v1/me") return Promise.resolve(Response.json({ locale: "nl", theme: "system", share_dashboard: false, version: 1 }));
     return Promise.resolve(Response.json({ code: "not_found" }, { status: 404 }));
   };
-  const session = createSession(t, { fetch, account: createClient(fetch), navigate: vi.fn(), path: () => "/", search: () => "", setSearch: vi.fn(), storage: () => sessionStorage, signingIn: vi.fn(), leave: vi.fn() });
+  const session = createSession(t, { fetch, account: createClient(fetch), navigate: vi.fn(), path: () => "/", search: () => "", setSearch: vi.fn(), storage: () => sessionStorage, signingIn: vi.fn(), leave: vi.fn(), languages: () => ["nl-BE"] });
   return { shown: showHome(t, session), asked };
 }
 

@@ -30,6 +30,8 @@ import {
   type RouteWrite,
   type Segment,
   type SegmentWrite,
+  SignUpAnswer,
+  SignUpRequest,
   type Stop,
   type StopWrite,
   type Tariffs,
@@ -45,7 +47,7 @@ import {
 import type { z } from "zod";
 import { routes as serverRoutes } from "../../apps/server/src/api/openapi.ts";
 import { ApiError } from "../../apps/server/src/http/errors.ts";
-import { type RouteSpec, checkedInput } from "../../apps/server/src/http/routes.ts";
+import { type RouteSpec, checkedBody, checkedInput } from "../../apps/server/src/http/routes.ts";
 import { type SettingKey, type SettingValue, settingDefinitions } from "../../apps/server/src/settings.ts";
 
 export interface PlayedRequest {
@@ -82,6 +84,10 @@ export interface PlayedState {
   // Shared data, the same for every Turfer, as the admin wrote it.
   rewards: Reward[];
   tariffs: Tariffs;
+  // The passwords that the service for breaches knows, as a test names
+  // them: the server asks it only when registration is open or on
+  // invitation.
+  breached: string[];
 }
 
 export type PlayedSettings = Partial<{ [K in SettingKey]: SettingValue<K> }>;
@@ -189,6 +195,7 @@ export function playedApi({ today, settings = {}, ...seed }: PlayedOptions) {
     ageGroups: [],
     rewards: [],
     tariffs: { age_groups: [], products: [], tariffs: [] },
+    breached: [],
     // A copy: what one test writes must not be there for the next.
     ...structuredClone(seed),
   };
@@ -682,6 +689,23 @@ export function playedApi({ today, settings = {}, ...seed }: PlayedOptions) {
     if (pathname === "/v1/auth/sign-in/social" && method === "POST") {
       state.returnTo = returnAddress(body);
       return { url: "https://provider.example/authorize?client_id=invented", redirect: true };
+    }
+    // Registering, as the server's route does it (auth/sign-up.ts): the body
+    // against the same schema, with the same function, then the one answer
+    // for every address. Closed, the server asks the library nothing, so no
+    // password is checked; open or on invitation, a password from a breach
+    // is refused, whatever the address. The limits on the body and the
+    // bounds of the route are not played (api/client.md, part 8).
+    if (pathname === "/v1/auth/sign-up/email" && method === "POST") {
+      let sent: SignUpRequest;
+      try {
+        sent = checkedBody(SignUpRequest, body);
+      } catch (error) {
+        if (error instanceof ApiError) throw refusal(error.status, error.code);
+        throw error;
+      }
+      if (setting("registration") !== "closed" && state.breached.includes(sent.password.normalize("NFC"))) throw refusal(400, "password_breached");
+      return SignUpAnswer.parse({ next: "confirm_address" });
     }
     const found = routeOf(method, pathname);
     if (!found) throw refusal(404, "not_found");

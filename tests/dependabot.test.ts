@@ -70,11 +70,13 @@ describe("Dependabot", () => {
 
   // The conditions for Better Auth: an update of the library is a pull request of
   // its own, read against its changelog, never part of a group. The same for
-  // Kysely, which it uses: in 0.x a minor version may break.
-  it("proposes Better Auth and Kysely each on their own", () => {
+  // Kysely, which it uses: in 0.x a minor version may break. And for the mail
+  // package, which sees the password of the mail service and every mail to
+  // a Turfer (Beslissingen 2026-12-31: exact, a pull request of its own).
+  it("proposes Better Auth, Kysely and the mail package each on their own", () => {
     const grouped = update("npm")?.groups?.["minor-and-patch"];
 
-    expect(grouped?.["exclude-patterns"]).toEqual(["better-auth", "@better-auth/*", "kysely"]);
+    expect(grouped?.["exclude-patterns"]).toEqual(["better-auth", "@better-auth/*", "kysely", "nodemailer"]);
   });
 
   it("finds Better Auth pinned to one exact version", () => {
@@ -92,6 +94,17 @@ describe("Dependabot", () => {
 
     expect(lock.packages["apps/server"]?.dependencies?.["better-auth"]).toBe(pinned);
     expect(lock.packages["node_modules/better-auth"]?.version).toBe(pinned);
+  });
+
+  it("finds the mail package pinned to one exact version, the same in the lockfile", () => {
+    const lock = JSON.parse(readFileSync(new URL("../package-lock.json", import.meta.url), "utf8")) as {
+      packages: Record<string, { version?: string; dependencies?: Record<string, string> }>;
+    };
+    const pinned = serverDependencies()["nodemailer"];
+
+    expect(pinned).toMatch(/^\d+\.\d+\.\d+$/);
+    expect(lock.packages["apps/server"]?.dependencies?.["nodemailer"]).toBe(pinned);
+    expect(lock.packages["node_modules/nodemailer"]?.version).toBe(pinned);
   });
 
   // The local and CI databases are pinned to a minor version and a digest, so

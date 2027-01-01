@@ -149,6 +149,20 @@ describe("GitHub workflows", () => {
     return { steps, start, env: workflow("ci.yml").jobs[job]?.env ?? {} };
   };
 
+  // The tests of the mail module send to Mailpit of compose.dev.yml, as on
+  // a Mac, and read what arrived through its API (tests/mail): the same
+  // service, so that its version lives in one place. Only the check runs
+  // them; nothing mails in the image test or the e2e.
+  it("starts Mailpit of compose.dev.yml before the checks", () => {
+    const steps = stepsOf("ci.yml", "check");
+    const start = steps.findIndex((step) => step.run === "docker compose -f compose.dev.yml up --detach --wait mailpit");
+    const run = steps.findIndex((step) => step.run === "npm run check");
+
+    expect(start).toBeGreaterThanOrEqual(0);
+    expect(run).toBeGreaterThan(start);
+    expect(steps[start]?.env).toEqual({ POSTGRES_PASSWORD: "unused-in-ci" });
+  });
+
   // e2e too: the server starts only on a database with its migrations.
   it.each([
     ["check", "npm run check"],

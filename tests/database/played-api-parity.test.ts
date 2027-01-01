@@ -287,6 +287,17 @@ function compare(scenarios: Scenario[]) {
 const line = (number = "70a", mode = "bus", base_version = 0) => ({ public_number: number, mode, base_version });
 const stop = (name: string, municipality: string | null = null, base_version = 0) => ({ name, municipality, base_version });
 const put = (url: Lazy<string>, body: Lazy<unknown>, extra: Partial<Step> = {}): Step => ({ method: "PUT", url, body, ...extra });
+// A registration as the screen to register sends it (register.ts), with
+// made-up values, and the changes a scenario makes to it.
+const registration = (changes: Record<string, unknown> = {}) => ({
+  email: "invented.person@example.com",
+  password: "a sentence of my own",
+  locale: "nl",
+  accepted_terms: true,
+  at_least_13: true,
+  ...changes,
+});
+const signUp = (body: unknown, extra: Partial<Step> = { signedOut: true }): Step => ({ method: "POST", url: "/v1/auth/sign-up/email", body, ...extra });
 const wipe = (url: string, version: Lazy<number | string>, extra: Partial<Step> = {}): Step => ({
   method: "DELETE",
   url: () => `${url}?base_version=${String(now(version))}`,
@@ -425,6 +436,30 @@ describe("the ten differences of review 3.5b", () => {
         { method: "GET", url: "/v1/tariffs", signedOut: true },
         { method: "GET", url: "/v1/nothing", signedOut: true },
         { method: "GET", url: "/v1/session" },
+      ],
+    },
+    // Registering (step 4.1), while registration is closed, as it stays
+    // until step 4.2: the one answer for every address, or the code of a
+    // field, in the order of the server's schema. Open or on invitation the
+    // server asks the service for breaches, which this world does not play
+    // (api/client.md, part 8).
+    {
+      name: "registering while registration is closed: the one answer, or the code of a field",
+      steps: () => [
+        signUp(registration()),
+        signUp(registration({ email: "Invented.Person@Example.COM" })),
+        signUp(registration(), {}),
+        signUp(registration({ password: "seven77" })),
+        signUp(registration({ password: "p".repeat(129) })),
+        signUp(registration({ password: `${"cafe\u0301".repeat(32)}` })),
+        signUp(registration({ password: "seven77", locale: "es" })),
+        signUp(registration({ accepted_terms: false })),
+        signUp(registration({ at_least_13: "true" })),
+        signUp(registration({ locale: "es" })),
+        signUp(registration({ email: `${"a".repeat(243)}@example.com` })),
+        signUp(registration({ email: "no-address" })),
+        signUp(registration({ name: "<b>x</b>", image: "https://elders.example/x.png", callbackURL: "//elders.example" })),
+        signUp([]),
       ],
     },
     {

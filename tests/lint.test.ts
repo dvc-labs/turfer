@@ -117,6 +117,29 @@ describe("lint: hashing a password", () => {
   });
 });
 
+// The mail service is spoken to with TLS from the start and the
+// certificate checked, as Node checks it (step 4.1, mail module): no option
+// in the server may switch that off or fall back to plain text.
+describe("lint: TLS to another service", () => {
+  it.each([
+    ["not checking the certificate", "export const options = { tls: { rejectUnauthorized: false } };"],
+    ["not checking it, with a quoted key", 'export const options = { tls: { "rejectUnauthorized": false } };'],
+    ["ignoring STARTTLS", "export const options = { ignoreTLS: true };"],
+    ["going on in plain text when STARTTLS fails", "export const options = { opportunisticTLS: true };"],
+  ])("rejects %s in the server", async (_name, code) => {
+    expect(await brokenRules(code, "apps/server/src/probe.ts")).toContain("no-restricted-syntax");
+  });
+
+  it("allows TLS from the start with Node's own checks", async () => {
+    expect(await brokenRules("export const options = { host: 'smtp.mail.example', port: 465, secure: true };", "apps/server/src/probe.ts")).toEqual([]);
+  });
+
+  it("still refuses the synchronous Argon2 and HTML in the server", async () => {
+    expect(await brokenRules('import { argon2Sync } from "node:crypto";\nexport const hash = argon2Sync;', "apps/server/src/probe.ts")).toContain("no-restricted-syntax");
+    expect(await brokenRules("document.body.innerHTML = location.hash;", "apps/server/src/probe.ts")).toContain("no-restricted-syntax");
+  });
+});
+
 describe("lint: the environment", () => {
   const read = "export const port = process.env.PORT;";
 

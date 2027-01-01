@@ -38,6 +38,7 @@ import { subheading } from "../src/components/section.ts";
 import { segmentFields } from "../src/components/segment-fields.ts";
 import { select } from "../src/components/select.ts";
 import { columns, hint, label, link, row, sign, stack, text } from "../src/components/text.ts";
+import { showRegistration } from "../src/register.ts";
 import { accountLink } from "../src/components/account-link.ts";
 import { lineIcon } from "../src/components/line-icon.ts";
 import { themeIcon } from "../src/components/theme-icon.ts";
@@ -479,6 +480,17 @@ function blocks(): Node[] {
         value: "last",
       }).root,
       toggle({ label: "Een schakelaar die aan staat", name: "on", checked: true }).root,
+      // An address and a password, as registering asks them: the keyboard
+      // with @, and the password shown with the button beside it.
+      field({ label: "E-mailadres", name: "email-example", type: "email", autocomplete: "email" }).root,
+      field({
+        label: "Wachtwoord",
+        name: "password-example",
+        type: "password",
+        autocomplete: "new-password",
+        hint: "Minstens 8 tekens.",
+        reveal: { show: "Toon", hide: "Verberg" },
+      }).root,
     ],
   });
   const tiles = card({
@@ -749,9 +761,22 @@ if (screen === "short") {
   renderPage(t, {
     title: { text: t("app.name"), label: "Label", display: true },
     content: [text("Een kort scherm staat in het midden.")],
-    mainAction: { label: "Hoofdactie", onClick: nothing },
+    // A link in words beside it, as the way to register on sign-in.
+    mainAction: { label: "Hoofdactie", onClick: nothing, beside: { label: "Nog geen account?", href: overview } },
     centred: true,
     account: "visitor",
+  });
+} else if (screen === "register") {
+  // A form for a visitor, as registering: its fields, the main action with
+  // a button of another kind beside it, and in the header the way to sign
+  // in. Sending it says what comes next, as the server answers every
+  // address.
+  showRegistration(t, () => true, {
+    client: { signUp: () => new Promise((resolve) => setTimeout(() => resolve({ next: "confirm_address" }), 600)) },
+    locale: "nl",
+    startGoogle: () => new Promise(nothing),
+    startFailed: nothing,
+    frame: { account: "visitor" },
   });
 } else if (screen === "list") {
   renderPage(t, {

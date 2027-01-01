@@ -127,6 +127,18 @@ const syncHashing = [
   { selector: "TemplateElement[value.cooked='argon2Sync']", message: hashMessage },
 ];
 
+// Another service, such as the mail service, is spoken to with TLS and the
+// certificate checked as Node checks it: no option may switch that off or
+// fall back to plain text (accounts.md in turfer-ops, step 4.1). The
+// environment variable that does the same for every connection is refused
+// by config.ts.
+const tlsMessage = "Keep TLS and Node's own checks of the certificate: no rejectUnauthorized, ignoreTLS or opportunisticTLS in the server.";
+const weakerTls = ["rejectUnauthorized", "ignoreTLS", "opportunisticTLS"].flatMap((name) => [
+  { selector: `Property[key.name='${name}']`, message: tlsMessage },
+  { selector: `Property[key.value='${name}']`, message: tlsMessage },
+  { selector: `MemberExpression[property.name='${name}']`, message: tlsMessage },
+]);
+
 // Every environment variable is read, and validated, in one place.
 const envMessage = "Only the configuration module reads the environment.";
 const envImport = { importNames: ["env"], message: envMessage };
@@ -147,7 +159,7 @@ export default defineConfig(
   },
   {
     files: ["apps/server/**"],
-    rules: { "no-restricted-syntax": ["error", ...htmlSinks, ...htmlAttribute, ...syncHashing] },
+    rules: { "no-restricted-syntax": ["error", ...htmlSinks, ...htmlAttribute, ...syncHashing, ...weakerTls] },
   },
   {
     files: ["apps/**", "packages/**"],
