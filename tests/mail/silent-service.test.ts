@@ -17,7 +17,10 @@ import { inventedEnv, testConfig } from "../config-fixture.ts";
 
 // A mail service on this machine. The first `silent` connections never say
 // a word; every later one speaks just enough SMTP to take a mail.
-async function mailService({ silent, auth = false }: { silent: number; auth?: boolean }) {
+// silent: the first connections get no greeting at all. stall: every
+// connection takes the mail and then never says whether it has it, in the
+// middle of a delivery.
+async function mailService({ silent, auth = false, stall = false }: { silent: number; auth?: boolean; stall?: boolean }) {
   const open = new Set<Socket>();
   // Every command it heard, by its verb.
   const heard: string[] = [];
@@ -42,6 +45,7 @@ async function mailService({ silent, auth = false }: { silent: number; auth?: bo
         if (data) {
           if (line === ".") {
             data = false;
+            if (stall) continue;
             taken++;
             socket.write("250 2.0.0 Ok: queued\r\n");
           }
@@ -185,6 +189,37 @@ describe("the mail module against a mail service that keeps silent", () => {
     expect(service.taken()).toBe(1);
     expect(service.mostOpen()).toBeLessThanOrEqual(bounds.codes.atOnce);
     expect(service.connections()).toBe(2 * rounds + 1);
+  });
+
+  // Closing the pool of the mail package lets a connection that is
+  // delivering finish first: the postbox cuts its own sends off at the bound
+  // of closing, and the package lets go of their connections (the re-review
+  // of the first external review of turfer#117).
+  it("lets go of the connections of codes still on their way to a service that stalls in the middle of a delivery, once it closes", async () => {
+    const service = await mailService({ silent: 0, stall: true });
+    closing.push(() => service.close());
+    const transport = smtpTransport(testConfig({ SMTP_PORT: String(service.port) }));
+    const lines: string[] = [];
+    const postbox = createPostbox({
+      transport,
+      log: createLogger({ write: (line) => void lines.push(line) }),
+      bounds: { codes: { atOnce: 2, waiting: 20, waitMs: 300 }, notices: { atOnce: 1, waiting: 20, waitMs: 300 }, sendMs: 5_000 },
+      closeMs: 200,
+    });
+    const codes = [postbox.post("codes", envelope("registration_code")), postbox.post("codes", envelope("registration_code"))];
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(service.openNow()).toBe(2);
+
+    const started = performance.now();
+    await postbox.close();
+    expect(performance.now() - started).toBeLessThan(1_000);
+    // Settled by the time it closed, not at the deadline of the send (5 s).
+    const settled = await Promise.race([Promise.all(codes), new Promise((resolve) => setTimeout(() => resolve("pending"), 50))]);
+    expect(settled).toEqual(["failed", "failed"]);
+    const failed = lines.map((line) => JSON.parse(line) as Record<string, unknown>).filter((line) => line["outcome"] === "failed");
+    expect(failed.map((line) => line["error"])).toEqual(["ECLOSED", "ECLOSED"]);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(service.openNow()).toBe(0);
   });
 
   it("still sends a notice while codes fill their places and their queue before a silent service", async () => {

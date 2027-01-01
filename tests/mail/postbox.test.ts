@@ -242,11 +242,15 @@ describe("the postbox of the mail module", () => {
     expectCleanLog(lines, { addresses: [address], codes: [code] });
   });
 
-  it("closes after its bound while a mail is still on its way, and says in a line how many were cut off", async () => {
+  // At its bound it cuts off what still runs, itself: the mail package lets
+  // a connection that is delivering finish first when it closes (the
+  // re-review of the first external review of turfer#117). The service may
+  // have taken such a mail all the same, so its line says failed, ECLOSED.
+  it("closes after its bound while a mail is still on its way, cuts it off, and says so in a line", async () => {
     const fake = fakeTransport("deaf");
     const lines: string[] = [];
     const postbox = postboxWith(fake.transport, { lines, closeMs: 100, bounds: { ...bounds, sendMs: 5_000 } });
-    void postbox.post("codes", envelope());
+    const running = postbox.post("codes", envelope());
     await sleep(5);
 
     const started = performance.now();
@@ -255,8 +259,28 @@ describe("the postbox of the mail module", () => {
 
     expect(took).toBeGreaterThanOrEqual(90);
     expect(took).toBeLessThan(400);
+    expect(fake.calls[0]?.signal.aborted).toBe(true);
+    expect(await Promise.race([running, sleep(0).then(() => "pending")])).toBe("failed");
     expect(fake.closed()).toBe(true);
-    expect(lines.map((line) => JSON.parse(line) as Record<string, unknown>).filter((line) => line["outcome"] === "cut_off")).toMatchObject([{ event: "mail", running: 1 }]);
+    const said = lines.map((line) => JSON.parse(line) as Record<string, unknown>);
+    expect(said.filter((line) => line["outcome"] === "cut_off")).toMatchObject([{ event: "mail", running: 1 }]);
+    expect(said.filter((line) => line["outcome"] === "failed").map((line) => line["error"])).toEqual(["ECLOSED"]);
+  });
+
+  it("lets a transport that hears its signal stop at the bound of closing, long before the deadline of the send", async () => {
+    const fake = fakeTransport("hold");
+    const lines: string[] = [];
+    const postbox = postboxWith(fake.transport, { lines, closeMs: 100, bounds: { ...bounds, sendMs: 5_000 } });
+    const running = [postbox.post("codes", envelope()), postbox.post("codes", envelope())];
+    await sleep(5);
+    expect(fake.held).toHaveLength(2);
+
+    await postbox.close();
+
+    expect(fake.held).toHaveLength(0);
+    expect(await Promise.all(running)).toEqual(["failed", "failed"]);
+    const said = lines.map((line) => JSON.parse(line) as Record<string, unknown>);
+    expect(said.filter((line) => line["outcome"] === "failed").map((line) => line["error"])).toEqual(["ECLOSED", "ECLOSED"]);
   });
 
   it("closes at once when no mail is on its way", async () => {

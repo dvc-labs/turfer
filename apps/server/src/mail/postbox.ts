@@ -145,28 +145,35 @@ export function createPostbox({ transport, log, bounds = postboxBounds, now = ()
     mail.warn({ event: "mail", lane, kind: envelope.kind, outcome: "dropped", error: "ECLOSED" }, "The mail module closed: a mail lapsed");
     return "dropped" as const;
   };
-  // The mails on their way, until their line is written.
+  // The mails on their way, until their line is written, and what cuts each
+  // send off when the postbox closes.
   const onTheirWay = new Set<Promise<void>>();
+  const cutting = new Set<() => void>();
 
   // The send, with its deadline. The transport hears it through the signal;
   // one that does not stop all the same gives its place up at the deadline.
   // The deadline settles first, so that its line says ETIMEDOUT: the mail
   // package answers the signal at once with an abort of its own (EABORT),
   // which would otherwise win.
+  // The same holds when the postbox closes and cuts a send off (ECLOSED).
   const send = async (message: Omit<TransportMessage, "signal">) => {
     const stop = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let cut: () => void = () => undefined;
     const deadline = new Promise<never>((_, reject) => {
-      timer = setTimeout(() => {
-        const passed = new Deadline();
-        reject(passed);
-        stop.abort(passed);
-      }, bounds.sendMs);
+      const end = (error: Error) => {
+        reject(error);
+        stop.abort(error);
+      };
+      timer = setTimeout(() => end(new Deadline()), bounds.sendMs);
+      cut = () => end(new Closed());
     });
+    cutting.add(cut);
     try {
       return await Promise.race([transport.sendMail({ ...message, signal: stop.signal }), deadline]);
     } finally {
       clearTimeout(timer);
+      cutting.delete(cut);
     }
   };
 
@@ -205,8 +212,12 @@ export function createPostbox({ transport, log, bounds = postboxBounds, now = ()
       }
     },
     // No new mail, the ones that wait lapse, and the ones on their way get
-    // closeMs to end; what still runs then is said in one line, before the
-    // transport closes.
+    // closeMs to end. What still runs then is said in one line and cut off
+    // by the postbox itself: the mail package lets a connection that is
+    // delivering finish first when it closes (the re-review of the first
+    // external review of turfer#117). The service may have taken a mail
+    // that was cut off all the same; its line says failed, ECLOSED. Only
+    // then does the transport close.
     async close() {
       closing.abort(new Closed());
       let timer: ReturnType<typeof setTimeout> | undefined;
@@ -218,7 +229,11 @@ export function createPostbox({ transport, log, bounds = postboxBounds, now = ()
       } finally {
         clearTimeout(timer);
       }
-      if (onTheirWay.size > 0) mail.warn({ event: "mail", outcome: "cut_off", running: onTheirWay.size }, "The mail module closed with mails on their way");
+      if (onTheirWay.size > 0) {
+        mail.warn({ event: "mail", outcome: "cut_off", running: onTheirWay.size }, "The mail module closed with mails on their way, and cut them off");
+        for (const each of [...cutting]) each();
+        await Promise.allSettled([...onTheirWay]);
+      }
       await Promise.resolve(transport.close());
     },
   };
