@@ -116,6 +116,33 @@ describe("an answer that comes after the visitor went on", () => {
     expect(document.querySelector("main")?.textContent).not.toContain("niet bereikbaar");
   });
 
+  // The screen to register, for a visitor: its question who is there belongs
+  // to it, and a signed-in Turfer goes on to the rides in its place.
+  it("draws no form to register over another screen when the session question answers late", async () => {
+    let session: ReturnType<typeof hold> | undefined;
+    start("/app/register", { signedIn: false }, (played) => {
+      session = hold(played, (request) => request.url === "/v1/session");
+    });
+    await vi.waitFor(() => expect(session?.held).toHaveLength(1));
+    router?.go("/app/nothing");
+    session?.release();
+    await settle();
+    expect(heading()).toBe("Niet gevonden");
+    expect(document.querySelector('input[name="password"]')).toBeNull();
+  });
+
+  it("shows a visitor the form to register, and sends a signed-in Turfer on to the rides in its place", async () => {
+    start("/app/register", { signedIn: false });
+    await vi.waitFor(() => expect(heading()).toBe("Registreren"));
+    expect(document.querySelector('input[name="password"]')).not.toBeNull();
+
+    router?.stop();
+    document.body.replaceChildren();
+    start("/app/register", { rides: [rideOf(1)] });
+    await loaded("Ritten");
+    expect(window.location.pathname).toBe("/app/rides");
+  });
+
   const answers: [string, PlayedAnswer | undefined][] = [
     ["the rides", undefined],
     ["a refusal for a session that is gone", { status: 401, body: { code: "unauthenticated" } }],

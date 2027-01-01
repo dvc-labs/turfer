@@ -27,6 +27,14 @@ export interface Form {
   // the fields starts where the first fault is. also: the other forms of a
   // screen of more than one, such as the two cards of the route maker.
   showWrong: (message: string, ...also: HTMLElement[]) => void;
+  // While what the form holds is on its way, nothing in it changes, so that
+  // what the server says is about what stands there (CodeRabbit on
+  // turfer#117: a late refusal of a password landed on another one typed
+  // meanwhile). A field keeps what was typed, and the keyboard if it is
+  // there; a choice and a box stay as they were. Faded, as a button that
+  // waits. Its buttons are not its own to lock: they wait one at a time
+  // (oneAtATime in button.ts), and Toon still shows what was typed.
+  setSending: (sending: boolean) => void;
 }
 
 export function form({ name, children, actions, onSubmit }: FormOptions): Form {
@@ -60,6 +68,12 @@ export function form({ name, children, actions, onSubmit }: FormOptions): Form {
   return {
     root,
     setError,
+    setSending(sending) {
+      for (const input of root.querySelectorAll<HTMLInputElement>("input")) {
+        if (input.type === "radio" || input.type === "checkbox") input.disabled = sending;
+        else input.readOnly = sending;
+      }
+    },
     showWrong(message, ...also) {
       setError(message);
       const wrong = [root, ...also].flatMap((part) => [...part.querySelectorAll<HTMLElement>('[aria-invalid="true"]')]);

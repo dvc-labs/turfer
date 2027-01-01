@@ -94,40 +94,54 @@ export function setBusy(target: HTMLButtonElement, busy: boolean): void {
 }
 
 // Buttons that start the same thing, of which one may work at a time, such
-// as signing in and registering with Google: both go to Google with a state
-// cookie of the same name, so a second start while the first is on its way
-// would lay its cookie over the first one's (CodeRabbit on turfer#114).
+// as registering with a password and registering with Google on the screen
+// to register. Two starts with Google would lay two state cookies of the
+// same name over each other (CodeRabbit on turfer#114); across screens, a
+// newer start stops the one before it (startWithGoogle in sign-in.ts).
 // While one works it says it is busy and the others wait, without saying
 // so; when it fails, all are ready again. So are they when the browser
-// brings the page back with Back, as it was before it left: buttons off.
+// brings the page back with Back after the start took it elsewhere, as it
+// was before it left: buttons off. A start still waiting for its answer
+// keeps them off, Back or not: a browser may keep loading it while the page
+// is away, and the answer still comes (the first external review of
+// turfer#117: a registration sent twice).
 export interface OneAtATime {
   // Starts the pressed one, unless one of them is off already: then false.
   start: (pressed: HTMLButtonElement) => boolean;
   // The start failed: all are ready again.
   failed: () => void;
+  // The start took the browser elsewhere, as to Google: Back may bring the
+  // page back as it was, and then all are ready again.
+  left: () => void;
 }
 
-// Every group on the page, for Back; a group whose buttons left the page,
-// drawn anew since, goes.
-const groups = new Set<readonly HTMLButtonElement[]>();
+// The group of each button, for Back, held no longer than the button: a
+// group whose buttons left the page goes with them, and so does all they
+// hold, such as a form with its password (the first external review of
+// turfer#117). Back readies only a group whose start left.
+const groupOf = new WeakMap<HTMLButtonElement, readonly HTMLButtonElement[]>();
+const away = new WeakSet<readonly HTMLButtonElement[]>();
 let hearingBack = false;
 
 function ready(buttons: readonly HTMLButtonElement[]) {
   for (const each of buttons) setBusy(each, false);
 }
 
+// Made once, outside oneAtATime: a listener made inside it would hold the
+// buttons of its first call, and all they hold, as long as the page lives.
+function readyAgain(event: PageTransitionEvent) {
+  if (!event.persisted) return;
+  for (const each of document.querySelectorAll("button")) {
+    const group = groupOf.get(each);
+    if (group && away.delete(group)) ready(group);
+  }
+}
+
 export function oneAtATime(...buttons: HTMLButtonElement[]): OneAtATime {
-  for (const group of groups) if (!group.some((each) => each.isConnected)) groups.delete(group);
-  groups.add(buttons);
+  for (const each of buttons) groupOf.set(each, buttons);
   if (!hearingBack) {
     hearingBack = true;
-    window.addEventListener("pageshow", (event) => {
-      if (!event.persisted) return;
-      for (const group of groups) {
-        if (group.some((each) => each.isConnected)) ready(group);
-        else groups.delete(group);
-      }
-    });
+    window.addEventListener("pageshow", readyAgain);
   }
   return {
     start(pressed) {
@@ -136,7 +150,11 @@ export function oneAtATime(...buttons: HTMLButtonElement[]): OneAtATime {
       setBusy(pressed, true);
       return true;
     },
-    failed: () => ready(buttons),
+    failed: () => {
+      away.delete(buttons);
+      ready(buttons);
+    },
+    left: () => void away.add(buttons),
   };
 }
 

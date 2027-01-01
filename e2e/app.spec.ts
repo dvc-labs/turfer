@@ -72,19 +72,18 @@ test("offers to stay signed in, and sends the choice with the start of the sign-
   expect(errors).toEqual([]);
 });
 
-// Beslissingen 2026-12-31: registering with Google on sign-in, beside the
-// sign-in itself, with the two yes of step 4.1. The real server takes both
-// into the encrypted state of the start; a plain sign-in carries neither.
-test("offers to register with Google beside the sign-in, and sends both yes with the start", async ({ page, baseURL }) => {
+// Beslissingen 2027-01-01: registering has a screen of its own, which
+// sign-in leads to with "Nog geen account?". From there registering with
+// Google sends the two yes of step 4.1, which the real server takes into the
+// encrypted state of the start; a plain sign-in carries neither.
+test("leads from sign-in to the screen to register, where registering with Google sends both yes with the start", async ({ page, baseURL }) => {
   const errors = errorsOf(page);
   const { own } = await stopAtTheDoor(page, baseURL);
   await page.goto("/app");
 
-  const opener = page.getByRole("button", { name: "Nog geen account?" });
-  await expect(opener).toHaveAttribute("aria-expanded", "false");
-  await expect(page.getByRole("button", { name: "Registreren met Google" })).toBeHidden();
-  await opener.click();
-  await expect(opener).toHaveAttribute("aria-expanded", "true");
+  await page.getByRole("link", { name: "Nog geen account?" }).click();
+  await expect(page).toHaveURL(/\/app\/register$/);
+  await expect(page.getByRole("heading", { level: 1, name: "Registreren" })).toBeVisible();
 
   const age = page.getByRole("checkbox", { name: "Ik ben 13 jaar of ouder." });
   const terms = page.getByRole("checkbox", { name: "Ik ga akkoord met de gebruiksvoorwaarden." });
@@ -103,19 +102,63 @@ test("offers to register with Google beside the sign-in, and sends both yes with
   const start = await started;
   await page.waitForURL((url) => url.origin !== own);
 
-  expect(start.postDataJSON()).toEqual({ return_to: "/app", stay_signed_in: false, accepted_terms: true, at_least_13: true });
+  // With the language of the mails, prefilled from the browser, which speaks
+  // English (en-US) in the tests.
+  expect(start.postDataJSON()).toEqual({ return_to: "/app/register", stay_signed_in: false, accepted_terms: true, at_least_13: true, locale: "en" });
   expect((await start.response())?.status()).toBe(200);
   expect(errors).toEqual([]);
 });
 
-test("says plainly that a new account needs both yes, with the part to register open", async ({ page }) => {
+// The real round from the browser to the server: the screen sends what the
+// server takes, and the server answers every address the same. Registration
+// is closed here, as it stays until step 4.2, so nothing is made.
+test("registers with an e-mail address and a password against the real server, and says what comes next", async ({ page }) => {
+  const errors = errorsOf(page);
+  await page.goto("/app/register");
+
+  await page.getByRole("textbox", { name: "E-mailadres" }).fill("invented.person@example.com");
+  const password = page.getByLabel("Wachtwoord", { exact: true });
+  await password.fill("a sentence of my own");
+  await expect(password).toHaveAttribute("type", "password");
+  await page.getByRole("button", { name: "Toon" }).click();
+  await expect(password).toHaveAttribute("type", "text");
+  // A choice and a box, by their words, which Turfer draws in their place.
+  await page.getByText("Français", { exact: true }).click();
+  await expect(page.getByRole("radio", { name: "Français" })).toBeChecked();
+  for (const name of ["Ik ben 13 jaar of ouder.", "Ik ga akkoord met de gebruiksvoorwaarden."]) {
+    await page.getByText(name, { exact: true }).click();
+    await expect(page.getByRole("checkbox", { name })).toBeChecked();
+  }
+
+  const sent = page.waitForRequest((request) => request.method() === "POST" && new URL(request.url()).pathname === "/v1/auth/sign-up/email");
+  await page.getByRole("button", { name: "Registreren", exact: true }).click();
+  const registration = await sent;
+  expect(registration.postDataJSON()).toEqual({
+    email: "invented.person@example.com",
+    password: "a sentence of my own",
+    locale: "fr",
+    accepted_terms: true,
+    at_least_13: true,
+  });
+  const answer = await registration.response();
+  expect(answer?.status()).toBe(200);
+  expect(await answer?.json()).toEqual({ next: "confirm_address" });
+  // No session and no cookie come of it: all headers, as Chromium leaves
+  // Set-Cookie out of the plain ones.
+  expect((await answer?.allHeaders())?.["set-cookie"]).toBeUndefined();
+
+  await expect(page.getByText("Je registratie is verstuurd.", { exact: false })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Naar aanmelden" })).toHaveAttribute("href", "/app");
+  await expect(password).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+test("says plainly that a new account needs both yes, and where to register", async ({ page }) => {
   const errors = errorsOf(page);
   await page.goto("/app?error=terms_not_accepted");
 
-  await expect(page.getByRole("alert").filter({ hasText: "nog geen account" })).toHaveText(
-    "Je hebt nog geen account bij Turfer. Vink onder ‘Nog geen account?’ allebei aan en registreer met Google.",
-  );
-  await expect(page.getByRole("checkbox", { name: "Ik ben 13 jaar of ouder." })).toBeVisible();
+  await expect(page.getByRole("alert").filter({ hasText: "nog geen account" })).toHaveText("Je hebt nog geen account bij Turfer. Registreer eerst via ‘Nog geen account?’.");
+  await expect(page.getByRole("link", { name: "Nog geen account?" })).toBeVisible();
   expect(new URL(page.url()).search).toBe("");
   expect(errors).toEqual([]);
 });

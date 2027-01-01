@@ -1,7 +1,9 @@
 // A small set of choices: one of them is always on. As segments side by
-// side, as line badges (pick a line quickly), as dots of colour (the colour
-// of a line), or as a list under each other with an icon before the words
-// (the theme in the menu of the header). Real radio buttons under Turfer's own style,
+// side, as segments of one width that go two by two where four do not fit
+// (the language of the mails, on an iPhone SE), as line badges (pick a line
+// quickly), as dots of colour (the colour of a line), or as a list under
+// each other with an icon before the words (the theme in the menu of the
+// header). Real radio buttons under Turfer's own style,
 // so the keyboard and screen readers work as everywhere, and no browser draws
 // its own list.
 import { el, uniqueId } from "../dom.ts";
@@ -18,7 +20,7 @@ export interface ChoiceGroupOptions<V extends string> {
   options: readonly { value: V; label: string; colour?: string | undefined; icon?: Element | undefined; tone?: "danger" | undefined }[];
   value: V | null;
   onChange: (value: V) => void;
-  look?: "segments" | "lines" | "swatches" | "list";
+  look?: "segments" | "grid" | "lines" | "swatches" | "list";
   // The legend is always read; it shows only when asked.
   legendShown?: boolean;
 }

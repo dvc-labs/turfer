@@ -286,12 +286,24 @@ describe("styles of the shared blocks", () => {
   // screen, without a breakpoint of its own.
   it("break a title within the screen, by syllable where the language allows", () => {
     const components = read("components.css");
-    for (const selector of [".title", ".section-header h2", ".tile__label,\n.tile__detail"]) {
+    // And the words of a box to tick: "gebruiksvoorwaarden" stuck out of the
+    // screen to register by 59 px (step 4.1).
+    for (const selector of [".title", ".section-header h2", ".tile__label,\n.tile__detail", ".check label"]) {
       expect(rule(components, selector), selector).toMatch(/overflow-wrap:\s*anywhere;/);
       expect(rule(components, selector), selector).toMatch(/hyphens:\s*auto;/);
     }
     expect(rule(components, ".section-header")).toMatch(/flex-wrap:\s*wrap;/);
     expect(rule(components, ".title-block")).toMatch(/min-width:\s*0;/);
+  });
+
+  // While a form is on its way, what it holds waits as a button that waits
+  // (setSending in form.ts): faded, with no pointer that offers a change.
+  it("fades what a form holds while it is on its way, as a button that waits", () => {
+    const components = read("components.css");
+    const holding = rule(components, ".field input[readonly],\n.choice-group__option input:disabled + label,\n.check__input:disabled,\n.check__input:disabled + label");
+    expect(holding).toMatch(/opacity:\s*var\(--faded\);/);
+    expect(holding).toMatch(/cursor:\s*default;/);
+    expect(rule(components, ".button:disabled")).toMatch(/opacity:\s*var\(--faded\);/);
   });
 
   // The header wraps within itself: the menu goes under the name, still at

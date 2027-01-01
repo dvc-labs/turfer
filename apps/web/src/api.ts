@@ -27,6 +27,8 @@ import {
   SegmentTombstone,
   StopWipe,
   type SegmentWrite,
+  SignUpAnswer,
+  type SignUpRequest,
   Stop,
   type StopWrite,
   Tariffs,
@@ -37,7 +39,9 @@ import {
   withoutControls,
 } from "@turfer/core";
 
-// A code of the API, or "unreachable" when no answer came at all. An answer
+// A code of the API, or "unreachable" when no answer came at all, also when
+// something in front of Turfer answered a redirect, which is never followed
+// (answerOf). An answer
 // that is not one of the API, such as the error page of a proxy, or one that
 // does not fit its schema, is "internal_error": an answer came, so the
 // connection is not what failed. "outdated": the answer does not fit, and
@@ -126,6 +130,10 @@ export interface Client {
   // an answer of a newer build is heard (build.ts).
   me: () => Promise<Me>;
   putMe: (write: MeWrite) => Promise<Me>;
+  // A registration with e-mail and password (register.ts): the same answer
+  // for every address, and no session. A write, through the same fetch, so
+  // that what its answer means comes from the one table (outcome.ts).
+  signUp: (request: SignUpRequest) => Promise<SignUpAnswer>;
   book: () => Book;
   // Hears that the book changed: after a read, and after a write that came
   // through, also one whose own screen was left by then. A list on show
@@ -288,6 +296,12 @@ export function createClient(fetch: typeof window.fetch, outdated: () => boolean
     try {
       response = await fetch(address, {
         method,
+        // The API never redirects: a redirect comes from something in front
+        // of Turfer, and a browser follows a 307 or a 308 with the same
+        // request, body and all, also a password (the first external review
+        // of turfer#117). So none is followed: the fetch fails, as without an
+        // answer.
+        redirect: "error",
         headers: { accept: "application/json", ...(body === undefined ? {} : { "content-type": "application/json" }) },
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
       });
@@ -341,6 +355,7 @@ export function createClient(fetch: typeof window.fetch, outdated: () => boolean
     book,
     me: () => call("GET", "/v1/me", Me),
     putMe: (write) => call("PUT", "/v1/me", Me, write),
+    signUp: (request) => call("POST", "/v1/auth/sign-up/email", SignUpAnswer, request),
     onChange(listener) {
       listeners.add(listener);
       return () => void listeners.delete(listener);

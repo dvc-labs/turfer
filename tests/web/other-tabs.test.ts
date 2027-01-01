@@ -244,7 +244,7 @@ describe("a ride typed in a tab of the account that was signed in before", () =>
     const app: App = {
       t,
       locale: "nl",
-      session: createSession(t, { fetch, account: client, navigate: vi.fn(), path: () => "/app/rides/new", search: () => "", setSearch: vi.fn(), storage: () => sessionStorage, signingIn: tabs.signingIn, leave: vi.fn() }),
+      session: createSession(t, { fetch, account: client, navigate: vi.fn(), path: () => "/app/rides/new", search: () => "", setSearch: vi.fn(), storage: () => sessionStorage, signingIn: tabs.signingIn, leave: vi.fn(), languages: () => ["nl-BE"] }),
       client,
       go: vi.fn(),
       search: () => "",

@@ -5,6 +5,8 @@
 // role and the name a screen reader needs.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { setFlagsFromString } from "node:v8";
+import { runInNewContext } from "node:vm";
 import { themes } from "@turfer/core";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { button, buttonLink, buttonRow, isOwnAddress, oneAtATime, ownPlaceOf, setBusy } from "../../apps/web/src/components/button.ts";
@@ -846,6 +848,17 @@ describe("button", () => {
 
 // Buttons that start the same thing, of which one may work at a time, such
 // as signing in and registering with Google (CodeRabbit on turfer#114).
+// A full collection of what nothing holds any more, as a browser makes one
+// sooner or later.
+setFlagsFromString("--expose-gc");
+const collect = runInNewContext("gc") as () => void;
+async function collected() {
+  for (let round = 0; round < 4; round++) {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    collect();
+  }
+}
+
 describe("buttons that start one at a time", () => {
   const pair = () => {
     const first = button({ label: "Aanmelden met Google" });
@@ -890,6 +903,7 @@ describe("buttons that start one at a time", () => {
   it("has them ready again when the browser brings the page back with Back", () => {
     const { first, second, starts } = pair();
     starts.start(first);
+    starts.left();
 
     broughtBack(false);
     expect(state(first, second)).toEqual([
@@ -904,9 +918,52 @@ describe("buttons that start one at a time", () => {
     ]);
   });
 
+  // A start still waiting for its answer keeps them off, Back or not: a
+  // browser may keep loading it while the page is away, and the answer still
+  // comes (the first external review of turfer#117: a registration sent
+  // twice).
+  it("keeps them off when the browser brings the page back with Back while the start still waits for its answer", () => {
+    const { first, second, starts } = pair();
+    starts.start(first);
+
+    broughtBack(true);
+    expect(state(first, second)).toEqual([
+      [true, "true"],
+      [true, null],
+    ]);
+    expect(starts.start(second)).toBe(false);
+
+    starts.failed();
+    expect(state(first, second)).toEqual([
+      [false, null],
+      [false, null],
+    ]);
+  });
+
+  // The group of a screen goes with its buttons, and so does all they hold,
+  // such as a form with its password: also the first group of the page,
+  // which the listener for Back would otherwise hold as long as the page
+  // lives (the first external review of turfer#117).
+  it("lets go of buttons that left the page, and of all they hold, also the first group of the page", async () => {
+    vi.resetModules();
+    const fresh = await import("../../apps/web/src/components/button.ts");
+    const watched = (() => {
+      const password = el("input", { attrs: { type: "password" } });
+      password.value = "a sentence of my own";
+      const google = fresh.button({ label: "Registreren met Google", onClick: () => void password.value });
+      document.body.append(password, google);
+      fresh.oneAtATime(google);
+      return new WeakRef(password);
+    })();
+    document.body.replaceChildren();
+    await collected();
+    expect(watched.deref()).toBeUndefined();
+  });
+
   it("leaves buttons that are no longer on the page alone", () => {
     const { first, second, starts } = pair();
     starts.start(first);
+    starts.left();
     first.remove();
     second.remove();
 
@@ -1118,6 +1175,30 @@ describe("form", () => {
       ["BUTTON", "Rit bewaren"],
       ["A", "Annuleren"],
     ]);
+  });
+
+  // While what it holds is on its way nothing in it changes, so that what
+  // the server says is about what stands there: a field keeps what was
+  // typed and the keyboard, a choice and a box stay as they were. Its
+  // buttons are not its own to lock: those wait one at a time (oneAtATime).
+  it("keeps every field, choice and box as it was while it is sent, and gives them back", () => {
+    const address = field({ label: "E-mailadres", name: "email", type: "email" });
+    const language = el("fieldset", {}, el("input", { attrs: { type: "radio", name: "locale", value: "nl" } }), el("input", { attrs: { type: "radio", name: "locale", value: "fr" } }));
+    const agree = el("input", { attrs: { type: "checkbox", name: "yes" } });
+    const show = button({ label: "Toon", kind: "secondary", size: "compact" });
+    const registration = form({ name: "Registreren", children: [address.root, language, agree, show], actions: [], onSubmit: vi.fn() });
+    document.body.append(registration.root);
+    address.input.focus();
+
+    registration.setSending(true);
+    expect(address.input.readOnly).toBe(true);
+    expect([...registration.root.querySelectorAll<HTMLInputElement>("input[type=radio], input[type=checkbox]")].map((each) => each.disabled)).toEqual([true, true, true]);
+    expect(show.disabled).toBe(false);
+    expect(document.activeElement).toBe(address.input);
+
+    registration.setSending(false);
+    expect(address.input.readOnly).toBe(false);
+    expect([...registration.root.querySelectorAll<HTMLInputElement>("input[type=radio], input[type=checkbox]")].map((each) => each.disabled)).toEqual([false, false, false]);
   });
 });
 

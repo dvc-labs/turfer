@@ -18,8 +18,8 @@ for (const path of [
   "/does-not-exist",
   "/app?error=account_not_allowed",
   "/app?error=state_mismatch",
-  // Back from Google without both yes: the message, and the part to
-  // register open under the sign-in.
+  // Back from Google without both yes: the message, and the way to
+  // register beside the sign-in.
   "/app?error=terms_not_accepted",
 ]) {
   test(`fits the screen, upright and sideways, at ${path}`, async ({ page }) => {

@@ -113,10 +113,37 @@
     "noAccount": "Nog geen account?",
     "atLeast13": "Ik ben 13 jaar of ouder.",
     "acceptTerms": "Ik ga akkoord met de gebruiksvoorwaarden.",
-    "register": "Registreren met Google",
     "tickThis": "Nodig om te registreren.",
     "tickBoth": "Vink allebei aan om te registreren.",
-    "termsNotAccepted": "Je hebt nog geen account bij Turfer. Vink onder ‘Nog geen account?’ allebei aan en registreer met Google."
+    "termsNotAccepted": "Je hebt nog geen account bij Turfer. Registreer eerst via ‘Nog geen account?’."
+  },
+  "register": {
+    "title": "Turfer · registreren",
+    "heading": "Registreren",
+    "email": "E-mailadres",
+    "password": "Wachtwoord",
+    "passwordHint": "Minstens 8 tekens.",
+    "show": "Toon",
+    "hide": "Verberg",
+    "language": "Taal van je mails",
+    "submit": "Registreren",
+    "google": "Registreren met Google",
+    "emailWrong": "Vul een geldig e-mailadres in.",
+    "tooShort": "Je wachtwoord is te kort: minstens 8 tekens.",
+    "tooLong": "Je wachtwoord is te lang: hoogstens 128 tekens.",
+    "breached": "Dit wachtwoord staat in een bekend lek. Kies een ander.",
+    "checkUnavailable": "Turfer kon je wachtwoord nu niet nakijken. Er is niets bewaard. Probeer het over een halve minuut opnieuw.",
+    "busy": "Turfer is even te druk. Er is niets bewaard. Probeer het zo opnieuw.",
+    "unsure": "Het is niet zeker of je registratie aankwam. Probeer het opnieuw.",
+    "refused": "Turfer nam je registratie niet aan. Herlaad de pagina en probeer het opnieuw.",
+    "sent": "Je registratie is verstuurd. Turfer is nog niet open voor iedereen. Kun je registreren, dan krijg je een mail met een code om je adres te bevestigen.",
+    "toSignIn": "Naar aanmelden"
+  },
+  "languages": {
+    "nl": "Nederlands",
+    "fr": "Français",
+    "de": "Deutsch",
+    "en": "English"
   },
   "notFound": {
     "title": "Turfer · niet gevonden",

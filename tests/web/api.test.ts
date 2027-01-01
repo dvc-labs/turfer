@@ -14,8 +14,39 @@ function start(options: Partial<Parameters<typeof playedApi>[0]> = {}) {
 }
 const asked = (api: ReturnType<typeof playedApi>) => api.calls.map((call) => `${call.method} ${call.url}`);
 const codeOf = async (work: Promise<unknown>) => failureOf(await work.catch((error: unknown) => error));
+const addressOf = (input: RequestInfo | URL) => (input instanceof Request ? input.url : input instanceof URL ? input.href : input);
 
 describe("the client of the API", () => {
+  // The API never redirects: a redirect comes from something in front of
+  // Turfer, and a browser follows a 307 or a 308 with the same request, body
+  // and all, also a password. So no request of the client follows one: its
+  // fetch fails, as without an answer (the first external review of
+  // turfer#117).
+  it("follows no redirect with any request, read or write", async () => {
+    const api = playedApi({ today, ...network, rides: [rideOf(1)] });
+    const played = playedFetch(api);
+    const modes = new Set<RequestRedirect>();
+    const client = createClient((input, init) => {
+      modes.add(new Request(new URL(addressOf(input), "http://turfer.invalid"), init).redirect);
+      return played(input, init);
+    });
+    await client.load();
+    await client.putMe({ theme: "light", base_version: 1 }).catch(() => undefined);
+    await client.signUp({ email: "invented.person@example.com", password: "a sentence of my own", locale: "nl", accepted_terms: true, at_least_13: true }).catch(() => undefined);
+    expect([...modes]).toEqual(["error"]);
+  });
+
+  it("is unreachable when something in front of Turfer answers a redirect, and sends the password once", async () => {
+    let sends = 0;
+    const client = createClient((input, init) => {
+      sends++;
+      if (new Request(new URL(addressOf(input), "http://turfer.invalid"), init).redirect === "error") return Promise.reject(new TypeError("Failed to fetch"));
+      return Promise.resolve(sends === 1 ? new Response(null, { status: 307, headers: { location: "/v1/auth/sign-up/email" } }) : Response.json({ next: "confirm_address" }));
+    });
+    expect(await codeOf(client.signUp({ email: "invented.person@example.com", password: "a sentence of my own", locale: "nl", accepted_terms: true, at_least_13: true }))).toBe("unreachable");
+    expect(sends).toBe(1);
+  });
+
   it("reads everything once, and gives what still exists", async () => {
     const { client } = start();
     const book = await client.load();

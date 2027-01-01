@@ -27,6 +27,20 @@ export function pickLocale(preferred: readonly string[]): Locale {
   return "nl";
 }
 
+// The language an account gets its mails in, as a registration prefills it:
+// the first language of the browser that Turfer writes mails in, else Dutch.
+// The mails are there in all four languages already, the screens only in
+// Dutch until step 6.1, so this does not ask for a file of the screens as
+// pickLocale does (Beslissingen 2027-01-01).
+export function accountLocale(preferred: readonly string[]): Locale {
+  for (const tag of preferred) {
+    const base = tag.toLowerCase().split("-")[0];
+    const locale = locales.find((candidate) => candidate === base);
+    if (locale) return locale;
+  }
+  return "nl";
+}
+
 export interface Translator {
   locale: Locale;
   t: (key: Key, values?: Record<string, string | number>) => string;

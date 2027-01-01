@@ -39,6 +39,12 @@ jobs:
         env:
           POSTGRES_PASSWORD: unused-in-ci
         run: docker compose -f compose.dev.yml up --detach --wait postgres-test
+      # The mail catcher of local work, for the tests of the mail module: they
+      # send to it and read what arrived. Nothing leaves the runner.
+      - name: Start Mailpit
+        env:
+          POSTGRES_PASSWORD: unused-in-ci
+        run: docker compose -f compose.dev.yml up --detach --wait mailpit
       # The Node that the image runs, not whichever 26 the runner keeps.
       - name: Read the Node version of the image
         id: node

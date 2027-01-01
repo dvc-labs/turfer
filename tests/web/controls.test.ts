@@ -3,6 +3,8 @@
 // element: the field with its kinds, the date with its month grid, the time,
 // the list to pick from, the list to type in, the choice group and the
 // switch. Each test checks the role, the name and the keyboard.
+import { setFlagsFromString } from "node:v8";
+import { runInNewContext } from "node:vm";
 import { locales } from "@turfer/core";
 import { createTranslator } from "@turfer/i18n";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -66,6 +68,83 @@ describe("form field", () => {
     expect(note.input.required).toBe(false);
     expect(note.input.value).toBe("Omleiding");
     expect(note.input.maxLength).toBe(30);
+  });
+
+  // A real e-mail field, so that a phone shows the keyboard with @ and a
+  // password manager knows what to fill in; the page checks it, not the
+  // browser (the form says novalidate).
+  it("asks for an e-mail address as one, without corrections", () => {
+    const address = field({ label: "E-mailadres", name: "email", type: "email", autocomplete: "email" });
+
+    expect([address.input.type, address.input.inputMode, address.input.autocomplete]).toEqual(["email", "email", "email"]);
+    expect(address.input.getAttribute("autocapitalize")).toBe("none");
+    expect(address.input.getAttribute("spellcheck")).toBe("false");
+  });
+
+  // NIST SP 800-63B-4 asks to let a password be shown rather than typed
+  // twice (Beslissingen 2027-01-01).
+  it("hides a password, and shows it with the button beside it until that is pressed again", () => {
+    const password = field({ label: "Wachtwoord", name: "password", type: "password", autocomplete: "new-password", reveal: { show: "Toon", hide: "Verberg" } });
+    document.body.append(password.root);
+    const shower = password.root.querySelector(".field__control button");
+    if (!(shower instanceof HTMLButtonElement)) throw new Error("no button to show the password");
+
+    expect([password.input.type, password.input.autocomplete, password.input.getAttribute("spellcheck")]).toEqual(["password", "new-password", "false"]);
+    expect(password.input.getAttribute("autocapitalize")).toBe("none");
+    // Its words say what it does next; a button whose words change is no
+    // toggle as well (aria-pressed), or a screen reader hears "Verberg,
+    // pressed" (WAI-ARIA, the button pattern).
+    expect([shower.textContent, shower.type, shower.hasAttribute("aria-pressed"), shower.getAttribute("aria-controls")]).toEqual(["Toon", "button", false, password.input.id]);
+
+    password.input.value = " een zin met spaties ";
+    shower.click();
+    expect([password.input.type, shower.textContent, shower.hasAttribute("aria-pressed")]).toEqual(["text", "Verberg", false]);
+    expect(password.input.value).toBe(" een zin met spaties ");
+
+    shower.click();
+    expect([password.input.type, shower.textContent, shower.hasAttribute("aria-pressed")]).toEqual(["password", "Toon", false]);
+  });
+
+  // A page that is left, as for Google, the browser may keep and bring back
+  // with Back as it was: a password typed there, or shown, would stand
+  // there for whoever presses Back. So it goes, hidden again, whenever the
+  // page is left; the other fields stay (the first external review of
+  // turfer#117; Beslissingen 2027-01-01).
+  it("empties and hides a password once the page is left, so that Back does not bring it back, and leaves the other fields as typed", () => {
+    const address = field({ label: "E-mailadres", name: "email", type: "email" });
+    const password = field({ label: "Wachtwoord", name: "password", type: "password", reveal: { show: "Toon", hide: "Verberg" } });
+    document.body.append(address.root, password.root);
+    const shower = password.root.querySelector(".field__control button");
+    if (!(shower instanceof HTMLButtonElement)) throw new Error("no button to show the password");
+    address.input.value = "invented.person@example.com";
+    password.input.value = "a sentence of my own";
+    shower.click();
+
+    window.dispatchEvent(Object.assign(new Event("pagehide"), { persisted: true }));
+
+    expect([password.input.value, password.input.type, shower.textContent]).toEqual(["", "password", "Toon"]);
+    expect(address.input.value).toBe("invented.person@example.com");
+  });
+
+  // What empties a password on leaving holds no field itself: one that left
+  // the page goes, password and all.
+  it("lets go of a password field that left the page", async () => {
+    vi.resetModules();
+    const fresh = await import("../../apps/web/src/components/field.ts");
+    const watched = (() => {
+      const password = fresh.field({ label: "Wachtwoord", name: "password", type: "password", reveal: { show: "Toon", hide: "Verberg" } });
+      password.input.value = "a sentence of my own";
+      document.body.append(password.root);
+      return new WeakRef(password.input);
+    })();
+    document.body.replaceChildren();
+    setFlagsFromString("--expose-gc");
+    const collect = runInNewContext("gc") as () => void;
+    for (let round = 0; round < 4; round++) {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      collect();
+    }
+    expect(watched.deref()).toBeUndefined();
   });
 
   it("takes small buttons beside it, such as now", () => {

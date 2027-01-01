@@ -27,7 +27,7 @@ export function appAround(
   const app: App = {
     t,
     locale: "nl",
-    session: createSession(t, { fetch, account: client, navigate: vi.fn(), path: () => "/app/rides", search: () => "", setSearch: vi.fn(), storage: () => sessionStorage, signingIn: vi.fn(), leave }),
+    session: createSession(t, { fetch, account: client, navigate: vi.fn(), path: () => "/app/rides", search: () => "", setSearch: vi.fn(), storage: () => sessionStorage, signingIn: vi.fn(), leave, languages: () => ["nl-BE"] }),
     client,
     go: (address) => void went.push(address),
     search: () => search,

@@ -135,6 +135,19 @@ async function agreedAtStart(): Promise<boolean> {
   return typeof state === "object" && state !== null && "agreedToTerms" in state && state.agreedToTerms === true;
 }
 
+// The language of the mails that the start of a registration with Google
+// chose, kept in the same encrypted state (routes.ts); none outside a
+// sign-in, or for a language Turfer does not write.
+async function localeAtStart(): Promise<Locale | undefined> {
+  let state: unknown;
+  try {
+    state = await getOAuthState();
+  } catch {
+    return undefined;
+  }
+  return Locale.safeParse(typeof state === "object" && state !== null && "locale" in state ? state.locale : undefined).data;
+}
+
 // The body of the request to the library, for a hook that gets its context.
 const bodyOf = (context: unknown): unknown =>
   typeof context === "object" && context !== null && "body" in context ? context.body : undefined;
@@ -249,9 +262,13 @@ export function authOptions({ config, pool, logger, admitted, hashing, registrat
             const agreed = viaGoogle ? await agreedAtStart() : agreesToTerms(bodyOf(context));
             if (!agreed) return false;
             const body = bodyOf(context);
-            const locale = Locale.safeParse(typeof body === "object" && body !== null && "locale" in body ? body.locale : undefined);
+            // The language chosen on the screen to register, with a password
+            // or with Google (the first external review of turfer#117).
+            const locale = viaGoogle
+              ? await localeAtStart()
+              : Locale.safeParse(typeof body === "object" && body !== null && "locale" in body ? body.locale : undefined).data;
             return {
-              data: { ...user, termsVersion, termsAcceptedAt: new Date(), ...(!viaGoogle && locale.success ? { locale: locale.data } : {}) },
+              data: { ...user, termsVersion, termsAcceptedAt: new Date(), ...(locale === undefined ? {} : { locale }) },
             };
           },
           after: (user) => {

@@ -578,6 +578,7 @@ describe("what the library gets", () => {
         stay_signed_in: true,
         accepted_terms: true,
         at_least_13: true,
+        locale: "fr",
         provider: "github",
         callbackURL: "//elders.example",
         newUserCallbackURL: "//elders.example",
@@ -611,13 +612,35 @@ describe("what the library gets", () => {
       provider: "google",
       callbackURL: "/app/rides",
       errorCallbackURL: "/app/rides",
-      additionalData: { staySignedIn: true, agreedToTerms: true },
+      additionalData: { staySignedIn: true, agreedToTerms: true, locale: "fr" },
     });
     // Only Google's way back keeps its query: the library needs its code and
     // its state, and takes nothing else from it.
     const callback = recorder.requests.filter((request) => request.method === "GET");
     expect(callback.map((request) => request.url.pathname)).toEqual(["/v1/auth/callback/google"]);
     expect(callback[0]?.url.searchParams.get("state")).toBe(state);
+  });
+
+  // A language Turfer does not write never reaches the library: the state
+  // holds none, and the account gets Dutch (the first external review of
+  // turfer#117). The hook in auth.ts checks it once more.
+  it("gives the library no language that Turfer does not write", async () => {
+    const recorder = authRecorder();
+    const watched = appFor(owner.sub, recorder.watch);
+
+    await watched.inject({
+      method: "POST",
+      url: "/v1/auth/sign-in/social",
+      headers: { origin, "content-type": "application/json" },
+      payload: { return_to: "/app/register", accepted_terms: true, at_least_13: true, locale: "xx" },
+    });
+
+    expect(recorder.requests.find((request) => request.url.pathname.endsWith("/sign-in/social"))?.body).toEqual({
+      provider: "google",
+      callbackURL: "/app/register",
+      errorCallbackURL: "/app/register",
+      additionalData: { staySignedIn: false, agreedToTerms: true },
+    });
   });
 
   it("fails a POST with a query, or with a field its route does not take", () => {
@@ -1045,6 +1068,30 @@ describe("the agreement at a first sign-in with Google", () => {
     const { browser } = await signIn(made, google, identity, new Browser(), {}, undefined, { agreed: false });
 
     expect(browser.jar.has(sessionCookie)).toBe(true);
+  });
+
+  // The language of the mails chosen on the screen to register holds for
+  // Google too: it rides in the same encrypted state as the two yeses (the
+  // first external review of turfer#117). Only a new account takes it.
+  it("gives a new account the language chosen at the start of its registration, and keeps it when the account signs in again", async () => {
+    const identity = newcomer(5);
+    const made = appFor(identity.sub);
+    const localeOf = async () =>
+      (await env.owner.query<{ locale: string }>(`select locale from auth."user" where email = $1`, [identity.email])).rows[0]?.locale;
+
+    await signIn(made, google, identity, new Browser(), {}, { return_to: "/app", locale: "fr" });
+    expect(await localeOf()).toBe("fr");
+
+    await signIn(made, google, identity, new Browser(), {}, { return_to: "/app", locale: "de" });
+    expect(await localeOf()).toBe("fr");
+  });
+
+  it("counts a language Turfer does not write as none: Dutch", async () => {
+    const identity = newcomer(6);
+
+    await signIn(appFor(identity.sub), google, identity, new Browser(), {}, { return_to: "/app", locale: "xx" });
+
+    expect((await env.owner.query<{ locale: string }>(`select locale from auth."user" where email = $1`, [identity.email])).rows[0]?.locale).toBe("nl");
   });
 
   it("still refuses a Google account that may not get in, with its own code, also with the yeses", async () => {

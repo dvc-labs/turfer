@@ -16,13 +16,10 @@
 // that fits, a link to sign in or one to the rides (one step less to sign
 // in, Beslissingen 2026-12-31).
 import { type Me, SessionState, type SignInRequest, SignInStart, type ThemeChoice, isScreenAddress, signInRefused, termsNotAccepted } from "@turfer/core";
-import type { Translator } from "@turfer/i18n";
-import { appAddress } from "./addresses.ts";
+import { type Translator, accountLocale } from "@turfer/i18n";
+import { appAddress, registerAddress } from "./addresses.ts";
 import { type Client, failureOf } from "./api.ts";
 import { button, oneAtATime, setBusy } from "./components/button.ts";
-import { check } from "./components/check.ts";
-import { disclosureButton } from "./components/disclosure.ts";
-import { form } from "./components/form.ts";
 import { loadingState } from "./components/loading-state.ts";
 import type { OtherTabs } from "./other-tabs.ts";
 import { type PageOptions, renderPage, showThemeChoice } from "./components/page.ts";
@@ -32,6 +29,7 @@ import { clearToast, showToast } from "./components/toast.ts";
 import { toggle } from "./components/toggle.ts";
 import { writeMessages } from "./components/write-message.ts";
 import { type Outcome, outcomeOf } from "./outcome.ts";
+import { showRegistration } from "./register.ts";
 import { chooseTheme, visitorPicks } from "./theme.ts";
 
 type T = Translator["t"];
@@ -41,8 +39,9 @@ type T = Translator["t"];
 type TabStorage = () => Pick<Storage, "getItem" | "setItem" | "removeItem">;
 const tabStorage: TabStorage = () => window.sessionStorage;
 
-// The settings of the account, read and kept through the client of the app.
-type Account = Pick<Client, "me" | "putMe">;
+// The settings of the account, read and kept through the client of the app,
+// and a registration (register.ts), which goes through it too.
+type Account = Pick<Client, "me" | "putMe" | "signUp">;
 
 export interface AppPageDeps {
   // For who is signed in, and for signing in and out. Never for the data of
@@ -70,6 +69,9 @@ export interface AppPageDeps {
   // place at the same address (the router's leave): what that screen still
   // awaits then says and draws nothing over sign-in.
   leave: () => void;
+  // The languages of the browser, first the one it prefers: a registration
+  // prefills the language of the mails from them.
+  languages: () => readonly string[];
 }
 
 export const browserDeps = (tabs: Pick<OtherTabs, "signingIn">, account: Account, leave: () => void): AppPageDeps => ({
@@ -86,6 +88,7 @@ export const browserDeps = (tabs: Pick<OtherTabs, "signingIn">, account: Account
     window.history.replaceState(null, "", `${window.location.pathname}${search}`);
   },
   storage: tabStorage,
+  languages: () => navigator.languages,
 });
 
 // The query an address had when sign-in started there, as path and query:
@@ -159,7 +162,7 @@ function render(t: T, content: Node[], options: Partial<PageOptions> = {}) {
   renderPage(t, { title: { text: t("app.name"), display: true }, content, centred: true, account: "kept", ...options });
 }
 
-const failed = (t: T, key: "signIn.refused" | "signIn.termsNotAccepted" | "signIn.failed" | "signIn.unreachable") =>
+const failed = (t: T, key: "signIn.refused" | "signIn.termsNotAccepted" | "signIn.failed" | "signIn.unreachable" | "signIn.tickBoth") =>
   showToast({ kind: "error", text: t(key), close: t("message.close") });
 
 // The settings of the account, or null when they cannot be read: the page
@@ -260,6 +263,42 @@ async function sessionState(deps: AppPageDeps) {
   return SessionState.parse(await response.json());
 }
 
+// One start with Google, for signing in and for registering: the screen to
+// come back to by its path, and the query of the address kept in this tab,
+// since the server takes no query. Before anything can change who is signed
+// in, the other tabs stop sending what they hold for the account they
+// loaded for. Fails when the start does. A screen that was left while the
+// start was on its way goes nowhere (shown): the visitor went on, and a late
+// answer neither sends them to Google nor says a thing (api/client.md,
+// part 5); the caller asks the same before it says that the start failed.
+//
+// Every start lays the same state cookie, and the way back from Google holds
+// the address against it. The start of a screen that was left, answered
+// late, would lay its cookie over that of a newer start, and the way back
+// of that one would fail (CodeRabbit on turfer#117). So a newer start stops
+// the one before it, of whatever screen: that one's answer came before the
+// new start left, cookie and all, or the browser drops it.
+let onItsWay: AbortController | null = null;
+
+async function startWithGoogle(deps: AppPageDeps, request: SignInRequest, shown: () => boolean): Promise<void> {
+  const search = deps.search();
+  if (search === "") forget(deps.storage, returnKey);
+  else remember(deps.storage, returnKey, `${request.return_to}${search}`);
+  deps.signingIn();
+  onItsWay?.abort();
+  const stop = new AbortController();
+  onItsWay = stop;
+  const response = await deps.fetch("/v1/auth/sign-in/social", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(request),
+    signal: stop.signal,
+  });
+  if (!response.ok) throw new Error(`sign-in ${String(response.status)}`);
+  const start = SignInStart.parse(await response.json());
+  if (shown()) deps.navigate(start.url);
+}
+
 // Whoever signs in chooses how long the session lasts: on, at most 30 days;
 // off, at most a day. Off until switched on, so that a shared computer gets
 // the short one unless someone chooses otherwise. The server holds the limit,
@@ -267,72 +306,38 @@ async function sessionState(deps: AppPageDeps) {
 // says what to do, so no line stands above the switch: with one, the page no
 // longer fits a phone turned sideways.
 //
-// Whoever has no account yet registers with Google under it (Beslissingen
-// 2026-12-31), folded behind "Nog geen account?", so that whoever signs in
-// sees only signing in: the
-// same start, with the two yes of step 4.1, 13 years or older and the terms,
-// each a box ticked on purpose. The server makes a new account only with
-// both, which travel in the encrypted state of the start, and answers
-// terms_not_accepted otherwise (apps/server/src/auth/auth.ts): then this
-// part stands open. A plain sign-in never carries them, ticked or not.
-function showSignedOut(t: T, deps: AppPageDeps, { registering = false } = {}) {
+// Whoever has no account yet finds the way to register beside it, "Nog geen
+// account?", a link to the screen to register (register.ts; Beslissingen
+// 2027-01-01): with a password, and with Google and the two yes of step 4.1.
+// A plain sign-in never carries those: the server makes a new account only
+// with both, and answers terms_not_accepted otherwise
+// (apps/server/src/auth/auth.ts).
+function showSignedOut(t: T, deps: AppPageDeps) {
   document.title = t("signIn.title");
   const stay = toggle({ label: t("signIn.stay"), name: "stay-signed-in", hint: t("signIn.stayHint") });
-  // One start at a time, from either button (oneAtATime in button.ts).
-  const google = button({ label: t("signIn.google"), onClick: () => start(google, {}) });
-  const register = button({ label: t("signIn.register"), kind: "secondary", type: "submit" });
-  const starts = oneAtATime(google, register);
-  const start = (pressed: HTMLButtonElement, agreement: Pick<SignInRequest, "accepted_terms" | "at_least_13">) => {
-    if (!starts.start(pressed)) return;
-    void (async () => {
-      try {
-        // The screen to come back to, by its path. The server takes no
-        // query, so this tab keeps it until the browser is back.
-        const request: SignInRequest = { return_to: deps.path(), stay_signed_in: stay.input.checked, ...agreement };
-        const search = deps.search();
-        if (search === "") forget(deps.storage, returnKey);
-        else remember(deps.storage, returnKey, `${request.return_to}${search}`);
-        // Before anything can change who is signed in: the other tabs
-        // stop sending what they hold for the account they loaded for.
-        deps.signingIn();
-        const response = await deps.fetch("/v1/auth/sign-in/social", {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify(request),
-        });
-        if (!response.ok) throw new Error(`sign-in ${String(response.status)}`);
-        deps.navigate(SignInStart.parse(await response.json()).url);
-      } catch {
-        starts.failed();
-        failed(t, "signIn.failed");
-      }
-    })();
-  };
-  const boxes = [
-    check({ label: t("signIn.atLeast13"), name: "at-least-13", onChange: (ticked) => ticked && boxes[0]?.setError(null) }),
-    check({ label: t("signIn.acceptTerms"), name: "accepted-terms", onChange: (ticked) => ticked && boxes[1]?.setError(null) }),
-  ];
-  const registration = form({
-    name: t("signIn.register"),
-    children: boxes.map((box) => box.root),
-    actions: [register],
-    onSubmit: () => {
-      for (const box of boxes) box.setError(box.input.checked ? null : t("signIn.tickThis"));
-      if (!boxes.every((box) => box.input.checked)) {
-        registration.showWrong(t("signIn.tickBoth"));
-        return;
-      }
-      registration.setError(null);
-      start(register, { accepted_terms: true, at_least_13: true });
+  // One start at a time (oneAtATime in button.ts): ready again when it
+  // fails, or when the browser brings the page back with Back.
+  // Sign-in is on show as long as its button is on the page: another screen
+  // draws the page anew.
+  const shown = () => google.isConnected;
+  const google = button({
+    label: t("signIn.google"),
+    onClick: () => {
+      if (!starts.start(google)) return;
+      startWithGoogle(deps, { return_to: deps.path(), stay_signed_in: stay.input.checked }, shown).then(
+        () => starts.left(),
+        () => {
+          if (!shown()) return;
+          starts.failed();
+          failed(t, "signIn.failed");
+        },
+      );
     },
   });
-  // The button beside the main action, so that the page still fits a phone
-  // turned sideways: a line of its own under it did not.
-  const opener = disclosureButton({ label: t("signIn.noAccount"), part: registration.root, open: registering });
-  render(t, [stay.root], {
-    mainAction: { button: google, beside: opener },
-    below: [registration.root],
-  });
+  const starts = oneAtATime(google);
+  // Beside the main action, so that the page still fits a phone turned
+  // sideways: a line of its own under it did not.
+  render(t, [stay.root], { mainAction: { button: google, beside: { label: t("signIn.noAccount"), href: registerAddress } } });
 }
 
 // What a screen puts in its page around its own content: for someone who is
@@ -356,6 +361,11 @@ export interface Session {
   // outside the app, such as the home page, has no screen to sign in on:
   // it goes to the app, which shows sign-in.
   expired: () => void;
+  // The screen to register (register.ts), for a visitor only: the page
+  // waits while Turfer asks who is there, as for a screen of the app, and a
+  // signed-in Turfer goes on (signedIn), without a form. When Turfer cannot
+  // be reached, the form shows all the same, and sending it says so.
+  register: (still: Still, signedIn: () => void) => Promise<void>;
 }
 
 // The same session, which hears once the first screen opens with someone
@@ -474,6 +484,39 @@ export function createSession(t: T, deps: AppPageDeps): Session {
 
   return {
     expired,
+    async register(still, signedIn) {
+      if (frame) return signedIn();
+      if (still()) renderPage(t, { content: [loadingState(t("app.loading"))], centred: true, ...waiting });
+      let state: SessionState | null = null;
+      try {
+        state = await sessionState(deps);
+      } catch {
+        // Turfer cannot be reached: the form, whose sending says so.
+      }
+      if (!still()) return;
+      if (frame) return signedIn();
+      if (state?.signed_in) {
+        // Known from here on, so that the next screen asks no more.
+        frame = frameOf(settingsOf(deps.account), chosenWhileWaiting);
+        chosenWhileWaiting = null;
+        error = null;
+        return signedIn();
+      }
+      chosenWhileWaiting = null;
+      showRegistration(t, still, {
+        client: deps.account,
+        locale: accountLocale(deps.languages()),
+        // A new account of Google gets the short session: no switch stands
+        // beside a registration with a password, which gives none
+        // (Beslissingen 2027-01-01).
+        startGoogle: (agreement) => startWithGoogle(deps, { return_to: deps.path(), stay_signed_in: false, ...agreement }, still),
+        startFailed: () => failed(t, "signIn.failed"),
+        frame: visitor,
+      });
+      // Back from Google without both yes, or refused: said once.
+      if (error !== null) failed(t, error === termsNotAccepted ? "signIn.tickBoth" : error === signInRefused ? "signIn.refused" : "signIn.failed");
+      error = null;
+    },
     async forAnyone(still, page) {
       if (frame) return page(frame);
       if (still()) page(waiting);
@@ -513,7 +556,7 @@ export function createSession(t: T, deps: AppPageDeps): Session {
       if (!still()) return;
       if (!state.signed_in) {
         chosenWhileWaiting = null;
-        showSignedOut(t, deps, { registering: error === termsNotAccepted });
+        showSignedOut(t, deps);
         if (error !== null) failed(t, error === signInRefused ? "signIn.refused" : error === termsNotAccepted ? "signIn.termsNotAccepted" : "signIn.failed");
         error = null;
         return;
