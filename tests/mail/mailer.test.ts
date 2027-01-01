@@ -74,6 +74,19 @@ describe("the mail module", () => {
     expectCleanLog(lines, { addresses: [address, "another@example.com"], codes: [code, mail.code] });
   });
 
+  // The types allow neither, but the mail module never throws, and its line
+  // holds nothing that its caller wrote in freely.
+  it.each([
+    ["no mail at all", null],
+    ["a kind it does not know, as long as it likes", { kind: "x".repeat(300), to: address, locale: "nl", code, minutes: 10 }],
+  ])("refuses %s without throwing, and names no kind it does not know", async (_, asked) => {
+    const lines: string[] = [];
+    const { mailer, sent } = mailerWith(lines);
+    await expect(mailer.send(asked as unknown as Parameters<typeof mailer.send>[0])).resolves.toBe("refused");
+    expect(sent).toEqual([]);
+    expect(lines.map((line) => JSON.parse(line) as Record<string, unknown>)).toMatchObject([{ event: "mail", kind: null, outcome: "refused" }]);
+  });
+
   it("posts a code on the lane of codes, never on the place kept for notices", async () => {
     const held: (() => void)[] = [];
     const transport: MailTransport = {
@@ -114,6 +127,16 @@ describe("the transport to the mail service", () => {
     const options = transportOptions(testConfig());
     expect(options).toMatchObject({ host: "127.0.0.1", port: 1025, secure: false });
     expect(options).not.toHaveProperty("auth");
+    expect(options).not.toHaveProperty("requireTLS");
+  });
+
+  // A login on another port than 465, outside production, goes over TLS
+  // all the same: the connection must be upgraded with STARTTLS, or nothing
+  // is sent, so that nobody on the path can strip STARTTLS and read the
+  // password (the attack of GHSA-66j7-cqp9-q65m on nodemailer).
+  it("asks TLS through STARTTLS as soon as it logs in on another port than 465", () => {
+    const options = transportOptions(loadConfig({ ...inventedEnv, SMTP_HOST: "smtp.mail.example", SMTP_PORT: "2587", SMTP_USER: "invented-user", SMTP_PASSWORD: "invented-password" }));
+    expect(options).toMatchObject({ port: 2587, secure: false, requireTLS: true, auth: { user: "invented-user" } });
   });
 
   it("keeps a pool no larger than the places of the postbox, tries a mail once, and has its time-outs inside the deadline of a send", () => {

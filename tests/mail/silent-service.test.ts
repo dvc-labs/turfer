@@ -11,13 +11,16 @@ import { afterEach, describe, expect, it } from "vitest";
 import { createLogger } from "../../apps/server/src/logger.ts";
 import { type Envelope, type PostboxBounds, createPostbox } from "../../apps/server/src/mail/postbox.ts";
 import { renderMail } from "../../apps/server/src/mail/templates.ts";
+import { loadConfig } from "../../apps/server/src/config.ts";
 import { smtpTransport } from "../../apps/server/src/mail/transport.ts";
-import { testConfig } from "../config-fixture.ts";
+import { inventedEnv, testConfig } from "../config-fixture.ts";
 
 // A mail service on this machine. The first `silent` connections never say
 // a word; every later one speaks just enough SMTP to take a mail.
-async function mailService({ silent }: { silent: number }) {
+async function mailService({ silent, auth = false }: { silent: number; auth?: boolean }) {
   const open = new Set<Socket>();
+  // Every command it heard, by its verb.
+  const heard: string[] = [];
   let connections = 0;
   let mostOpen = 0;
   let taken = 0;
@@ -45,7 +48,12 @@ async function mailService({ silent }: { silent: number }) {
           continue;
         }
         const verb = line.slice(0, 4).toUpperCase();
-        if (verb === "EHLO" || verb === "HELO") socket.write("250 invented\r\n");
+        heard.push(verb);
+        // A service that offers a login, and no STARTTLS.
+        if (verb === "EHLO" || verb === "HELO") socket.write(auth ? "250-invented\r\n250 AUTH PLAIN\r\n" : "250 invented\r\n");
+        else if (verb === "AUTH") socket.write("235 2.7.0 Accepted\r\n");
+        // STARTTLS, which it does not offer.
+        else if (verb === "STAR") socket.write("502 5.5.1 Unrecognized command\r\n");
         else if (verb === "DATA") {
           data = true;
           socket.write("354 go on\r\n");
@@ -60,6 +68,7 @@ async function mailService({ silent }: { silent: number }) {
     port: (server.address() as AddressInfo).port,
     mostOpen: () => mostOpen,
     openNow: () => open.size,
+    heard: () => heard,
     taken: () => taken,
     async close() {
       for (const socket of open) socket.destroy();
@@ -134,6 +143,22 @@ describe("the mail module against a mail service that keeps silent", () => {
     expect(service.mostOpen()).toBe(2);
     await new Promise((resolve) => setTimeout(resolve, 300));
     expect(service.openNow()).toBe(0);
+  });
+
+  // Someone on the path who hides STARTTLS from a service that offers a
+  // login: the password must never go out in plain text.
+  it("sends no login and no mail when a service with a login offers no STARTTLS", async () => {
+    const service = await mailService({ silent: 0, auth: true });
+    closing.push(() => service.close());
+    const transport = smtpTransport(loadConfig({ ...inventedEnv, SMTP_PORT: String(service.port), SMTP_USER: "invented-user", SMTP_PASSWORD: "invented-password" }));
+    closing.push(() => transport.close());
+    const lines: string[] = [];
+    const postbox = createPostbox({ transport, log: createLogger({ write: (line) => void lines.push(line) }), bounds: { codes: { atOnce: 2, waiting: 20, waitMs: 300 }, notices: { atOnce: 1, waiting: 20, waitMs: 300 }, sendMs: 2_000 } });
+
+    await expect(postbox.post("codes", envelope("registration_code"))).resolves.toBe("failed");
+    expect(service.heard()).not.toContain("AUTH");
+    expect(service.taken()).toBe(0);
+    expect((JSON.parse(lines[0] ?? "{}") as Record<string, unknown>)["error"]).toBe("ETLS");
   });
 
   it("still sends a notice while codes fill their places and their queue before a silent service", async () => {

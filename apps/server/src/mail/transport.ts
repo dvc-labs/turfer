@@ -7,8 +7,9 @@
 //
 // - TLS from the start on port 465, which config.ts asks in production, with
 //   the certificate checked as Node checks it: no option of TLS is set here,
-//   and lint refuses one that weakens it (tests/lint.test.ts). Locally
-//   Mailpit speaks neither TLS nor a login.
+//   and lint refuses one that weakens it (tests/lint.test.ts). A login on
+//   another port asks STARTTLS (requireTLS). Locally Mailpit speaks
+//   neither TLS nor a login.
 // - A pool of as many connections as the postbox has places (postbox.ts), so
 //   that the pool's own queue, which has no end, never holds more than the
 //   postbox lets through.
@@ -26,11 +27,18 @@ import { type MailTransport, postboxBounds } from "./postbox.ts";
 export type MailSettings = Pick<Config, "SMTP_HOST" | "SMTP_PORT" | "SMTP_USER" | "SMTP_PASSWORD">;
 
 export function transportOptions(config: MailSettings): SMTPPoolOptions & { pool: true } {
+  const tlsFromTheStart = config.SMTP_PORT === mailPortWithTls;
+  const login = config.SMTP_USER !== undefined;
   return {
     host: config.SMTP_HOST,
     port: config.SMTP_PORT,
-    secure: config.SMTP_PORT === mailPortWithTls,
-    ...(config.SMTP_USER === undefined ? {} : { auth: { user: config.SMTP_USER, pass: config.SMTP_PASSWORD ?? "" } }),
+    secure: tlsFromTheStart,
+    ...(login ? { auth: { user: config.SMTP_USER ?? "", pass: config.SMTP_PASSWORD ?? "" } } : {}),
+    // A login on another port, outside production, goes over TLS all the
+    // same: upgraded with STARTTLS, or nothing is sent, so that nobody on
+    // the path can hide STARTTLS and read the password (the attack of
+    // GHSA-66j7-cqp9-q65m). Mailpit on this machine asks no login.
+    ...(login && !tlsFromTheStart ? { requireTLS: true } : {}),
     pool: true,
     maxConnections: postboxBounds.codes.atOnce + postboxBounds.notices.atOnce,
     maxMessages: 100,

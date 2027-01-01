@@ -56,8 +56,11 @@ export function createMailer({ config, log, transport = smtpTransport(config), b
     load: () => postbox.load(),
     close: () => postbox.close(),
     async send(asked) {
+      // Its line names the kind only if it is one of Turfer's: nothing that
+      // its caller wrote in freely, and no throw for what is no mail at all.
       const refused = () => {
-        mail.warn({ event: "mail", kind: typeof asked.kind === "string" ? asked.kind : null, outcome: "refused" }, "A mail that is no mail of Turfer was refused");
+        const kind: unknown = typeof asked === "object" && asked !== null ? (asked as { kind?: unknown }).kind : undefined;
+        mail.warn({ event: "mail", kind: typeof kind === "string" && Object.hasOwn(lanes, kind) ? kind : null, outcome: "refused" }, "A mail that is no mail of Turfer was refused");
         return "refused" as const;
       };
       const checked = Mail.safeParse(asked);
