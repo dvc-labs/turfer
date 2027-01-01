@@ -2,7 +2,8 @@
 // an e-mail address, a password that can be shown, the language of the
 // mails, and the two yes of step 4.1, 13 years or older and the terms, each
 // a box ticked on purpose. Registering with Google stands beside it and
-// needs only the two boxes. Sign-in leads here with "Nog geen account?".
+// needs only the two boxes; it takes the language of the mails along.
+// Sign-in leads here with "Nog geen account?".
 //
 // The server answers every address the same (api/client.md, part 6), so the
 // screen says only what comes next, never "account made" or "this address
@@ -37,7 +38,7 @@ export interface RegistrationDeps {
   locale: Locale;
   // Starts registering with Google with the two yes, and follows it there,
   // unless the screen was left by then. Fails when the start does.
-  startGoogle: (agreement: Pick<SignInRequest, "accepted_terms" | "at_least_13">) => Promise<void>;
+  startGoogle: (agreement: Pick<SignInRequest, "accepted_terms" | "at_least_13" | "locale">) => Promise<void>;
   // Says that the start with Google did not work, as sign-in does.
   startFailed: () => void;
   // The frame of a visitor: in the header the way to sign in.
@@ -175,7 +176,9 @@ export function showRegistration(t: T, still: Still, deps: RegistrationDeps): vo
     }
     registration.setError(null);
     if (!starts.start(google)) return;
-    deps.startGoogle({ accepted_terms: true, at_least_13: true }).then(
+    // With the language of the mails, which holds for both ways (the first
+    // external review of turfer#117).
+    deps.startGoogle({ accepted_terms: true, at_least_13: true, locale }).then(
       () => starts.left(),
       () => {
         if (!still()) return;

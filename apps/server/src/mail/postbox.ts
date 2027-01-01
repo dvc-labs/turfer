@@ -71,6 +71,12 @@ export const postboxBounds: PostboxBounds = {
   sendMs: 20_000,
 };
 
+// When the server stops, as at a rollout, the mails on their way get this
+// long to end before the transport closes: inside the 10 s that Docker gives
+// from SIGTERM to SIGKILL, with room for the requests that end first
+// (Beslissingen 2027-01-01, the second external review of turfer#117).
+export const closeWaitMs = 5_000;
+
 // What became of one mail. It is never an error: whoever posts it does not
 // wait for it, and learns nothing of it that the address could give away.
 export type PostOutcome = "sent" | "dropped" | "failed";
@@ -87,6 +93,8 @@ export interface PostboxSetup {
   bounds?: PostboxBounds;
   // The clock of the line about a full queue.
   now?: () => number;
+  // How long close() waits for the mails on their way; shorter in tests.
+  closeMs?: number;
 }
 
 // Only the code of an error, such as ETIMEDOUT or EENVELOPE: its message can
@@ -111,7 +119,15 @@ class Deadline extends Error {
   }
 }
 
-export function createPostbox({ transport, log, bounds = postboxBounds, now = () => performance.now() }: PostboxSetup): Postbox {
+class Closed extends Error {
+  readonly code = "ECLOSED";
+  constructor() {
+    super("The mail module closed");
+    this.name = "Closed";
+  }
+}
+
+export function createPostbox({ transport, log, bounds = postboxBounds, now = () => performance.now(), closeMs = closeWaitMs }: PostboxSetup): Postbox {
   const mail = log.child({ module: "mail" });
   const lanes: Record<Lane, ReturnType<typeof bounded>> = { codes: bounded(bounds.codes), notices: bounded(bounds.notices) };
   // A full queue writes one line a minute at most, for each lane.
@@ -121,6 +137,16 @@ export function createPostbox({ transport, log, bounds = postboxBounds, now = ()
     fullSince[lane] = now();
     mail.warn({ event: "mail", lane, kind: envelope.kind, outcome: "dropped" }, "The mail queue was full: a mail lapsed, and no more lines about it for a minute");
   };
+  // Once it closes, a mail that waits and every new one lapse, each with a
+  // line of its own: none vanishes without one, and none goes to a transport
+  // that closed.
+  const closing = new AbortController();
+  const closed = (lane: Lane, envelope: Envelope) => {
+    mail.warn({ event: "mail", lane, kind: envelope.kind, outcome: "dropped", error: "ECLOSED" }, "The mail module closed: a mail lapsed");
+    return "dropped" as const;
+  };
+  // The mails on their way, until their line is written.
+  const onTheirWay = new Set<Promise<void>>();
 
   // The send, with its deadline. The transport hears it through the signal;
   // one that does not stop all the same gives its place up at the deadline.
@@ -149,13 +175,21 @@ export function createPostbox({ transport, log, bounds = postboxBounds, now = ()
     async post(lane, envelope) {
       let leave: () => void;
       try {
-        leave = await lanes[lane].enter();
+        leave = await lanes[lane].enter(closing.signal);
       } catch (error) {
+        if (error instanceof Closed) return closed(lane, envelope);
         if (!(error instanceof Busy)) throw error;
         lapsed(lane, envelope);
         return "dropped";
       }
+      // A place handed on just as the postbox began to close.
+      if (closing.signal.aborted) {
+        leave();
+        return closed(lane, envelope);
+      }
       const about = { event: "mail", kind: envelope.kind, locale: envelope.locale };
+      const onItsWay = Promise.withResolvers<void>();
+      onTheirWay.add(onItsWay.promise);
       try {
         const { from, to, subject, text, html, attachments } = envelope;
         const sent = await send({ from, to, subject, text, html, attachments });
@@ -165,10 +199,26 @@ export function createPostbox({ transport, log, bounds = postboxBounds, now = ()
         mail.warn({ ...about, outcome: "failed", error: errorCode(error) }, "A mail");
         return "failed";
       } finally {
+        onTheirWay.delete(onItsWay.promise);
+        onItsWay.resolve();
         leave();
       }
     },
+    // No new mail, the ones that wait lapse, and the ones on their way get
+    // closeMs to end; what still runs then is said in one line, before the
+    // transport closes.
     async close() {
+      closing.abort(new Closed());
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const bound = new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, closeMs);
+      });
+      try {
+        await Promise.race([Promise.allSettled([...onTheirWay]), bound]);
+      } finally {
+        clearTimeout(timer);
+      }
+      if (onTheirWay.size > 0) mail.warn({ event: "mail", outcome: "cut_off", running: onTheirWay.size }, "The mail module closed with mails on their way");
       await Promise.resolve(transport.close());
     },
   };

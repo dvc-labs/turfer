@@ -69,6 +69,20 @@ const keyboards = { text: null, number: "numeric", decimal: "decimal", time: "nu
 // their kind; a number or a time is text with a keyboard of digits.
 const inputTypes = { text: "text", number: "text", decimal: "text", time: "text", email: "email", password: "password" } as const;
 
+// Each password on the page, with what empties and hides it. A page that is
+// left, as for Google, the browser may keep and bring back with Back as it
+// was: a password typed there, or shown, would stand there for whoever
+// presses Back. So it goes, hidden again, whenever the page is left; the
+// other fields stay (the first external review of turfer#117; Beslissingen
+// 2027-01-01). The listener is made once, outside field: one made inside it
+// would hold the first password field as long as the page lives.
+const forgets = new WeakMap<HTMLInputElement, () => void>();
+let hearingLeave = false;
+
+function forgetPasswords() {
+  for (const each of document.querySelectorAll("input")) forgets.get(each)?.();
+}
+
 export function field({
   label,
   name,
@@ -146,6 +160,17 @@ export function field({
         })
       : null;
   shower?.setAttribute("aria-controls", id);
+  if (type === "password") {
+    forgets.set(input, () => {
+      input.value = "";
+      input.type = "password";
+      if (reveal) shower?.replaceChildren(reveal.show);
+    });
+    if (!hearingLeave) {
+      hearingLeave = true;
+      window.addEventListener("pagehide", forgetPasswords);
+    }
+  }
   const error = el("p", { class: "field__error", attrs: { id: errorId, "aria-live": "polite" } });
   const control = el("div", { class: "field__control" }, input, ...actions, ...(shower ? [shower] : []));
 

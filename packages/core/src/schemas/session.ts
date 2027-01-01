@@ -2,7 +2,7 @@
 // the web app can ask before it knows who is there.
 import { z } from "zod";
 // Sets zod to jitless before this module makes a schema (core-schemas.test.ts).
-import "./common.ts";
+import { Locale } from "./common.ts";
 
 export const SessionState = z.strictObject({
   signed_in: z.boolean(),
@@ -26,12 +26,15 @@ export const isScreenAddress = (path: string): boolean => path.length <= longest
 // come back to, and whether the session stays signed in (the switch on the
 // sign-in screen). A page that registers with Google sends the two yeses of
 // a registration as well (registration.ts): a first sign-in makes an account
-// only with them. Nothing else: no query, no other site.
+// only with them. And the language of the mails of that new account, as
+// chosen on the screen to register (the first external review of
+// turfer#117). Nothing else: no query, no other site.
 export const SignInRequest = z.object({
   return_to: z.string().refine(isScreenAddress),
   stay_signed_in: z.boolean().optional(),
   accepted_terms: z.literal(true).optional(),
   at_least_13: z.literal(true).optional(),
+  locale: Locale.optional(),
 });
 export type SignInRequest = z.infer<typeof SignInRequest>;
 
@@ -48,6 +51,10 @@ export function returnAddress(request: unknown): string {
 // words. Anything else, a page of an older build included, gets the short
 // session.
 export const staysSignedIn = (request: unknown): boolean => z.object({ stay_signed_in: z.literal(true) }).safeParse(request).success;
+
+// The language of the mails that a page sends with the start of a
+// registration with Google; a language Turfer does not write is none.
+export const chosenLocale = (request: unknown): Locale | undefined => z.object({ locale: Locale }).safeParse(request).data?.locale;
 
 // The answer to the start of a sign-in: the address at Google to go to. Only
 // https: the server names the address, and the page checks it.

@@ -132,8 +132,25 @@ describe("lint: TLS to another service", () => {
     ["ignoring STARTTLS, through bracket access", 'export const options: Record<string, boolean> = {};\noptions["ignoreTLS"] = true;'],
     ["ignoring STARTTLS, with a template key", "export const options = { [`ignoreTLS`]: true };"],
     ["going on in plain text, the name kept in a constant", 'const name = "opportunisticTLS";\nexport const options = { [name]: true };'],
+    // The name on the certificate, an old version of TLS, the lowest level
+    // of OpenSSL, and the same settings in the address of a mail service
+    // (the second external review of turfer#117).
+    ["not checking the name on the certificate", "export const options = { tls: { checkServerIdentity: () => undefined } };"],
+    ["not checking the name, through bracket access", 'export const tls: Record<string, unknown> = {};\ntls["checkServerIdentity"] = () => undefined;'],
+    ["an old version of TLS, by the legacy setting", 'export const options = { tls: { secureProtocol: "TLSv1_method" } };'],
+    ["the lowest level of OpenSSL", 'export const options = { tls: { ciphers: "DEFAULT:@SECLEVEL=0" } };'],
+    ["not checking it, in the address of the mail service", 'export const url = "smtps://smtp.mail.example:465/?tls.rejectUnauthorized=false";'],
+    ["ignoring STARTTLS, in a template address", "const host = 'smtp.mail.example';\nexport const url = `smtp://${host}:587/?ignoreTLS=true`;"],
   ])("rejects %s in the server", async (_name, code) => {
     expect(await brokenRules(code, "apps/server/src/probe.ts")).toContain("no-restricted-syntax");
+  });
+
+  it.each([
+    ["a stronger minimum of TLS", 'export const options = { tls: { minVersion: "TLSv1.3" } };'],
+    ["a name that only looks alike", "export const maxVersion = 2_147_483_647;"],
+    ["a sentence that names the setting", 'export const said = "Keep rejectUnauthorized as Node sets it";'],
+  ])("leaves %s alone", async (_name, code) => {
+    expect(await brokenRules(code, "apps/server/src/probe.ts")).toEqual([]);
   });
 
   it("allows TLS from the start with Node's own checks", async () => {

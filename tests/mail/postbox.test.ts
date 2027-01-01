@@ -7,7 +7,7 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import { describe, expect, it } from "vitest";
 import { createLogger } from "../../apps/server/src/logger.ts";
-import { type Envelope, type MailTransport, type PostboxBounds, type TransportMessage, createPostbox, postboxBounds } from "../../apps/server/src/mail/postbox.ts";
+import { type Envelope, type MailTransport, type PostboxBounds, type TransportMessage, closeWaitMs, createPostbox, postboxBounds } from "../../apps/server/src/mail/postbox.ts";
 import { expectCleanLog } from "../http/log-catcher.ts";
 
 // Short times, so that the tests run in a moment; the real ones are checked
@@ -64,10 +64,16 @@ function fakeTransport(mode: "hold" | "ok" | "fail" | "deaf" = "hold") {
   return { transport, calls, held, closed: () => closed };
 }
 
-function postboxWith(transport: MailTransport, options: { lines?: string[]; now?: () => number; bounds?: PostboxBounds } = {}) {
+function postboxWith(transport: MailTransport, options: { lines?: string[]; now?: () => number; bounds?: PostboxBounds; closeMs?: number } = {}) {
   const lines = options.lines ?? [];
   const log = createLogger({ write: (line) => void lines.push(line) });
-  return createPostbox({ transport, log, bounds: options.bounds ?? bounds, ...(options.now ? { now: options.now } : {}) });
+  return createPostbox({
+    transport,
+    log,
+    bounds: options.bounds ?? bounds,
+    ...(options.now ? { now: options.now } : {}),
+    ...(options.closeMs === undefined ? {} : { closeMs: options.closeMs }),
+  });
 }
 
 describe("the postbox of the mail module", () => {
@@ -203,6 +209,68 @@ describe("the postbox of the mail module", () => {
     const fake = fakeTransport("ok");
     await postboxWith(fake.transport).close();
     expect(fake.closed()).toBe(true);
+  });
+
+  // When the server stops, as at a rollout: no mail vanishes without a line,
+  // and none goes to a transport that closed (the second external review of
+  // turfer#117; Beslissingen 2027-01-01).
+  it("when it closes, lets a waiting mail and every new one lapse with a line each, and waits for the mails on their way before it closes its transport", async () => {
+    const fake = fakeTransport("hold");
+    const lines: string[] = [];
+    const postbox = postboxWith(fake.transport, { lines, closeMs: 1_000 });
+    const running = [postbox.post("codes", envelope()), postbox.post("codes", envelope())];
+    const waiting = postbox.post("codes", envelope());
+    await sleep(5);
+
+    const closing = postbox.close();
+    await sleep(5);
+    expect(await Promise.race([waiting, sleep(50).then(() => "pending")])).toBe("dropped");
+    expect(await postbox.post("notices", envelope("invented_notice"))).toBe("dropped");
+    expect(fake.calls).toHaveLength(2);
+    expect(fake.closed()).toBe(false);
+
+    for (const entry of [...fake.held]) entry.release();
+    expect(await Promise.all(running)).toEqual(["sent", "sent"]);
+    await closing;
+    expect(fake.closed()).toBe(true);
+    const said = lines.map((line) => JSON.parse(line) as Record<string, unknown>);
+    expect(said.filter((line) => line["outcome"] === "dropped").map((line) => [line["lane"], line["error"]])).toEqual([
+      ["codes", "ECLOSED"],
+      ["notices", "ECLOSED"],
+    ]);
+    expect(said.filter((line) => line["outcome"] === "sent")).toHaveLength(2);
+    expectCleanLog(lines, { addresses: [address], codes: [code] });
+  });
+
+  it("closes after its bound while a mail is still on its way, and says in a line how many were cut off", async () => {
+    const fake = fakeTransport("deaf");
+    const lines: string[] = [];
+    const postbox = postboxWith(fake.transport, { lines, closeMs: 100, bounds: { ...bounds, sendMs: 5_000 } });
+    void postbox.post("codes", envelope());
+    await sleep(5);
+
+    const started = performance.now();
+    await postbox.close();
+    const took = performance.now() - started;
+
+    expect(took).toBeGreaterThanOrEqual(90);
+    expect(took).toBeLessThan(400);
+    expect(fake.closed()).toBe(true);
+    expect(lines.map((line) => JSON.parse(line) as Record<string, unknown>).filter((line) => line["outcome"] === "cut_off")).toMatchObject([{ event: "mail", running: 1 }]);
+  });
+
+  it("closes at once when no mail is on its way", async () => {
+    const fake = fakeTransport("ok");
+    const started = performance.now();
+    await postboxWith(fake.transport, { closeMs: 1_000 }).close();
+    expect(performance.now() - started).toBeLessThan(100);
+    expect(fake.closed()).toBe(true);
+  });
+
+  // Inside the 10 s that Docker gives from SIGTERM to SIGKILL, with room
+  // for the requests that end first.
+  it("waits at most 5 s for the mails on their way when it closes", () => {
+    expect(closeWaitMs).toBe(5_000);
   });
 
   it("has the numbers that were chosen: 2 codes and 1 notice at once, 20 waiting, 10 s to wait and 20 s to send", () => {

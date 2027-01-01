@@ -102,7 +102,9 @@ test("leads from sign-in to the screen to register, where registering with Googl
   const start = await started;
   await page.waitForURL((url) => url.origin !== own);
 
-  expect(start.postDataJSON()).toEqual({ return_to: "/app/register", stay_signed_in: false, accepted_terms: true, at_least_13: true });
+  // With the language of the mails, prefilled from the browser, which speaks
+  // English (en-US) in the tests.
+  expect(start.postDataJSON()).toEqual({ return_to: "/app/register", stay_signed_in: false, accepted_terms: true, at_least_13: true, locale: "en" });
   expect((await start.response())?.status()).toBe(200);
   expect(errors).toEqual([]);
 });

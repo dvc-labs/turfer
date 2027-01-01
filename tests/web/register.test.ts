@@ -535,13 +535,25 @@ describe("registering with Google, on the screen to register", () => {
     await settle();
 
     expect(sent).toEqual([
-      { key: "POST /v1/auth/sign-in/social", body: { return_to: "/app/register", stay_signed_in: false, accepted_terms: true, at_least_13: true } },
+      { key: "POST /v1/auth/sign-in/social", body: { return_to: "/app/register", stay_signed_in: false, accepted_terms: true, at_least_13: true, locale: "nl" } },
     ]);
     const told = calls.findIndex((call) => call.method === "TOLD");
     const start = calls.findIndex((call) => call.url === "/v1/auth/sign-in/social");
     expect(told).toBeGreaterThanOrEqual(0);
     expect(told).toBeLessThan(start);
     expect(navigate).toHaveBeenCalledWith(googleUrl);
+  });
+
+  // The language of the mails holds for both ways of registering (the
+  // first external review of turfer#117).
+  it("starts with the language chosen for the mails, as a registration with a password does", async () => {
+    const { sent } = await open({ "POST /v1/auth/sign-in/social": () => Response.json({ url: googleUrl, redirect: true }) });
+    document.querySelector<HTMLInputElement>('input[name="locale"][value="de"]')?.click();
+    tick("at-least-13");
+    tick("accepted-terms");
+    buttonNamed(t("register.google")).click();
+    await settle();
+    expect(sent.map((entry) => entry.body)).toEqual([{ return_to: "/app/register", stay_signed_in: false, accepted_terms: true, at_least_13: true, locale: "de" }]);
   });
 
   it("asks nothing of the address or the password, and sends nothing without both boxes", async () => {

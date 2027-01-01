@@ -85,6 +85,22 @@ describe("configuration", () => {
     expect(failure.missing).toEqual(["SMTP_USER", "SMTP_PASSWORD"]);
   });
 
+  // A login to the mail service is a user and its password, also on a Mac:
+  // one alone would send without a login, or ask one without a password
+  // (the second external review of turfer#117).
+  it.each([
+    ["a password without a user", { SMTP_PASSWORD: "invented-password" }, "SMTP_USER"],
+    ["a user without a password", { SMTP_USER: "invented-user" }, "SMTP_PASSWORD"],
+  ])("refuses %s outside production, naming only the other", (_name, login, name) => {
+    const failure = failureOf({ ...local, ...login });
+    expect([failure.missing, failure.invalid]).toEqual([[name], []]);
+    expect(failure.message).not.toContain("invented-password");
+  });
+
+  it("takes a whole login outside production", () => {
+    expect(loadConfig({ ...local, SMTP_PORT: "587", SMTP_USER: "invented-user", SMTP_PASSWORD: "invented-password" })).toMatchObject({ SMTP_USER: "invented-user" });
+  });
+
   // TLS from the start, with the certificate checked, on the port of the
   // mail service that speaks it: in production anything else is a setting
   // that would send mail, codes included, without TLS (accounts.md in

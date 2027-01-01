@@ -578,6 +578,7 @@ describe("what the library gets", () => {
         stay_signed_in: true,
         accepted_terms: true,
         at_least_13: true,
+        locale: "fr",
         provider: "github",
         callbackURL: "//elders.example",
         newUserCallbackURL: "//elders.example",
@@ -611,7 +612,7 @@ describe("what the library gets", () => {
       provider: "google",
       callbackURL: "/app/rides",
       errorCallbackURL: "/app/rides",
-      additionalData: { staySignedIn: true, agreedToTerms: true },
+      additionalData: { staySignedIn: true, agreedToTerms: true, locale: "fr" },
     });
     // Only Google's way back keeps its query: the library needs its code and
     // its state, and takes nothing else from it.
@@ -1045,6 +1046,30 @@ describe("the agreement at a first sign-in with Google", () => {
     const { browser } = await signIn(made, google, identity, new Browser(), {}, undefined, { agreed: false });
 
     expect(browser.jar.has(sessionCookie)).toBe(true);
+  });
+
+  // The language of the mails chosen on the screen to register holds for
+  // Google too: it rides in the same encrypted state as the two yeses (the
+  // first external review of turfer#117). Only a new account takes it.
+  it("gives a new account the language chosen at the start of its registration, and keeps it when the account signs in again", async () => {
+    const identity = newcomer(5);
+    const made = appFor(identity.sub);
+    const localeOf = async () =>
+      (await env.owner.query<{ locale: string }>(`select locale from auth."user" where email = $1`, [identity.email])).rows[0]?.locale;
+
+    await signIn(made, google, identity, new Browser(), {}, { return_to: "/app", locale: "fr" });
+    expect(await localeOf()).toBe("fr");
+
+    await signIn(made, google, identity, new Browser(), {}, { return_to: "/app", locale: "de" });
+    expect(await localeOf()).toBe("fr");
+  });
+
+  it("counts a language Turfer does not write as none: Dutch", async () => {
+    const identity = newcomer(6);
+
+    await signIn(appFor(identity.sub), google, identity, new Browser(), {}, { return_to: "/app", locale: "xx" });
+
+    expect((await env.owner.query<{ locale: string }>(`select locale from auth."user" where email = $1`, [identity.email])).rows[0]?.locale).toBe("nl");
   });
 
   it("still refuses a Google account that may not get in, with its own code, also with the yeses", async () => {

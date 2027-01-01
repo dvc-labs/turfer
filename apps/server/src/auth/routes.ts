@@ -2,7 +2,7 @@
 // every other address under /v1/auth is answered by Fastify with 404, however
 // it is spelled. A list of allowed routes misses nothing a plugin adds later,
 // where a list of closed ones would.
-import { type ErrorCode, agreesToTerms, returnAddress, staysSignedIn } from "@turfer/core";
+import { type ErrorCode, agreesToTerms, chosenLocale, returnAddress, staysSignedIn } from "@turfer/core";
 import type { FastifyBaseLogger, FastifyReply, FastifyRequest, RouteHandlerMethod } from "fastify";
 import { type BodyLimit, routeBodyLimit } from "../http/limits.ts";
 import type { AnyApp, RouteSpec } from "../http/routes.ts";
@@ -43,14 +43,14 @@ export type AuthPath = (typeof authRoutes)[number]["path"];
 // library keeps it in the encrypted state of the sign-in, and auth.ts reads
 // it back when the session is made. The same state carries whether the page
 // sent the two yeses of a registration: only then does a first sign-in make
-// an account (step 4.1).
+// an account (step 4.1), and the language of the mails that account gets.
 function signIn(sent: unknown): string {
   const address = returnAddress(sent);
   return JSON.stringify({
     provider: "google",
     callbackURL: address,
     errorCallbackURL: address,
-    additionalData: { staySignedIn: staysSignedIn(sent), agreedToTerms: agreesToTerms(sent) },
+    additionalData: { staySignedIn: staysSignedIn(sent), agreedToTerms: agreesToTerms(sent), locale: chosenLocale(sent) },
   });
 }
 

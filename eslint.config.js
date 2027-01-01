@@ -133,13 +133,22 @@ const syncHashing = [
 // environment variable that does the same for every connection is refused
 // by config.ts. In any spelling that names the option: a key, bracket
 // access, a template or a string kept in a constant (CodeRabbit on
-// turfer#117).
-const tlsMessage = "Keep TLS and Node's own checks of the certificate: no rejectUnauthorized, ignoreTLS or opportunisticTLS in the server.";
-const weakerTlsNames = "/^(rejectUnauthorized|ignoreTLS|opportunisticTLS)$/";
+// turfer#117), and as a setting in the address of a mail service. Also the
+// check of the name on the certificate, an old version of TLS and the
+// lowest level of OpenSSL (the second external review of turfer#117).
+const tlsMessage =
+  "Keep TLS and Node's own checks of the certificate: no rejectUnauthorized, checkServerIdentity, secureProtocol, ignoreTLS, opportunisticTLS or @SECLEVEL=0 in the server.";
+const weakerTlsNames = "/^(rejectUnauthorized|checkServerIdentity|secureProtocol|ignoreTLS|opportunisticTLS)$/";
+// The same names as a setting in the address of a mail service
+// (smtps://…/?tls.rejectUnauthorized=false), and the level of OpenSSL that
+// lets an old TLS and weak keys back in.
+const weakerTlsInText = "/(^|[.?&])(rejectUnauthorized|checkServerIdentity|secureProtocol|ignoreTLS|opportunisticTLS)=|@SECLEVEL=0/";
 const weakerTls = [
   { selector: `Identifier[name=${weakerTlsNames}]`, message: tlsMessage },
   { selector: `Literal[value=${weakerTlsNames}]`, message: tlsMessage },
   { selector: `TemplateElement[value.cooked=${weakerTlsNames}]`, message: tlsMessage },
+  { selector: `Literal[value=${weakerTlsInText}]`, message: tlsMessage },
+  { selector: `TemplateElement[value.cooked=${weakerTlsInText}]`, message: tlsMessage },
 ];
 
 // Every environment variable is read, and validated, in one place.

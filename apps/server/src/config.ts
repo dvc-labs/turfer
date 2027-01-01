@@ -120,6 +120,17 @@ function schemaFor(production: boolean) {
       PASSWORD_PEPPERS: versionedKeys,
       TRUSTED_PROXIES: proxies,
     })
+    // A login to the mail service is a user and its password, also outside
+    // production: one alone would send without a login, or ask one without
+    // a password (the second external review of turfer#117).
+    .refine((config) => config.SMTP_USER !== undefined || config.SMTP_PASSWORD === undefined, {
+      path: ["SMTP_USER"],
+      message: "A mail password without a user",
+    })
+    .refine((config) => config.SMTP_PASSWORD !== undefined || config.SMTP_USER === undefined, {
+      path: ["SMTP_PASSWORD"],
+      message: "A mail user without a password",
+    })
     // A second account that is the first one is a mistake.
     .refine((config) => config.GOOGLE_ALLOWED_SUB_TWO !== config.GOOGLE_ALLOWED_SUB, {
       path: ["GOOGLE_ALLOWED_SUB_TWO"],
