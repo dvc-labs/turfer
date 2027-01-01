@@ -122,7 +122,7 @@ describe("the HTML of a mail", () => {
   // the text or in a style (the first external review of turfer#117; a
   // webmail makes https://host of //host and \\host).
   it("refuses an href or src that does not start with APP_URL, whatever it holds, and a // that no https: stands before", () => {
-    for (const ours of ['<a href="https://turfer.example/app/reset#abc">x</a>', '<a href="https://turfer.example/app?a=1&amp;b=2">x</a>', '<img src="cid:turfer-wordmark" width="128">']) {
+    for (const ours of ["Open https://turfer.example/app/register.", "(https://turfer.example/app)", '<a href="https://turfer.example/app/reset#abc">x</a>', '<a href="https://turfer.example/app?a=1&amp;b=2">x</a>', '<img src="cid:turfer-wordmark" width="128">']) {
       expect(() => linksStartWith(ours, appUrl), ours).not.toThrow();
     }
     for (const elsewhere of [
@@ -150,6 +150,11 @@ describe("the HTML of a mail", () => {
       "Open https:/elders.example/x",
       '<td style="background: url(https:/elders.example/p.png)">x</td>',
       '<img src="cid:turfer-wordmark" srcset="https:\\\\elders.example/p.png 2x">',
+      // Glued to a word, as by a missing space (the second external
+      // re-review of turfer#117, third round).
+      "Codehttps://elders.example",
+      "123456https://elders.example",
+      "_https://elders.example_",
     ]) {
       expect(() => linksStartWith(elsewhere, appUrl), elsewhere).toThrow();
     }
