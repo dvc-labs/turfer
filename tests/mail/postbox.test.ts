@@ -176,6 +176,11 @@ describe("the postbox of the mail module", () => {
     expect(sent).toMatchObject({ event: "mail", kind: "registration_code", locale: "nl", outcome: "sent", message_id: "1.invented" });
     // The code of the error only: its message may hold the address.
     expect(failed).toMatchObject({ event: "mail", kind: "registration_code", locale: "nl", outcome: "failed", error: "EENVELOPE" });
+    // Only these fields: masking in logger.ts is a safety net, not a
+    // permission, so an address that it would mask may not be there either.
+    const own = ["event", "kind", "level", "locale", "module", "msg", "outcome", "time"];
+    expect(Object.keys(sent ?? {}).sort()).toEqual([...own, "message_id"].sort());
+    expect(Object.keys(failed ?? {}).sort()).toEqual([...own, "error"].sort());
     expectCleanLog(lines, { addresses: [address], codes: [code, "Je code"] });
   });
 
