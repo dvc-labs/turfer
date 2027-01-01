@@ -1,0 +1,10 @@
+{
+  "from": "Turfer",
+  "footer": "© 2026 Turfer",
+  "registrationCode": {
+    "subject": "Je code voor Turfer",
+    "intro": "Je code om je e-mailadres bij Turfer te bevestigen:",
+    "where": "Typ ze in het tabblad waar je registreerde. De code geldt {{minutes}} minuten.",
+    "ignore": "Vroeg je dit niet aan? Negeer deze mail dan: zonder de code gebeurt er niets."
+  }
+}
