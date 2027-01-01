@@ -16,7 +16,7 @@ import {
   formatNumber,
   keysOf,
   missingKeys,
-  pickLocale,
+  accountLocale, pickLocale,
 } from "@turfer/i18n";
 
 const root = new URL("../", import.meta.url);
@@ -41,6 +41,23 @@ describe("the language of the browser", () => {
     [[], "nl"],
   ])("%j gives %s", (preferred, locale) => {
     expect(pickLocale(preferred)).toBe(locale);
+  });
+});
+
+// The mails are there in all four languages, the screens only in Dutch: a
+// registration prefills the language of the mails from the browser apart
+// from the language of the screens (Beslissingen 2027-01-01).
+describe("the language of an account's mails, from the browser", () => {
+  it.each([
+    [["nl-BE", "en"], "nl"],
+    [["fr-BE", "fr"], "fr"],
+    [["de-AT"], "de"],
+    [["en-GB", "fr"], "en"],
+    [["ja", "EN-us"], "en"],
+    [["ja"], "nl"],
+    [[], "nl"],
+  ])("%j gives %s", (preferred, locale) => {
+    expect(accountLocale(preferred)).toBe(locale);
   });
 });
 

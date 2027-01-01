@@ -35,6 +35,10 @@ const writes = [
   "paintLine",
   "putMe",
   "importFile",
+  // A registration writes no data of an account, but a password sent again
+  // counts towards a limit (4.3): what its answer means comes from the one
+  // table, and it is never sent again by itself (api/client.md, part 11).
+  "signUp",
 ];
 
 // The block, as a file of the web app imports it.

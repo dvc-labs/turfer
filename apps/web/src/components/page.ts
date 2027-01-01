@@ -37,16 +37,17 @@ export interface PageOptions {
   // page, with cancel beside it (Beslissingen 2026-12-30, choice 1): a
   // button the form made, which sends it by its form attribute, or one that
   // calls onClick.
-  // Beside it a button of another kind may stand, such as the one that
-  // opens registering on sign-in (beside): in the row, it takes no line of
-  // its own.
+  // Beside it a button of another kind may stand, such as registering with
+  // Google beside registering with a password, or a link in words, such as
+  // the way to register on sign-in (beside): in the row, it takes no line
+  // of its own.
   mainAction?:
-    | { label: string; onClick: (button: HTMLButtonElement) => void; cancel?: Cancel; beside?: HTMLButtonElement }
+    | { label: string; onClick: (button: HTMLButtonElement) => void; cancel?: Cancel; beside?: Beside }
     | { label: string; href: string }
-    | { button: HTMLButtonElement; cancel?: Cancel; beside?: HTMLButtonElement };
+    | { button: HTMLButtonElement; cancel?: Cancel; beside?: Beside };
   // What stands under the main action: something for fewer visitors than
-  // that action is for, such as registering on sign-in, opened by the
-  // button beside it.
+  // that action is for, opened by the button beside it (disclosureButton).
+  // No screen has one now: registering moved to its own screen.
   below?: (Node | null | false)[];
   // Only for someone who is signed in: first in the menu of the header.
   signOut?: (button: HTMLButtonElement) => void;
@@ -82,6 +83,10 @@ function themeControl(t: T, onThemeChosen: PageOptions["onThemeChosen"], header:
     },
   });
 }
+
+// What stands beside the main action: a button the screen made, or a link
+// in words that the page makes itself.
+export type Beside = HTMLButtonElement | { label: string; href: string };
 
 // Gives the main action it drew, for a screen that changes it later (setKind).
 // The way out of a form without keeping it: a link back, as Terug goes (its
@@ -142,7 +147,8 @@ export function renderPage(t: T, { title, content = [], back, mainAction, below 
         : button({ label: mainAction.label, onClick: () => mainAction.onClick(main as HTMLButtonElement) });
   const cancel = mainAction && "cancel" in mainAction && mainAction.cancel ? mainAction.cancel : null;
   const cancelLink = cancel ? buttonLink({ label: cancel.label, href: cancel.href, kind: "secondary", ...(cancel.back ? { back: cancel.back } : {}) }) : null;
-  const beside = mainAction && "beside" in mainAction && mainAction.beside ? mainAction.beside : null;
+  const besideOption = mainAction && "beside" in mainAction && mainAction.beside ? mainAction.beside : null;
+  const beside = besideOption === null ? null : besideOption instanceof HTMLButtonElement ? besideOption : buttonLink({ label: besideOption.label, href: besideOption.href, kind: "text" });
   const shown = content.filter((node): node is Node => Boolean(node));
   const under = below.filter((node): node is Node => Boolean(node));
 

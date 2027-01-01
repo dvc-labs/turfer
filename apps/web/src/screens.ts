@@ -4,6 +4,7 @@
 import type { App } from "./app.ts";
 import { type RouterOptions, appBase } from "./components/router.ts";
 import { exportAddress, showExportImport } from "./export-import.ts";
+import { registerAddress } from "./addresses.ts";
 import { showNotFound } from "./not-found.ts";
 import { paybackAddress, showPayback } from "./payback.ts";
 import { showNewRide, showRideEdit } from "./ride-form.ts";
@@ -19,6 +20,9 @@ export function appScreens(app: App): RouterOptions {
       // Sign-in comes back here. Someone who is signed in goes on to the
       // rides, which take the place of this address.
       [appBase]: (still) => void app.session.open(still, () => app.go(ridesAddress, { replace: true })),
+      // Registering, for a visitor: a signed-in Turfer goes on to the rides,
+      // which take the place of this address.
+      [registerAddress]: (still) => void app.session.register(still, () => app.go(ridesAddress, { replace: true })),
       [ridesAddress]: (still) => void showRides(app, still),
       [newRideAddress]: (still) => void showNewRide(app, still),
       [editRideAddress]: (still) => void showRideEdit(app, still),

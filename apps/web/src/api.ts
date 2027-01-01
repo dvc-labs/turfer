@@ -27,6 +27,8 @@ import {
   SegmentTombstone,
   StopWipe,
   type SegmentWrite,
+  SignUpAnswer,
+  type SignUpRequest,
   Stop,
   type StopWrite,
   Tariffs,
@@ -126,6 +128,10 @@ export interface Client {
   // an answer of a newer build is heard (build.ts).
   me: () => Promise<Me>;
   putMe: (write: MeWrite) => Promise<Me>;
+  // A registration with e-mail and password (register.ts): the same answer
+  // for every address, and no session. A write, through the same fetch, so
+  // that what its answer means comes from the one table (outcome.ts).
+  signUp: (request: SignUpRequest) => Promise<SignUpAnswer>;
   book: () => Book;
   // Hears that the book changed: after a read, and after a write that came
   // through, also one whose own screen was left by then. A list on show
@@ -341,6 +347,7 @@ export function createClient(fetch: typeof window.fetch, outdated: () => boolean
     book,
     me: () => call("GET", "/v1/me", Me),
     putMe: (write) => call("PUT", "/v1/me", Me, write),
+    signUp: (request) => call("POST", "/v1/auth/sign-up/email", SignUpAnswer, request),
     onChange(listener) {
       listeners.add(listener);
       return () => void listeners.delete(listener);

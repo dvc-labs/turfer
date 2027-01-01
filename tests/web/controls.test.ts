@@ -68,6 +68,38 @@ describe("form field", () => {
     expect(note.input.maxLength).toBe(30);
   });
 
+  // A real e-mail field, so that a phone shows the keyboard with @ and a
+  // password manager knows what to fill in; the page checks it, not the
+  // browser (the form says novalidate).
+  it("asks for an e-mail address as one, without corrections", () => {
+    const address = field({ label: "E-mailadres", name: "email", type: "email", autocomplete: "email" });
+
+    expect([address.input.type, address.input.inputMode, address.input.autocomplete]).toEqual(["email", "email", "email"]);
+    expect(address.input.getAttribute("autocapitalize")).toBe("none");
+    expect(address.input.getAttribute("spellcheck")).toBe("false");
+  });
+
+  // NIST SP 800-63B-4 asks to let a password be shown rather than typed
+  // twice (Beslissingen 2027-01-01).
+  it("hides a password, and shows it with the button beside it until that is pressed again", () => {
+    const password = field({ label: "Wachtwoord", name: "password", type: "password", autocomplete: "new-password", reveal: { show: "Toon", hide: "Verberg" } });
+    document.body.append(password.root);
+    const shower = password.root.querySelector(".field__control button");
+    if (!(shower instanceof HTMLButtonElement)) throw new Error("no button to show the password");
+
+    expect([password.input.type, password.input.autocomplete, password.input.getAttribute("spellcheck")]).toEqual(["password", "new-password", "false"]);
+    expect(password.input.getAttribute("autocapitalize")).toBe("none");
+    expect([shower.textContent, shower.type, shower.getAttribute("aria-pressed"), shower.getAttribute("aria-controls")]).toEqual(["Toon", "button", "false", password.input.id]);
+
+    password.input.value = " een zin met spaties ";
+    shower.click();
+    expect([password.input.type, shower.textContent, shower.getAttribute("aria-pressed")]).toEqual(["text", "Verberg", "true"]);
+    expect(password.input.value).toBe(" een zin met spaties ");
+
+    shower.click();
+    expect([password.input.type, shower.textContent, shower.getAttribute("aria-pressed")]).toEqual(["password", "Toon", "false"]);
+  });
+
   it("takes small buttons beside it, such as now", () => {
     const now = button({ label: "nu", kind: "secondary", size: "compact" });
     const departure = field({ label: "Gepland vertrek", name: "departure", type: "time", actions: [now] });

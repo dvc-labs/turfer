@@ -1,0 +1,395 @@
+// @vitest-environment happy-dom
+// Registering, at /app/register (Beslissingen 2027-01-01): for a visitor the
+// form with an e-mail address, a password that can be shown, the language of
+// the mails and the two yes, and then the one answer the server gives for
+// every address; registering with Google from the same screen; a signed-in
+// Turfer goes on to the rides. The server is played by a stand-in for fetch;
+// e2e/register.spec.ts opens the screen in the browsers.
+import { createTranslator } from "@turfer/i18n";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { createClient } from "../../apps/web/src/api.ts";
+import { watchBuild } from "../../apps/web/src/build.ts";
+import { createSession } from "../../apps/web/src/sign-in.ts";
+
+const { t } = createTranslator("nl");
+
+// The build of the page, and that of a newer Turfer.
+const ownBuild = "0190c8a0-0000-4000-8000-0000000000aa";
+const newerBuild = "0190c8a0-0000-4000-8000-0000000000ff";
+const googleUrl = "https://provider.example/authorize?client_id=invented";
+const confirmAddress = () => Response.json({ next: "confirm_address" });
+
+function server(answers: Record<string, (body: unknown) => Response | Promise<Response>>) {
+  const calls: { url: string; method: string }[] = [];
+  const sent: { key: string; body: unknown }[] = [];
+  const fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const address = input instanceof Request ? input.url : input instanceof URL ? input.href : input;
+    const request = new Request(new URL(address, "http://127.0.0.1"), init);
+    const key = `${request.method} ${new URL(request.url).pathname}`;
+    calls.push({ url: new URL(request.url).pathname, method: request.method });
+    const text = await request.text();
+    const body: unknown = text === "" ? undefined : JSON.parse(text);
+    if (body !== undefined) sent.push({ key, body });
+    const answer = answers[key];
+    return answer ? answer(body) : Response.json({ code: "not_found" }, { status: 404 });
+  });
+  return { fetch: fetch as unknown as typeof globalThis.fetch, calls, sent };
+}
+
+interface At {
+  search?: string;
+  languages?: readonly string[];
+  still?: () => boolean;
+}
+
+async function open(answers: Record<string, (body: unknown) => Response | Promise<Response>>, { search = "", languages = ["nl-BE", "nl"], still = () => true }: At = {}) {
+  const { fetch, calls, sent } = server({ "GET /v1/session": () => Response.json({ signed_in: false }), ...answers });
+  const build = watchBuild({ own: () => ownBuild });
+  const client = createClient(build.checked(fetch), build.outdated);
+  const navigate = vi.fn();
+  const signingIn = vi.fn(() => void calls.push({ url: "the other tabs", method: "TOLD" }));
+  const signedIn = vi.fn();
+  const address = { path: "/app/register", search };
+  const session = createSession(t, {
+    fetch,
+    account: client,
+    navigate,
+    signingIn,
+    leave: vi.fn(),
+    path: () => address.path,
+    search: () => address.search,
+    setSearch: (query) => {
+      address.search = query;
+    },
+    storage: () => sessionStorage,
+    languages: () => languages,
+  });
+  await session.register(still, signedIn);
+  await settle();
+  return { calls, sent, navigate, signingIn, signedIn, address, session };
+}
+
+function settle() {
+  return new Promise((resolve) => setTimeout(resolve, 0));
+}
+
+const input = (name: string) => {
+  const found = document.querySelector<HTMLInputElement>(`input[name="${name}"]`);
+  if (!found) throw new Error(`no field ${name}`);
+  return found;
+};
+const buttonNamed = (label: string) => {
+  const found = [...document.querySelectorAll("button")].find((candidate) => candidate.textContent === label);
+  if (!found) throw new Error(`no button ${label}`);
+  return found;
+};
+const type = (name: string, value: string) => {
+  input(name).value = value;
+  input(name).dispatchEvent(new Event("input", { bubbles: true }));
+};
+const tick = (name: string) => input(name).click();
+const errorOf = (name: string) => {
+  const described = (input(name).getAttribute("aria-describedby") ?? "").split(" ").filter(Boolean);
+  return described.map((id) => document.getElementById(id)?.textContent ?? "").find((text) => text !== "" && text !== t("register.passwordHint")) ?? null;
+};
+const formError = () => document.querySelector(".form__error")?.textContent ?? "";
+
+// A registration as a visitor fills it in.
+function fillIn({ email = "invented.person@example.com", password = "a sentence of my own", boxes = true } = {}) {
+  type("email", email);
+  type("password", password);
+  if (boxes) {
+    tick("at-least-13");
+    tick("accepted-terms");
+  }
+}
+
+const register = () => buttonNamed(t("register.submit")).click();
+
+beforeEach(() => {
+  document.body.replaceChildren();
+  sessionStorage.clear();
+  localStorage.clear();
+});
+
+describe("registering", () => {
+  it("shows a visitor the form: address, password with Toon, the language of the mails, two boxes, Registreren first and Google beside it", async () => {
+    await open({});
+
+    expect(document.title).toBe(t("register.title"));
+    expect(document.querySelector("h1")?.textContent).toBe(t("register.heading"));
+    expect([input("email").type, input("email").autocomplete]).toEqual(["email", "email"]);
+    expect([input("password").type, input("password").autocomplete]).toEqual(["password", "new-password"]);
+    expect(buttonNamed(t("register.show")).getAttribute("aria-pressed")).toBe("false");
+    expect([...document.querySelectorAll('input[name="locale"]')].map((choice) => (choice as HTMLInputElement).value)).toEqual(["nl", "fr", "de", "en"]);
+    const languages = [...document.querySelectorAll("fieldset")].find((group) => group.querySelector('input[name="locale"]'));
+    expect(languages?.querySelector("legend")?.textContent).toBe(t("register.language"));
+    // Each language in its own words, as a visitor who reads it looks for it.
+    for (const name of ["Nederlands", "Français", "Deutsch", "English"]) expect(languages?.textContent).toContain(name);
+    expect([input("at-least-13").checked, input("accepted-terms").checked]).toEqual([false, false]);
+    const row = [...document.querySelectorAll(".page-action button")].map((button) => button.textContent);
+    expect(row).toEqual([t("register.submit"), t("register.google")]);
+    expect(buttonNamed(t("register.submit")).className).toContain("button--primary");
+    expect(buttonNamed(t("register.google")).className).toContain("button--secondary");
+    // The header offers the way to sign in.
+    expect(document.querySelector(".page-header .account-link")?.getAttribute("href")).toBe("/app");
+  });
+
+  it("sends a signed-in Turfer on, in place of the address, and draws no form", async () => {
+    const { signedIn } = await open({ "GET /v1/session": () => Response.json({ signed_in: true }) });
+    expect(signedIn).toHaveBeenCalledTimes(1);
+    expect(document.querySelector('input[name="password"]')).toBeNull();
+  });
+
+  it.each([
+    [["fr-BE", "fr"], "fr"],
+    [["de-DE"], "de"],
+    [["en-GB", "nl"], "en"],
+    [["es-ES", "de"], "de"],
+    [["es-ES"], "nl"],
+    [[], "nl"],
+  ] as const)("prefills the language of the mails from the browser: %j gives %s", async (languages, locale) => {
+    await open({}, { languages });
+    expect(document.querySelector<HTMLInputElement>('input[name="locale"]:checked')?.value).toBe(locale);
+  });
+
+  it("sends the address, the password as typed, the chosen language and both yes, and then says what comes next", async () => {
+    const { sent, calls, signingIn } = await open({ "POST /v1/auth/sign-up/email": confirmAddress }, { languages: ["nl"] });
+    fillIn({ password: "  spaces stay, as typed  " });
+    document.querySelector<HTMLInputElement>('input[name="locale"][value="fr"]')?.click();
+    register();
+    await settle();
+    await settle();
+
+    expect(sent).toEqual([
+      {
+        key: "POST /v1/auth/sign-up/email",
+        body: { email: "invented.person@example.com", password: "  spaces stay, as typed  ", locale: "fr", accepted_terms: true, at_least_13: true },
+      },
+    ]);
+    // A registration gives no session, so the other tabs have nothing to hear.
+    expect(signingIn).not.toHaveBeenCalled();
+    expect(calls.filter((call) => call.method === "TOLD")).toEqual([]);
+    expect(document.querySelector(".page-content")?.textContent).toContain(t("register.sent"));
+    expect(document.querySelector('input[name="password"]')).toBeNull();
+    const toSignIn = document.querySelector<HTMLAnchorElement>(".page-action a");
+    expect([toSignIn?.textContent, toSignIn?.getAttribute("href")]).toEqual([t("register.toSignIn"), "/app"]);
+  });
+
+  it.each([
+    ["no address", { email: "" }, "email", "register.emailWrong"],
+    ["an address that is none", { email: "invented.person" }, "email", "register.emailWrong"],
+    ["a password of 7 characters", { password: "seven77" }, "password", "register.tooShort"],
+    ["a password of 129 characters", { password: "p".repeat(129) }, "password", "register.tooLong"],
+  ] as const)("sends nothing with %s, says so at the field, and puts the keyboard there", async (_, filled, name, key) => {
+    const { sent } = await open({ "POST /v1/auth/sign-up/email": confirmAddress });
+    fillIn(filled);
+    register();
+    await settle();
+
+    expect(sent).toEqual([]);
+    expect(errorOf(name)).toBe(t(key));
+    expect(input(name).getAttribute("aria-invalid")).toBe("true");
+    expect(formError()).toBe(t("form.check"));
+    expect(document.activeElement).toBe(input(name));
+  });
+
+  it("counts a password as the server does: each character once, in one spelling", async () => {
+    const { sent } = await open({ "POST /v1/auth/sign-up/email": confirmAddress });
+    // Eight letters, four of them an e and an accent that make one é, and
+    // an emoji that is two UTF-16 units.
+    fillIn({ password: "cafe\u0301cafe\u0301😀😀" });
+    register();
+    await settle();
+    expect(sent).toHaveLength(1);
+  });
+
+  it("sends nothing without both boxes, says which is missing, and puts the keyboard there", async () => {
+    const { sent } = await open({ "POST /v1/auth/sign-up/email": confirmAddress });
+    fillIn({ boxes: false });
+    tick("accepted-terms");
+    register();
+    await settle();
+
+    expect(sent).toEqual([]);
+    expect(input("at-least-13").getAttribute("aria-invalid")).toBe("true");
+    expect(input("accepted-terms").getAttribute("aria-invalid")).toBeNull();
+    expect(formError()).toBe(t("signIn.tickBoth"));
+    expect(document.activeElement).toBe(input("at-least-13"));
+  });
+
+  it("forgets what was wrong once it is put right, and then sends", async () => {
+    const { sent } = await open({ "POST /v1/auth/sign-up/email": confirmAddress });
+    fillIn({ password: "short" });
+    register();
+    await settle();
+    type("password", "long enough now");
+    register();
+    await settle();
+    expect(sent).toHaveLength(1);
+    expect(document.querySelector('input[name="password"]')).toBeNull();
+  });
+
+  it.each([
+    ["password_breached", 400, "password"],
+    ["password_too_short", 400, "password"],
+    ["password_too_long", 400, "password"],
+  ] as const)("says %s at the password, keeps what was typed, and is ready again", async (code, status, name) => {
+    const { sent } = await open({ "POST /v1/auth/sign-up/email": () => Response.json({ code }, { status }) });
+    fillIn();
+    register();
+    await settle();
+    await settle();
+
+    expect(sent).toHaveLength(1);
+    expect(errorOf(name)).toBe(t(code === "password_breached" ? "register.breached" : code === "password_too_short" ? "register.tooShort" : "register.tooLong"));
+    expect(input("email").value).toBe("invented.person@example.com");
+    expect(input("password").value).toBe("a sentence of my own");
+    expect([input("at-least-13").checked, input("accepted-terms").checked]).toEqual([true, true]);
+    expect(buttonNamed(t("register.submit")).disabled).toBe(false);
+  });
+
+  it.each([
+    ["password_check_unavailable", 503, "register.checkUnavailable", "error"],
+    ["server_busy", 503, "register.busy", "error"],
+    ["validation_failed", 400, "register.refused", "error"],
+    ["bad_request", 400, "register.refused", "error"],
+    ["payload_too_large", 413, "register.refused", "error"],
+    ["origin_not_allowed", 403, "register.refused", "error"],
+  ] as const)("says %s above the button in its own words, keeps what was typed, and never sends it again by itself", async (code, status, key, kind) => {
+    const { sent } = await open({ "POST /v1/auth/sign-up/email": () => Response.json({ code }, { status, headers: { "retry-after": "5" } }) });
+    fillIn();
+    register();
+    await settle();
+    await settle();
+
+    expect(formError()).toBe(t(key));
+    expect(document.querySelector(".form__error")?.classList.contains("form__error--warning")).toBe(kind !== "error");
+    expect(input("password").value).toBe("a sentence of my own");
+    expect(buttonNamed(t("register.submit")).disabled).toBe(false);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(sent).toHaveLength(1);
+  });
+
+  it("says it is not sure whether the registration arrived when no answer came, as a warning", async () => {
+    await open({ "POST /v1/auth/sign-up/email": () => Promise.reject(new TypeError("Failed to fetch")) });
+    fillIn();
+    register();
+    await settle();
+    await settle();
+    expect(formError()).toBe(t("register.unsure"));
+    expect(document.querySelector(".form__error")?.classList.contains("form__error--warning")).toBe(true);
+  });
+
+  it("says it is not sure when a page that is not Turfer's answers", async () => {
+    await open({ "POST /v1/auth/sign-up/email": () => new Response("<html>Bad gateway</html>", { status: 502, headers: { "content-type": "text/html" } }) });
+    fillIn();
+    register();
+    await settle();
+    await settle();
+    expect(formError()).toBe(t("register.unsure"));
+  });
+
+  it("says that Turfer was updated when a newer Turfer answers what this page cannot read", async () => {
+    await open({ "POST /v1/auth/sign-up/email": () => Response.json({ next: "something_new" }, { headers: { "x-turfer-build": newerBuild } }) });
+    fillIn();
+    register();
+    await settle();
+    await settle();
+    expect(formError()).toBe(t("app.outdated"));
+  });
+
+  it("sends one registration at a time, however often the button is pressed", async () => {
+    const answer = Promise.withResolvers<Response>();
+    const { sent } = await open({ "POST /v1/auth/sign-up/email": () => answer.promise });
+    fillIn();
+    register();
+    register();
+    await settle();
+    expect(sent).toHaveLength(1);
+    expect(buttonNamed(t("register.submit")).getAttribute("aria-busy")).toBe("true");
+    answer.resolve(confirmAddress());
+    await settle();
+    await settle();
+    expect(sent).toHaveLength(1);
+  });
+
+  it("draws nothing once the visitor has left for another screen before the answer", async () => {
+    let shown = true;
+    const answer = Promise.withResolvers<Response>();
+    await open({ "POST /v1/auth/sign-up/email": () => answer.promise }, { still: () => shown });
+    fillIn();
+    register();
+    await settle();
+    shown = false;
+    answer.resolve(confirmAddress());
+    await settle();
+    await settle();
+    expect(document.querySelector('input[name="password"]')).not.toBeNull();
+    expect(document.querySelector(".page-content")?.textContent).not.toContain(t("register.sent"));
+  });
+});
+
+describe("registering with Google, on the screen to register", () => {
+  it("tells the other tabs, then starts with both yes and a short session, and follows it to Google", async () => {
+    const { sent, calls, navigate } = await open({ "POST /v1/auth/sign-in/social": () => Response.json({ url: googleUrl, redirect: true }) });
+    tick("at-least-13");
+    tick("accepted-terms");
+    buttonNamed(t("register.google")).click();
+    await settle();
+    await settle();
+
+    expect(sent).toEqual([
+      { key: "POST /v1/auth/sign-in/social", body: { return_to: "/app/register", stay_signed_in: false, accepted_terms: true, at_least_13: true } },
+    ]);
+    const told = calls.findIndex((call) => call.method === "TOLD");
+    const start = calls.findIndex((call) => call.url === "/v1/auth/sign-in/social");
+    expect(told).toBeGreaterThanOrEqual(0);
+    expect(told).toBeLessThan(start);
+    expect(navigate).toHaveBeenCalledWith(googleUrl);
+  });
+
+  it("asks nothing of the address or the password, and sends nothing without both boxes", async () => {
+    const { sent } = await open({ "POST /v1/auth/sign-in/social": () => Response.json({ url: googleUrl, redirect: true }) });
+    tick("accepted-terms");
+    buttonNamed(t("register.google")).click();
+    await settle();
+
+    expect(sent).toEqual([]);
+    expect(formError()).toBe(t("signIn.tickBoth"));
+    expect(errorOf("email")).toBeNull();
+    expect(errorOf("password")).toBeNull();
+    expect(document.activeElement).toBe(input("at-least-13"));
+  });
+
+  it("starts one at a time: a registration and a start with Google never both leave", async () => {
+    const answer = Promise.withResolvers<Response>();
+    const { sent } = await open({ "POST /v1/auth/sign-up/email": () => answer.promise, "POST /v1/auth/sign-in/social": () => Response.json({ url: googleUrl, redirect: true }) });
+    fillIn();
+    register();
+    buttonNamed(t("register.google")).click();
+    await settle();
+    expect(sent.map((entry) => entry.key)).toEqual(["POST /v1/auth/sign-up/email"]);
+    answer.resolve(confirmAddress());
+    await settle();
+  });
+
+  it("keeps the screen as it was when the start fails, with both buttons ready again", async () => {
+    await open({ "POST /v1/auth/sign-in/social": () => Response.json({ code: "internal_error" }, { status: 500 }) });
+    tick("at-least-13");
+    tick("accepted-terms");
+    buttonNamed(t("register.google")).click();
+    await settle();
+    await settle();
+    expect(document.querySelector(".toast")?.textContent).toContain(t("signIn.failed"));
+    expect(buttonNamed(t("register.google")).disabled).toBe(false);
+    expect(buttonNamed(t("register.submit")).disabled).toBe(false);
+    expect([input("at-least-13").checked, input("accepted-terms").checked]).toEqual([true, true]);
+  });
+
+  it("says that a new account needs both yes when Google sends the browser back without them, and forgets the code", async () => {
+    const { address } = await open({}, { search: "?error=terms_not_accepted" });
+    expect(document.querySelector(".toast")?.textContent).toContain(t("signIn.tickBoth"));
+    expect(address.search).toBe("");
+  });
+});

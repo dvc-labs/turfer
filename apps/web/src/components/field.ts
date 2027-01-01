@@ -1,13 +1,17 @@
 // A form field with its label, a hint and room for an error. Hint and error
 // are linked to the input, so a screen reader reads them with the field.
 // Numbers and times are text fields that ask a phone for digits: the browser
-// draws no arrows and no clock.
+// draws no arrows and no clock. An e-mail address and a password are fields
+// of their own kind, so that a phone shows the right keyboard and a password
+// manager knows what to fill in; a password can be shown with the button
+// beside it (NIST SP 800-63B-4: rather than asking it twice).
 import { el, uniqueId } from "../dom.ts";
+import { button } from "./button.ts";
 
 export interface FieldOptions {
   label: string;
   name: string;
-  type?: "text" | "number" | "decimal" | "time";
+  type?: "text" | "number" | "decimal" | "time" | "email" | "password";
   required?: boolean;
   // Said in the label when the field may stay empty: "optioneel".
   optional?: string;
@@ -18,6 +22,9 @@ export interface FieldOptions {
   autocomplete?: string;
   // Small buttons beside the input, such as "now".
   actions?: HTMLButtonElement[];
+  // For a password: the words of the button that shows it, and hides it
+  // again.
+  reveal?: { show: string; hide: string };
 }
 
 export interface Field {
@@ -57,7 +64,10 @@ export function typingClockTime(typed: string): string {
   return shown !== null && parseClockTime(shown) !== null ? shown : typed;
 }
 
-const keyboards = { text: null, number: "numeric", decimal: "decimal", time: "numeric" } as const;
+const keyboards = { text: null, number: "numeric", decimal: "decimal", time: "numeric", email: "email", password: null } as const;
+// What the input itself is: an address and a password are real fields of
+// their kind; a number or a time is text with a keyboard of digits.
+const inputTypes = { text: "text", number: "text", decimal: "text", time: "text", email: "email", password: "password" } as const;
 
 export function field({
   label,
@@ -71,6 +81,7 @@ export function field({
   maxLength,
   autocomplete,
   actions = [],
+  reveal,
 }: FieldOptions): Field {
   const id = uniqueId(name);
   const hintId = `${id}-hint`;
@@ -80,8 +91,10 @@ export function field({
     attrs: {
       id,
       name,
-      type: "text",
+      type: inputTypes[type],
       ...(keyboard ? { inputmode: keyboard } : {}),
+      // What is typed stays as it is: no capital put first, no word put right.
+      ...(type === "email" || type === "password" ? { autocapitalize: "none", spellcheck: "false" } : {}),
       ...(required ? { required: "" } : {}),
       ...(placeholder ? { placeholder } : {}),
       ...(maxLength ? { maxlength: String(maxLength) } : {}),
@@ -115,8 +128,26 @@ export function field({
       if (!told && input.value !== atFocus) input.dispatchEvent(new Event("change", { bubbles: true }));
     });
   }
+  // Shows the password, and hides it again. The value and where the caret
+  // stands stay as they are.
+  const shower =
+    type === "password" && reveal
+      ? button({
+          label: reveal.show,
+          kind: "secondary",
+          size: "compact",
+          onClick: () => {
+            const shown = input.type === "password";
+            input.type = shown ? "text" : "password";
+            shower?.replaceChildren(shown ? reveal.hide : reveal.show);
+            shower?.setAttribute("aria-pressed", String(shown));
+          },
+        })
+      : null;
+  shower?.setAttribute("aria-pressed", "false");
+  shower?.setAttribute("aria-controls", id);
   const error = el("p", { class: "field__error", attrs: { id: errorId, "aria-live": "polite" } });
-  const control = el("div", { class: "field__control" }, input, ...actions);
+  const control = el("div", { class: "field__control" }, input, ...actions, ...(shower ? [shower] : []));
 
   return {
     // Two parts: the label, and under it the control with its hint and
