@@ -296,6 +296,16 @@ describe("styles of the shared blocks", () => {
     expect(rule(components, ".title-block")).toMatch(/min-width:\s*0;/);
   });
 
+  // While a form is on its way, what it holds waits as a button that waits
+  // (setSending in form.ts): faded, with no pointer that offers a change.
+  it("fades what a form holds while it is on its way, as a button that waits", () => {
+    const components = read("components.css");
+    const holding = rule(components, ".field input[readonly],\n.choice-group__option input:disabled + label,\n.check__input:disabled,\n.check__input:disabled + label");
+    expect(holding).toMatch(/opacity:\s*var\(--faded\);/);
+    expect(holding).toMatch(/cursor:\s*default;/);
+    expect(rule(components, ".button:disabled")).toMatch(/opacity:\s*var\(--faded\);/);
+  });
+
   // The header wraps within itself: the menu goes under the name, still at
   // the far end. The name itself never breaks.
   // The way into the app and the menu stay together at the far end, and wrap
