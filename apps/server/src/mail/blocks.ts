@@ -18,14 +18,17 @@ import { look } from "./look.ts";
 import type { InlineImage } from "./postbox.ts";
 
 // Markup that is already safe, such as the style sheet of the mail or a
-// block: html puts it in as it is, and escapes everything else.
-export class Markup {
+// block: html puts it in as it is, and escapes everything else. Only this
+// module makes it, so that every value of a mail is escaped: others may name
+// the type, never make one.
+class Markup {
   readonly text: string;
   constructor(text: string) {
     this.text = text;
   }
 }
 const safe = (text: string) => new Markup(text);
+export type { Markup };
 
 const escapes: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
 const escape = (value: string) => value.replace(/[&<>"']/g, (sign) => escapes[sign] ?? sign);

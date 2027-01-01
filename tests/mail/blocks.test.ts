@@ -2,6 +2,7 @@
 // Turfer is a page of these blocks, so that each has the look of the app and
 // keeps its shape where the mail program picks the colours itself.
 import { describe, expect, it } from "vitest";
+import * as blocks from "../../apps/server/src/mail/blocks.ts";
 import { card, code, page, paragraph } from "../../apps/server/src/mail/blocks.ts";
 import { look } from "../../apps/server/src/mail/look.ts";
 
@@ -27,6 +28,13 @@ describe("the blocks of a mail", () => {
   it("put a paragraph in the colour of text, or of softer text, with room under it unless it is the last", () => {
     expect(written).toMatch(new RegExp(`<p class="mail-text" style="margin: 0 0 ${look.scale["space-4"]} 0; color: ${look.light.text};[^"]*">Une phrase`));
     expect(written).toMatch(new RegExp(`<p class="mail-soft" style="margin: 0; color: ${look.light["text-soft"]};[^"]*">La fin &lt;i&gt;&amp; rien&lt;/i&gt;\\.</p>`));
+  });
+
+  // Only blocks.ts makes Markup, so that every value of a mail is escaped:
+  // others may name the type, never make one.
+  it("give no way to put a value into a mail unescaped", () => {
+    expect(Object.keys(blocks)).not.toContain("Markup");
+    expect(Object.keys(blocks).sort()).toEqual(["card", "code", "html", "page", "paragraph", "wordmark"]);
   });
 
   it("put a code alone in its own cell, inside the card, in the order they are given", () => {

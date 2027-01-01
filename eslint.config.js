@@ -14,11 +14,16 @@ const documentWrite = `MemberExpression:matches([object.name='document'], [objec
 const takenOffDocument = `VariableDeclarator[init.name='document'] > ObjectPattern > Property[key.name=${writes}]`;
 
 // srcdoc turns its text into a page, as innerHTML does. Only the DOM helper
-// and its test name it: the helper to refuse it.
+// and its test name it: the helper to refuse it. Also as an attribute in
+// markup written as text, amid other text: srcdoc= before a quote, or inside
+// a tag (the catalogue of the mails wrote one, and lint did not see it).
+const inMarkup = "/srcdoc\\s*=\\s*[\"'`]|<[a-z][^>]*\\bsrcdoc/i";
 const htmlAttribute = [
   { selector: "Identifier[name='srcdoc']", message },
   { selector: "Literal[value=/^srcdoc$/i]", message },
   { selector: "TemplateElement[value.cooked=/^srcdoc$/i]", message },
+  { selector: `Literal[value=${inMarkup}]`, message },
+  { selector: `TemplateElement[value.cooked=${inMarkup}]`, message },
 ];
 
 const htmlSinks = [
