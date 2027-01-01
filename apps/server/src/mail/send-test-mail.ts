@@ -31,7 +31,9 @@ async function sendTestMail(): Promise<number> {
     return 2;
   }
   const asking = createInterface({ input: process.stdin, output: process.stdout, terminal: process.stdin.isTTY });
-  const address = (await asking.question("Send a test mail to: ")).trim();
+  // Nothing typed before the input ends is no address: the mail module
+  // refuses it.
+  const address = (await asking.question("Send a test mail to: ").catch(() => "")).trim();
   asking.close();
 
   const mailer = createMailer({ config, log: createLogger() });

@@ -304,6 +304,24 @@ describe("an app older than its database", () => {
   });
 });
 
+// The command for a test mail (step 4.1, mail module) runs in the image as
+// whoever sets up the mail service runs it, in the container of the app:
+// with its settings, the address typed at its prompt. The mail service of
+// these settings does not exist (mail.invalid), so the mail does not go, and
+// the command says so without the address.
+describe("the command for a test mail in the image", () => {
+  it("runs with the settings of the app, says that the mail did not go, and prints no address", () => {
+    const address = "invented.person@example.com";
+    const { status, output } = run("sh", "-c", `echo ${address} | node apps/server/src/mail/send-test-mail.ts nl`);
+
+    expect(status, output).toBe(1);
+    expect(output).toContain("Send a test mail to:");
+    expect(output).toContain("Not sent (failed)");
+    expect(output).toMatch(/"error":"E[A-Z]+"/);
+    expect(output).not.toContain(address);
+  });
+});
+
 // Passwords are hashed with Node's own Argon2id (step 4.1), in a container
 // with the memory of compose.yaml: each hash takes some 19 MiB outside the
 // heap, and the limit lets two run at once and eight wait. Here 60 at once
