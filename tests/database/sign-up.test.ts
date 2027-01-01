@@ -429,6 +429,10 @@ describe("who may register", () => {
       data: { termsVersion: "concept-2026-12", locale: "de" },
     });
     expect(await hook?.(user as never, { path: "/callback/:id", body: undefined } as never)).toBe(false);
+    // Outside a request the library gives the hook no context: null since
+    // Better Auth 1.7.32, undefined before. Neither is an agreement.
+    expect(await hook?.(user as never, null)).toBe(false);
+    expect(await hook?.(user as never, undefined as never)).toBe(false);
   });
 
   // The gate on its own, without the clearing that a registration does
