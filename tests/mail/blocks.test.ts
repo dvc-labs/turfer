@@ -39,10 +39,17 @@ describe("the blocks of a mail", () => {
 
   // A plain object with a text is no block: the card and the page take only
   // what the blocks made, also when the type is got round.
+  // The type check refuses it (the type check fails as soon as it would not),
+  // and the blocks refuse it at run time.
   it("take no plain object for a block, so that nothing lands in a mail unescaped", () => {
-    const plain = { text: "<b>not escaped</b>" } as unknown as Parameters<typeof card>[0];
-    expect(() => card(plain)).toThrow();
-    expect(() => page({ locale: "nl", subject: "S", footer: "F" }, plain)).toThrow();
+    expect(() =>
+      // @ts-expect-error A plain object with a text is no block of a mail.
+      card({ text: "<b>not escaped</b>" }),
+    ).toThrow();
+    expect(() =>
+      // @ts-expect-error A plain object with a text is no block of a mail.
+      page({ locale: "nl", subject: "S", footer: "F" }, { text: "<b>not escaped</b>" }),
+    ).toThrow();
   });
 
   it("put a code alone in its own cell, inside the card, in the order they are given", () => {
