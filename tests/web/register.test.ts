@@ -303,12 +303,15 @@ describe("registering", () => {
     expect(formError()).toBe(t("app.outdated"));
   });
 
-  it("sends one registration at a time, however often the button is pressed", async () => {
+  // The button is off while one is on its way; the form itself, sent again
+  // by Enter in a field or by the browser, still sends nothing more.
+  it("sends one registration at a time, however often the button is pressed or the form is sent", async () => {
     const answer = Promise.withResolvers<Response>();
     const { sent } = await open({ "POST /v1/auth/sign-up/email": () => answer.promise });
     fillIn();
     register();
     register();
+    document.querySelector("main form")?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
     await settle();
     expect(sent).toHaveLength(1);
     expect(buttonNamed(t("register.submit")).getAttribute("aria-busy")).toBe("true");
