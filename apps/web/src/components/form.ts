@@ -27,6 +27,12 @@ export interface Form {
   // the fields starts where the first fault is. also: the other forms of a
   // screen of more than one, such as the two cards of the route maker.
   showWrong: (message: string, ...also: HTMLElement[]) => void;
+  // DIFFERENT ON PURPOSE, do not align: only the form to register locks
+  // while it is sent; the ride form and the route maker leave their fields
+  // open and judge an answer by what stood there at the click. The lock
+  // answers a review of turfer#117 and a choice of Beslissingen 2027-01-01
+  // (turfer-ops styles.md, Formulier).
+  //
   // While what the form holds is on its way, nothing in it changes, so that
   // what the server says is about what stands there (CodeRabbit on
   // turfer#117: a late refusal of a password landed on another one typed

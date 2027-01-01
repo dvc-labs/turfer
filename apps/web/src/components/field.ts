@@ -69,6 +69,13 @@ const keyboards = { text: null, number: "numeric", decimal: "decimal", time: "nu
 // their kind; a number or a time is text with a keyboard of digits.
 const inputTypes = { text: "text", number: "text", decimal: "text", time: "text", email: "email", password: "password" } as const;
 
+// DIFFERENT ON PURPOSE, do not align with the other fields: a password field
+// is emptied and hidden again whenever the page is left, while every other
+// field keeps what was typed. It is a real password input with Toon beside
+// it, whose words swap, without aria-pressed; numbers and times are text
+// inputs with a keypad. Each difference answers a review of turfer#117 and
+// a choice of Beslissingen 2027-01-01 (turfer-ops styles.md, Veld).
+//
 // Each password on the page, with what empties and hides it. A page that is
 // left, as for Google, the browser may keep and bring back with Back as it
 // was: a password typed there, or shown, would stand there for whoever

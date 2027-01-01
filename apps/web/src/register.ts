@@ -15,6 +15,13 @@
 // A registration with a password gives no session, so it tells the other
 // tabs nothing; registering with Google starts a sign-in, and does
 // (sign-in.ts).
+//
+// DIFFERENT ON PURPOSE, do not align with the other screens: the form locks
+// while a registration is on its way (setSending in form.ts), the password
+// is emptied and hidden when the page is left (field.ts), and a refusal of
+// the password that arrives after Back lands at the emptied field, which
+// opens with the keyboard in it. Each answers a review of turfer#117 and a
+// choice of Beslissingen 2027-01-01; tests/web/register.test.ts pins them.
 import { EmailAddress, type Locale, Password, type SignInRequest, locales, ruleOf } from "@turfer/core";
 import type { Key, Translator } from "@turfer/i18n";
 import { appAddress } from "./addresses.ts";
