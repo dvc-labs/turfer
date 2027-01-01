@@ -12,6 +12,6 @@
   },
   "dependencies": {
     "@turfer/core": "0.1.0",
-    "i18next": "^27.2.15"
+    "i18next": "^27.2.17"
   }
 }
