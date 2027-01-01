@@ -182,4 +182,55 @@ describe("the look of a mail", () => {
     const scale = styles("scale.css");
     for (const [name, value] of Object.entries(look.scale)) expect(value, `--${name}`).toBe(inPixels(token(scale, name)));
   });
+
+  // Outlook in its dark mode picks the colours of a block itself, and folds
+  // the white of the card and the warm white of the page and the code into
+  // nearly one grey; the classic Outlook for Windows reads no padding of a
+  // paragraph and reads a bgcolor first. What stays is the shape: each block
+  // a table cell with its colour also as a bgcolor, and the line of a card
+  // of the app round it (.card in components.css).
+  const tagOf = (written: string, name: string) => new RegExp(`<(\\w+) class="${name}"([^>]*)>`).exec(written);
+
+  it("keeps the card and the code block apart where Outlook picks the colours itself: table cells with a bgcolor and the line of a card of the app", () => {
+    const written = renderMail(registrationCode, "nl", appUrl).html;
+    for (const [name, fill] of [
+      ["mail-card", look.light.surface],
+      ["mail-code", look.light.background],
+    ] as const) {
+      const tag = tagOf(written, name);
+      expect(tag?.[1], name).toBe("td");
+      expect(tag?.[2], name).toContain(`bgcolor="${fill}"`);
+      expect(tag?.[2], name).toContain(`background-color: ${fill};`);
+      expect(tag?.[2], name).toContain(`border: ${look.scale.border} solid ${look.light.line};`);
+    }
+    expect(written).toMatch(/<td class="mail-code"[^>]*>482915<\/td>/);
+  });
+
+  it("keeps that line in the dark theme, by prefers-color-scheme and by Outlook's own marks, in the form Outlook reads", () => {
+    const sheet = /<style>([\s\S]*?)<\/style>/.exec(renderMail(registrationCode, "nl", appUrl).html)?.[1] ?? "";
+    const lines = sheet.split("\n");
+    const media = lines.find((line) => line.startsWith("@media (prefers-color-scheme: dark)")) ?? "";
+    const marks = lines.find((line) => line.startsWith("[data-ogsc]")) ?? "";
+    for (const name of ["mail-card", "mail-code"]) {
+      expect(media, name).toMatch(new RegExp(`\\.${name} \\{[^}]*border-color: ${look.dark.line} !important;`));
+      expect(marks, name).toMatch(new RegExp(`\\[data-ogsc\\] \\.${name}, \\[data-ogsb\\] \\.${name} \\{[^}]*border-color: ${look.dark.line} !important;`));
+    }
+    // Outlook sets its marks on a block whose colours it changed, and reads
+    // no .name[data-ogsb]: only what lies inside that block.
+    expect(sheet).not.toMatch(/[\w-]\[data-og/);
+  });
+
+  it("is as wide as a dialog of the app also in the classic Outlook for Windows, which reads no max-width", () => {
+    const written = renderMail(registrationCode, "nl", appUrl).html;
+    const width = Number.parseInt(look.scale["dialog-width"], 10);
+    const opening = `<!--[if mso]><table role="presentation" width="${String(width)}" align="center" cellpadding="0" cellspacing="0" border="0"><tr><td style="padding: ${look.scale["space-6"]} 0;"><![endif]-->`;
+    const closing = "<!--[if mso]></td></tr></table><![endif]-->";
+    expect(written.split("<!--[if mso]>")).toHaveLength(3);
+    expect(written.split("<![endif]-->")).toHaveLength(3);
+    const from = written.indexOf(opening);
+    expect(from).toBeGreaterThan(-1);
+    expect(written.indexOf(`max-width: ${look.scale["dialog-width"]};`)).toBeGreaterThan(from);
+    expect(written.indexOf('class="mail-muted"')).toBeGreaterThan(from);
+    expect(written.indexOf(closing)).toBeGreaterThan(written.indexOf('class="mail-muted"'));
+  });
 });
