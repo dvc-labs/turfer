@@ -68,6 +68,7 @@ async function mailService({ silent, auth = false }: { silent: number; auth?: bo
     port: (server.address() as AddressInfo).port,
     mostOpen: () => mostOpen,
     openNow: () => open.size,
+    connections: () => connections,
     heard: () => heard,
     taken: () => taken,
     async close() {
@@ -159,6 +160,31 @@ describe("the mail module against a mail service that keeps silent", () => {
     expect(service.heard()).not.toContain("AUTH");
     expect(service.taken()).toBe(0);
     expect((JSON.parse(lines[0] ?? "{}") as Record<string, unknown>)["error"]).toBe("ETLS");
+  });
+
+  // The place of a notice holds only as long as the mail package lets go
+  // of every send that passed its deadline: a send it kept would hold a
+  // connection of the pool, and a notice would wait behind it (CodeRabbit
+  // on turfer#117, before the notices of 4.4).
+  it("still sends a notice after rounds of codes that passed their deadline, and keeps no connection of theirs", async () => {
+    const rounds = 8;
+    const service = await mailService({ silent: 2 * rounds });
+    closing.push(() => service.close());
+    const bounds: PostboxBounds = { codes: { atOnce: 2, waiting: 20, waitMs: 300 }, notices: { atOnce: 1, waiting: 20, waitMs: 300 }, sendMs: 200 };
+    const postbox = postboxAt(service.port, bounds);
+
+    for (let round = 0; round < rounds; round++) {
+      await expect(Promise.all([postbox.post("codes", envelope("registration_code")), postbox.post("codes", envelope("registration_code"))])).resolves.toEqual(["failed", "failed"]);
+    }
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(service.openNow()).toBe(0);
+
+    const started = performance.now();
+    await expect(postbox.post("notices", envelope("invented_notice"))).resolves.toBe("sent");
+    expect(performance.now() - started).toBeLessThan(bounds.sendMs);
+    expect(service.taken()).toBe(1);
+    expect(service.mostOpen()).toBeLessThanOrEqual(bounds.codes.atOnce);
+    expect(service.connections()).toBe(2 * rounds + 1);
   });
 
   it("still sends a notice while codes fill their places and their queue before a silent service", async () => {

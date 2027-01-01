@@ -126,6 +126,12 @@ describe("lint: TLS to another service", () => {
     ["not checking it, with a quoted key", 'export const options = { tls: { "rejectUnauthorized": false } };'],
     ["ignoring STARTTLS", "export const options = { ignoreTLS: true };"],
     ["going on in plain text when STARTTLS fails", "export const options = { opportunisticTLS: true };"],
+    // In any spelling that names it, not only as a plain key (CodeRabbit on
+    // turfer#117).
+    ["not checking it, through bracket access", 'export const tls: Record<string, boolean> = {};\ntls["rejectUnauthorized"] = false;'],
+    ["ignoring STARTTLS, through bracket access", 'export const options: Record<string, boolean> = {};\noptions["ignoreTLS"] = true;'],
+    ["ignoring STARTTLS, with a template key", "export const options = { [`ignoreTLS`]: true };"],
+    ["going on in plain text, the name kept in a constant", 'const name = "opportunisticTLS";\nexport const options = { [name]: true };'],
   ])("rejects %s in the server", async (_name, code) => {
     expect(await brokenRules(code, "apps/server/src/probe.ts")).toContain("no-restricted-syntax");
   });

@@ -271,15 +271,28 @@ async function sessionState(deps: AppPageDeps) {
 // start was on its way goes nowhere (shown): the visitor went on, and a late
 // answer neither sends them to Google nor says a thing (api/client.md,
 // part 5); the caller asks the same before it says that the start failed.
+//
+// Every start lays the same state cookie, and the way back from Google holds
+// the address against it. The start of a screen that was left, answered
+// late, would lay its cookie over that of a newer start, and the way back
+// of that one would fail (CodeRabbit on turfer#117). So a newer start stops
+// the one before it, of whatever screen: that one's answer came before the
+// new start left, cookie and all, or the browser drops it.
+let onItsWay: AbortController | null = null;
+
 async function startWithGoogle(deps: AppPageDeps, request: SignInRequest, shown: () => boolean): Promise<void> {
   const search = deps.search();
   if (search === "") forget(deps.storage, returnKey);
   else remember(deps.storage, returnKey, `${request.return_to}${search}`);
   deps.signingIn();
+  onItsWay?.abort();
+  const stop = new AbortController();
+  onItsWay = stop;
   const response = await deps.fetch("/v1/auth/sign-in/social", {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(request),
+    signal: stop.signal,
   });
   if (!response.ok) throw new Error(`sign-in ${String(response.status)}`);
   const start = SignInStart.parse(await response.json());

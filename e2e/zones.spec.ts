@@ -17,8 +17,11 @@ interface Box {
   width: number;
   height: number;
 }
-type Measured = Partial<Record<"menu" | "way" | "back" | "title" | "main" | "action" | "cancel" | "wait" | "footer", Box>> & {
+type Measured = Partial<Record<"menu" | "way" | "back" | "title" | "main" | "action" | "zone" | "cancel" | "wait" | "footer", Box>> & {
   primaryButtons: number;
+  // Whether the main action has its row to itself: no other button of its
+  // row stands at its height, however wide either is.
+  alone?: boolean;
   // What the menu of the header offers first: sign out, or nothing.
   account?: string;
   // The way into the app beside the menu: Aanmelden or Mijn ritten.
@@ -63,6 +66,18 @@ async function measure(page: Page, waits = false, wayIn = true): Promise<Measure
         const top = Math.min(...parts.map((part) => part.top));
         const bottom = Math.max(...parts.map((part) => part.bottom));
         return { x: Math.round(left), y: Math.round(top), width: Math.round(right - left), height: Math.round(bottom - top) };
+      })(),
+      // The zone of the main action, as wide as the content.
+      zone: box(document.querySelector("main .page-action")),
+      alone: (() => {
+        const row = [...document.querySelectorAll("main .page-action .button-row > *")];
+        const main = row.find((part) => part.classList.contains("button--primary"));
+        if (!main) return undefined;
+        const { top, bottom } = main.getBoundingClientRect();
+        return row.filter((part) => part !== main).every((part) => {
+          const other = part.getBoundingClientRect();
+          return other.bottom <= top || other.top >= bottom;
+        });
       })(),
       // The way out of a form, beside its main action in the zone of the page.
       cancel: box(named("Annuleren", "main .page-action")),
@@ -138,7 +153,7 @@ test("keeps the menu, back, the title and the main action in their place on ever
   screens["payback"] = await measure(page);
 
   const all = Object.entries(screens);
-  const having = (zone: keyof Omit<Measured, "primaryButtons" | "account" | "wayIn">) =>
+  const having = (zone: keyof Omit<Measured, "primaryButtons" | "account" | "wayIn" | "alone">) =>
     all.flatMap(([name, measured]) => (measured[zone] ? [[name, measured[zone]] as const] : []));
 
   // The menu: on every screen, always in the same place, at the far end of
@@ -307,11 +322,18 @@ test("keeps the menu, back, the title and the main action in their place on ever
     }
   }
   const narrow = (page.viewportSize()?.width ?? 0) < 560;
-  // Alone on its row: the row is as wide as the main action. Where a button
-  // beside it fits on the same row, as Registreren met Google beside
-  // Registreren on a wider phone, it is as wide as its words.
-  const alone = mains.filter(([name, box]) => !name.endsWith("form") && screens[name]?.action?.width === box.width).map(([, box]) => box.width);
-  if (narrow) expect(new Set(alone).size).toBe(1);
+  // Alone on its row, with no other button at its height, the main action
+  // is as wide as the content on a phone, whatever stands under it
+  // (CodeRabbit on #117: judged by the width of the whole row, a main
+  // action narrower than Registreren met Google under it fell out of the
+  // check). Where a button beside it fits on the same row, as Registreren
+  // met Google beside Registreren on a wider phone, it is as wide as its
+  // words.
+  const alone = mains.filter(([name]) => !name.endsWith("form") && screens[name]?.alone === true);
+  if (narrow) {
+    expect(alone.length).toBeGreaterThan(0);
+    for (const [name, box] of alone) expect(box.width, name).toBe(screens[name]?.zone?.width);
+  }
 
   // The header is as wide on a short screen as on a full one, and on a wide
   // screen a screen of the app starts further left than a short one.

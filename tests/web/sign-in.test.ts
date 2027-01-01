@@ -26,6 +26,8 @@ function server(answers: Record<string, (body: unknown) => Response | Promise<Re
   const calls: Call[] = [];
   // What each write sent, as JSON.
   const sent: { key: string; body: unknown }[] = [];
+  // The signal of each request, if it had one.
+  const signals: { key: string; signal: AbortSignal | undefined }[] = [];
   const fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const address = input instanceof Request ? input.url : input instanceof URL ? input.href : input;
     const request = new Request(new URL(address, "http://127.0.0.1"), init);
@@ -35,9 +37,20 @@ function server(answers: Record<string, (body: unknown) => Response | Promise<Re
     const body: unknown = text === "" ? undefined : JSON.parse(text);
     if (body !== undefined) sent.push({ key, body });
     const answer = answers[key];
-    return answer ? answer(body) : Response.json({ code: "not_found" }, { status: 404 });
+    const answered = answer ? answer(body) : Response.json({ code: "not_found" }, { status: 404 });
+    // As a browser: a request stopped before its answer came gets none, and
+    // its fetch fails.
+    const signal = init?.signal ?? undefined;
+    signals.push({ key, signal });
+    if (!signal) return answered;
+    return new Promise<Response>((resolve, reject) => {
+      const stop = () => reject(new DOMException("The operation was aborted.", "AbortError"));
+      if (signal.aborted) return stop();
+      signal.addEventListener("abort", stop, { once: true });
+      void Promise.resolve(answered).then(resolve, reject);
+    });
   });
-  return { fetch: fetch as unknown as typeof globalThis.fetch, calls, sent };
+  return { fetch: fetch as unknown as typeof globalThis.fetch, calls, sent, signals };
 }
 
 const signedOut = () => Response.json({ signed_in: false });
@@ -81,7 +94,7 @@ async function open(
   answers: Record<string, (body: unknown) => Response | Promise<Response>>,
   { path = "/app/rides", search = "", storage = () => sessionStorage, otherTab = { signedIn: false } }: At = {},
 ) {
-  const { fetch, calls, sent } = server(answers);
+  const { fetch, calls, sent, signals } = server(answers);
   // What the session asked with its own fetch: who is signed in, and signing
   // in and out. Never the data of the account.
   const ownCalls: string[] = [];
@@ -122,7 +135,7 @@ async function open(
   await show(session);
   // The account may answer after the screen is drawn: it does not wait.
   await settle();
-  return { calls, ownCalls, sent, navigate, address, queries, session, leave, client, build };
+  return { calls, ownCalls, sent, signals, navigate, address, queries, session, leave, client, build };
 }
 
 function settle() {
@@ -438,6 +451,42 @@ describe("the way to register, on sign-in", () => {
     answer(started());
     await settle();
     expect(navigate).toHaveBeenCalledTimes(1);
+  });
+
+  // Every start lays the same state cookie, and the way back from Google
+  // checks the address against it: the start of a screen that was left,
+  // answered late, would lay its cookie over that of a newer start, and the
+  // way back of that one would fail (CodeRabbit on turfer#117). A newer
+  // start stops the one before it, of whatever screen, so that the browser
+  // drops its answer.
+  it("stops its start with Google once the visitor registers with Google instead, and follows only the registration", async () => {
+    const signIn = Promise.withResolvers<Response>();
+    const registration = Promise.withResolvers<Response>();
+    const { signals, navigate, address, session } = await open({
+      "GET /v1/session": signedOut,
+      "POST /v1/auth/sign-in/social": (body) => ((body as { accepted_terms?: boolean }).accepted_terms ? registration.promise : signIn.promise),
+    });
+    document.querySelector<HTMLButtonElement>("main .page-action .button--primary")?.click();
+    await settle();
+    // "Nog geen account?", and Google from there.
+    address.path = "/app/register";
+    await session.register(() => true, vi.fn());
+    await settle();
+    for (const name of ["at-least-13", "accepted-terms"]) document.querySelector<HTMLInputElement>(`input[name="${name}"]`)?.click();
+    [...document.querySelectorAll("button")].find((each) => each.textContent === t("register.google"))?.click();
+    await settle();
+
+    const starts = signals.filter((entry) => entry.key === "POST /v1/auth/sign-in/social");
+    expect(starts.map((entry) => entry.signal?.aborted)).toEqual([true, false]);
+    // The order of the claim: the registration answers first, sign-in late.
+    registration.resolve(Response.json({ url: `${googleUrl}&state=registration`, redirect: true }));
+    await settle();
+    await settle();
+    signIn.resolve(Response.json({ url: `${googleUrl}&state=sign-in`, redirect: true }));
+    await settle();
+    await settle();
+    expect(navigate).toHaveBeenCalledExactlyOnceWith(`${googleUrl}&state=registration`);
+    expect(document.querySelector(".toast")).toBeNull();
   });
 
   // After a start the browser goes to Google; Back may bring the page back

@@ -94,9 +94,10 @@ export function setBusy(target: HTMLButtonElement, busy: boolean): void {
 }
 
 // Buttons that start the same thing, of which one may work at a time, such
-// as signing in and registering with Google: both go to Google with a state
-// cookie of the same name, so a second start while the first is on its way
-// would lay its cookie over the first one's (CodeRabbit on turfer#114).
+// as registering with a password and registering with Google on the screen
+// to register. Two starts with Google would lay two state cookies of the
+// same name over each other (CodeRabbit on turfer#114); across screens, a
+// newer start stops the one before it (startWithGoogle in sign-in.ts).
 // While one works it says it is busy and the others wait, without saying
 // so; when it fails, all are ready again. So are they when the browser
 // brings the page back with Back, as it was before it left: buttons off.

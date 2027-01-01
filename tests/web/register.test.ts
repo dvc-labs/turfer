@@ -22,6 +22,8 @@ const confirmAddress = () => Response.json({ next: "confirm_address" });
 function server(answers: Record<string, (body: unknown) => Response | Promise<Response>>) {
   const calls: { url: string; method: string }[] = [];
   const sent: { key: string; body: unknown }[] = [];
+  // The signal of each request, if it had one.
+  const signals: { key: string; signal: AbortSignal | undefined }[] = [];
   const fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const address = input instanceof Request ? input.url : input instanceof URL ? input.href : input;
     const request = new Request(new URL(address, "http://127.0.0.1"), init);
@@ -31,9 +33,20 @@ function server(answers: Record<string, (body: unknown) => Response | Promise<Re
     const body: unknown = text === "" ? undefined : JSON.parse(text);
     if (body !== undefined) sent.push({ key, body });
     const answer = answers[key];
-    return answer ? answer(body) : Response.json({ code: "not_found" }, { status: 404 });
+    const answered = answer ? answer(body) : Response.json({ code: "not_found" }, { status: 404 });
+    // As a browser: a request stopped before its answer came gets none, and
+    // its fetch fails.
+    const signal = init?.signal ?? undefined;
+    signals.push({ key, signal });
+    if (!signal) return answered;
+    return new Promise<Response>((resolve, reject) => {
+      const stop = () => reject(new DOMException("The operation was aborted.", "AbortError"));
+      if (signal.aborted) return stop();
+      signal.addEventListener("abort", stop, { once: true });
+      void Promise.resolve(answered).then(resolve, reject);
+    });
   });
-  return { fetch: fetch as unknown as typeof globalThis.fetch, calls, sent };
+  return { fetch: fetch as unknown as typeof globalThis.fetch, calls, sent, signals };
 }
 
 interface At {
@@ -49,7 +62,7 @@ function visit() {
 }
 
 async function open(answers: Record<string, (body: unknown) => Response | Promise<Response>>, { search = "", languages = ["nl-BE", "nl"], still = () => true }: At = {}) {
-  const { fetch, calls, sent } = server({ "GET /v1/session": () => Response.json({ signed_in: false }), ...answers });
+  const { fetch, calls, sent, signals } = server({ "GET /v1/session": () => Response.json({ signed_in: false }), ...answers });
   const build = watchBuild({ own: () => ownBuild });
   const client = createClient(build.checked(fetch), build.outdated);
   const navigate = vi.fn();
@@ -72,7 +85,7 @@ async function open(answers: Record<string, (body: unknown) => Response | Promis
   });
   await session.register(still, signedIn);
   await settle();
-  return { calls, sent, navigate, signingIn, signedIn, address, session };
+  return { calls, sent, signals, navigate, signingIn, signedIn, address, session };
 }
 
 function settle() {
@@ -368,6 +381,44 @@ describe("registering", () => {
     expect(sent).toHaveLength(1);
   });
 
+  // What the server says is about what stands on the screen: while a
+  // registration is on its way nothing in the form changes, so that a late
+  // refusal of a password never lands on another one typed meanwhile, and a
+  // corrected address is never one that was not sent (CodeRabbit on
+  // turfer#117; Beslissingen 2027-01-01).
+  it("keeps every field as it was sent while the registration is on its way, and opens them again when it is refused", async () => {
+    const answer = Promise.withResolvers<Response>();
+    await open({ "POST /v1/auth/sign-up/email": () => answer.promise });
+    fillIn();
+    register();
+    await settle();
+
+    const radios = () => [...document.querySelectorAll<HTMLInputElement>('input[name="locale"]')];
+    expect([input("email").readOnly, input("password").readOnly]).toEqual([true, true]);
+    expect(radios().map((radio) => radio.disabled)).toEqual([true, true, true, true]);
+    expect([input("at-least-13").disabled, input("accepted-terms").disabled]).toEqual([true, true]);
+    // Toon still shows what was typed.
+    expect(buttonNamed(t("register.show")).disabled).toBe(false);
+
+    answer.resolve(Response.json({ code: "password_breached" }, { status: 400 }));
+    await settle();
+    await settle();
+    expect([input("email").readOnly, input("password").readOnly]).toEqual([false, false]);
+    expect(radios().map((radio) => radio.disabled)).toEqual([false, false, false, false]);
+    expect([input("at-least-13").disabled, input("accepted-terms").disabled]).toEqual([false, false]);
+    expect(errorOf("password")).toBe(t("register.breached"));
+    expect(document.activeElement).toBe(input("password"));
+  });
+
+  it("opens the fields again when no answer came", async () => {
+    await open({ "POST /v1/auth/sign-up/email": () => Promise.reject(new TypeError("Failed to fetch")) });
+    fillIn();
+    register();
+    await settle();
+    await settle();
+    expect([input("email").readOnly, input("password").readOnly, input("at-least-13").disabled]).toEqual([false, false, false]);
+  });
+
   it("draws nothing once the visitor has left for another screen before the answer", async () => {
     let shown = true;
     const answer = Promise.withResolvers<Response>();
@@ -445,6 +496,42 @@ describe("registering with Google, on the screen to register", () => {
     await settle();
     await settle();
     expect(navigate).not.toHaveBeenCalled();
+    expect(document.querySelector(".toast")).toBeNull();
+  });
+
+  // Every start lays the same state cookie, and the way back from Google
+  // checks the address against it: the start of a screen that was left,
+  // answered late, would lay its cookie over that of a newer start, and the
+  // way back of that one would fail (CodeRabbit on turfer#117). A newer
+  // start stops the one before it, so that the browser drops its answer.
+  it("stops its start with Google once the visitor signs in with Google on another screen instead, and follows only that one", async () => {
+    const registration = Promise.withResolvers<Response>();
+    const signIn = Promise.withResolvers<Response>();
+    const screen = visit();
+    const { signals, navigate, address, session } = await open(
+      { "POST /v1/auth/sign-in/social": (body) => ((body as { accepted_terms?: boolean }).accepted_terms ? registration.promise : signIn.promise) },
+      { still: screen.still },
+    );
+    tick("at-least-13");
+    tick("accepted-terms");
+    buttonNamed(t("register.google")).click();
+    await settle();
+    screen.leave();
+    address.path = "/app/rides";
+    await session.open(() => true, vi.fn());
+    await settle();
+    buttonNamed(t("signIn.google")).click();
+    await settle();
+
+    const starts = signals.filter((entry) => entry.key === "POST /v1/auth/sign-in/social");
+    expect(starts.map((entry) => entry.signal?.aborted)).toEqual([true, false]);
+    signIn.resolve(Response.json({ url: `${googleUrl}&state=sign-in`, redirect: true }));
+    await settle();
+    await settle();
+    registration.resolve(Response.json({ url: `${googleUrl}&state=registration`, redirect: true }));
+    await settle();
+    await settle();
+    expect(navigate).toHaveBeenCalledExactlyOnceWith(`${googleUrl}&state=sign-in`);
     expect(document.querySelector(".toast")).toBeNull();
   });
 

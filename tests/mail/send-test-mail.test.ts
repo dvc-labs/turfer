@@ -16,7 +16,9 @@ const mailpit = "http://127.0.0.1:8025/api/v1";
 
 // The command with only the settings of the app, as in its container: never
 // the whole environment of the tests, whose TEST the server refuses.
-async function run(args: string[], typed: string, settings: Record<string, string> = {}) {
+// Nothing typed (undefined): the input ends before a line, as from a pipe or
+// anything else that is no terminal.
+async function run(args: string[], typed: string | undefined, settings: Record<string, string> = {}) {
   const command = spawn(process.execPath, ["apps/server/src/mail/send-test-mail.ts", ...args], {
     cwd: root,
     env: { PATH: process.env["PATH"] ?? "", ...settingsOf({ ...inventedEnv, ...settings }) },
@@ -24,7 +26,7 @@ async function run(args: string[], typed: string, settings: Record<string, strin
   let output = "";
   command.stdout.on("data", (chunk: Buffer) => (output += chunk.toString()));
   command.stderr.on("data", (chunk: Buffer) => (output += chunk.toString()));
-  command.stdin.end(`${typed}\n`);
+  command.stdin.end(typed === undefined ? "" : `${typed}\n`);
   const [code] = (await once(command, "close")) as [number];
   return { code, output };
 }
@@ -67,6 +69,16 @@ describe("the command for a test mail", () => {
     const { code, output } = await run(["es"], newAddress());
     expect(code).toBe(2);
     expect(output).toContain("nl, fr, de or en");
+  });
+
+  // Without a terminal the question stays open when the input ends, and the
+  // command would end in Node's own warning instead of its own words
+  // (CodeRabbit on turfer#117).
+  it("sends nothing, and says so, when the input ends before an address is typed", async () => {
+    const { code, output } = await run([], undefined);
+    expect(output).toContain("Not sent (refused)");
+    expect(output).not.toContain("unsettled");
+    expect(code).toBe(1);
   });
 
   it("sends nothing to what is no address", async () => {

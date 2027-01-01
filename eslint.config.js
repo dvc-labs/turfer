@@ -131,13 +131,16 @@ const syncHashing = [
 // certificate checked as Node checks it: no option may switch that off or
 // fall back to plain text (accounts.md in turfer-ops, step 4.1). The
 // environment variable that does the same for every connection is refused
-// by config.ts.
+// by config.ts. In any spelling that names the option: a key, bracket
+// access, a template or a string kept in a constant (CodeRabbit on
+// turfer#117).
 const tlsMessage = "Keep TLS and Node's own checks of the certificate: no rejectUnauthorized, ignoreTLS or opportunisticTLS in the server.";
-const weakerTls = ["rejectUnauthorized", "ignoreTLS", "opportunisticTLS"].flatMap((name) => [
-  { selector: `Property[key.name='${name}']`, message: tlsMessage },
-  { selector: `Property[key.value='${name}']`, message: tlsMessage },
-  { selector: `MemberExpression[property.name='${name}']`, message: tlsMessage },
-]);
+const weakerTlsNames = "/^(rejectUnauthorized|ignoreTLS|opportunisticTLS)$/";
+const weakerTls = [
+  { selector: `Identifier[name=${weakerTlsNames}]`, message: tlsMessage },
+  { selector: `Literal[value=${weakerTlsNames}]`, message: tlsMessage },
+  { selector: `TemplateElement[value.cooked=${weakerTlsNames}]`, message: tlsMessage },
+];
 
 // Every environment variable is read, and validated, in one place.
 const envMessage = "Only the configuration module reads the environment.";

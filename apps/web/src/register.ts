@@ -119,10 +119,14 @@ export function showRegistration(t: T, still: Still, deps: RegistrationDeps): vo
     const address = checked();
     if (address === null || !starts.start(submit)) return;
     registration.setError(null);
+    // What is sent is what stands on the screen until the answer comes
+    // (Beslissingen 2027-01-01).
+    registration.setSending(true);
     try {
       await deps.client.signUp({ email: address, password: password.input.value, locale, accepted_terms: true, at_least_13: true });
     } catch (error) {
       if (!still()) return;
+      registration.setSending(false);
       starts.failed();
       refused(failureOf(error));
       return;

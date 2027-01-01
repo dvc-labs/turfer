@@ -1753,6 +1753,17 @@
   transform: rotate(var(--turn));
 }
 
+/* While a form is on its way, what it holds waits as a button that waits:
+   faded, and nothing to change (setSending in form.ts). A field keeps what
+   was typed, a choice and a box stay as they were. */
+.field input[readonly],
+.choice-group__option input:disabled + label,
+.check__input:disabled,
+.check__input:disabled + label {
+  opacity: var(--faded);
+  cursor: default;
+}
+
 /* Month grid: seven days wide, from Monday on. */
 
 .month-grid {

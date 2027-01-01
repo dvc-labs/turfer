@@ -1119,6 +1119,30 @@ describe("form", () => {
       ["A", "Annuleren"],
     ]);
   });
+
+  // While what it holds is on its way nothing in it changes, so that what
+  // the server says is about what stands there: a field keeps what was
+  // typed and the keyboard, a choice and a box stay as they were. Its
+  // buttons are not its own to lock: those wait one at a time (oneAtATime).
+  it("keeps every field, choice and box as it was while it is sent, and gives them back", () => {
+    const address = field({ label: "E-mailadres", name: "email", type: "email" });
+    const language = el("fieldset", {}, el("input", { attrs: { type: "radio", name: "locale", value: "nl" } }), el("input", { attrs: { type: "radio", name: "locale", value: "fr" } }));
+    const agree = el("input", { attrs: { type: "checkbox", name: "yes" } });
+    const show = button({ label: "Toon", kind: "secondary", size: "compact" });
+    const registration = form({ name: "Registreren", children: [address.root, language, agree, show], actions: [], onSubmit: vi.fn() });
+    document.body.append(registration.root);
+    address.input.focus();
+
+    registration.setSending(true);
+    expect(address.input.readOnly).toBe(true);
+    expect([...registration.root.querySelectorAll<HTMLInputElement>("input[type=radio], input[type=checkbox]")].map((each) => each.disabled)).toEqual([true, true, true]);
+    expect(show.disabled).toBe(false);
+    expect(document.activeElement).toBe(address.input);
+
+    registration.setSending(false);
+    expect(address.input.readOnly).toBe(false);
+    expect([...registration.root.querySelectorAll<HTMLInputElement>("input[type=radio], input[type=checkbox]")].map((each) => each.disabled)).toEqual([false, false, false]);
+  });
 });
 
 describe("sign", () => {
