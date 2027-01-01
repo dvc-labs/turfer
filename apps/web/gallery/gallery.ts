@@ -480,6 +480,22 @@ function blocks(): Node[] {
         value: "last",
       }).root,
       toggle({ label: "Een schakelaar die aan staat", name: "on", checked: true }).root,
+      // Segments of one width, four side by side where they fit and two by
+      // two on an iPhone SE, as the language of the mails.
+      choiceGroup({
+        legend: "Taal van je mails",
+        legendShown: true,
+        name: "language-example",
+        look: "grid",
+        options: [
+          { value: "nl", label: "Nederlands" },
+          { value: "fr", label: "Français" },
+          { value: "de", label: "Deutsch" },
+          { value: "en", label: "English" },
+        ],
+        value: "nl",
+        onChange: nothing,
+      }),
       // An address and a password, as registering asks them: the keyboard
       // with @, and the password shown with the button beside it.
       field({ label: "E-mailadres", name: "email-example", type: "email", autocomplete: "email" }).root,

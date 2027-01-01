@@ -80,6 +80,9 @@
   --column-width: 26rem;
   /* A narrow column, for cards that stand four in a row on a wide screen. */
   --column-narrow: 22rem;
+  /* The least width of one choice of a grid of segments: four fit in a
+     column (--column-width), two on an iPhone SE, one with text at 200 %. */
+  --choice-width: 6.25rem;
   --message-width: 30rem;
   --dialog-width: 32rem;
   --popup-height: 16.5rem;

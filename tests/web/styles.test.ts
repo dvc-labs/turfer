@@ -286,7 +286,9 @@ describe("styles of the shared blocks", () => {
   // screen, without a breakpoint of its own.
   it("break a title within the screen, by syllable where the language allows", () => {
     const components = read("components.css");
-    for (const selector of [".title", ".section-header h2", ".tile__label,\n.tile__detail"]) {
+    // And the words of a box to tick: "gebruiksvoorwaarden" stuck out of the
+    // screen to register by 59 px (step 4.1).
+    for (const selector of [".title", ".section-header h2", ".tile__label,\n.tile__detail", ".check label"]) {
       expect(rule(components, selector), selector).toMatch(/overflow-wrap:\s*anywhere;/);
       expect(rule(components, selector), selector).toMatch(/hyphens:\s*auto;/);
     }

@@ -1421,6 +1421,21 @@
   color: var(--background);
 }
 
+/* Segments of one width, as many side by side as fit, and then under each
+   other: four languages side by side on a wide screen, two by two on an
+   iPhone SE, one under the other with text at 200 %. */
+.choice-group--grid .choice-group__options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(var(--choice-width), 1fr));
+  max-width: var(--column-width);
+}
+
+.choice-group--grid .choice-group__option label {
+  flex: 1 1 auto;
+  justify-content: center;
+  min-height: var(--control-compact);
+}
+
 /* A list of choices under each other, each with its icon before the words,
    as the theme in the menu of the header. The chosen one is a block in the
    accent, as everywhere. */
@@ -1696,7 +1711,11 @@
   display: none;
 }
 
+/* Its words break within the screen, by syllable where the language allows:
+   with text at 200 % "gebruiksvoorwaarden" stuck out of an iPhone SE. */
 .check label {
+  overflow-wrap: anywhere;
+  hyphens: auto;
   cursor: pointer;
 }
 

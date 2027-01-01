@@ -67,6 +67,7 @@ export function showRegistration(t: T, still: Still, deps: RegistrationDeps): vo
     legend: t("register.language"),
     legendShown: true,
     name: "locale",
+    look: "grid",
     options: locales.map((value) => ({ value, label: t(`languages.${value}`) })),
     value: locale,
     onChange: (chosen) => {
