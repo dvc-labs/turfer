@@ -21,7 +21,8 @@
 // is emptied and hidden when the page is left (field.ts), and a refusal of
 // the password that arrives after Back lands at the emptied field, which
 // opens with the keyboard in it. Each answers a review of turfer#117 and a
-// choice of Beslissingen 2027-01-01; tests/web/register.test.ts pins them.
+// choice of Beslissingen 2027-01-01; tests/web/register.test.ts pins them,
+// and tests/web/controls.test.ts that a shown password is hidden again.
 import { EmailAddress, type Locale, Password, type SignInRequest, locales, ruleOf } from "@turfer/core";
 import type { Key, Translator } from "@turfer/i18n";
 import { appAddress } from "./addresses.ts";
