@@ -621,6 +621,28 @@ describe("what the library gets", () => {
     expect(callback[0]?.url.searchParams.get("state")).toBe(state);
   });
 
+  // A language Turfer does not write never reaches the library: the state
+  // holds none, and the account gets Dutch (the first external review of
+  // turfer#117). The hook in auth.ts checks it once more.
+  it("gives the library no language that Turfer does not write", async () => {
+    const recorder = authRecorder();
+    const watched = appFor(owner.sub, recorder.watch);
+
+    await watched.inject({
+      method: "POST",
+      url: "/v1/auth/sign-in/social",
+      headers: { origin, "content-type": "application/json" },
+      payload: { return_to: "/app/register", accepted_terms: true, at_least_13: true, locale: "xx" },
+    });
+
+    expect(recorder.requests.find((request) => request.url.pathname.endsWith("/sign-in/social"))?.body).toEqual({
+      provider: "google",
+      callbackURL: "/app/register",
+      errorCallbackURL: "/app/register",
+      additionalData: { staySignedIn: false, agreedToTerms: true },
+    });
+  });
+
   it("fails a POST with a query, or with a field its route does not take", () => {
     const sent = (url: string, body: unknown) => [{ method: "POST", url: new URL(url, origin), body }];
 
