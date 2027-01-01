@@ -20,7 +20,8 @@
     "lint": "eslint --max-warnings 0 .",
     "typecheck": "tsc -p tsconfig.json && npm run typecheck --workspaces",
     "check": "npm run lint && npm run typecheck && npm test",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "mail:catalog": "node apps/server/catalog/write-catalog.ts"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

@@ -9,6 +9,7 @@ export const look = {
   light: {
     background: "#F6F3EA",
     surface: "#FFFFFF",
+    line: "#CED2D5",
     text: "#1A1D1F",
     "text-soft": "#444B4F",
     muted: "#6B7378",
@@ -19,6 +20,7 @@ export const look = {
   dark: {
     background: "#1E2224",
     surface: "#2A2F32",
+    line: "#444B4F",
     text: "#F7F7F9",
     "text-soft": "#CED2D5",
     muted: "#757D82",
@@ -29,6 +31,7 @@ export const look = {
     "space-4": "16px",
     "space-5": "24px",
     "space-6": "32px",
+    border: "1px",
     "radius-medium": "12px",
     "radius-large": "20px",
     "font-text": '"Barlow", sans-serif',

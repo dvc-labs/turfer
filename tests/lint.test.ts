@@ -17,7 +17,32 @@ async function brokenRules(code: string, filePath = "apps/web/src/probe.ts") {
   return result?.messages.map((message) => message.ruleId);
 }
 
+// srcdoc as an attribute in markup written as text, put together at runtime:
+// lint reads this file too.
+const attribute = ["src", "doc"].join("");
+const inMarkup = [
+  ["srcdoc in markup written as a template", `export const page = \`<iframe title="x" ${attribute}="\${location.hash}"></iframe>\`;`],
+  ["srcdoc in a template, after a value", `const title = "x";\nexport const page = \`<iframe title="\${title}" ${attribute}="\${location.hash}"></iframe>\`;`],
+  ["srcdoc in a string of markup", `export const page = "<iframe ${attribute}=x></iframe>";`],
+  ["srcdoc right before a value put in", `const title = "x";\nexport const page = \`<iframe title="\${title}" ${attribute}=\${location.hash}></iframe>\`;`],
+] as const;
+
 describe("lint: HTML injection sinks", () => {
+  // The attribute srcdoc in markup written as text, also amid other text (the
+  // catalogue of the mails wrote one, and lint did not see it).
+  it.each(inMarkup)("rejects %s, in the web app and in the server", async (_name, code) => {
+    expect(await brokenRules(code)).toContain("no-restricted-syntax");
+    expect(await brokenRules(code, "apps/server/src/probe.ts")).toContain("no-restricted-syntax");
+  });
+
+  it.each([
+    ["text that only names it", `export const said = "The attribute ${attribute} is refused.";`],
+    ["a title that holds the word", `export const page = '<iframe title="${attribute} documentation"></iframe>';`],
+    ["a longer attribute that ends in it", `export const page = '<iframe data-${attribute}="x"></iframe>';`],
+  ])("leaves %s alone", async (_name, code) => {
+    expect(await brokenRules(code)).toEqual([]);
+  });
+
   it.each([
     ["writing innerHTML", "document.body.innerHTML = location.hash;"],
     ["reading innerHTML", "export const html = document.body.innerHTML;"],

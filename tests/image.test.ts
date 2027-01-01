@@ -322,6 +322,19 @@ describe("the command for a test mail in the image", () => {
   });
 });
 
+// The catalogue of the mails is for a developer's machine, as the gallery of
+// the web app is: it is not in the image.
+describe("the catalogue of the mails", () => {
+  it("is not in the image", () => {
+    const { status, output } = run("sh", "-c", "ls apps/server; ls apps/server/src/mail");
+
+    expect(status, output).toBe(0);
+    expect(output).toContain("src");
+    expect(output).toContain("blocks.ts");
+    expect(output).not.toMatch(/catalog/);
+  });
+});
+
 // Passwords are hashed with Node's own Argon2id (step 4.1), in a container
 // with the memory of compose.yaml: each hash takes some 19 MiB outside the
 // heap, and the limit lets two run at once and eight wait. Here 60 at once
