@@ -59,6 +59,7 @@ async function mailService({ silent }: { silent: number }) {
   return {
     port: (server.address() as AddressInfo).port,
     mostOpen: () => mostOpen,
+    openNow: () => open.size,
     taken: () => taken,
     async close() {
       for (const socket of open) socket.destroy();
@@ -85,10 +86,10 @@ const envelope = (kind: string): Envelope => ({
   attachments: written.attachments,
 });
 
-function postboxAt(port: number, bounds: PostboxBounds) {
+function postboxAt(port: number, bounds: PostboxBounds, lines: string[] = []) {
   const transport = smtpTransport(testConfig({ SMTP_PORT: String(port) }));
   closing.push(() => transport.close());
-  return createPostbox({ transport, log: createLogger({ write: () => undefined }), bounds });
+  return createPostbox({ transport, log: createLogger({ write: (line) => void lines.push(line) }), bounds });
 }
 
 describe("the mail module against a mail service that keeps silent", () => {
@@ -96,7 +97,8 @@ describe("the mail module against a mail service that keeps silent", () => {
     const service = await mailService({ silent: Infinity });
     closing.push(() => service.close());
     const bounds: PostboxBounds = { codes: { atOnce: 2, waiting: 20, waitMs: 300 }, notices: { atOnce: 1, waiting: 20, waitMs: 300 }, sendMs: 600 };
-    const postbox = postboxAt(service.port, bounds);
+    const lines: string[] = [];
+    const postbox = postboxAt(service.port, bounds, lines);
 
     const started = performance.now();
     const outcomes = await Promise.all(
@@ -112,6 +114,26 @@ describe("the mail module against a mail service that keeps silent", () => {
     expect(outcomes.filter(({ outcome }) => outcome === "sent")).toHaveLength(0);
     expect(service.mostOpen()).toBeLessThanOrEqual(bounds.codes.atOnce);
     expect(postbox.load()).toEqual({ codes: { running: 0, waiting: 0 }, notices: { running: 0, waiting: 0 } });
+    // A send that passed its deadline says so in its line: a time-out, not
+    // the abort of the mail package that the deadline set off.
+    const failed = lines.map((line) => JSON.parse(line) as Record<string, unknown>).filter((line) => line["outcome"] === "failed");
+    expect(failed.map((line) => line["error"])).toEqual(["ETIMEDOUT", "ETIMEDOUT"]);
+  });
+
+  // The postbox hands its deadline to the mail package as a signal: the
+  // package closes the connection then, long before its own time-out for
+  // a greeting (10 s), so that a silent service never keeps what a mail
+  // that gave up opened.
+  it("lets the mail package close the connection of a send at its deadline", async () => {
+    const service = await mailService({ silent: Infinity });
+    closing.push(() => service.close());
+    const bounds: PostboxBounds = { codes: { atOnce: 2, waiting: 20, waitMs: 300 }, notices: { atOnce: 1, waiting: 20, waitMs: 300 }, sendMs: 300 };
+    const postbox = postboxAt(service.port, bounds);
+
+    await expect(Promise.all([postbox.post("codes", envelope("registration_code")), postbox.post("codes", envelope("registration_code"))])).resolves.toEqual(["failed", "failed"]);
+    expect(service.mostOpen()).toBe(2);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(service.openNow()).toBe(0);
   });
 
   it("still sends a notice while codes fill their places and their queue before a silent service", async () => {

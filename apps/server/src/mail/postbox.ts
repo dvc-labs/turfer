@@ -60,7 +60,7 @@ export interface PostboxBounds {
   sendMs: number;
 }
 
-// Chosen on 2027-01-01 (Beslissingen): 2 codes and 1 notice at once, 20 of
+// Beslissingen 2027-01-01: 2 codes and 1 notice at once, 20 of
 // each waiting, at most 10 s to wait and 20 s to send, so that every mail has
 // an outcome within 30 s and a service that keeps silent never holds more
 // than 3 connections. A code is valid for 10 minutes, so its wait goes
@@ -124,14 +124,17 @@ export function createPostbox({ transport, log, bounds = postboxBounds, now = ()
 
   // The send, with its deadline. The transport hears it through the signal;
   // one that does not stop all the same gives its place up at the deadline.
+  // The deadline settles first, so that its line says ETIMEDOUT: the mail
+  // package answers the signal at once with an abort of its own (EABORT),
+  // which would otherwise win.
   const send = async (message: Omit<TransportMessage, "signal">) => {
     const stop = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
     const deadline = new Promise<never>((_, reject) => {
       timer = setTimeout(() => {
         const passed = new Deadline();
-        stop.abort(passed);
         reject(passed);
+        stop.abort(passed);
       }, bounds.sendMs);
     });
     try {

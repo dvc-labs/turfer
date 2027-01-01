@@ -56,13 +56,21 @@ export function createMailer({ config, log, transport = smtpTransport(config), b
     load: () => postbox.load(),
     close: () => postbox.close(),
     async send(asked) {
-      const checked = Mail.safeParse(asked);
-      if (!checked.success) {
+      const refused = () => {
         mail.warn({ event: "mail", kind: typeof asked.kind === "string" ? asked.kind : null, outcome: "refused" }, "A mail that is no mail of Turfer was refused");
-        return "refused";
-      }
+        return "refused" as const;
+      };
+      const checked = Mail.safeParse(asked);
+      if (!checked.success) return refused();
       const { to, locale, ...content } = checked.data;
-      const written = renderMail(content satisfies MailContent, locale, config.APP_URL);
+      // A mail that cannot be written out, as one with a link that does not
+      // start with APP_URL, is refused too: never a throw in the background.
+      let written;
+      try {
+        written = renderMail(content satisfies MailContent, locale, config.APP_URL);
+      } catch {
+        return refused();
+      }
       return postbox.post(lanes[content.kind], {
         kind: content.kind,
         locale,

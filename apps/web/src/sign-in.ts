@@ -267,8 +267,11 @@ async function sessionState(deps: AppPageDeps) {
 // come back to by its path, and the query of the address kept in this tab,
 // since the server takes no query. Before anything can change who is signed
 // in, the other tabs stop sending what they hold for the account they
-// loaded for. Fails when the start does.
-async function startWithGoogle(deps: AppPageDeps, request: SignInRequest): Promise<void> {
+// loaded for. Fails when the start does. A screen that was left while the
+// start was on its way goes nowhere (shown): the visitor went on, and a late
+// answer neither sends them to Google nor says a thing (api/client.md,
+// part 5); the caller asks the same before it says that the start failed.
+async function startWithGoogle(deps: AppPageDeps, request: SignInRequest, shown: () => boolean): Promise<void> {
   const search = deps.search();
   if (search === "") forget(deps.storage, returnKey);
   else remember(deps.storage, returnKey, `${request.return_to}${search}`);
@@ -279,7 +282,8 @@ async function startWithGoogle(deps: AppPageDeps, request: SignInRequest): Promi
     body: JSON.stringify(request),
   });
   if (!response.ok) throw new Error(`sign-in ${String(response.status)}`);
-  deps.navigate(SignInStart.parse(await response.json()).url);
+  const start = SignInStart.parse(await response.json());
+  if (shown()) deps.navigate(start.url);
 }
 
 // Whoever signs in chooses how long the session lasts: on, at most 30 days;
@@ -300,11 +304,15 @@ function showSignedOut(t: T, deps: AppPageDeps) {
   const stay = toggle({ label: t("signIn.stay"), name: "stay-signed-in", hint: t("signIn.stayHint") });
   // One start at a time (oneAtATime in button.ts): ready again when it
   // fails, or when the browser brings the page back with Back.
+  // Sign-in is on show as long as its button is on the page: another screen
+  // draws the page anew.
+  const shown = () => google.isConnected;
   const google = button({
     label: t("signIn.google"),
     onClick: () => {
       if (!starts.start(google)) return;
-      startWithGoogle(deps, { return_to: deps.path(), stay_signed_in: stay.input.checked }).catch(() => {
+      startWithGoogle(deps, { return_to: deps.path(), stay_signed_in: stay.input.checked }, shown).catch(() => {
+        if (!shown()) return;
         starts.failed();
         failed(t, "signIn.failed");
       });
@@ -485,7 +493,7 @@ export function createSession(t: T, deps: AppPageDeps): Session {
         // A new account of Google gets the short session: no switch stands
         // beside a registration with a password, which gives none
         // (Beslissingen 2027-01-01).
-        startGoogle: (agreement) => startWithGoogle(deps, { return_to: deps.path(), stay_signed_in: false, ...agreement }),
+        startGoogle: (agreement) => startWithGoogle(deps, { return_to: deps.path(), stay_signed_in: false, ...agreement }, still),
         startFailed: () => failed(t, "signIn.failed"),
         frame: visitor,
       });

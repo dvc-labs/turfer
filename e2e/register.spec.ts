@@ -110,6 +110,12 @@ test("says a password from a breach at the field, keeps what was typed, and send
   await expect(page.getByRole("textbox", { name: "E-mailadres" })).toHaveValue("invented.person@example.com");
   await expect(page.getByRole("button", { name: "Registreren", exact: true })).toBeEnabled();
   expect(api.calls.filter((call) => call.url === "/v1/auth/sign-up/email")).toHaveLength(1);
+  // Asked again, with another password: then it goes, once more.
+  api.state.breached = [];
+  await password.fill("a sentence of my own, again");
+  await page.getByRole("button", { name: "Registreren", exact: true }).click();
+  await expect(page.getByText("Je registratie is verstuurd.", { exact: false })).toBeVisible();
+  expect(api.calls.filter((call) => call.url === "/v1/auth/sign-up/email")).toHaveLength(2);
   expect(errors).toEqual([]);
 });
 

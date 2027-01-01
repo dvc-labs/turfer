@@ -141,8 +141,9 @@ test("registers with an e-mail address and a password against the real server, a
   const answer = await registration.response();
   expect(answer?.status()).toBe(200);
   expect(await answer?.json()).toEqual({ next: "confirm_address" });
-  // No session and no cookie come of it.
-  expect(answer?.headers()["set-cookie"]).toBeUndefined();
+  // No session and no cookie come of it: all headers, as Chromium leaves
+  // Set-Cookie out of the plain ones.
+  expect((await answer?.allHeaders())?.["set-cookie"]).toBeUndefined();
 
   await expect(page.getByText("Je registratie is verstuurd.", { exact: false })).toBeVisible();
   await expect(page.getByRole("link", { name: "Naar aanmelden" })).toHaveAttribute("href", "/app");

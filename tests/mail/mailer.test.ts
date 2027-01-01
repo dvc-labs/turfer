@@ -67,8 +67,11 @@ describe("the mail module", () => {
     await expect(mailer.send(mail as Parameters<typeof mailer.send>[0])).resolves.toBe("refused");
 
     expect(sent).toEqual([]);
-    expect(lines.map((line) => JSON.parse(line) as Record<string, unknown>)).toMatchObject([{ event: "mail", kind: "registration_code", outcome: "refused" }]);
-    expectCleanLog(lines, { addresses: [address, "another@example.com"], codes: [code] });
+    const written = lines.map((line) => JSON.parse(line) as Record<string, unknown>);
+    expect(written).toMatchObject([{ event: "mail", kind: "registration_code", outcome: "refused" }]);
+    // Only these fields, whatever the logger would mask.
+    expect(Object.keys(written[0] ?? {}).sort()).toEqual(["event", "kind", "level", "module", "msg", "outcome", "time"]);
+    expectCleanLog(lines, { addresses: [address, "another@example.com"], codes: [code, mail.code] });
   });
 
   it("posts a code on the lane of codes, never on the place kept for notices", async () => {

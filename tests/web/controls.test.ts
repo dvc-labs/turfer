@@ -89,15 +89,18 @@ describe("form field", () => {
 
     expect([password.input.type, password.input.autocomplete, password.input.getAttribute("spellcheck")]).toEqual(["password", "new-password", "false"]);
     expect(password.input.getAttribute("autocapitalize")).toBe("none");
-    expect([shower.textContent, shower.type, shower.getAttribute("aria-pressed"), shower.getAttribute("aria-controls")]).toEqual(["Toon", "button", "false", password.input.id]);
+    // Its words say what it does next; a button whose words change is no
+    // toggle as well (aria-pressed), or a screen reader hears "Verberg,
+    // pressed" (WAI-ARIA, the button pattern).
+    expect([shower.textContent, shower.type, shower.hasAttribute("aria-pressed"), shower.getAttribute("aria-controls")]).toEqual(["Toon", "button", false, password.input.id]);
 
     password.input.value = " een zin met spaties ";
     shower.click();
-    expect([password.input.type, shower.textContent, shower.getAttribute("aria-pressed")]).toEqual(["text", "Verberg", "true"]);
+    expect([password.input.type, shower.textContent, shower.hasAttribute("aria-pressed")]).toEqual(["text", "Verberg", false]);
     expect(password.input.value).toBe(" een zin met spaties ");
 
     shower.click();
-    expect([password.input.type, shower.textContent, shower.getAttribute("aria-pressed")]).toEqual(["password", "Toon", "false"]);
+    expect([password.input.type, shower.textContent, shower.hasAttribute("aria-pressed")]).toEqual(["password", "Toon", false]);
   });
 
   it("takes small buttons beside it, such as now", () => {

@@ -35,8 +35,8 @@ export interface RegistrationDeps {
   client: Pick<Client, "signUp">;
   // The language of the mails, prefilled from the browser.
   locale: Locale;
-  // Starts registering with Google with the two yes, and follows it there.
-  // Fails when the start does.
+  // Starts registering with Google with the two yes, and follows it there,
+  // unless the screen was left by then. Fails when the start does.
   startGoogle: (agreement: Pick<SignInRequest, "accepted_terms" | "at_least_13">) => Promise<void>;
   // Says that the start with Google did not work, as sign-in does.
   startFailed: () => void;
@@ -135,6 +135,9 @@ export function showRegistration(t: T, still: Still, deps: RegistrationDeps): vo
       mainAction: { label: t("register.toSignIn"), href: appAddress },
       ...deps.frame,
     });
+    // The form is gone, and the keyboard with it: it starts at what comes
+    // next, as on every screen that opens, so that a screen reader reads it.
+    document.getElementById("main")?.focus();
   };
 
   // Each code in its own words, and what was typed stays.
@@ -169,6 +172,7 @@ export function showRegistration(t: T, still: Still, deps: RegistrationDeps): vo
     registration.setError(null);
     if (!starts.start(google)) return;
     deps.startGoogle({ accepted_terms: true, at_least_13: true }).catch(() => {
+      if (!still()) return;
       starts.failed();
       deps.startFailed();
     });

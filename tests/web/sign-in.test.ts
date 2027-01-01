@@ -423,6 +423,53 @@ describe("the way to register, on sign-in", () => {
     expect(document.querySelector("main .page-below")).toBeNull();
   });
 
+  // Two starts right after each other would lay two state cookies over each
+  // other, and the browser would follow whichever answer came last
+  // (CodeRabbit on turfer#114). One at a time, also with one button.
+  it("starts one at a time: a second press sends nothing while the first is on its way", async () => {
+    let answer: (response: Response) => void = () => undefined;
+    const { sent, navigate } = await open({ "GET /v1/session": signedOut, "POST /v1/auth/sign-in/social": () => new Promise<Response>((resolve) => (answer = resolve)) });
+    const google = document.querySelector<HTMLButtonElement>("main .page-action .button--primary");
+    google?.click();
+    google?.click();
+    await settle();
+    expect(sent).toHaveLength(1);
+    expect(google?.disabled).toBe(true);
+    answer(started());
+    await settle();
+    expect(navigate).toHaveBeenCalledTimes(1);
+  });
+
+  // After a start the browser goes to Google; Back may bring the page back
+  // as it was, with the button off.
+  it("has the button ready again when the browser brings the page back with Back", async () => {
+    await open({ "GET /v1/session": signedOut, "POST /v1/auth/sign-in/social": started });
+    const google = document.querySelector<HTMLButtonElement>("main .page-action .button--primary");
+    google?.click();
+    await settle();
+    expect(google?.disabled).toBe(true);
+    window.dispatchEvent(Object.assign(new Event("pageshow"), { persisted: true }));
+    expect([google?.disabled, google?.hasAttribute("aria-busy")]).toEqual([false, false]);
+  });
+
+  it.each([
+    ["goes nowhere", () => Response.json({ url: googleUrl, redirect: true })],
+    ["says nothing", () => Response.json({ code: "internal_error" }, { status: 500 })],
+    ["says nothing of no answer", () => Promise.reject(new TypeError("Failed to fetch"))],
+  ] as const)("%s once the visitor left sign-in before the start with Google answered", async (_, answered) => {
+    const answer = Promise.withResolvers<Response>();
+    const { navigate } = await open({ "GET /v1/session": signedOut, "POST /v1/auth/sign-in/social": () => answer.promise });
+    document.querySelector<HTMLButtonElement>("main .page-action .button--primary")?.click();
+    await settle();
+    // Another screen takes its place, as after "Nog geen account?".
+    renderPage(t, { title: { text: "Een ander scherm" } });
+    answer.resolve(answered());
+    await settle();
+    await settle();
+    expect(navigate).not.toHaveBeenCalled();
+    expect(document.querySelector(".toast")).toBeNull();
+  });
+
   it("never sends the two yes with the plain sign-in", async () => {
     const { sent } = await open({ "GET /v1/session": signedOut, "POST /v1/auth/sign-in/social": started });
     document.querySelector<HTMLButtonElement>("main .page-action button")?.click();

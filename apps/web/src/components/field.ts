@@ -129,7 +129,9 @@ export function field({
     });
   }
   // Shows the password, and hides it again. The value and where the caret
-  // stands stay as they are.
+  // stands stay as they are. Its words say what it does next; a button whose
+  // words change is no toggle as well (aria-pressed), or a screen reader
+  // hears "Verberg, pressed" (WAI-ARIA, the button pattern).
   const shower =
     type === "password" && reveal
       ? button({
@@ -140,11 +142,9 @@ export function field({
             const shown = input.type === "password";
             input.type = shown ? "text" : "password";
             shower?.replaceChildren(shown ? reveal.hide : reveal.show);
-            shower?.setAttribute("aria-pressed", String(shown));
           },
         })
       : null;
-  shower?.setAttribute("aria-pressed", "false");
   shower?.setAttribute("aria-controls", id);
   const error = el("p", { class: "field__error", attrs: { id: errorId, "aria-live": "polite" } });
   const control = el("div", { class: "field__control" }, input, ...actions, ...(shower ? [shower] : []));

@@ -6,7 +6,7 @@
 // Turfer goes on to the rides. The server is played by a stand-in for fetch;
 // e2e/register.spec.ts opens the screen in the browsers.
 import { createTranslator } from "@turfer/i18n";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { createClient } from "../../apps/web/src/api.ts";
 import { watchBuild } from "../../apps/web/src/build.ts";
 import { createSession } from "../../apps/web/src/sign-in.ts";
@@ -40,6 +40,12 @@ interface At {
   search?: string;
   languages?: readonly string[];
   still?: () => boolean;
+}
+
+// A screen of the router: the one on show until another takes its place.
+function visit() {
+  let shown = true;
+  return { still: () => shown, leave: () => void (shown = false) };
 }
 
 async function open(answers: Record<string, (body: unknown) => Response | Promise<Response>>, { search = "", languages = ["nl-BE", "nl"], still = () => true }: At = {}) {
@@ -120,7 +126,7 @@ describe("registering", () => {
     expect(document.querySelector("h1")?.textContent).toBe(t("register.heading"));
     expect([input("email").type, input("email").autocomplete]).toEqual(["email", "email"]);
     expect([input("password").type, input("password").autocomplete]).toEqual(["password", "new-password"]);
-    expect(buttonNamed(t("register.show")).getAttribute("aria-pressed")).toBe("false");
+    expect(buttonNamed(t("register.show")).getAttribute("aria-controls")).toBe(input("password").id);
     expect([...document.querySelectorAll('input[name="locale"]')].map((choice) => (choice as HTMLInputElement).value)).toEqual(["nl", "fr", "de", "en"]);
     const languages = [...document.querySelectorAll("fieldset")].find((group) => group.querySelector('input[name="locale"]'));
     expect(languages?.querySelector("legend")?.textContent).toBe(t("register.language"));
@@ -139,6 +145,29 @@ describe("registering", () => {
     const { signedIn } = await open({ "GET /v1/session": () => Response.json({ signed_in: true }) });
     expect(signedIn).toHaveBeenCalledTimes(1);
     expect(document.querySelector('input[name="password"]')).toBeNull();
+  });
+
+  it("draws nothing once the visitor went on before Turfer said who is there", async () => {
+    const answer = Promise.withResolvers<Response>();
+    const screen = visit();
+    const opening = open({ "GET /v1/session": () => answer.promise }, { still: screen.still });
+    await settle();
+    screen.leave();
+    document.body.replaceChildren();
+    answer.resolve(Response.json({ signed_in: false }));
+    const { signedIn } = await opening;
+    expect(document.querySelector('input[name="email"]')).toBeNull();
+    expect(signedIn).not.toHaveBeenCalled();
+  });
+
+  it("shows the form all the same when Turfer cannot be reached, and says so once it is sent", async () => {
+    await open({ "GET /v1/session": () => Promise.reject(new TypeError("Failed to fetch")), "POST /v1/auth/sign-up/email": () => Promise.reject(new TypeError("Failed to fetch")) });
+    expect(document.querySelector('input[name="email"]')).not.toBeNull();
+    fillIn();
+    register();
+    await settle();
+    await settle();
+    expect(formError()).toBe(t("register.unsure"));
   });
 
   it.each([
@@ -172,6 +201,9 @@ describe("registering", () => {
     expect(calls.filter((call) => call.method === "TOLD")).toEqual([]);
     expect(document.querySelector(".page-content")?.textContent).toContain(t("register.sent"));
     expect(document.querySelector('input[name="password"]')).toBeNull();
+    // The keyboard and a screen reader move to what comes next, as on
+    // every screen that opens.
+    expect(document.activeElement?.id).toBe("main");
     const toSignIn = document.querySelector<HTMLAnchorElement>(".page-action a");
     expect([toSignIn?.textContent, toSignIn?.getAttribute("href")]).toEqual([t("register.toSignIn"), "/app"]);
   });
@@ -195,8 +227,9 @@ describe("registering", () => {
   });
 
   it.each([
-    // Eight characters, two of them an e and an accent that make one é.
-    ["an é in two parts", "cafe\u0301caf\u00e9!"],
+    // 128 times é typed as an e and an accent: 256 code points, 128
+    // characters in one spelling (NFC).
+    ["128 times é in two parts", "e\u0301".repeat(128)],
     // A hundred characters, each two units of UTF-16: 200 as .length counts.
     ["a hundred emoji", "😀".repeat(100)],
     ["128 letters", "p".repeat(128)],
@@ -206,6 +239,17 @@ describe("registering", () => {
     register();
     await settle();
     expect(sent).toHaveLength(1);
+  });
+
+  // Seven times é typed as an e and an accent: 14 code points, but seven
+  // characters in one spelling, as the server counts them: too short.
+  it("counts é typed in two parts once, as the server does: seven of them are too short", async () => {
+    const { sent } = await open({ "POST /v1/auth/sign-up/email": confirmAddress });
+    fillIn({ password: "e\u0301".repeat(7) });
+    register();
+    await settle();
+    expect(sent).toEqual([]);
+    expect(errorOf("password")).toBe(t("register.tooShort"));
   });
 
   it("sends nothing without both boxes, says which is missing, and puts the keyboard there", async () => {
@@ -261,6 +305,8 @@ describe("registering", () => {
     ["payload_too_large", 413, "register.refused", "error"],
     ["origin_not_allowed", 403, "register.refused", "error"],
   ] as const)("says %s above the button in its own words, keeps what was typed, and never sends it again by itself", async (code, status, key, kind) => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "setInterval"], shouldAdvanceTime: true });
+    onTestFinished(() => void vi.useRealTimers());
     const { sent } = await open({ "POST /v1/auth/sign-up/email": () => Response.json({ code }, { status, headers: { "retry-after": "5" } }) });
     fillIn();
     register();
@@ -271,7 +317,8 @@ describe("registering", () => {
     expect(document.querySelector(".form__error")?.classList.contains("form__error--warning")).toBe(kind !== "error");
     expect(input("password").value).toBe("a sentence of my own");
     expect(buttonNamed(t("register.submit")).disabled).toBe(false);
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    // Not even after the Retry-After of the answer: 31 s on, still one.
+    await vi.advanceTimersByTimeAsync(31_000);
     expect(sent).toHaveLength(1);
   });
 
@@ -379,6 +426,37 @@ describe("registering with Google, on the screen to register", () => {
     expect(sent.map((entry) => entry.key)).toEqual(["POST /v1/auth/sign-up/email"]);
     answer.resolve(confirmAddress());
     await settle();
+  });
+
+  it.each([
+    ["goes nowhere", () => Response.json({ url: googleUrl, redirect: true })],
+    ["says nothing", () => Response.json({ code: "internal_error" }, { status: 500 })],
+    ["says nothing of no answer", () => Promise.reject(new TypeError("Failed to fetch"))],
+  ] as const)("%s once the visitor left the screen before the start with Google answered", async (_, answered) => {
+    const answer = Promise.withResolvers<Response>();
+    const screen = visit();
+    const { navigate } = await open({ "POST /v1/auth/sign-in/social": () => answer.promise }, { still: screen.still });
+    tick("at-least-13");
+    tick("accepted-terms");
+    buttonNamed(t("register.google")).click();
+    await settle();
+    screen.leave();
+    answer.resolve(answered());
+    await settle();
+    await settle();
+    expect(navigate).not.toHaveBeenCalled();
+    expect(document.querySelector(".toast")).toBeNull();
+  });
+
+  it("has both buttons ready again when the browser brings the page back with Back", async () => {
+    await open({ "POST /v1/auth/sign-in/social": () => Response.json({ url: googleUrl, redirect: true }) });
+    tick("at-least-13");
+    tick("accepted-terms");
+    buttonNamed(t("register.google")).click();
+    await settle();
+    expect(buttonNamed(t("register.submit")).disabled).toBe(true);
+    window.dispatchEvent(Object.assign(new Event("pageshow"), { persisted: true }));
+    expect([buttonNamed(t("register.submit")).disabled, buttonNamed(t("register.google")).disabled]).toEqual([false, false]);
   });
 
   it("keeps the screen as it was when the start fails, with both buttons ready again", async () => {
