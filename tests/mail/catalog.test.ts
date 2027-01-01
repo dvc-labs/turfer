@@ -27,8 +27,12 @@ describe("the catalogue of the mails", () => {
     for (const locale of locales) expect(page, locale).toContain(mailTexts[locale].registrationCode.subject);
     expect(page.match(/<iframe /g)).toHaveLength(kinds.length * locales.length * 2);
     // The dark column shows the dark theme as a mail program that asks for
-    // it would: its rules for prefers-color-scheme, without the question.
-    expect(page).toContain("@media all {");
+    // it would: its rules for prefers-color-scheme, without the question. The
+    // light column stays light whatever theme the browser of the viewer is
+    // in: those rules are off there.
+    expect(page.split("@media all {")).toHaveLength(kinds.length * locales.length + 1);
+    expect(page.split("@media not all {")).toHaveLength(kinds.length * locales.length + 1);
+    expect(page).not.toContain("prefers-color-scheme");
   });
 
   it("writes an .eml of each mail, with the picture inside it, to open in Outlook or Apple Mail", async () => {

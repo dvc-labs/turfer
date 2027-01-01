@@ -26,8 +26,11 @@ const to = "invented.person@example.com";
 const inPage = (written: string) => written.replaceAll(`cid:${wordmark.cid}`, `data:${wordmark.contentType};base64,${wordmark.content.toString("base64")}`);
 
 // The dark theme as a mail program that asks for it shows it: its rules for
-// prefers-color-scheme, without the question.
-const inDark = (written: string) => written.replace("@media (prefers-color-scheme: dark) {", "@media all {");
+// prefers-color-scheme, without the question; and the light theme with those
+// rules off, whatever theme the browser of the viewer is in.
+const darkQuestion = "@media (prefers-color-scheme: dark) {";
+const inDark = (written: string) => written.replace(darkQuestion, "@media all {");
+const inLight = (written: string) => written.replace(darkQuestion, "@media not all {");
 
 // The mail as it leaves, headers, text, HTML and picture, in one file.
 const composer = createTransport({ streamTransport: true, buffer: true, newline: "unix", disableFileAccess: true, disableUrlAccess: true });
@@ -53,7 +56,7 @@ export async function writeCatalog(folder: string): Promise<{ index: string; mai
         html`<section>
 <h2>${sample.kind} · ${locale} · ${written.subject}</h2>
 <div class="pair">
-<iframe title="${written.subject}, light" srcdoc="${inPage(written.html)}"></iframe>
+<iframe title="${written.subject}, light" srcdoc="${inLight(inPage(written.html))}"></iframe>
 <iframe title="${written.subject}, dark" srcdoc="${inDark(inPage(written.html))}"></iframe>
 </div>
 </section>`,
