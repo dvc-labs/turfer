@@ -148,6 +148,14 @@ describe("the transport to the mail service", () => {
     }
   });
 
+  // A connection it closes goes within a second, also when the service
+  // never closes its side: otherwise the mail package keeps its socket 5 s,
+  // beyond the places of the pool (CodeRabbit on turfer#117, second round;
+  // Beslissingen 2027-01-01).
+  it("lets a socket it closes go within a second", () => {
+    expect(transportOptions(production)).toMatchObject({ socketCloseTimeout: 1_000 });
+  });
+
   it("keeps the logging of the mail package off, and never lets a mail read a file or an address", () => {
     expect(transportOptions(production)).toMatchObject({ logger: false, debug: false, disableFileAccess: true, disableUrlAccess: true });
   });

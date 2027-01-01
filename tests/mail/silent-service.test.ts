@@ -17,23 +17,34 @@ import { inventedEnv, testConfig } from "../config-fixture.ts";
 
 // A mail service on this machine. The first `silent` connections never say
 // a word; every later one speaks just enough SMTP to take a mail.
-// silent: the first connections get no greeting at all. stall: every
-// connection takes the mail and then never says whether it has it, in the
-// middle of a delivery.
-async function mailService({ silent, auth = false, stall = false }: { silent: number; auth?: boolean; stall?: boolean }) {
+// silent: the first connections get no greeting at all. stall: the
+// connections after those take the mail and then never say whether they have
+// it, in the middle of a delivery. closesItsSide false: a service that keeps
+// its side of a connection open after Turfer closed its own, and notices
+// only by writing when Turfer let go of the socket.
+async function mailService({ silent, auth = false, stall = 0, closesItsSide = true }: { silent: number; auth?: boolean; stall?: number; closesItsSide?: boolean }) {
   const open = new Set<Socket>();
+  // Every mail that went out whole and got no answer.
+  let stalled = 0;
   // Every command it heard, by its verb.
   const heard: string[] = [];
   let connections = 0;
   let mostOpen = 0;
   let taken = 0;
-  const server = createServer((socket) => {
+  const server = createServer({ allowHalfOpen: !closesItsSide }, (socket) => {
     connections++;
     open.add(socket);
     mostOpen = Math.max(mostOpen, open.size);
     socket.on("error", () => undefined);
     socket.on("close", () => open.delete(socket));
+    if (!closesItsSide) {
+      socket.on("end", () => {
+        const still = setInterval(() => socket.write("250 still here\r\n"), 50);
+        socket.on("close", () => clearInterval(still));
+      });
+    }
     if (connections <= silent) return;
+    const stalls = connections - silent <= stall;
     let data = false;
     let buffered = "";
     socket.write("220 invented ESMTP\r\n");
@@ -45,7 +56,10 @@ async function mailService({ silent, auth = false, stall = false }: { silent: nu
         if (data) {
           if (line === ".") {
             data = false;
-            if (stall) continue;
+            if (stalls) {
+              stalled++;
+              continue;
+            }
             taken++;
             socket.write("250 2.0.0 Ok: queued\r\n");
           }
@@ -73,6 +87,7 @@ async function mailService({ silent, auth = false, stall = false }: { silent: nu
     mostOpen: () => mostOpen,
     openNow: () => open.size,
     connections: () => connections,
+    stalled: () => stalled,
     heard: () => heard,
     taken: () => taken,
     async close() {
@@ -196,7 +211,7 @@ describe("the mail module against a mail service that keeps silent", () => {
   // of closing, and the package lets go of their connections (the re-review
   // of the first external review of turfer#117).
   it("lets go of the connections of codes still on their way to a service that stalls in the middle of a delivery, once it closes", async () => {
-    const service = await mailService({ silent: 0, stall: true });
+    const service = await mailService({ silent: 0, stall: Infinity });
     closing.push(() => service.close());
     const transport = smtpTransport(testConfig({ SMTP_PORT: String(service.port) }));
     const lines: string[] = [];
@@ -219,6 +234,52 @@ describe("the mail module against a mail service that keeps silent", () => {
     const failed = lines.map((line) => JSON.parse(line) as Record<string, unknown>).filter((line) => line["outcome"] === "failed");
     expect(failed.map((line) => line["error"])).toEqual(["ECLOSED", "ECLOSED"]);
     await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(service.openNow()).toBe(0);
+  });
+
+  // Codes that pass their deadline in the middle of a delivery, after their
+  // whole mail went out, leave their place in the pool as those that get no
+  // greeting do: a notice still goes at once (CodeRabbit on turfer#117,
+  // second round, before the notices of 4.4).
+  it("still sends a notice after rounds of codes that passed their deadline in the middle of a delivery, and keeps no connection of theirs", async () => {
+    const rounds = 8;
+    const service = await mailService({ silent: 0, stall: 2 * rounds });
+    closing.push(() => service.close());
+    const bounds: PostboxBounds = { codes: { atOnce: 2, waiting: 20, waitMs: 300 }, notices: { atOnce: 1, waiting: 20, waitMs: 300 }, sendMs: 200 };
+    const lines: string[] = [];
+    const postbox = postboxAt(service.port, bounds, lines);
+
+    for (let round = 0; round < rounds; round++) {
+      await expect(Promise.all([postbox.post("codes", envelope("registration_code")), postbox.post("codes", envelope("registration_code"))])).resolves.toEqual(["failed", "failed"]);
+    }
+    expect(service.stalled()).toBe(2 * rounds);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(service.openNow()).toBe(0);
+
+    const started = performance.now();
+    await expect(postbox.post("notices", envelope("invented_notice"))).resolves.toBe("sent");
+    expect(performance.now() - started).toBeLessThan(bounds.sendMs);
+    expect(service.taken()).toBe(1);
+    expect(service.mostOpen()).toBeLessThanOrEqual(bounds.codes.atOnce);
+    expect(service.connections()).toBe(2 * rounds + 1);
+    const failed = lines.map((line) => JSON.parse(line) as Record<string, unknown>).filter((line) => line["outcome"] === "failed");
+    expect(failed.map((line) => line["error"])).toEqual(Array.from({ length: 2 * rounds }, () => "ETIMEDOUT"));
+  });
+
+  // A service that never closes its side keeps no socket of Turfer open
+  // longer than a second after the mail package closed it (CodeRabbit on
+  // turfer#117, second round; Beslissingen 2027-01-01: 1 s).
+  it("lets go within a second of the sockets of codes cut off at their deadline, also before a service that never closes its side", async () => {
+    const rounds = 4;
+    const service = await mailService({ silent: 0, stall: 2 * rounds, closesItsSide: false });
+    closing.push(() => service.close());
+    const bounds: PostboxBounds = { codes: { atOnce: 2, waiting: 20, waitMs: 300 }, notices: { atOnce: 1, waiting: 20, waitMs: 300 }, sendMs: 200 };
+    const postbox = postboxAt(service.port, bounds);
+
+    for (let round = 0; round < rounds; round++) {
+      await expect(Promise.all([postbox.post("codes", envelope("registration_code")), postbox.post("codes", envelope("registration_code"))])).resolves.toEqual(["failed", "failed"]);
+    }
+    await new Promise((resolve) => setTimeout(resolve, 1_300));
     expect(service.openNow()).toBe(0);
   });
 

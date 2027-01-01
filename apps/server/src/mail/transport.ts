@@ -47,6 +47,12 @@ export function transportOptions(config: MailSettings): SMTPPoolOptions & { pool
     connectionTimeout: 10_000,
     greetingTimeout: 10_000,
     socketTimeout: 15_000,
+    // A connection it closes, it closes within a second, also when the
+    // service never closes its side: the mail package would otherwise keep
+    // the socket of a send that was cut off 5 s longer, beyond the places of
+    // the pool (CodeRabbit on turfer#117, second round; Beslissingen
+    // 2027-01-01). A short grace for a clean close is left.
+    socketCloseTimeout: 1_000,
     logger: false,
     debug: false,
     disableFileAccess: true,

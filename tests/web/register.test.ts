@@ -444,6 +444,32 @@ describe("registering", () => {
     expect(errorOf("password")).toBe(t("register.breached"));
   });
 
+  // Leaving the page empties the password (Beslissingen 2027-01-01); if the
+  // browser brings the page back while the registration is on its way, a
+  // refusal of the password that was sent lands at the emptied field, which
+  // opens with the keyboard in it: the visitor chooses another, and only one
+  // registration left (CodeRabbit on turfer#117, second round: kept as it
+  // is).
+  it("puts the refusal of a breached password at the field emptied on leaving, opens it and puts the keyboard there, when Back brings the page back before the answer", async () => {
+    const answer = Promise.withResolvers<Response>();
+    const { sent } = await open({ "POST /v1/auth/sign-up/email": () => answer.promise });
+    fillIn();
+    register();
+    await settle();
+    window.dispatchEvent(Object.assign(new Event("pagehide"), { persisted: true }));
+    window.dispatchEvent(Object.assign(new Event("pageshow"), { persisted: true }));
+    expect([input("password").value, input("password").readOnly, buttonNamed(t("register.submit")).disabled]).toEqual(["", true, true]);
+
+    answer.resolve(Response.json({ code: "password_breached" }, { status: 400 }));
+    await settle();
+    await settle();
+    expect(errorOf("password")).toBe(t("register.breached"));
+    expect(formError()).toBe(t("form.check"));
+    expect(input("password").readOnly).toBe(false);
+    expect(document.activeElement).toBe(input("password"));
+    expect(sent).toHaveLength(1);
+  });
+
   it("says that Turfer was updated when a newer Turfer answers what this page cannot read", async () => {
     await open({ "POST /v1/auth/sign-up/email": () => Response.json({ next: "something_new" }, { headers: { "x-turfer-build": newerBuild } }) });
     fillIn();
