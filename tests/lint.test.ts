@@ -35,8 +35,12 @@ describe("lint: HTML injection sinks", () => {
     expect(await brokenRules(code, "apps/server/src/probe.ts")).toContain("no-restricted-syntax");
   });
 
-  it("leaves text that only names srcdoc alone", async () => {
-    expect(await brokenRules(`export const said = "The attribute ${attribute} is refused.";`)).toEqual([]);
+  it.each([
+    ["text that only names it", `export const said = "The attribute ${attribute} is refused.";`],
+    ["a title that holds the word", `export const page = '<iframe title="${attribute} documentation"></iframe>';`],
+    ["a longer attribute that ends in it", `export const page = '<iframe data-${attribute}="x"></iframe>';`],
+  ])("leaves %s alone", async (_name, code) => {
+    expect(await brokenRules(code)).toEqual([]);
   });
 
   it.each([

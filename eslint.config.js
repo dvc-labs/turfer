@@ -15,10 +15,12 @@ const takenOffDocument = `VariableDeclarator[init.name='document'] > ObjectPatte
 
 // srcdoc turns its text into a page, as innerHTML does. Only the DOM helper
 // and its test name it: the helper to refuse it. Also as an attribute in
-// markup written as text, amid other text: srcdoc= before a quote or right
-// before a value put in, or inside a tag (the catalogue of the mails wrote
-// one, and lint did not see it).
-const inMarkup = "/srcdoc\\s*=\\s*([\"'`]|$)|<[a-z][^>]*\\bsrcdoc/i";
+// markup written as text, amid other text: the name srcdoc and =, whatever
+// follows, a quote, a value put in or nothing (the catalogue of the mails
+// wrote one, and lint did not see it). Not a longer name (data-srcdoc), not
+// a word in a title, not a property of code (.srcdoc = , which the rules on
+// names above refuse as code).
+const inMarkup = "/(?<![-\\w.])srcdoc\\s*=/i";
 const htmlAttribute = [
   { selector: "Identifier[name='srcdoc']", message },
   { selector: "Literal[value=/^srcdoc$/i]", message },
