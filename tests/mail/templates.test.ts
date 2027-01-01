@@ -154,7 +154,7 @@ describe("the HTML of a mail", () => {
       // re-review of turfer#117, third round).
       "Codehttps://elders.example",
       "123456https://elders.example",
-      "_https://elders.example_",
+      "_https://elders.example/x_",
     ]) {
       expect(() => linksStartWith(elsewhere, appUrl), elsewhere).toThrow();
     }
