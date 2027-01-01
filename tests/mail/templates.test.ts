@@ -143,6 +143,13 @@ describe("the HTML of a mail", () => {
       '<img src="cid:other">',
       "Open //elders.example/x",
       '<td style="background: url(//elders.example/p.png)">x</td>',
+      // A scheme with slashes a browser puts right, in the text, a style or
+      // a srcset (the second external re-review of turfer#117).
+      "Open https:\\\\elders.example/x",
+      "Open https:/\\elders.example/x",
+      "Open https:/elders.example/x",
+      '<td style="background: url(https:/elders.example/p.png)">x</td>',
+      '<img src="cid:turfer-wordmark" srcset="https:\\\\elders.example/p.png 2x">',
     ]) {
       expect(() => linksStartWith(elsewhere, appUrl), elsewhere).toThrow();
     }

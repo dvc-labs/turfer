@@ -66,7 +66,9 @@ const wordmark: InlineImage = {
 
 // Every link in a mail starts with APP_URL and its slash, never with
 // anything from a request: the mail module refuses one that does not. That
-// is every address with a scheme, every href and src of the HTML whatever
+// is every address with http: or https:, whatever slashes follow it
+// (https:\\host, https:/host: a browser puts them right; the second
+// external re-review of turfer#117), every href and src of the HTML whatever
 // it holds (a path, //, javascript:, mailto:), the picture inside the mail
 // aside, and every // or \\ that no http: or https: stands right before, as
 // //host in the text or in a style: a webmail makes https://host of it (the
@@ -75,7 +77,7 @@ export function linksStartWith(written: string, appUrl: string): void {
   const own = `${appUrl.replace(/\/+$/, "")}/`;
   const ours = (link: string) => `${link}/`.startsWith(own);
   const links = [
-    ...[...written.matchAll(/https?:\/\/[^\s"'<>]*/gi)].map(([link]) => link),
+    ...[...written.matchAll(/\bhttps?:[^\s"'<>]*/gi)].map(([link]) => link),
     ...[...written.matchAll(/\b(?:href|src)\s*=\s*("[^"]*"|'[^']*'|[^\s>]*)/gi)]
       .map(([, value = ""]) => value.replace(/^(["'])(.*)\1$/s, "$2"))
       .filter((value) => value !== `cid:${wordmark.cid}`),
