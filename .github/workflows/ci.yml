@@ -155,6 +155,37 @@ jobs:
           scan --scanners secret --image-config-scanners secret
           scan --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --ignorefile /ignore.yaml
 
+  # The memory of the app under its heaviest work, in its image: the largest
+  # import while registrations hash (tests/memory.test.ts). It takes minutes,
+  # so it runs with the weekly scan only, not on every pull request.
+  memory:
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      # It makes a database of its own, as the image test does.
+      TEST_DATABASE_URL: postgres://turfer@127.0.0.1:5433/turfer
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # As in the job check.
+      - name: Start the test Postgres
+        env:
+          POSTGRES_PASSWORD: unused-in-ci
+        run: docker compose -f compose.dev.yml up --detach --wait postgres-test
+      # The Node that the image runs, as in the job image.
+      - name: Read the Node version of the image
+        id: node
+        run: echo "version=$(sed -n 's/^FROM node:\([0-9.]*\)-.*/\1/p' Dockerfile | head -n 1)" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ steps.node.outputs.version }}
+          cache: npm
+      - run: npm ci
+      - name: Measure the memory of the largest import
+        run: npm run test:memory
+
   # Opens the pages in a real browser, against the real server and its headers.
   # The pages, opened in two halves at once on two runners: they take most
   # of the time, and more with every screen. Both halves run to the end, also

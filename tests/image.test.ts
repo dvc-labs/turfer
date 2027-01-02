@@ -4,7 +4,7 @@
 // of TEST_DATABASE_URL, so it runs with `npm run test:image` and not with the
 // other tests.
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -14,6 +14,9 @@ import { type Env, freshDatabase } from "./database/harness.ts";
 import { appPort, composeFiles, fromContainer } from "./docker-host.ts";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
+// The heap of the image, as the Dockerfile starts the server: a run of the
+// server by hand below takes the same, so the two cannot drift apart.
+const heapFlag = /--max-old-space-size=\d+/.exec(readFileSync(join(root, "Dockerfile"), "utf8"))?.[0] ?? "--max-old-space-size=missing";
 // Two projects, as two resources in Coolify.
 const project = "turfer-image-test";
 const migrateProject = "turfer-image-test-migrate";
@@ -387,7 +390,7 @@ describe("passwords in the image", () => {
       `${join(root, "tests/database/no-calls-out.ts")}:/app/no-calls-out.ts:ro`,
       "app",
       "node",
-      "--max-old-space-size=384",
+      heapFlag,
       "--import",
       "./no-calls-out.ts",
       "apps/server/src/index.ts",
