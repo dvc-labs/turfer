@@ -5,8 +5,9 @@ on:
   pull_request:
   push:
     branches: [main]
-  # Only the job image runs then: new leaks are also found in an image that
-  # did not change.
+  # Only the jobs image and memory run then: new leaks are also found in an
+  # image that did not change, and the memory under the largest import is
+  # measured (it takes minutes).
   schedule:
     - cron: "43 4 * * 1"
 

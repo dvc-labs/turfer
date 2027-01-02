@@ -503,6 +503,50 @@ describe("a large body", () => {
     expect(events).toEqual(["parsed first", "answered first", "parsed other", "answered other"]);
   });
 
+  // The answer holds the body it came from until it is written: a sender
+  // that reads no answer kept a parsed import in memory after its turn
+  // went to the next one (the review of step 4.1c). The turn goes once the
+  // answer is written, or its connection is gone.
+  it("holds its turn until its answer is written, also for a sender that reads no answer", async () => {
+    const app = fastify({ loggerInstance: quiet() });
+    opened.push(app);
+    useErrorFormat(app);
+    limitBodies(app, accountByHeader);
+    addRoute(
+      app,
+      {
+        method: "post",
+        path: "/v1/large",
+        operationId: "postLarge",
+        access: "session",
+        body: z.object({ name: z.string() }),
+        response: z.object({ name: z.string() }),
+        bodyLimit: { bytes: 1024 * 1024, values: 10_000 },
+      },
+      // An answer far larger than what the connection takes while nobody
+      // reads it.
+      ({ body }) => Promise.resolve({ name: body.name === "unread" ? "x".repeat(64 * 1024 * 1024) : body.name }),
+    );
+    await app.listen({ port: 0, host: "127.0.0.1" });
+    const { port } = app.server.address() as AddressInfo;
+    const body = JSON.stringify({ name: "unread" });
+    const unread = connect(port, "127.0.0.1", () => {
+      unread.pause();
+      unread.write(
+        `POST /v1/large HTTP/1.1\r\nHost: x\r\nX-Account: unread\r\nContent-Type: application/json\r\nContent-Length: ${String(Buffer.byteLength(body))}\r\n\r\n${body}`,
+      );
+    });
+    unread.on("error", () => undefined);
+    await new Promise((resolve) => setTimeout(resolve, 500));
+
+    const other = app.inject({ method: "POST", url: "/v1/large", headers: { "x-account": "other" }, payload: { name: "other" } });
+    const meanwhile = await Promise.race([other.then(() => "answered"), new Promise((resolve) => setTimeout(() => resolve("waiting"), 500))]);
+    unread.destroy();
+
+    expect(meanwhile).toBe("waiting");
+    expect((await other).statusCode).toBe(200);
+  });
+
   // A body that never arrives whole has no work after it: its turn and its
   // place go as soon as the server gives up reading it.
   it("frees its turn, and the place of its account, when its sender hangs up in the middle of its body", async () => {

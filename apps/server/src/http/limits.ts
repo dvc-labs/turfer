@@ -228,10 +228,15 @@ export function limitBodies<L extends FastifyBaseLogger>(app: AnyApp<L>, account
       }
       placed.add(account);
       // It waits here, before a byte is read, until the large body before it
-      // has its answer or its connection closed; so does the next one after
-      // it.
+      // has its answer written, or its connection closed before that body was
+      // read whole; so does the next one after it.
       const { turn, leave } = largeBody.enter();
+      let freed = false;
+      // Once only: a later call would take away the place of the next body
+      // of the same account.
       free = () => {
+        if (freed) return;
+        freed = true;
         placed.delete(account);
         leave();
       };
@@ -243,15 +248,24 @@ export function limitBodies<L extends FastifyBaseLogger>(app: AnyApp<L>, account
     return body;
   });
   // Once a large body is read whole, its turn and the place of its account
-  // go when its answer goes out: the route answered, refused or failed. Not
-  // when its connection closes: Fastify still works on a body it read after
-  // its sender hung up, and the same account could then send the next one at
-  // once, so that imports of some 200 MB each piled up in memory (found
-  // while reading in for step 4.1c). A route of addRoute always answers,
-  // also after its sender hung up: it returns its answer, which Fastify
-  // sends whatever the connection did.
-  app.addHook("onSend", async (request, _reply, payload) => {
-    taken.get(request)?.();
+  // go when its answer is written: the route answered, refused or failed.
+  // Not when its connection closes: Fastify still works on a body it read
+  // after its sender hung up, and the same account could then send the next
+  // one at once, so that imports of some 200 MB each piled up in memory
+  // (found while reading in for step 4.1c). And not before the answer is
+  // written: until then the answer holds the request and its body, and a
+  // sender that reads no answer kept a parsed import in memory after its
+  // turn went on (the review of step 4.1c). A route of addRoute always
+  // answers, also after its sender hung up: it returns its answer, which
+  // Fastify sends whatever the connection did. A response emits close once
+  // it is written or its connection is gone; gone already, it emits none.
+  app.addHook("onSend", async (request, reply, payload) => {
+    const free = taken.get(request);
+    if (free) {
+      taken.delete(request);
+      if (reply.raw.destroyed || reply.raw.writableFinished) free();
+      else reply.raw.once("close", free);
+    }
     return payload;
   });
 }

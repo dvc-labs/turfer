@@ -33,10 +33,13 @@ export const authRoutes = [
   { method: "POST", path: "/sign-out", operationId: "signOut", access: "session" },
   // Registration with e-mail and password (step 4.1): Turfer checks the
   // request, builds the library's body and answers itself (sign-up.ts).
-  // Each registration writes one line of its own, and a full budget one a
-  // minute; Fastify's two lines for every request doubled a wave of them
-  // (L1 of the second external review of turfer#114). From warn up, a
-  // refusal of the library and every error still write theirs.
+  // Each registration that reaches its handler writes one line of its own,
+  // and a full budget one a minute; Fastify's two lines for every request
+  // doubled a wave of them (L1 of the second external review of
+  // turfer#114). From warn up, a refusal of the library and every error of
+  // the server still write theirs. A request refused before the handler (a
+  // foreign Origin, a body too large or that is no JSON) changes nothing
+  // and writes no line, so a wave of those cannot fill the log either.
   { method: "POST", path: "/sign-up/email", operationId: "signUpEmail", access: "public", logLevel: "warn" },
 ] as const satisfies readonly AuthRoute[];
 

@@ -281,7 +281,7 @@ describe("an answer of the check of breaches", () => {
   const answering = (response: () => Response): typeof fetch => () => Promise.resolve(response());
 
   it("passes a padded range on as plain text, its text unchanged, whatever type it came with", async () => {
-    const text = `${paddedRange(["0018A45C4D1DEF81644B54AB7F969B88D65:3"])}\r\n`;
+    const text = `${paddedRange(["0018A45C4D1DEF81644B54AB7F969B88D65:3", "0018A45C4D1DEF81644B54AB7F969B88D66:9007199254740991"])}\r\n`;
     for (const type of [undefined, "text/plain", "Text/Plain; charset=UTF-8", "application/octet-stream", "application/json"]) {
       const outgoing = createOutgoingFetch(answering(() => new Response(text, type ? { headers: { "content-type": type } } : {})));
 
@@ -314,6 +314,10 @@ describe("an answer of the check of breaches", () => {
     ["a line of 36 hex digits", () => new Response([...valid, "0018A45C4D1DEF81644B54AB7F969B88D650:3"].join("\r\n"))],
     ["a line without its count", () => new Response([...valid, "0018A45C4D1DEF81644B54AB7F969B88D65:"].join("\r\n"))],
     ["a line with a count that is no number", () => new Response([...valid, "0018A45C4D1DEF81644B54AB7F969B88D65:x"].join("\r\n"))],
+    // The plugin reads a count only as a whole number in its plain spelling,
+    // and throws on any other, which gave a 500 (the review of step 4.1c).
+    ["a count with a leading zero", () => new Response([...valid, "0018A45C4D1DEF81644B54AB7F969B88D65:042"].join("\r\n"))],
+    ["a count past the largest safe number", () => new Response([...valid, "0018A45C4D1DEF81644B54AB7F969B88D65:9007199254740993"].join("\r\n"))],
     ["a line of something else among a full range", () => new Response([...valid, "<html>"].join("\r\n"))],
     ["an empty line in the middle", () => new Response([...valid.slice(0, 400), "", ...valid.slice(400)].join("\r\n"))],
     ["a range past its size", () => new Response(paddedRange([], Math.ceil(rangeLimits.bytes / 38) + 1))],

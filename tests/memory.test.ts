@@ -198,24 +198,27 @@ describe("the memory of the app", () => {
       expect(Number(docker(["inspect", container, "--format", "{{.HostConfig.Memory}}"]).stdout)).toBe(memoryLimit);
 
       // Registrations and the health check, until the import has its answer.
+      // Twenty senders, each sending its next one as soon as the last is
+      // answered: a registration leaves its place before its answer waits
+      // for the floor of 600 ms, so twenty keep both places to hash and all
+      // eight waiting places taken, and some are refused.
       let importing = true;
       const registered: number[] = [];
-      const registering = (async () => {
-        let n = 0;
-        while (importing) {
-          const wave = await Promise.all(
-            Array.from({ length: 12 }, () => {
-              n++;
-              const body = { email: `memory.${String(n)}@example.test`, password: `an invented password ${String(n)}`, locale: "nl", accepted_terms: true, at_least_13: true };
-              return request("/v1/auth/sign-up/email", body).then(
+      let n = 0;
+      const registering = Promise.all(
+        Array.from({ length: 20 }, async () => {
+          while (importing) {
+            n++;
+            const body = { email: `memory.${String(n)}@example.test`, password: `an invented password ${String(n)}`, locale: "nl", accepted_terms: true, at_least_13: true };
+            registered.push(
+              await request("/v1/auth/sign-up/email", body).then(
                 (response) => response.status,
                 () => 0,
-              );
-            }),
-          );
-          registered.push(...wave);
-        }
-      })();
+              ),
+            );
+          }
+        }),
+      );
       const healthy: number[] = [];
       const watching = (async () => {
         while (importing) {
@@ -240,9 +243,12 @@ describe("the memory of the app", () => {
       const state = docker(["inspect", container, "--format", "{{.State.Running}} {{.State.OOMKilled}} {{.RestartCount}}"]).stdout;
       const peak = Number(docker(["exec", container, "cat", "/sys/fs/cgroup/memory.peak"]).stdout);
       const [sampled = Number.NaN, heapLimit = Number.NaN] = docker(["exec", container, "cat", "/tmp/heap"]).stdout.split(" ").map(Number);
-      const beforeCollections = [...docker(["logs", container]).output.matchAll(/ms: (?:Scavenge|Mark-Compact|Mark-Sweep|Minor Mark-Sweep)[^\d]*([\d.]+) \(/g)].map(
+      // Every kind V8 names: Scavenge, Mark-Compact, Mark-Sweep, with or
+      // without a word before it, such as Incremental or Minor.
+      const beforeCollections = [...docker(["logs", container]).output.matchAll(/ms: [A-Za-z ]*(?:Scavenge|Mark-Compact|Mark-Sweep)[^\d]*([\d.]+) \(/g)].map(
         ([, before]) => Number(before) * 1024 * 1024,
       );
+      const kinds = new Set([...docker(["logs", container]).output.matchAll(/ms: ([A-Za-z -]+?) [\d(]/g)].map(([, kind]) => kind));
       const heapPeak = Math.max(sampled, ...beforeCollections);
       const mib = (bytes: number) => `${(bytes / 1024 / 1024).toFixed(0)} MiB`;
       // The numbers of this run, for api/client.md.
@@ -251,7 +257,7 @@ describe("the memory of the app", () => {
           `import of ${(JSON.stringify({ file, keep_file: [] }).length / 1024 / 1024).toFixed(1)} MiB: ${String(file.rides.length)} rides, ${String(writtenRides)} written; preview and import in ${seconds.toFixed(1)} s`,
           `registrations: ${String(registered.filter((status) => status === 200).length)} answered 200, ${String(registered.filter((status) => status === 503).length)} 503`,
           `container: peak ${mib(peak)} of ${mib(memoryLimit)} (${((100 * peak) / memoryLimit).toFixed(0)} %)`,
-          `heap (${heapFlag}): peak ${mib(heapPeak)} of ${mib(heapLimit)} (${((100 * heapPeak) / heapLimit).toFixed(0)} %); ${String(beforeCollections.length)} collections, sampled at most ${mib(sampled)}`,
+          `heap (${heapFlag}): peak ${mib(heapPeak)} of ${mib(heapLimit)} (${((100 * heapPeak) / heapLimit).toFixed(0)} %); ${String(beforeCollections.length)} collections (${[...kinds].join(", ")}), sampled at most ${mib(sampled)}`,
         ].join("\n"),
       );
 

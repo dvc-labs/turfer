@@ -1063,9 +1063,10 @@ describe("the agreement at a first sign-in with Google", () => {
 
   // The version of the terms rides in the same encrypted state as the two
   // yeses, the server's own at the start. The way back records an agreement
-  // only to the version the server holds then, so an account never stands
-  // agreed to terms its owner did not see: a rollout of new terms while
-  // someone is at Google (Change Stack of CodeRabbit on turfer#114). The
+  // only to the version the server holds then, so a rollout of new terms
+  // while someone is at Google records no agreement to them (Change Stack
+  // of CodeRabbit on turfer#114). The version a page showed before its start
+  // is not sent yet: the page shows no text of the terms until step 7.1. The
   // start is made to carry another version here, as a server of before such
   // a rollout would have.
   function startingWith(version: string | undefined): (handler: Auth["handler"]) => Auth["handler"] {
@@ -1096,9 +1097,9 @@ describe("the agreement at a first sign-in with Google", () => {
   });
 
   // The hook that writes a new user asks for the version too, so that a
-  // path past the gate still records no agreement to terms the visitor did
-  // not see. Behind a gate that lets everyone through, only the hook stands
-  // in the way.
+  // path past the gate still records no agreement to another version than
+  // the start carried. Behind a gate that lets everyone through, only the
+  // hook stands in the way.
   it("keeps no user agreed to another version, also behind a gate that lets everyone through", async () => {
     const options = authOptions({
       config: testConfig({ AUTH_DATABASE_URL: env.url("turfer_auth"), GOOGLE_ALLOWED_SUB: newcomer(9).sub }),

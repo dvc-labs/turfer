@@ -38,7 +38,11 @@ export const outgoingBounds: Bounds = { atOnce: 8, waiting: 16, waitMs: 2_000 };
 // The call is known by its path: the address of the service stays in the
 // library, out of Turfer's code.
 const rangePath = /^\/range\/[0-9A-F]{5}$/i;
-const rangeLine = /^[0-9A-F]{35}:\d+$/i;
+// A count as the plugin reads it: a whole number in its plain spelling, no
+// larger than JavaScript counts exactly. It throws on any other, which gave
+// a 500 instead of password_check_unavailable.
+const rangeLine = /^[0-9A-F]{35}:(0|[1-9][0-9]*)$/i;
+const isRangeLine = (line: string) => Number.isSafeInteger(Number(rangeLine.exec(line)?.[1]));
 export const rangeLimits = { lines: 800, bytes: 256 * 1024 };
 
 class NoRange extends Error {
@@ -67,16 +71,12 @@ async function rangeText(response: Response): Promise<string> {
     }
     chunks.push(chunk.value);
   }
-  let text: string;
-  try {
-    text = new TextDecoder("utf-8", { fatal: true }).decode(Buffer.concat(chunks));
-  } catch {
-    throw new NoRange("bytes that are no text");
-  }
+  // Bytes that are no text become U+FFFD, which no line of a range holds.
+  const text = new TextDecoder().decode(Buffer.concat(chunks));
   const lines = text.split(/\r?\n/);
   if (lines.at(-1) === "") lines.pop();
   if (lines.length < rangeLimits.lines) throw new NoRange(`${String(lines.length)} lines`);
-  if (!lines.every((line) => rangeLine.test(line))) throw new NoRange("a line that is no suffix and count");
+  if (!lines.every(isRangeLine)) throw new NoRange("a line that is no suffix and count");
   return text;
 }
 
