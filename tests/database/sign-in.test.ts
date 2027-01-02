@@ -1095,6 +1095,43 @@ describe("the agreement at a first sign-in with Google", () => {
     expect(await everything()).not.toContain(identity.email);
   });
 
+  // The hook that writes a new user asks for the version too, so that a
+  // path past the gate still records no agreement to terms the visitor did
+  // not see. Behind a gate that lets everyone through, only the hook stands
+  // in the way.
+  it("keeps no user agreed to another version, also behind a gate that lets everyone through", async () => {
+    const options = authOptions({
+      config: testConfig({ AUTH_DATABASE_URL: env.url("turfer_auth"), GOOGLE_ALLOWED_SUB: newcomer(9).sub }),
+      pool: env.pool("turfer_auth"),
+      logger: createLogger({ write: () => undefined }),
+    });
+    const open = betterAuth({ ...options, user: { ...options.user, validateUserInfo: () => Promise.resolve(undefined) } });
+    const round = async (identity: Identity, version: string) => {
+      const start = await open.handler(
+        new Request(`${origin}${authBasePath}/sign-in/social`, {
+          method: "POST",
+          headers: { origin, "content-type": "application/json" },
+          body: JSON.stringify({ provider: "google", callbackURL: "/app", errorCallbackURL: "/app/register", additionalData: { agreedToTerms: true, termsVersion: version } }),
+        }),
+      );
+      const cookie = start.headers
+        .getSetCookie()
+        .map((line) => line.split(";")[0])
+        .join("; ");
+      const state = new URL(((await start.json()) as { url: string }).url).searchParams.get("state") ?? "";
+      const back = await open.handler(
+        new Request(`${origin}${authBasePath}/callback/google?code=${google.codeFor(identity)}&state=${encodeURIComponent(state)}`, { headers: { cookie } }),
+      );
+      return back.headers.get("location") ?? "";
+    };
+
+    const older = newcomer(9);
+    expect(await round(older, "an-older-version")).toMatch(/^\/app\/register\?error=/);
+    expect(await rowOf(older.email)).toBeUndefined();
+    expect(await round(older, termsVersion)).toBe("/app");
+    expect((await rowOf(older.email))?.["termsVersion"]).toBe(termsVersion);
+  });
+
   it("asks nothing of an account that exists, whatever version its state holds", async () => {
     const identity = newcomer(8);
     await signIn(appFor(identity.sub), google, identity);
