@@ -3,7 +3,7 @@
 // it is spelled. A list of allowed routes misses nothing a plugin adds later,
 // where a list of closed ones would.
 import { type ErrorCode, agreesToTerms, chosenLocale, returnAddress, staysSignedIn } from "@turfer/core";
-import type { FastifyBaseLogger, FastifyReply, FastifyRequest, RouteHandlerMethod } from "fastify";
+import type { FastifyBaseLogger, FastifyReply, FastifyRequest, LogLevel, RouteHandlerMethod } from "fastify";
 import { type BodyLimit, routeBodyLimit } from "../http/limits.ts";
 import type { AnyApp, RouteSpec } from "../http/routes.ts";
 import { type Auth, authBasePath } from "./auth.ts";
@@ -16,6 +16,9 @@ import { type Auth, authBasePath } from "./auth.ts";
 export interface AuthRoute extends Pick<RouteSpec, "operationId" | "access"> {
   method: "GET" | "POST";
   path: `/${string}`;
+  // From which level the lines of its requests are written, if not from
+  // info as on every other route.
+  logLevel?: LogLevel;
 }
 
 export const authRoutes = [
@@ -30,7 +33,11 @@ export const authRoutes = [
   { method: "POST", path: "/sign-out", operationId: "signOut", access: "session" },
   // Registration with e-mail and password (step 4.1): Turfer checks the
   // request, builds the library's body and answers itself (sign-up.ts).
-  { method: "POST", path: "/sign-up/email", operationId: "signUpEmail", access: "public" },
+  // Each registration writes one line of its own, and a full budget one a
+  // minute; Fastify's two lines for every request doubled a wave of them
+  // (L1 of the second external review of turfer#114). From warn up, a
+  // refusal of the library and every error still write theirs.
+  { method: "POST", path: "/sign-up/email", operationId: "signUpEmail", access: "public", logLevel: "warn" },
 ] as const satisfies readonly AuthRoute[];
 
 export type AuthPath = (typeof authRoutes)[number]["path"];
@@ -136,12 +143,14 @@ export function addAuthRoutes<L extends FastifyBaseLogger>(
 
   for (const route of authRoutes) {
     const served = own[route.path];
+    const level = "logLevel" in route ? { logLevel: route.logLevel } : {};
     if (served) {
       const limit = served.bodyLimit;
       app.route({
         method: route.method,
         url: `${authBasePath}${route.path}`,
         handler: served.handler,
+        ...level,
         ...(limit === undefined ? {} : { bodyLimit: limit.bytes, config: { [routeBodyLimit]: limit } }),
       });
       continue;
@@ -149,6 +158,7 @@ export function addAuthRoutes<L extends FastifyBaseLogger>(
     app.route({
       method: route.method,
       url: `${authBasePath}${route.path}`,
+      ...level,
       handler: async (request, reply) => {
         // The library sees the address of the route, not the one the browser
         // sent, so no other spelling can lead it to another route. Only

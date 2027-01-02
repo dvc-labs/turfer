@@ -6,15 +6,16 @@ import { afterEach, describe, expect, it } from "vitest";
 import { buildApp, type App } from "../apps/server/src/app.ts";
 import { testConfig } from "./config-fixture.ts";
 import { createLogger } from "../apps/server/src/logger.ts";
+import { registrationBounds } from "../apps/server/src/auth/sign-up.ts";
 
 const fontFolder = new URL("../apps/web/src/assets/fonts/", import.meta.url);
 
 let app: App | undefined;
 let lines: string[] = [];
 
-function start() {
+function start(options: Pick<Parameters<typeof buildApp>[0], "readRegistration"> = {}) {
   lines = [];
-  app = buildApp({ logger: createLogger({ write: (line) => void lines.push(line) }), config: testConfig() });
+  app = buildApp({ logger: createLogger({ write: (line) => void lines.push(line) }), config: testConfig(), ...options });
   return app;
 }
 
@@ -404,6 +405,43 @@ describe("/healthz", () => {
     await server.inject({ method: "GET", url: "/healthz" });
     expect(lines).toEqual([]);
 
+    await server.inject({ method: "GET", url: "/v1/session" });
+    expect(lines.map((line) => (JSON.parse(line) as { msg?: string }).msg)).toEqual(expect.arrayContaining(["incoming request", "request completed"]));
+  });
+
+  // A registration writes one line of its own (sign-up.ts), and a full
+  // budget one line a minute. Fastify's two lines for every request came on
+  // top: 100 registrations that a full budget refused wrote 201 lines (L1 of
+  // the second external review of turfer#114). The route of registration
+  // writes from warn up, so the lines of its own stay, and any other route
+  // keeps its two.
+  it("writes for registrations only their own lines: one each, and one for a full budget", async () => {
+    let open = () => undefined as void;
+    const held = new Promise<"closed">((resolve) => (open = () => resolve("closed")));
+    const server = start({ readRegistration: () => held });
+    const register = () =>
+      server.inject({
+        method: "POST",
+        url: "/v1/auth/sign-up/email",
+        headers: { origin: testConfig().APP_URL, "content-type": "application/json" },
+        payload: { email: "a.turfer@example.test", password: "an invented password", locale: "nl", accepted_terms: true, at_least_13: true },
+      });
+
+    // Two read the setting, which waits, and eight wait for their place.
+    const placed = Array.from({ length: registrationBounds.atOnce + registrationBounds.waiting }, register);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    const refused = await Promise.all(Array.from({ length: 100 }, register));
+    expect(refused.map((response) => response.statusCode)).toEqual(Array.from({ length: 100 }, () => 503));
+    open();
+    expect((await Promise.all(placed)).map((response) => response.statusCode)).toEqual(Array.from({ length: placed.length }, () => 200));
+
+    const written = lines.map((line) => JSON.parse(line) as { event?: string; outcome?: string; msg?: string });
+    expect(written).toHaveLength(placed.length + 1);
+    expect(written.every((line) => line.event === "registration")).toBe(true);
+    expect(written.filter((line) => line.outcome === "server_busy")).toHaveLength(1);
+    expect(written.filter((line) => line.outcome === "refused_closed")).toHaveLength(placed.length);
+
+    lines.length = 0;
     await server.inject({ method: "GET", url: "/v1/session" });
     expect(lines.map((line) => (JSON.parse(line) as { msg?: string }).msg)).toEqual(expect.arrayContaining(["incoming request", "request completed"]));
   });

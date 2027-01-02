@@ -38,3 +38,33 @@ describe("an answer of the library", () => {
     expect(response.headers["retry-after"]).toBeUndefined();
   });
 });
+
+// The route of registration writes from warn up (L1 of the second external
+// review of turfer#114): not Fastify's two lines for every request, which a
+// wave of registrations doubled, but still a refusal of the library it
+// warns about and every error. Fixed here, where its route is added, so no
+// caller can add it without.
+describe("the log of the route of registration", () => {
+  it("keeps warnings and errors of the request, and drops the two lines of every request", async () => {
+    const written: { level: number; msg: string }[] = [];
+    const app = fastify({ logger: { level: "info", stream: { write: (line: string) => void written.push(JSON.parse(line) as { level: number; msg: string }) } } });
+    apps.push(app);
+    addAuthRoutes(app, answering(() => Response.json({})), origin, {
+      "/sign-up/email": {
+        handler: (request, reply) => {
+          request.log.info("a line of the request");
+          request.log.warn("a refusal of the library");
+          request.log.error("an error");
+          return reply.send({ next: "confirm_address" });
+        },
+      },
+    });
+
+    await app.inject({ method: "POST", url: "/v1/auth/sign-up/email", payload: {} });
+    expect(written.map((line) => line.msg)).toEqual(["a refusal of the library", "an error"]);
+
+    written.length = 0;
+    await app.inject({ method: "POST", url: "/v1/auth/sign-out", payload: {} });
+    expect(written.map((line) => line.msg)).toEqual(expect.arrayContaining(["incoming request", "request completed"]));
+  });
+});
