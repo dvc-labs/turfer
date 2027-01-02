@@ -3,6 +3,7 @@
 // any other leaves nothing behind. Google itself is played by tests/database/
 // google.ts, so no request leaves the machine. Made-up accounts only.
 import { randomUUID } from "node:crypto";
+import { termsVersion } from "@turfer/core";
 import { betterAuth } from "better-auth";
 import { getMigrations } from "better-auth/db/migration";
 import { type LightMyRequestResponse, fastify } from "fastify";
@@ -612,7 +613,7 @@ describe("what the library gets", () => {
       provider: "google",
       callbackURL: "/app/rides",
       errorCallbackURL: "/app/rides",
-      additionalData: { staySignedIn: true, agreedToTerms: true, locale: "fr" },
+      additionalData: { staySignedIn: true, agreedToTerms: true, locale: "fr", termsVersion },
     });
     // Only Google's way back keeps its query: the library needs its code and
     // its state, and takes nothing else from it.
@@ -639,7 +640,7 @@ describe("what the library gets", () => {
       provider: "google",
       callbackURL: "/app/register",
       errorCallbackURL: "/app/register",
-      additionalData: { staySignedIn: false, agreedToTerms: true },
+      additionalData: { staySignedIn: false, agreedToTerms: true, termsVersion },
     });
   });
 
@@ -1058,6 +1059,88 @@ describe("the agreement at a first sign-in with Google", () => {
     expect((row?.["termsAcceptedAt"] as Date).getTime()).toBeGreaterThanOrEqual(before - 1_000);
     expect(me.body).not.toContain("concept-2026-12");
     expect(me.body).not.toMatch(/terms/i);
+  });
+
+  // The version of the terms rides in the same encrypted state as the two
+  // yeses, the server's own at the start. The way back records an agreement
+  // only to the version the server holds then, so a rollout of new terms
+  // while someone is at Google records no agreement to them (Change Stack
+  // of CodeRabbit on turfer#114). The version a page showed before its start
+  // is not sent yet: the page shows no text of the terms until step 7.1. The
+  // start is made to carry another version here, as a server of before such
+  // a rollout would have.
+  function startingWith(version: string | undefined): (handler: Auth["handler"]) => Auth["handler"] {
+    return (handler) => async (request) => {
+      if (request.method !== "POST" || !new URL(request.url).pathname.endsWith("/sign-in/social")) return handler(request);
+      const body = (await request.json()) as { additionalData: Record<string, unknown> };
+      if (version === undefined) delete body.additionalData["termsVersion"];
+      else body.additionalData["termsVersion"] = version;
+      const headers = new Headers(request.headers);
+      headers.delete("content-length");
+      return handler(new Request(request.url, { method: "POST", headers, body: JSON.stringify(body) }));
+    };
+  }
+
+  it.each([
+    ["another version", "an-older-version"],
+    ["no version, as a start from before versions rode along", undefined],
+  ])("makes no account when the state holds %s, says terms_changed, and leaves no trace", async (_case, version) => {
+    const identity = newcomer(7);
+    const before = await counts();
+
+    const { back, browser } = await signIn(appFor(identity.sub, startingWith(version)), google, identity, new Browser(), {}, { return_to: "/app/register" });
+
+    expect(back.headers.location).toBe("/app/register?error=terms_changed&error_description=terms_changed");
+    expect(browser.jar.has(sessionCookie)).toBe(false);
+    expect(await counts()).toEqual(before);
+    expect(await everything()).not.toContain(identity.email);
+  });
+
+  // The hook that writes a new user asks for the version too, so that a
+  // path past the gate still records no agreement to another version than
+  // the start carried. Behind a gate that lets everyone through, only the
+  // hook stands in the way.
+  it("keeps no user agreed to another version, also behind a gate that lets everyone through", async () => {
+    const options = authOptions({
+      config: testConfig({ AUTH_DATABASE_URL: env.url("turfer_auth"), GOOGLE_ALLOWED_SUB: newcomer(9).sub }),
+      pool: env.pool("turfer_auth"),
+      logger: createLogger({ write: () => undefined }),
+    });
+    const open = betterAuth({ ...options, user: { ...options.user, validateUserInfo: () => Promise.resolve(undefined) } });
+    const round = async (identity: Identity, version: string) => {
+      const start = await open.handler(
+        new Request(`${origin}${authBasePath}/sign-in/social`, {
+          method: "POST",
+          headers: { origin, "content-type": "application/json" },
+          body: JSON.stringify({ provider: "google", callbackURL: "/app", errorCallbackURL: "/app/register", additionalData: { agreedToTerms: true, termsVersion: version } }),
+        }),
+      );
+      const cookie = start.headers
+        .getSetCookie()
+        .map((line) => line.split(";")[0])
+        .join("; ");
+      const state = new URL(((await start.json()) as { url: string }).url).searchParams.get("state") ?? "";
+      const back = await open.handler(
+        new Request(`${origin}${authBasePath}/callback/google?code=${google.codeFor(identity)}&state=${encodeURIComponent(state)}`, { headers: { cookie } }),
+      );
+      return back.headers.get("location") ?? "";
+    };
+
+    const older = newcomer(9);
+    expect(await round(older, "an-older-version")).toMatch(/^\/app\/register\?error=/);
+    expect(await rowOf(older.email)).toBeUndefined();
+    expect(await round(older, termsVersion)).toBe("/app");
+    expect((await rowOf(older.email))?.["termsVersion"]).toBe(termsVersion);
+  });
+
+  it("asks nothing of an account that exists, whatever version its state holds", async () => {
+    const identity = newcomer(8);
+    await signIn(appFor(identity.sub), google, identity);
+
+    const { browser } = await signIn(appFor(identity.sub, startingWith("an-older-version")), google, identity);
+
+    expect(browser.jar.has(sessionCookie)).toBe(true);
+    expect((await rowOf(identity.email))?.["termsVersion"]).toBe(termsVersion);
   });
 
   it("asks nothing of an account that exists: it signs in without the yeses", async () => {

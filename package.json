@@ -16,6 +16,7 @@
     "build": "npm run build --workspace @turfer/web",
     "test": "vitest run --project unit --project database",
     "test:image": "vitest run --project image",
+    "test:memory": "vitest run --project memory",
     "prepare": "if [ -e .git ]; then git config core.hooksPath .githooks; fi",
     "lint": "eslint --max-warnings 0 .",
     "typecheck": "tsc -p tsconfig.json && npm run typecheck --workspaces",

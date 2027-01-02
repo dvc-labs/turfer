@@ -2,8 +2,8 @@
 // every other address under /v1/auth is answered by Fastify with 404, however
 // it is spelled. A list of allowed routes misses nothing a plugin adds later,
 // where a list of closed ones would.
-import { type ErrorCode, agreesToTerms, chosenLocale, returnAddress, staysSignedIn } from "@turfer/core";
-import type { FastifyBaseLogger, FastifyReply, FastifyRequest, RouteHandlerMethod } from "fastify";
+import { type ErrorCode, agreesToTerms, chosenLocale, returnAddress, staysSignedIn, termsVersion } from "@turfer/core";
+import type { FastifyBaseLogger, FastifyReply, FastifyRequest, LogLevel, RouteHandlerMethod } from "fastify";
 import { type BodyLimit, routeBodyLimit } from "../http/limits.ts";
 import type { AnyApp, RouteSpec } from "../http/routes.ts";
 import { type Auth, authBasePath } from "./auth.ts";
@@ -16,6 +16,9 @@ import { type Auth, authBasePath } from "./auth.ts";
 export interface AuthRoute extends Pick<RouteSpec, "operationId" | "access"> {
   method: "GET" | "POST";
   path: `/${string}`;
+  // From which level the lines of its requests are written, if not from
+  // info as on every other route.
+  logLevel?: LogLevel;
 }
 
 export const authRoutes = [
@@ -30,7 +33,14 @@ export const authRoutes = [
   { method: "POST", path: "/sign-out", operationId: "signOut", access: "session" },
   // Registration with e-mail and password (step 4.1): Turfer checks the
   // request, builds the library's body and answers itself (sign-up.ts).
-  { method: "POST", path: "/sign-up/email", operationId: "signUpEmail", access: "public" },
+  // Each registration that reaches its handler writes one line of its own,
+  // and a full budget one a minute; Fastify's two lines for every request
+  // doubled a wave of them (L1 of the second external review of
+  // turfer#114). From warn up, a refusal of the library and every error of
+  // the server still write theirs. A request refused before the handler (a
+  // foreign Origin, a body too large or that is no JSON) changes nothing
+  // and writes no line, so a wave of those cannot fill the log either.
+  { method: "POST", path: "/sign-up/email", operationId: "signUpEmail", access: "public", logLevel: "warn" },
 ] as const satisfies readonly AuthRoute[];
 
 export type AuthPath = (typeof authRoutes)[number]["path"];
@@ -44,13 +54,15 @@ export type AuthPath = (typeof authRoutes)[number]["path"];
 // it back when the session is made. The same state carries whether the page
 // sent the two yeses of a registration: only then does a first sign-in make
 // an account (step 4.1), and the language of the mails that account gets.
+// With them the version of the terms the server holds at the start: the
+// way back makes an account only if it still holds that one (auth.ts).
 function signIn(sent: unknown): string {
   const address = returnAddress(sent);
   return JSON.stringify({
     provider: "google",
     callbackURL: address,
     errorCallbackURL: address,
-    additionalData: { staySignedIn: staysSignedIn(sent), agreedToTerms: agreesToTerms(sent), locale: chosenLocale(sent) },
+    additionalData: { staySignedIn: staysSignedIn(sent), agreedToTerms: agreesToTerms(sent), locale: chosenLocale(sent), termsVersion },
   });
 }
 
@@ -136,12 +148,14 @@ export function addAuthRoutes<L extends FastifyBaseLogger>(
 
   for (const route of authRoutes) {
     const served = own[route.path];
+    const level = "logLevel" in route ? { logLevel: route.logLevel } : {};
     if (served) {
       const limit = served.bodyLimit;
       app.route({
         method: route.method,
         url: `${authBasePath}${route.path}`,
         handler: served.handler,
+        ...level,
         ...(limit === undefined ? {} : { bodyLimit: limit.bytes, config: { [routeBodyLimit]: limit } }),
       });
       continue;
@@ -149,6 +163,7 @@ export function addAuthRoutes<L extends FastifyBaseLogger>(
     app.route({
       method: route.method,
       url: `${authBasePath}${route.path}`,
+      ...level,
       handler: async (request, reply) => {
         // The library sees the address of the route, not the one the browser
         // sent, so no other spelling can lead it to another route. Only

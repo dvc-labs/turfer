@@ -48,11 +48,13 @@ describe("GitHub workflows", () => {
   // leave a pull request waiting for a check that never comes.
   it("has the jobs that the ruleset requires", () => {
     expect(files.sort()).toEqual(["ci.yml", "codeql.yml", "releases.yml"]);
-    // deploy-staging is not a required check: it only runs on main.
+    // deploy-staging is not a required check: it only runs on main; nor is
+    // memory, which only runs every week.
     expect(Object.keys(workflow("ci.yml").jobs)).toEqual([
       "check",
       "secrets",
       "image",
+      "memory",
       "e2e-part",
       "e2e",
       "deploy-staging",
@@ -107,7 +109,7 @@ describe("GitHub workflows", () => {
       .flatMap(([, job]) => job.steps)
       .filter((step) => step.uses?.startsWith("actions/checkout@"));
 
-    expect(checkouts).toHaveLength(6);
+    expect(checkouts).toHaveLength(7);
     for (const step of checkouts) {
       expect(step.with).toMatchObject({ "persist-credentials": false });
     }
@@ -167,6 +169,7 @@ describe("GitHub workflows", () => {
   it.each([
     ["check", "npm run check"],
     ["image", "npm run test:image"],
+    ["memory", "npm run test:memory"],
     ["e2e-part", "npm run test:e2e"],
   ])("runs %s against the test Postgres of compose.dev.yml", (job, command) => {
     const { steps, start, env } = startsTestPostgres(job);
@@ -342,13 +345,16 @@ describe("GitHub workflows", () => {
 
   // A leak found after the last pull request is in the image that runs, so
   // the scan also runs every week. The other jobs test code that did not
-  // change, and stay away then.
-  it("scans the images every week as well, and only that", () => {
+  // change, and stay away then. The measurement of the memory runs only
+  // then: it takes minutes (L2 of the second external review of
+  // turfer#114, Beslissingen 2027-01-02).
+  it("scans the images and measures the memory every week, and only that", () => {
     const { on, jobs } = workflow("ci.yml");
     const condition = (id: string) => (jobs[id] as { if?: string } | undefined)?.if;
 
     expect(on["schedule"]).toEqual([{ cron: expect.stringMatching(/^\d+ \d+ \* \* \d$/) as string }]);
     expect(condition("image")).toBeUndefined();
+    expect(condition("memory")).toBe("github.event_name == 'schedule'");
     for (const id of ["check", "secrets", "e2e-part"]) {
       expect(condition(id), id).toBe("github.event_name != 'schedule'");
     }

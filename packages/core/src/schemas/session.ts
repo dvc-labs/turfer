@@ -70,3 +70,10 @@ export const signInRefused = "account_not_allowed";
 // at Turfer yet, signed in without the two yeses of a registration. It
 // registers first, on the screen that asks them (step 4.1).
 export const termsNotAccepted = "terms_not_accepted";
+
+// terms_changed: the two yeses came, but for another version of the terms
+// than the server holds when the browser comes back from Google, or for
+// none, as a start made before versions rode along. A rollout of new terms
+// while someone is at Google; the account is not made, and the page asks
+// both yeses again.
+export const termsChanged = "terms_changed";

@@ -15,7 +15,7 @@
 // too, but never shows sign-in: the header then offers the way into the app
 // that fits, a link to sign in or one to the rides (one step less to sign
 // in, Beslissingen 2026-12-31).
-import { type Me, SessionState, type SignInRequest, SignInStart, type ThemeChoice, isScreenAddress, signInRefused, termsNotAccepted } from "@turfer/core";
+import { type Me, SessionState, type SignInRequest, SignInStart, type ThemeChoice, isScreenAddress, signInRefused, termsChanged, termsNotAccepted } from "@turfer/core";
 import { type Translator, accountLocale } from "@turfer/i18n";
 import { appAddress, registerAddress } from "./addresses.ts";
 import { type Client, failureOf } from "./api.ts";
@@ -162,7 +162,7 @@ function render(t: T, content: Node[], options: Partial<PageOptions> = {}) {
   renderPage(t, { title: { text: t("app.name"), display: true }, content, centred: true, account: "kept", ...options });
 }
 
-const failed = (t: T, key: "signIn.refused" | "signIn.termsNotAccepted" | "signIn.failed" | "signIn.unreachable" | "signIn.tickBoth") =>
+const failed = (t: T, key: "signIn.refused" | "signIn.termsNotAccepted" | "signIn.failed" | "signIn.unreachable" | "signIn.tickBoth" | "signIn.termsChanged") =>
   showToast({ kind: "error", text: t(key), close: t("message.close") });
 
 // The settings of the account, or null when they cannot be read: the page
@@ -513,8 +513,14 @@ export function createSession(t: T, deps: AppPageDeps): Session {
         startFailed: () => failed(t, "signIn.failed"),
         frame: visitor,
       });
-      // Back from Google without both yes, or refused: said once.
-      if (error !== null) failed(t, error === termsNotAccepted ? "signIn.tickBoth" : error === signInRefused ? "signIn.refused" : "signIn.failed");
+      // Back from Google without both yes, with yeses for terms that changed
+      // on the way, or refused: said once.
+      if (error !== null) {
+        failed(
+          t,
+          error === termsNotAccepted ? "signIn.tickBoth" : error === termsChanged ? "signIn.termsChanged" : error === signInRefused ? "signIn.refused" : "signIn.failed",
+        );
+      }
       error = null;
     },
     async forAnyone(still, page) {
