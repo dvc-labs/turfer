@@ -334,15 +334,20 @@ describe("an answer of the check of breaches", () => {
   });
 
   // A service that keeps sending is cut off at the size of a range, not
-  // at the end of its time.
+  // at the end of its time. This one stops by itself at four times that
+  // size, so that a fetch without the limit ends too, and the test fails.
   it("stops reading an answer that grows past the size of a range", async () => {
     let cancelled = false;
+    let sent = 0;
+    const chunk = new TextEncoder().encode(`${paddingRow(1)}\r\n`.repeat(100));
     const endless: typeof fetch = () =>
       Promise.resolve(
         new Response(
           new ReadableStream<Uint8Array>({
             pull(controller) {
-              controller.enqueue(new TextEncoder().encode(`${paddingRow(1)}\r\n`.repeat(100)));
+              if (sent > 4 * rangeLimits.bytes) return controller.close();
+              sent += chunk.byteLength;
+              controller.enqueue(chunk);
             },
             cancel() {
               cancelled = true;
@@ -356,6 +361,7 @@ describe("an answer of the check of breaches", () => {
 
     expect(performance.now() - started).toBeLessThan(2_000);
     expect(cancelled).toBe(true);
+    expect(sent).toBeLessThan(rangeLimits.bytes + 2 * chunk.byteLength);
   });
 
   it("leaves the answers of other calls alone", async () => {
