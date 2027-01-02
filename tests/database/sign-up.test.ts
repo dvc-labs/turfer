@@ -612,6 +612,25 @@ describe("the same answer for every address", () => {
     );
     expect((await register(app, registration(known, { password: leakedPhrase }))).json()).toEqual({ code: "password_breached" });
   });
+
+  // While registration is invite_only, a password from a breach gets the
+  // same answer on an invited address as on one that is not: the check of
+  // breaches comes before the gate, for every address. Otherwise the pair
+  // would tell which addresses are invited (the third box of
+  // turfer-ops#129). The own store of unconfirmed registrations of step 4.2
+  // builds this order anew; this test keeps it.
+  it("answers a password from a breach alike for an invited address and one that is not", async () => {
+    await setRegistration("invite_only");
+    const invited = Array.from({ length: 5 }, (_, round) => fresh(`invited-breach${String(round)}`));
+    for (const email of invited) await invite(email);
+
+    await sameAnswer({
+      invited: (round) => register(app, registration(invited[round] ?? "", { password: leakedPhrase })),
+      "not invited": (round) => register(app, registration(fresh(`uninvited-breach${String(round)}`), { password: leakedPhrase })),
+    });
+    expect((await register(app, registration(fresh("uninvited-breach"), { password: leakedPhrase }))).json()).toEqual({ code: "password_breached" });
+    for (const email of invited) expect(await userOf(email)).toHaveLength(0);
+  });
 });
 
 describe("a known address", () => {
