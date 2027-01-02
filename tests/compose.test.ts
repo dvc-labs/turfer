@@ -134,7 +134,8 @@ describe("compose.yaml for Coolify", () => {
   // (Beslissingen: 640 and then 768 on 2026-12-31, 1024 on 2027-01-02, for
   // room beyond what was measured). What the largest import takes while
   // passwords are hashed is measured weekly in the image
-  // (tests/memory.test.ts). Pinned, so that it does not go back down unseen.
+  // (tests/memory.test.ts): 182 MiB for the container and 85 MiB of heap at
+  // the first run. Pinned, so that it does not go back down unseen.
   it("gives the server 1024 MB, room beyond the sum", () => {
     expect(app()?.mem_limit).toBe("1024m");
   });
