@@ -4,7 +4,8 @@
 import { describe, expect, it } from "vitest";
 import { setTimeout as sleep } from "node:timers/promises";
 import { bounded } from "../apps/server/src/http/bounded.ts";
-import { createOutgoingFetch, installOutgoingFetch, outgoingBounds, userAgent, watchOutgoing } from "../apps/server/src/http/outgoing.ts";
+import { createOutgoingFetch, installOutgoingFetch, outgoingBounds, rangeLimits, userAgent, watchOutgoing } from "../apps/server/src/http/outgoing.ts";
+import { paddedRange, paddingRow, rangePadding } from "./http/breach-range.ts";
 
 // A service that never answers, and lets go when the request is stopped.
 function hangingService(reason?: string): typeof fetch {
@@ -266,3 +267,105 @@ describe("the bounds on calls out", () => {
   });
 });
 
+
+// The check of breaches (the plugin haveIBeenPwned of Better Auth) asks
+// /range/ and five hex digits, and counts a password as leaked only when a
+// line of the answer names it. An answer that is no range (nothing, a page,
+// an error text) counted as "not leaked", and the account was made (M1 of
+// the second external review of turfer#114). So the outgoing fetch reads
+// every such answer whole and lets only a padded range through; anything
+// else fails the call, as a service that is down does. The address of the
+// service stays out of the code: the path names the call.
+describe("an answer of the check of breaches", () => {
+  const range = "https://breaches.invalid/range/B76AB";
+  const answering = (response: () => Response): typeof fetch => () => Promise.resolve(response());
+
+  it("passes a padded range on as plain text, its text unchanged, whatever type it came with", async () => {
+    const text = `${paddedRange(["0018A45C4D1DEF81644B54AB7F969B88D65:3"])}\r\n`;
+    for (const type of [undefined, "text/plain", "Text/Plain; charset=UTF-8", "application/octet-stream", "application/json"]) {
+      const outgoing = createOutgoingFetch(answering(() => new Response(text, type ? { headers: { "content-type": type } } : {})));
+
+      const { value, failed } = await watchOutgoing(1_000, () => outgoing(range));
+
+      expect(value.status, type).toBe(200);
+      expect(value.headers.get("content-type"), type).toBe("text/plain; charset=utf-8");
+      expect(await value.text(), type).toBe(text);
+      expect(failed, type).toBe(false);
+    }
+  });
+
+  it("takes small hex digits and a last line without its break, as the plugin reads them", async () => {
+    const text = paddedRange(["0018a45c4d1def81644b54ab7f969b88d65:3"]);
+    const outgoing = createOutgoingFetch(answering(() => new Response(text)));
+
+    expect(await (await outgoing("https://breaches.invalid/range/b76ab")).text()).toBe(text);
+  });
+
+  const valid = Array.from({ length: rangeLimits.lines }, (_, n) => paddingRow(n));
+  it.each([
+    ["nothing", () => new Response("")],
+    ["no body at all", () => new Response(null, { status: 204 })],
+    ["a page", () => new Response(`<!doctype html><title>Down</title>${"<p>x</p>\n".repeat(900)}`, { headers: { "content-type": "text/html" } })],
+    ["an error text", () => new Response("Service Unavailable")],
+    ["JSON", () => Response.json({ error: "rate limited" })],
+    ["JSON sent as plain text", () => new Response('{"error":"rate limited"}', { headers: { "content-type": "text/plain" } })],
+    ["one line short of the padding", () => new Response(paddedRange([], rangePadding - 1))],
+    ["a line of 34 hex digits", () => new Response([...valid, "0018A45C4D1DEF81644B54AB7F969B88D6:3"].join("\r\n"))],
+    ["a line of 36 hex digits", () => new Response([...valid, "0018A45C4D1DEF81644B54AB7F969B88D650:3"].join("\r\n"))],
+    ["a line without its count", () => new Response([...valid, "0018A45C4D1DEF81644B54AB7F969B88D65:"].join("\r\n"))],
+    ["a line with a count that is no number", () => new Response([...valid, "0018A45C4D1DEF81644B54AB7F969B88D65:x"].join("\r\n"))],
+    ["a line of something else among a full range", () => new Response([...valid, "<html>"].join("\r\n"))],
+    ["an empty line in the middle", () => new Response([...valid.slice(0, 400), "", ...valid.slice(400)].join("\r\n"))],
+    ["a range past its size", () => new Response(paddedRange([], Math.ceil(rangeLimits.bytes / 38) + 1))],
+    ["a range with another status of success", () => new Response(paddedRange(), { status: 206 })],
+    ["a refusal", () => new Response(paddedRange(), { status: 429 })],
+    ["bytes that are no text", () => new Response(new Uint8Array([0xff, 0xfe, 0x00, 0x41]))],
+  ])("fails the call on %s, tells the part that watches, and frees its place", async (_name, response) => {
+    const base: typeof fetch = (input, init) =>
+      Promise.resolve(new Request(input, init).url.endsWith("/token") ? new Response("ok") : response());
+    const outgoing = createOutgoingFetch(base, { bounds: { atOnce: 1, waiting: 0, waitMs: 1_000 } });
+
+    const { value, failed } = await watchOutgoing(1_000, () => outgoing(range).then(() => "passed", () => "failed"));
+
+    expect(value).toBe("failed");
+    expect(failed).toBe(true);
+    // Its place is free again: the next call gets it.
+    expect((await outgoing("https://breaches.invalid/token")).status).toBe(200);
+  });
+
+  // A service that keeps sending is cut off at the size of a range, not
+  // at the end of its time.
+  it("stops reading an answer that grows past the size of a range", async () => {
+    let cancelled = false;
+    const endless: typeof fetch = () =>
+      Promise.resolve(
+        new Response(
+          new ReadableStream<Uint8Array>({
+            pull(controller) {
+              controller.enqueue(new TextEncoder().encode(`${paddingRow(1)}\r\n`.repeat(100)));
+            },
+            cancel() {
+              cancelled = true;
+            },
+          }),
+        ),
+      );
+    const started = performance.now();
+
+    await expect(createOutgoingFetch(endless, { timeoutMs: 10_000 })(range)).rejects.toThrow(/range/);
+
+    expect(performance.now() - started).toBeLessThan(2_000);
+    expect(cancelled).toBe(true);
+  });
+
+  it("leaves the answers of other calls alone", async () => {
+    for (const url of ["https://breaches.invalid/range", "https://breaches.invalid/range/B76AB1", "https://breaches.invalid/token"]) {
+      const outgoing = createOutgoingFetch(answering(() => new Response("ok", { headers: { "content-type": "application/json" } })));
+
+      const answer = await outgoing(url);
+
+      expect(answer.headers.get("content-type"), url).toBe("application/json");
+      expect(await answer.text(), url).toBe("ok");
+    }
+  });
+});

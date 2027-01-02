@@ -14,12 +14,14 @@ import { betterAuth } from "better-auth";
 import { type Auth, authOptions, createAuth, passwordSettingPaths } from "../../apps/server/src/auth/auth.ts";
 import { type HashWork, hashingBounds, passwordHashing } from "../../apps/server/src/auth/passwords.ts";
 import { endSessionsNotAdmitted } from "../../apps/server/src/auth/sessions.ts";
-import { passwordCheckTimeoutMs, registrationBounds, signUpBodyLimit, signUpFloorMs } from "../../apps/server/src/auth/sign-up.ts";
+import { passwordCheckRetryAfter, passwordCheckTimeoutMs, registrationBounds, signUpBodyLimit, signUpFloorMs } from "../../apps/server/src/auth/sign-up.ts";
 import { clearLapsed } from "../../apps/server/src/auth/gate.ts";
 import { installOutgoingFetch } from "../../apps/server/src/http/outgoing.ts";
 import { createLogger } from "../../apps/server/src/logger.ts";
+import { securityHeaders } from "../../apps/server/src/web/security-headers.ts";
 import { inventedEnv, testConfig } from "../config-fixture.ts";
 import { authRecorder, expectPostsBuiltByTurfer } from "../http/auth-recorder.ts";
+import { paddedRange, rangePadding } from "../http/breach-range.ts";
 import { expectCleanLog } from "../http/log-catcher.ts";
 import { sameAnswer, shapeOf } from "../http/same-answer.ts";
 import { Browser, type Identity, fakeGoogle, origin, signIn } from "./google.ts";
@@ -36,10 +38,22 @@ const sha1Of = (text: string) => createHash("sha1").update(text).digest("hex").t
 // real service does, with padding rows of count 0, and remembers what it was
 // asked. It knows a request by its path, /range/ and five hex digits; any
 // other request goes to Google's stand-in.
+// Besides a range, it can be down, silent, or give an answer that is no
+// range: each must leave nothing set (M1 of the second external review of
+// turfer#114).
+const unusableRanges = {
+  empty: () => new Response("", { headers: { "content-type": "text/plain" } }),
+  page: () => new Response(`<!doctype html><title>Maintenance</title>${"<p>Back soon</p>\n".repeat(900)}`, { headers: { "content-type": "text/html" } }),
+  short: () => new Response(paddedRange([], rangePadding - 1), { headers: { "content-type": "text/plain" } }),
+  json: () => new Response('{"error":"rate limited"}', { headers: { "content-type": "text/plain" } }),
+  "no content": () => new Response(null, { status: 204 }),
+} as const satisfies Record<string, () => Response>;
+type Unusable = keyof typeof unusableRanges;
+
 function fakePwned() {
   const asked: { url: URL; headers: Headers }[] = [];
   const breached = new Set([sha1Of(leakedPhrase)]);
-  let mode: "answers" | "down" | "silent" = "answers";
+  let mode: "answers" | "down" | "silent" | Unusable = "answers";
   const isRange = (url: URL) => /^\/range\//.test(url.pathname);
   const answer = (request: Request): Promise<Response> => {
     const url = new URL(request.url);
@@ -51,10 +65,10 @@ function fakePwned() {
         request.signal.addEventListener("abort", () => reject(request.signal.reason as Error));
       });
     }
+    if (mode !== "answers") return Promise.resolve(unusableRanges[mode]());
     const prefix = url.pathname.slice("/range/".length);
     const rows = [...breached].filter((hash) => hash.startsWith(prefix)).map((hash) => `${hash.slice(5)}:42`);
-    rows.push(`${"0".repeat(35)}:0`, `${"A".repeat(35)}:0`);
-    return Promise.resolve(new Response(rows.join("\r\n"), { headers: { "content-type": "text/plain" } }));
+    return Promise.resolve(new Response(paddedRange(rows), { headers: { "content-type": "text/plain" } }));
   };
   return { asked, isRange, answer, set: (next: typeof mode) => (mode = next) };
 }
@@ -190,6 +204,14 @@ async function rowCounts() {
             (select count(*)::int from auth.session) as sessions`,
   );
   return rows[0];
+}
+
+// Every kind of 503 carries the headers of every answer, no-store, and the
+// Retry-After of a check of breaches that did not answer.
+function expectHeadersOfARefusal(response: LightMyRequestResponse) {
+  expect(response.headers["retry-after"]).toBe(String(passwordCheckRetryAfter));
+  expect(response.headers["cache-control"]).toBe("no-store");
+  for (const name of Object.keys(securityHeaders([]))) expect(response.headers[name], name).toBeDefined();
 }
 
 describe("registering with e-mail and password", () => {
@@ -658,9 +680,25 @@ describe("a password from a known breach", () => {
     const response = await register(app, registration(email));
 
     expect([response.statusCode, response.json()]).toEqual([503, { code: "password_check_unavailable" }]);
-    expect(Number(response.headers["retry-after"])).toBeGreaterThan(0);
+    expectHeadersOfARefusal(response);
     expect(performance.now() - started).toBeLessThan(passwordCheckTimeoutMs + 2_000);
     expect(await userOf(email)).toHaveLength(0);
+  });
+
+  // An answer that is no range counted as "not leaked": the account was made
+  // with whatever password was sent, or, for JSON, the registration failed
+  // with 500 (M1 of the second external review of turfer#114).
+  it.each(Object.keys(unusableRanges) as Unusable[])("sets nothing when the check gives an answer that is no range (%s): 503 password_check_unavailable", async (mode) => {
+    pwned.set(mode);
+    const email = fresh();
+    const before = await rowCounts();
+
+    const response = await register(app, registration(email, { password: leakedPhrase }));
+
+    expect([response.statusCode, response.json()]).toEqual([503, { code: "password_check_unavailable" }]);
+    expectHeadersOfARefusal(response);
+    expect(await userOf(email)).toHaveLength(0);
+    expect(await rowCounts()).toEqual(before);
   });
 
   it("is checked on every path of the library that sets a password", () => {
