@@ -199,40 +199,59 @@ export function limitBodies<L extends FastifyBaseLogger>(app: AnyApp<L>, account
   const largeBody = oneAtATime();
   // The accounts with a large body on the turn or waiting for it.
   const placed = new Set<string>();
+  // The way out of the turn and the place of each request that took them.
+  const taken = new WeakMap<FastifyRequest, () => void>();
   app.addHook("preParsing", async (request, reply, payload) => {
     const limit = limitOf(request);
     // A body that says it is too large is refused from that header alone,
     // without a byte read: it needs no session, which costs a question to
     // the database of sign-in, and no turn (CodeRabbit on the repair).
-    if (takesLargeBodies(limit) && !saysTooLarge(request, limit)) {
-      // Heard before the session is asked: a connection that closes while it
-      // is asked takes no place and no turn. Heard only after, the close had
-      // already been, and the place and the turn were held for good (Codex
-      // on the repair).
-      let closed = false;
-      let free = () => undefined as void;
-      reply.raw.once("close", () => {
-        closed = true;
-        free();
-      });
-      const account = await accountOf(request, reply);
-      if (!closed) {
-        if (placed.has(account) || largeBody.waiting() >= mostWaitingLargeBodies) {
-          reply.header("retry-after", String(busyRetryAfter));
-          throw new ApiError(503, "server_busy");
-        }
-        placed.add(account);
-        // It waits here, before a byte is read, until the large body before
-        // it has its answer or its connection closed; so does the next one
-        // after it.
-        const { turn, leave } = largeBody.enter();
-        free = () => {
-          placed.delete(account);
-          leave();
-        };
-        await turn;
+    if (!takesLargeBodies(limit) || saysTooLarge(request, limit)) return countedBody(payload, limit);
+    // Heard before the session is asked: a connection that closes while it
+    // is asked takes no place and no turn. Heard only after, the close had
+    // already been, and the place and the turn were held for good (Codex on
+    // the repair). A close frees them only while no body is read whole: a
+    // body that breaks off is never worked on. Once the body is in, they go
+    // with the answer (onSend below).
+    let closed = false;
+    let read = false;
+    let free = () => undefined as void;
+    reply.raw.once("close", () => {
+      closed = true;
+      if (!read) free();
+    });
+    const account = await accountOf(request, reply);
+    if (!closed) {
+      if (placed.has(account) || largeBody.waiting() >= mostWaitingLargeBodies) {
+        reply.header("retry-after", String(busyRetryAfter));
+        throw new ApiError(503, "server_busy");
       }
+      placed.add(account);
+      // It waits here, before a byte is read, until the large body before it
+      // has its answer or its connection closed; so does the next one after
+      // it.
+      const { turn, leave } = largeBody.enter();
+      free = () => {
+        placed.delete(account);
+        leave();
+      };
+      taken.set(request, free);
+      await turn;
     }
-    return countedBody(payload, limit);
+    const body = countedBody(payload, limit);
+    body.once("end", () => (read = true));
+    return body;
+  });
+  // Once a large body is read whole, its turn and the place of its account
+  // go when its answer goes out: the route answered, refused or failed. Not
+  // when its connection closes: Fastify still works on a body it read after
+  // its sender hung up, and the same account could then send the next one at
+  // once, so that imports of some 200 MB each piled up in memory (found
+  // while reading in for step 4.1c). A route of addRoute always answers,
+  // also after its sender hung up: it returns its answer, which Fastify
+  // sends whatever the connection did.
+  app.addHook("onSend", async (request, _reply, payload) => {
+    taken.get(request)?.();
+    return payload;
   });
 }

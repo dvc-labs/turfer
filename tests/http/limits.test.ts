@@ -469,6 +469,62 @@ describe("a large body", () => {
     expect((await fresh).statusCode).toBe(200);
   });
 
+  // Found while reading in for step 4.1c: the turn and the place of the
+  // account were freed when the connection closed, while Fastify still
+  // worked on the body it had read. A sender that hung up once its file was
+  // read let the same account send the next one at once, and imports of
+  // some 200 MB each piled up in the memory of the server (as H1, with a
+  // session). Both now stay taken until the answer goes out.
+  it("holds its turn, and the place of its account, until its work is done, also when its sender hung up", async () => {
+    const { app, post, events, answers, until } = waitingApp();
+    await app.listen({ port: 0, host: "127.0.0.1" });
+    const { port } = app.server.address() as AddressInfo;
+    const body = JSON.stringify({ name: "first" });
+    const gone = connect(port, "127.0.0.1", () =>
+      gone.write(
+        `POST /v1/large HTTP/1.1\r\nHost: x\r\nX-Account: hung-up\r\nContent-Type: application/json\r\nContent-Length: ${String(Buffer.byteLength(body))}\r\n\r\n${body}`,
+      ),
+    );
+    gone.on("error", () => undefined);
+    await until(() => answers.has("first"));
+    gone.destroy();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+
+    const again = post("again", "hung-up");
+    const other = post("other");
+    const refused = await Promise.race([again, new Promise<"still waiting">((resolve) => setTimeout(() => resolve("still waiting"), 500))]);
+
+    expect(refused === "still waiting" ? refused : [refused.statusCode, refused.json<{ code: string }>().code]).toEqual([503, "server_busy"]);
+    expect(events).toEqual(["parsed first"]);
+    answers.get("first")?.();
+    await until(() => answers.has("other"));
+    answers.get("other")?.();
+    expect((await other).statusCode).toBe(200);
+    expect(events).toEqual(["parsed first", "answered first", "parsed other", "answered other"]);
+  });
+
+  // A body that never arrives whole has no work after it: its turn and its
+  // place go as soon as the server gives up reading it.
+  it("frees its turn, and the place of its account, when its sender hangs up in the middle of its body", async () => {
+    const { app, post, events, answers, until } = waitingApp();
+    await app.listen({ port: 0, host: "127.0.0.1" });
+    const { port } = app.server.address() as AddressInfo;
+    const gone = connect(port, "127.0.0.1", () =>
+      gone.write(`POST /v1/large HTTP/1.1\r\nHost: x\r\nX-Account: halfway\r\nContent-Type: application/json\r\nContent-Length: 100\r\n\r\n{"name":`),
+    );
+    gone.on("error", () => undefined);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    gone.destroy();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+
+    const next = post("next", "halfway");
+    await until(() => answers.has("next"));
+    answers.get("next")?.();
+
+    expect((await next).statusCode).toBe(200);
+    expect(events).toEqual(["parsed next", "answered next"]);
+  });
+
   // Found by Codex on the repair: a sender that closed its connection while
   // its session was still asked heard nothing of it, took its place and the
   // turn after, and held both for good, since the close had already been.
