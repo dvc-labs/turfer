@@ -115,6 +115,7 @@
     "acceptTerms": "Ik ga akkoord met de gebruiksvoorwaarden.",
     "tickThis": "Nodig om te registreren.",
     "tickBoth": "Vink allebei aan om te registreren.",
+    "termsChanged": "De voorwaarden zijn intussen gewijzigd. Vink allebei opnieuw aan om te registreren.",
     "termsNotAccepted": "Je hebt nog geen account bij Turfer. Registreer eerst via ‘Nog geen account?’."
   },
   "register": {

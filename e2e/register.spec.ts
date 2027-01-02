@@ -132,6 +132,20 @@ test("says it is not sure whether the registration arrived when no answer comes"
   expect(errors).toEqual([]);
 });
 
+// Back from Google after the terms changed on the way (terms_changed): the
+// message, and both boxes to tick again, on every device.
+test("says that the terms changed while at Google, with both boxes to tick again", async ({ page }) => {
+  const errors = errorsOf(page);
+  await playApi(page, { signedIn: false });
+  await page.goto("/app/register?error=terms_changed&error_description=terms_changed");
+
+  await expect(page.getByRole("alert").filter({ hasText: "gewijzigd" })).toHaveText("De voorwaarden zijn intussen gewijzigd. Vink allebei opnieuw aan om te registreren.");
+  for (const name of ["Ik ben 13 jaar of ouder.", "Ik ga akkoord met de gebruiksvoorwaarden."]) await expect(page.getByRole("checkbox", { name })).not.toBeChecked();
+  expect(new URL(page.url()).search).toBe("");
+  expect(await sticking(page)).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
 test("reaches every field with the keyboard, in the order of the page", async ({ page, browserName }) => {
   // Safari moves to buttons with Alt+Tab only, as set out of the box.
   const tab = browserName === "webkit" ? "Alt+Tab" : "Tab";

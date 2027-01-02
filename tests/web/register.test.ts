@@ -692,4 +692,13 @@ describe("registering with Google, on the screen to register", () => {
     expect(document.querySelector(".toast")?.textContent).toContain(t("signIn.tickBoth"));
     expect(address.search).toBe("");
   });
+
+  // The terms changed while the browser was at Google (a rollout of new
+  // terms): the server made no account, and both yes are asked again.
+  it("says that the terms changed when Google sends the browser back with terms_changed, and forgets the code", async () => {
+    const { address } = await open({}, { search: "?error=terms_changed" });
+    expect(document.querySelector(".toast")?.textContent).toContain(t("signIn.termsChanged"));
+    expect([input("at-least-13").checked, input("accepted-terms").checked]).toEqual([false, false]);
+    expect(address.search).toBe("");
+  });
 });

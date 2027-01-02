@@ -18,7 +18,7 @@ import { haveIBeenPwned } from "better-auth/plugins/haveibeenpwned";
 import { PostgresDialect } from "kysely";
 import type { Pool } from "pg";
 import type { Logger } from "pino";
-import { Locale, agreesToTerms, appBase, passwordLength, signInRefused, termsNotAccepted, termsVersion } from "@turfer/core";
+import { Locale, agreesToTerms, appBase, passwordLength, signInRefused, termsChanged, termsNotAccepted, termsVersion } from "@turfer/core";
 import type { Config } from "../config.ts";
 import { type Registration, codeOf, mayRegister, registrationNote } from "./gate.ts";
 import { type PasswordHashing, passwordHashing } from "./passwords.ts";
@@ -123,16 +123,20 @@ async function staysSignedIn(): Promise<boolean> {
 }
 
 // Whether a sign-in with Google on its way started with the two yeses of a
-// registration, kept in the same encrypted state (routes.ts). Without such a
-// state, as outside a sign-in, there was no agreement.
-async function agreedAtStart(): Promise<boolean> {
+// registration, kept in the same encrypted state (routes.ts), and for which
+// version of the terms. Without such a state, as outside a sign-in, there
+// was no agreement. Yeses for another version than the server holds now, or
+// for none (a start from before versions rode along), agree to nothing: the
+// terms changed while the browser was at Google (terms_changed).
+async function agreementAtStart(): Promise<"agreed" | "changed" | "none"> {
   let state: unknown;
   try {
     state = await getOAuthState();
   } catch {
-    return false;
+    return "none";
   }
-  return typeof state === "object" && state !== null && "agreedToTerms" in state && state.agreedToTerms === true;
+  if (typeof state !== "object" || state === null || !("agreedToTerms" in state) || state.agreedToTerms !== true) return "none";
+  return "termsVersion" in state && state.termsVersion === termsVersion ? "agreed" : "changed";
 }
 
 // The language of the mails that the start of a registration with Google
@@ -205,15 +209,20 @@ export function authOptions({ config, pool, logger, admitted, hashing, registrat
       // The gate for every account. The library asks this before it creates,
       // links or signs in anyone, so a refused account leaves nothing
       // behind. Google: only the configured accounts, and a new account only
-      // with the two yeses of a registration sent at the start. E-mail and
-      // password: the gate of gate.ts. Anything else, such as a code by mail
-      // or a magic link, is refused.
+      // with the two yeses of a registration sent at the start, for the
+      // version of the terms the server still holds (terms_changed).
+      // E-mail and password: the gate of gate.ts. Anything else, such as a
+      // code by mail or a magic link, is refused.
       validateUserInfo: async ({ source, user }, context) => {
         if (source.method === "oauth") {
           const sub = source.oauth?.profile?.["sub"];
           const allowed = source.oauth?.providerId === "google" && typeof sub === "string" && allowedSubs.has(sub);
           if (!allowed) return { error: signInRefused };
-          if (source.action === "create-user" && !(await agreedAtStart())) return { error: termsNotAccepted };
+          if (source.action === "create-user") {
+            const agreement = await agreementAtStart();
+            if (agreement === "none") return { error: termsNotAccepted };
+            if (agreement === "changed") return { error: termsChanged };
+          }
           return undefined;
         }
         if (source.method === "email-password" && source.action === "create-user" && typeof user.email === "string") {
@@ -259,7 +268,7 @@ export function authOptions({ config, pool, logger, admitted, hashing, registrat
         create: {
           before: async (user, context) => {
             const viaGoogle = pathOf(context) === "/callback/:id";
-            const agreed = viaGoogle ? await agreedAtStart() : agreesToTerms(bodyOf(context));
+            const agreed = viaGoogle ? (await agreementAtStart()) === "agreed" : agreesToTerms(bodyOf(context));
             if (!agreed) return false;
             const body = bodyOf(context);
             // The language chosen on the screen to register, with a password
